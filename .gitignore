@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Production build outputs
+dist/
+**/dist/
+
+# Environment Variables & Secrets (CRITICAL FOR GITHUB SECURITY)
+.env
+.env.*
+*.env
+**/.env
+**/.env.*
+orbit_credentials.json
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+
+# System & OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

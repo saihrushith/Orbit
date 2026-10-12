@@ -1,0 +1,701 @@
+import React, { useState } from 'react';
+import { 
+  Lock, 
+  Mail, 
+  User, 
+  ShieldCheck, 
+  Users, 
+  ArrowRight, 
+  CheckCircle, 
+  AlertTriangle, 
+  Building2, 
+  ChevronLeft,
+  KeyRound,
+  Sparkles,
+  Clock
+} from 'lucide-react';
+import { 
+  loginTeamMember, 
+  registerSalesRep, 
+  BRANCHES 
+} from '../lib/teamAuth';
+
+export default function TeamAuthModal({ 
+  portal = 'sales', // 'admin' | 'sales'
+  onLoginSuccess, 
+  onBackToGateway 
+}) {
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  
+  // Login fields
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  
+  // Registration fields
+  const [regName, setRegName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regBranch, setRegBranch] = useState('melbourne');
+  
+  // Feedback
+  const [error, setError] = useState('');
+  const [pendingNotice, setPendingNotice] = useState(false);
+  const [regSuccessMessage, setRegSuccessMessage] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  const isAdmin = portal === 'admin';
+
+  // Handle Login
+  const handleLogin = async (e) => {
+    e?.preventDefault();
+    setError('');
+    setPendingNotice(false);
+
+    if (!password.trim()) {
+      setError('Please enter your password.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = loginTeamMember({
+        email: email.trim() || (isAdmin ? 'admin@orbit.com.au' : ''),
+        password: password.trim(),
+        portal
+      });
+
+      if (res.success) {
+        onLoginSuccess(res.user);
+      } else {
+        if (res.isPending) {
+          setPendingNotice(true);
+        }
+        setError(res.error || 'Authentication failed.');
+      }
+    } catch (err) {
+      setError(err?.message || 'Login error');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Handle Sales Rep Registration
+  const handleRegister = async (e) => {
+    e?.preventDefault();
+    setError('');
+    setRegSuccessMessage('');
+
+    if (!regName.trim() || !regEmail.trim() || !regPassword.trim()) {
+      setError('Please fill in your Full Name, Email ID, and Password.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = registerSalesRep({
+        name: regName.trim(),
+        email: regEmail.trim(),
+        password: regPassword.trim(),
+        branch: regBranch
+      });
+
+      if (res.success) {
+        setRegSuccessMessage(res.message);
+        // Reset fields
+        setRegName('');
+        setRegEmail('');
+        setRegPassword('');
+      } else {
+        setError(res.error || 'Registration failed.');
+      }
+    } catch (err) {
+      setError(err?.message || 'Registration error');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Quick Demo Autofill Helpers for the User
+  const fillDemoCredentials = (targetEmail, targetPass) => {
+    setEmail(targetEmail);
+    setPassword(targetPass);
+    setError('');
+    setPendingNotice(false);
+  };
+
+  return (
+    <div style={{
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(8, 14, 17, 0.85)',
+      backdropFilter: 'blur(8px)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 200,
+      padding: '20px',
+      fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
+    }}>
+      <div style={{
+        backgroundColor: 'var(--wa-sidebar-bg)',
+        border: '1.5px solid var(--wa-border)',
+        borderRadius: '20px',
+        width: '460px',
+        maxWidth: '100%',
+        boxShadow: 'var(--shadow-xl)',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column'
+      }}>
+        {/* Top Header */}
+        <div style={{
+          padding: '24px 28px 18px',
+          borderBottom: '1px solid var(--wa-border)',
+          backgroundColor: 'var(--wa-header-bg)',
+          position: 'relative'
+        }}>
+          {onBackToGateway && (
+            <button
+              onClick={onBackToGateway}
+              title="Return to Portal Gateway"
+              style={{
+                position: 'absolute',
+                top: '20px',
+                left: '20px',
+                background: 'none',
+                border: 'none',
+                color: 'var(--wa-text-secondary)',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                fontSize: '12.5px',
+                fontWeight: 600
+              }}
+            >
+              <ChevronLeft size={16} />
+              <span>Back</span>
+            </button>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginTop: onBackToGateway ? '14px' : '0' }}>
+            <div style={{
+              width: '52px',
+              height: '52px',
+              borderRadius: '16px',
+              backgroundColor: isAdmin ? 'rgba(0, 168, 132, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+              color: isAdmin ? 'var(--wa-green)' : '#3b82f6',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: '12px',
+              border: `1px solid ${isAdmin ? 'rgba(0, 168, 132, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`
+            }}>
+              {isAdmin ? <ShieldCheck size={28} /> : <Users size={28} />}
+            </div>
+
+            <h2 style={{
+              fontSize: '20px',
+              fontWeight: 800,
+              color: 'var(--wa-text-primary)',
+              margin: '0 0 6px 0'
+            }}>
+              {isAdmin ? 'Admin Command Center' : 'Sales Team Workspace'}
+            </h2>
+
+            <p style={{
+              fontSize: '13px',
+              color: 'var(--wa-text-secondary)',
+              margin: 0,
+              lineHeight: 1.4
+            }}>
+              {isAdmin 
+                ? 'Sign in with your executive credentials to access all branches and user approvals.'
+                : 'Sign in to your assigned branch or register a new sales rep account.'}
+            </p>
+          </div>
+
+          {/* Mode Switcher Tabs for Sales (Sign In vs Register) */}
+          {!isAdmin && (
+            <div style={{
+              display: 'flex',
+              backgroundColor: 'var(--wa-active-bg)',
+              borderRadius: '10px',
+              padding: '3px',
+              gap: '4px',
+              marginTop: '18px'
+            }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                  setRegSuccessMessage('');
+                }}
+                style={{
+                  flex: 1,
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: 'none',
+                  backgroundColor: mode === 'login' ? 'var(--card-bg)' : 'transparent',
+                  color: mode === 'login' ? 'var(--wa-text-primary)' : 'var(--wa-text-secondary)',
+                  boxShadow: mode === 'login' ? '0 2px 6px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                Sign In
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('register');
+                  setError('');
+                  setRegSuccessMessage('');
+                }}
+                style={{
+                  flex: 1,
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: 'none',
+                  backgroundColor: mode === 'register' ? 'var(--card-bg)' : 'transparent',
+                  color: mode === 'register' ? 'var(--wa-text-primary)' : 'var(--wa-text-secondary)',
+                  boxShadow: mode === 'register' ? '0 2px 6px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                Create Account (Sign Up)
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Modal Body */}
+        <div style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Error Message */}
+          {error && (
+            <div style={{
+              backgroundColor: pendingNotice ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+              border: `1px solid ${pendingNotice ? '#f59e0b' : '#ef4444'}`,
+              borderRadius: '10px',
+              padding: '12px 14px',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '10px',
+              color: pendingNotice ? '#f59e0b' : '#ef4444',
+              fontSize: '12.5px',
+              lineHeight: 1.45
+            }}>
+              {pendingNotice ? <Clock size={18} style={{ flexShrink: 0, marginTop: '2px' }} /> : <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />}
+              <div>
+                <strong>{pendingNotice ? 'Awaiting Admin Approval' : 'Access Denied'}</strong>
+                <div style={{ marginTop: '3px' }}>{error}</div>
+              </div>
+            </div>
+          )}
+
+          {/* Registration Success Banner */}
+          {regSuccessMessage && (
+            <div style={{
+              backgroundColor: 'rgba(16, 185, 129, 0.12)',
+              border: '1.5px solid #10b981',
+              borderRadius: '12px',
+              padding: '14px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              color: '#10b981'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '14px' }}>
+                <CheckCircle size={18} />
+                <span>Account Created Successfully!</span>
+              </div>
+              <p style={{ fontSize: '12.5px', color: 'var(--wa-text-primary)', margin: 0, lineHeight: 1.5 }}>
+                {regSuccessMessage}
+              </p>
+              <button
+                type="button"
+                onClick={() => setMode('login')}
+                style={{
+                  marginTop: '4px',
+                  alignSelf: 'flex-start',
+                  backgroundColor: '#10b981',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  padding: '6px 12px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Go to Sign In
+              </button>
+            </div>
+          )}
+
+          {/* FORM: LOGIN */}
+          {mode === 'login' && !regSuccessMessage && (
+            <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Email ID */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+                  Work Email ID
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    id="team-auth-email-input"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={isAdmin ? 'admin@orbit.com.au' : 'e.g. liam.melbourne@orbit.com.au'}
+                    style={{
+                      width: '100%',
+                      backgroundColor: 'var(--input-bg)',
+                      border: '1px solid var(--wa-border)',
+                      borderRadius: '10px',
+                      padding: '10px 14px',
+                      fontSize: '13.5px',
+                      color: 'var(--wa-text-primary)',
+                      outline: 'none'
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Password */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+                  Password {isAdmin && '(Master Passcode: orbitadmin2026)'}
+                </label>
+                <input
+                  id="team-auth-password-input"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your account password"
+                  style={{
+                    width: '100%',
+                    backgroundColor: 'var(--input-bg)',
+                    border: '1px solid var(--wa-border)',
+                    borderRadius: '10px',
+                    padding: '10px 14px',
+                    fontSize: '13.5px',
+                    color: 'var(--wa-text-primary)',
+                    outline: 'none'
+                  }}
+                />
+              </div>
+
+              {/* Submit Button */}
+              <button
+                type="submit"
+                id="team-auth-login-btn"
+                disabled={isLoading}
+                style={{
+                  width: '100%',
+                  marginTop: '6px',
+                  backgroundColor: isAdmin ? 'var(--wa-green)' : '#3b82f6',
+                  color: '#ffffff',
+                  padding: '12px',
+                  borderRadius: '10px',
+                  fontSize: '14px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  cursor: isLoading ? 'default' : 'pointer',
+                  border: 'none',
+                  boxShadow: `0 4px 14px ${isAdmin ? 'rgba(0, 168, 132, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`
+                }}
+              >
+                <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : 'Sales Workspace'}`}</span>
+                <ArrowRight size={16} />
+              </button>
+            </form>
+          )}
+
+          {/* FORM: REGISTRATION (SALES REPS) */}
+          {mode === 'register' && !regSuccessMessage && (
+            <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {/* Full Name */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+                  Full Name
+                </label>
+                <input
+                  id="team-reg-name-input"
+                  type="text"
+                  value={regName}
+                  onChange={(e) => setRegName(e.target.value)}
+                  placeholder="e.g. Alex Montgomery"
+                  style={{
+                    width: '100%',
+                    backgroundColor: 'var(--input-bg)',
+                    border: '1px solid var(--wa-border)',
+                    borderRadius: '10px',
+                    padding: '9px 12px',
+                    fontSize: '13px',
+                    color: 'var(--wa-text-primary)'
+                  }}
+                />
+              </div>
+
+              {/* Email ID */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+                  Email ID (For Work Login)
+                </label>
+                <input
+                  id="team-reg-email-input"
+                  type="email"
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                  placeholder="e.g. alex.sales@orbit.com.au"
+                  style={{
+                    width: '100%',
+                    backgroundColor: 'var(--input-bg)',
+                    border: '1px solid var(--wa-border)',
+                    borderRadius: '10px',
+                    padding: '9px 12px',
+                    fontSize: '13px',
+                    color: 'var(--wa-text-primary)'
+                  }}
+                />
+              </div>
+
+              {/* Password */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+                  Create Password (min 6 chars)
+                </label>
+                <input
+                  id="team-reg-password-input"
+                  type="password"
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                  placeholder="••••••••"
+                  style={{
+                    width: '100%',
+                    backgroundColor: 'var(--input-bg)',
+                    border: '1px solid var(--wa-border)',
+                    borderRadius: '10px',
+                    padding: '9px 12px',
+                    fontSize: '13px',
+                    color: 'var(--wa-text-primary)'
+                  }}
+                />
+              </div>
+
+              {/* Branch Selection */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+                  Assign to Branch (Round-Robin Queue)
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setRegBranch('melbourne')}
+                    style={{
+                      padding: '10px',
+                      borderRadius: '8px',
+                      border: `1.5px solid ${regBranch === 'melbourne' ? 'var(--wa-green)' : 'var(--wa-border)'}`,
+                      backgroundColor: regBranch === 'melbourne' ? 'rgba(0, 168, 132, 0.12)' : 'var(--input-bg)',
+                      color: regBranch === 'melbourne' ? 'var(--wa-green)' : 'var(--wa-text-secondary)',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    <span>🇦🇺 Melbourne HQ</span>
+                    <span style={{ fontSize: '10px', opacity: 0.8 }}>Heavy Vehicle & Tech</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRegBranch('sydney')}
+                    style={{
+                      padding: '10px',
+                      borderRadius: '8px',
+                      border: `1.5px solid ${regBranch === 'sydney' ? '#3b82f6' : 'var(--wa-border)'}`,
+                      backgroundColor: regBranch === 'sydney' ? 'rgba(59, 130, 246, 0.12)' : 'var(--input-bg)',
+                      color: regBranch === 'sydney' ? '#3b82f6' : 'var(--wa-text-secondary)',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    <span>🦘 Sydney Branch</span>
+                    <span style={{ fontSize: '10px', opacity: 0.8 }}>Allied Health & Visas</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Submit Registration */}
+              <button
+                type="submit"
+                id="team-auth-register-btn"
+                disabled={isLoading}
+                style={{
+                  width: '100%',
+                  marginTop: '8px',
+                  backgroundColor: '#3b82f6',
+                  color: '#ffffff',
+                  padding: '12px',
+                  borderRadius: '10px',
+                  fontSize: '13.5px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  cursor: isLoading ? 'default' : 'pointer',
+                  border: 'none',
+                  boxShadow: '0 4px 14px rgba(59, 130, 246, 0.3)'
+                }}
+              >
+                <span>{isLoading ? 'Submitting...' : 'Register Sales Account (Needs Admin Approval)'}</span>
+                <ArrowRight size={16} />
+              </button>
+            </form>
+          )}
+
+          {/* Quick Demo Autofill Pills for Instant Evaluation */}
+          <div style={{
+            marginTop: '8px',
+            paddingTop: '14px',
+            borderTop: '1px solid var(--wa-border)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px'
+          }}>
+            <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--wa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              {isAdmin ? 'Demo Admin Passcodes:' : 'Demo Test Accounts:'}
+            </span>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {isAdmin ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => fillDemoCredentials('admin@orbit.com.au', 'orbitadmin2026')}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '12px',
+                      fontSize: '11.5px',
+                      backgroundColor: 'rgba(0, 168, 132, 0.1)',
+                      color: 'var(--wa-green)',
+                      border: '1px solid var(--wa-green)',
+                      cursor: 'pointer',
+                      fontWeight: 600
+                    }}
+                  >
+                    👑 Admin HQ (orbitadmin2026)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => fillDemoCredentials('admin@orbit.com.au', 'orbit2026')}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '12px',
+                      fontSize: '11.5px',
+                      backgroundColor: 'var(--wa-active-bg)',
+                      color: 'var(--wa-text-primary)',
+                      border: '1px solid var(--wa-border)',
+                      cursor: 'pointer',
+                      fontWeight: 600
+                    }}
+                  >
+                    🔑 Master Key (orbit2026)
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      fillDemoCredentials('liam.melbourne@orbit.com.au', 'sales2026');
+                    }}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '12px',
+                      fontSize: '11.5px',
+                      backgroundColor: 'rgba(0, 168, 132, 0.1)',
+                      color: 'var(--wa-green)',
+                      border: '1px solid var(--wa-green)',
+                      cursor: 'pointer',
+                      fontWeight: 600
+                    }}
+                  >
+                    ✓ Liam (Melbourne Rep)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      fillDemoCredentials('sarah.sydney@orbit.com.au', 'sales2026');
+                    }}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '12px',
+                      fontSize: '11.5px',
+                      backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                      color: '#3b82f6',
+                      border: '1px solid #3b82f6',
+                      cursor: 'pointer',
+                      fontWeight: 600
+                    }}
+                  >
+                    ✓ Sarah (Sydney Rep)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      fillDemoCredentials('marcus.vance@orbit.com.au', 'sales2026');
+                    }}
+                    title="Click to test what happens when an unapproved account tries to sign in!"
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '12px',
+                      fontSize: '11.5px',
+                      backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                      color: '#f59e0b',
+                      border: '1px solid #f59e0b',
+                      cursor: 'pointer',
+                      fontWeight: 600
+                    }}
+                  >
+                    ⏳ Marcus (Pending Approval)
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

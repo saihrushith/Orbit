@@ -1,0 +1,806 @@
+import { createClient } from '@supabase/supabase-js';
+import { INITIAL_CONVERSATIONS, INITIAL_MESSAGES } from './mockData';
+import { ALL_HISTORICAL_CONVERSATIONS, ALL_HISTORICAL_MESSAGES } from './allHistoricalLeads';
+import { checkSecureAuth, loginWithSecurePasscode, logoutSecure } from './security';
+import { parseTimestamp, getConversationSortTime, computeAutoLeadStatus, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers } from './formatters';
+
+// LocalStorage Keys for credentials and settings
+const STORAGE_KEYS = {
+  SUPABASE_URL: 'orbit_supabase_url',
+  SUPABASE_KEY: 'orbit_supabase_key',
+  WA_PHONE_ID_1: 'orbit_wa_phone_id_1',
+  WA_PHONE_ID_2: 'orbit_wa_phone_id_2',
+  WA_TOKEN: 'orbit_wa_token',
+  N8N_SHEETS_WEBHOOK: 'orbit_n8n_sheets_webhook_url',
+  THEME: 'orbit_theme',
+  MASTER_AUTH: 'orbit_auth_session',
+  LOCAL_CONVERSATIONS: 'orbit_local_conversations',
+  LOCAL_MESSAGES: 'orbit_local_messages'
+};
+
+export const isUUID = (str) => Boolean(str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str));
+
+export const getStoredCredentials = () => {
+  let defaultUrl = import.meta.env.VITE_SUPABASE_URL || 'https://xpgmplgbqxmzphawhrnv.supabase.co';
+  // When running locally in browser (localhost/127.0.0.1), use Vite proxy to bypass ISP DNS sinkhole
+  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    defaultUrl = `${window.location.origin}/supabase-proxy`;
+  }
+
+  let storedUrl = localStorage.getItem(STORAGE_KEYS.SUPABASE_URL);
+  if (!storedUrl || (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && storedUrl.includes('xpgmplgbqxmzphawhrnv.supabase.co'))) {
+    storedUrl = defaultUrl;
+  }
+
+  return {
+    supabaseUrl: storedUrl,
+    supabaseKey: localStorage.getItem(STORAGE_KEYS.SUPABASE_KEY) || import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI',
+    waPhoneId1: localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_1) || import.meta.env.VITE_WA_PHONE_ID_1 || '1332437583293252', // Main (+61 420 746 737)
+    waPhoneId2: localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_2) || import.meta.env.VITE_WA_PHONE_ID_2 || '1326541553874195', // Second (+61 424 035 081)
+    waToken: localStorage.getItem(STORAGE_KEYS.WA_TOKEN) || import.meta.env.VITE_WA_TOKEN || '',
+    n8nSheetsWebhook: localStorage.getItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK) || import.meta.env.VITE_N8N_SHEETS_WEBHOOK_URL || ''
+  };
+};
+
+export const saveStoredCredentials = ({ supabaseUrl, supabaseKey, waPhoneId1, waPhoneId2, waToken, n8nSheetsWebhook }) => {
+  if (supabaseUrl !== undefined) localStorage.setItem(STORAGE_KEYS.SUPABASE_URL, supabaseUrl.trim());
+  if (supabaseKey !== undefined) localStorage.setItem(STORAGE_KEYS.SUPABASE_KEY, supabaseKey.trim());
+  if (waPhoneId1 !== undefined) localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_1, waPhoneId1.trim());
+  if (waPhoneId2 !== undefined) localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_2, waPhoneId2.trim());
+  if (waToken !== undefined) localStorage.setItem(STORAGE_KEYS.WA_TOKEN, waToken.trim());
+  if (n8nSheetsWebhook !== undefined) localStorage.setItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK, n8nSheetsWebhook.trim());
+  initClient();
+
+  // Also sync to Supabase app_settings so all company teammates automatically inherit them
+  if (supabaseInstance) {
+    const upserts = [];
+    if (waToken && waToken.trim()) upserts.push({ key: 'whatsapp_access_token', value: waToken.trim(), description: 'Meta WhatsApp Permanent System User Access Token' });
+    if (waPhoneId1 && waPhoneId1.trim()) upserts.push({ key: 'whatsapp_phone_number_id', value: waPhoneId1.trim(), description: 'Meta WhatsApp Line 1 Phone Number ID' });
+    if (waPhoneId2 && waPhoneId2.trim()) upserts.push({ key: 'whatsapp_phone_number_id_2', value: waPhoneId2.trim(), description: 'Meta WhatsApp Line 2 Phone Number ID' });
+    if (n8nSheetsWebhook && n8nSheetsWebhook.trim()) upserts.push({ key: 'n8n_sheets_webhook_url', value: n8nSheetsWebhook.trim(), description: 'n8n Webhook for Google Sheets CRM sync' });
+    if (upserts.length > 0) {
+      supabaseInstance.from('app_settings').upsert(upserts, { onConflict: 'key' }).then(() => {});
+    }
+  }
+};
+
+let supabaseInstance = null;
+
+export const getSupabaseInstance = () => supabaseInstance;
+
+// Automatically load company credentials stored in Supabase app_settings table
+export const loadRemoteAppSettings = async () => {
+  if (!supabaseInstance) return;
+  try {
+    const { data, error } = await supabaseInstance
+      .from('app_settings')
+      .select('*');
+    if (!error && data && data.length > 0) {
+      data.forEach(item => {
+        if (item.key === 'whatsapp_access_token' && item.value) {
+          localStorage.setItem(STORAGE_KEYS.WA_TOKEN, item.value.trim());
+        }
+        if (item.key === 'whatsapp_phone_number_id' && item.value) {
+          localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_1, item.value.trim());
+        }
+        if (item.key === 'whatsapp_phone_number_id_2' && item.value) {
+          localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_2, item.value.trim());
+        }
+        if (item.key === 'n8n_sheets_webhook_url' && item.value) {
+          localStorage.setItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK, item.value.trim());
+        }
+      });
+    }
+  } catch (err) {
+    console.warn('Could not load remote app_settings from Supabase:', err);
+  }
+};
+
+export const initClient = () => {
+  const { supabaseUrl, supabaseKey } = getStoredCredentials();
+  if (supabaseUrl && supabaseKey) {
+    try {
+      supabaseInstance = createClient(supabaseUrl, supabaseKey, {
+        auth: { persistSession: true },
+        realtime: { params: { eventsPerSecond: 10 } }
+      });
+      // Asynchronously fetch team credentials from database
+      loadRemoteAppSettings();
+      return supabaseInstance;
+    } catch (err) {
+      console.warn('Could not initialize Supabase client:', err);
+      supabaseInstance = null;
+    }
+  }
+  supabaseInstance = null;
+  return null;
+};
+
+// Initialize immediately
+initClient();
+
+export const isSupabaseConfigured = () => {
+  const { supabaseUrl, supabaseKey } = getStoredCredentials();
+  return Boolean(supabaseUrl && supabaseKey);
+};
+
+export const testSupabaseConnection = async () => {
+  const client = initClient();
+  if (!client) return { success: false, error: 'Please enter both Supabase Project URL and Public Anon Key.' };
+  try {
+    const { data, error } = await client.from('conversations').select('id').limit(1);
+    if (error) throw error;
+    return { success: true, count: data ? data.length : 0 };
+  } catch (err) {
+    return { success: false, error: err.message || 'Failed to connect to Supabase.' };
+  }
+};
+
+// Local storage fallback helpers for instant zero-config exploration
+export const getLocalConversations = () => {
+  try {
+    const data = localStorage.getItem(STORAGE_KEYS.LOCAL_CONVERSATIONS);
+    if (data) {
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return mergeConversations([], parsed);
+      }
+    }
+  } catch (e) {
+    console.error(e);
+  }
+  const rawList = ALL_HISTORICAL_CONVERSATIONS && ALL_HISTORICAL_CONVERSATIONS.length > 0 
+    ? ALL_HISTORICAL_CONVERSATIONS 
+    : INITIAL_CONVERSATIONS;
+  const defaultList = mergeConversations([], rawList);
+  try {
+    localStorage.setItem(STORAGE_KEYS.LOCAL_CONVERSATIONS, JSON.stringify(defaultList));
+  } catch (e) {}
+  return defaultList;
+};
+
+export const saveLocalConversations = (convs) => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.LOCAL_CONVERSATIONS, JSON.stringify(convs));
+  } catch (e) {}
+};
+
+export const getLocalMessages = () => {
+  try {
+    const data = localStorage.getItem(STORAGE_KEYS.LOCAL_MESSAGES);
+    if (data) {
+      const parsed = JSON.parse(data);
+      if (parsed && typeof parsed === 'object') {
+        return { ...(ALL_HISTORICAL_MESSAGES || {}), ...parsed };
+      }
+    }
+  } catch (e) {
+    console.error(e);
+  }
+  const defaultMsgs = ALL_HISTORICAL_MESSAGES && Object.keys(ALL_HISTORICAL_MESSAGES).length > 0
+    ? { ...(ALL_HISTORICAL_MESSAGES || {}) }
+    : INITIAL_MESSAGES;
+  try {
+    localStorage.setItem(STORAGE_KEYS.LOCAL_MESSAGES, JSON.stringify(defaultMsgs));
+  } catch (e) {}
+  return defaultMsgs;
+};
+
+export const saveLocalMessages = (msgs) => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.LOCAL_MESSAGES, JSON.stringify(msgs));
+  } catch (e) {}
+};
+
+// --- DATA ACCESS LAYER ---
+
+export const mergeConversations = (supabaseRows = [], localRows = []) => {
+  const map = new Map();
+  const getKey = c => {
+    if (!c) return '';
+    const cleanPhone = c.phone ? String(c.phone).replace(/\D/g, '') : '';
+    const key9 = cleanPhone.length >= 8 ? cleanPhone.slice(-9) : cleanPhone;
+    return key9 || c.id || '';
+  };
+
+  const manualOverrides = getManualStatusOverrides();
+  const allStoredMsgs = getLocalMessages() || {};
+
+  // 1. Populate baseline historical candidates (preserves all 305+ leads)
+  (localRows || []).forEach(c => {
+    if (!c) return;
+    const key = getKey(c);
+    if (key) {
+      const histMsgs = ALL_HISTORICAL_MESSAGES?.[c.id] || allStoredMsgs[c.id] || c.messages || [];
+      const histCandidateCount = Array.isArray(histMsgs) && histMsgs.length > 0 
+        ? histMsgs.filter(m => m.sender_type === 'candidate').length 
+        : 0;
+      const ansCount = countCandidateAnswers(c);
+      const count = Math.max(
+        typeof c.candidate_msg_count === 'number' && c.candidate_msg_count > 1 ? c.candidate_msg_count : 0,
+        histCandidateCount, 
+        ansCount, 
+        c.screening_date ? 2 : 1
+      );
+      const resolved = resolveLeadStatus(c, count, manualOverrides, histMsgs);
+      map.set(key, { 
+        ...c, 
+        candidate_msg_count: count, 
+        lead_status: resolved.status,
+        lead_score: resolved.score,
+        is_manual_status: resolved.isManual,
+        lead_status_source: resolved.source,
+        lead_reason: resolved.reason
+      });
+    }
+  });
+
+  // 2. Overlay live updates from Supabase
+  (supabaseRows || []).forEach(c => {
+    if (!c) return;
+    const key = getKey(c);
+    if (!key) return;
+    const existing = map.get(key) || {};
+    const msgs = allStoredMsgs[c.id] || allStoredMsgs[existing.id] || ALL_HISTORICAL_MESSAGES?.[existing.id] || [];
+    const histCandidateCount = Array.isArray(msgs) && msgs.length > 0
+      ? msgs.filter(m => m.sender_type === 'candidate').length
+      : 0;
+    const ansCount = countCandidateAnswers({ ...existing, ...c });
+    const count = Math.max(
+      typeof c.candidate_msg_count === 'number' && c.candidate_msg_count > 1 ? c.candidate_msg_count : 0,
+      typeof existing.candidate_msg_count === 'number' && existing.candidate_msg_count > 1 ? existing.candidate_msg_count : 0,
+      histCandidateCount,
+      ansCount,
+      (c.screening_date || existing.screening_date) ? 2 : 1
+    );
+    const resolved = resolveLeadStatus({ ...existing, ...c }, count, manualOverrides, msgs);
+    map.set(key, { 
+      ...existing, 
+      ...c, 
+      candidate_msg_count: count, 
+      lead_status: resolved.status,
+      lead_score: resolved.score,
+      is_manual_status: resolved.isManual,
+      lead_status_source: resolved.source,
+      lead_reason: resolved.reason
+    });
+  });
+
+  return Array.from(map.values()).sort((a, b) => {
+    const diff = getConversationSortTime(b) - getConversationSortTime(a);
+    if (diff !== 0) return diff;
+    const unreadDiff = (b.unread_count || 0) - (a.unread_count || 0);
+    if (unreadDiff !== 0) return unreadDiff;
+    return String(b.id || '').localeCompare(String(a.id || ''));
+  });
+};
+
+export const fetchConversations = async () => {
+  let list = getLocalConversations();
+  if (isSupabaseConfigured() && supabaseInstance) {
+    try {
+      const [{ data, error }, { data: candidateMsgs }] = await Promise.all([
+        supabaseInstance
+          .from('conversations')
+          .select('*')
+          .order('last_message_at', { ascending: false }),
+        supabaseInstance
+          .from('messages')
+          .select('conversation_id, sender_phone')
+          .eq('sender_type', 'candidate')
+      ]);
+
+      if (!error && data && data.length > 0) {
+        // Build candidate message counts map with 9-digit normalization
+        const countsMap = new Map();
+        (candidateMsgs || []).forEach(m => {
+          if (m.conversation_id) {
+            countsMap.set(m.conversation_id, (countsMap.get(m.conversation_id) || 0) + 1);
+          }
+          if (m.sender_phone) {
+            const clean = String(m.sender_phone).replace(/\D/g, '');
+            const key9 = clean.length >= 8 ? clean.slice(-9) : clean;
+            countsMap.set(clean, (countsMap.get(clean) || 0) + 1);
+            countsMap.set(key9, (countsMap.get(key9) || 0) + 1);
+          }
+        });
+
+        const manualOverrides = getManualStatusOverrides();
+        const storedMsgs = getLocalMessages() || {};
+
+        // Intelligent lead evaluation respecting recruiter manual lock
+        const enhancedSupabase = data.map(conv => {
+          const cleanP = conv.phone ? String(conv.phone).replace(/\D/g, '') : '';
+          const key9 = cleanP.length >= 8 ? cleanP.slice(-9) : cleanP;
+          const msgCountFromDB = countsMap.get(conv.id) || countsMap.get(cleanP) || countsMap.get(key9) || 0;
+          const ansCount = countCandidateAnswers(conv);
+          const count = Math.max(
+            typeof conv.candidate_msg_count === 'number' && conv.candidate_msg_count > 1 ? conv.candidate_msg_count : 0,
+            msgCountFromDB,
+            ansCount,
+            conv.screening_date ? 2 : 1
+          );
+          const convMsgs = storedMsgs[conv.id] || [];
+          const resolved = resolveLeadStatus(conv, count, manualOverrides, convMsgs);
+          return {
+            ...conv,
+            candidate_msg_count: count,
+            lead_status: resolved.status,
+            lead_score: resolved.score,
+            is_manual_status: resolved.isManual,
+            lead_status_source: resolved.source,
+            lead_reason: resolved.reason
+          };
+        });
+
+        list = mergeConversations(enhancedSupabase, list);
+        saveLocalConversations(list);
+      }
+    } catch (err) {
+      console.warn('Falling back to local data due to Supabase query error:', err);
+    }
+  }
+  return list;
+};
+
+export const fetchMessages = async (conversationId, phone) => {
+  if (!conversationId) return [];
+  const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
+  const validUUID = isUUID(conversationId);
+
+  if (isSupabaseConfigured() && supabaseInstance) {
+    try {
+      let query = supabaseInstance.from('messages').select('*');
+      if (validUUID) {
+        query = query.eq('conversation_id', conversationId);
+      } else if (cleanPhone) {
+        query = query.eq('sender_phone', cleanPhone);
+      } else {
+        query = null;
+      }
+
+      if (query) {
+        const { data, error } = await query.order('created_at', { ascending: true });
+        if (!error && data && data.length > 0) {
+          const candidateCount = data.filter(m => m.sender_type === 'candidate').length;
+          const localConvs = getLocalConversations();
+          const targetConv = localConvs.find(c => c.id === conversationId || (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '') === cleanPhone));
+          const ansCount = countCandidateAnswers(targetConv);
+          const totalCount = Math.max(candidateCount, ansCount, targetConv?.screening_date ? 2 : 1);
+          const manualOverrides = getManualStatusOverrides();
+          const resolved = resolveLeadStatus(targetConv || { id: conversationId }, totalCount, manualOverrides, data);
+
+          try {
+            const allMsgs = getLocalMessages();
+            allMsgs[conversationId] = data;
+            saveLocalMessages(allMsgs);
+
+            const allConvs = localConvs.map(c => 
+              (c.id === conversationId || (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '') === cleanPhone))
+                ? { 
+                    ...c, 
+                    candidate_msg_count: totalCount, 
+                    lead_status: resolved.status,
+                    lead_score: resolved.score,
+                    is_manual_status: resolved.isManual,
+                    lead_status_source: resolved.source,
+                    lead_reason: resolved.reason
+                  }
+                : c
+            );
+            saveLocalConversations(allConvs);
+          } catch (e) {}
+          return data;
+        }
+      }
+    } catch (err) {
+      console.warn('Falling back to local messages:', err);
+    }
+  }
+  const allMsgs = getLocalMessages();
+  return allMsgs[conversationId] || ALL_HISTORICAL_MESSAGES[conversationId] || [];
+};
+
+export const sendHumanMessage = async ({ conversationId, phone, body, senderName = 'Team Agent', businessPhoneNumberId }) => {
+  const { waPhoneId1, waPhoneId2, waToken } = getStoredCredentials();
+  const selectedPhoneId = businessPhoneNumberId || waPhoneId1 || '1332437583293252';
+  const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
+  const validUUID = isUUID(conversationId);
+
+  const newMsg = {
+    id: 'msg-' + Date.now(),
+    conversation_id: conversationId,
+    business_phone_number_id: selectedPhoneId,
+    sender_phone: phone,
+    sender_type: 'human',
+    sender_name: senderName,
+    body,
+    status: 'sent',
+    created_at: new Date().toISOString()
+  };
+
+  // 1. If Supabase configured, insert row
+  if (isSupabaseConfigured() && supabaseInstance) {
+    try {
+      let dbConvId = validUUID ? conversationId : null;
+      if (!dbConvId && cleanPhone) {
+        const { data: convData } = await supabaseInstance
+          .from('conversations')
+          .select('id')
+          .eq('phone', cleanPhone)
+          .maybeSingle();
+        if (convData?.id) {
+          dbConvId = convData.id;
+        }
+      }
+
+      const { data, error } = await supabaseInstance
+        .from('messages')
+        .insert([{
+          conversation_id: dbConvId,
+          business_phone_number_id: selectedPhoneId,
+          sender_phone: phone,
+          sender_type: 'human',
+          sender_name: senderName,
+          body,
+          status: 'sent'
+        }])
+        .select()
+        .single();
+      
+      if (!error && data) {
+        newMsg.id = data.id;
+        newMsg.created_at = data.created_at;
+      }
+
+      // Update conversation last_message and keep unread_count at 0
+      const updatePayload = {
+        last_message: body,
+        last_message_at: new Date().toISOString(),
+        business_phone_number_id: selectedPhoneId,
+        unread_count: 0
+      };
+
+      if (dbConvId) {
+        await supabaseInstance.from('conversations').update(updatePayload).eq('id', dbConvId);
+      } else if (cleanPhone) {
+        await supabaseInstance.from('conversations').update(updatePayload).eq('phone', cleanPhone);
+      }
+
+    } catch (err) {
+      console.error('Supabase message insert error:', err);
+    }
+  }
+
+  // 2. Local fallback sync
+  const allMsgs = getLocalMessages();
+  const currentList = allMsgs[conversationId] || [];
+  allMsgs[conversationId] = [...currentList, newMsg];
+  saveLocalMessages(allMsgs);
+
+  const allConvs = getLocalConversations();
+  const updatedConvs = allConvs.map(c => 
+    c.id === conversationId ? { ...c, last_message: body, last_message_at: newMsg.created_at, business_phone_number_id: selectedPhoneId } : c
+  );
+  saveLocalConversations(updatedConvs);
+
+  // 3. Optional: Send to Meta WhatsApp Cloud API via the exact triggering Phone Number ID
+  if (selectedPhoneId && waToken) {
+    try {
+      await fetch(`https://graph.facebook.com/v21.0/${selectedPhoneId}/messages`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${waToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: cleanPhone,
+          type: 'text',
+          text: { body }
+        })
+      });
+    } catch (apiErr) {
+      console.warn('Meta WhatsApp API dispatch note:', apiErr);
+    }
+  }
+
+  return newMsg;
+};
+
+export const deleteMessage = async (messageId, conversationId) => {
+  if (isSupabaseConfigured() && supabaseInstance && isUUID(messageId)) {
+    try {
+      await supabaseInstance.from('messages').delete().eq('id', messageId);
+    } catch (err) {
+      console.error('Supabase delete message error:', err);
+    }
+  }
+
+  // Local sync
+  const allMsgs = getLocalMessages();
+  if (allMsgs[conversationId]) {
+    allMsgs[conversationId] = allMsgs[conversationId].filter(m => m.id !== messageId);
+    saveLocalMessages(allMsgs);
+  }
+  return true;
+};
+
+export const deleteConversation = async (conversationId) => {
+  if (isSupabaseConfigured() && supabaseInstance && isUUID(conversationId)) {
+    try {
+      await supabaseInstance.from('conversations').delete().eq('id', conversationId);
+    } catch (err) {
+      console.error('Supabase delete conversation error:', err);
+    }
+  }
+
+  // Local sync
+  const allConvs = getLocalConversations().filter(c => c.id !== conversationId);
+  saveLocalConversations(allConvs);
+
+  const allMsgs = getLocalMessages();
+  delete allMsgs[conversationId];
+  saveLocalMessages(allMsgs);
+  return true;
+};
+
+export const updateLeadStatus = async (conversationId, leadStatus, phone, isManual = true) => {
+  const validUUID = isUUID(conversationId);
+  const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
+
+  // 1. If manual, persist lock so background polling or new messages never revert it
+  if (isManual) {
+    if (conversationId) setManualStatusOverride(conversationId, leadStatus);
+    if (cleanPhone) setManualStatusOverride(cleanPhone, leadStatus);
+  } else {
+    // Recruiter chose to unlock and return to AI auto-grading
+    if (conversationId) setManualStatusOverride(conversationId, null);
+    if (cleanPhone) setManualStatusOverride(cleanPhone, null);
+  }
+
+  if (isSupabaseConfigured() && supabaseInstance) {
+    try {
+      const payload = { lead_status: leadStatus, updated_at: new Date().toISOString() };
+      if (validUUID) {
+        await supabaseInstance.from('conversations').update(payload).eq('id', conversationId);
+      } else if (cleanPhone) {
+        await supabaseInstance.from('conversations').update(payload).eq('phone', cleanPhone);
+      }
+    } catch (err) {
+      console.error('Supabase update status error:', err);
+    }
+  }
+
+  const allConvs = getLocalConversations().map(c => 
+    c.id === conversationId ? { 
+      ...c, 
+      lead_status: leadStatus,
+      lead_status_override: isManual ? leadStatus : null,
+      is_manual_status: isManual,
+      lead_status_source: isManual ? 'recruiter' : 'ai_score'
+    } : c
+  );
+  saveLocalConversations(allConvs);
+  return true;
+};
+
+export const updateRecruiterNotes = async (conversationId, recruiterNotes, phone) => {
+  const validUUID = isUUID(conversationId);
+  const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
+
+  if (isSupabaseConfigured() && supabaseInstance) {
+    try {
+      const payload = { recruiter_notes: recruiterNotes, updated_at: new Date().toISOString() };
+      if (validUUID) {
+        await supabaseInstance.from('conversations').update(payload).eq('id', conversationId);
+      } else if (cleanPhone) {
+        await supabaseInstance.from('conversations').update(payload).eq('phone', cleanPhone);
+      }
+    } catch (err) {
+      console.error('Supabase update notes error:', err);
+    }
+  }
+
+  const allConvs = getLocalConversations().map(c => 
+    c.id === conversationId ? { ...c, recruiter_notes: recruiterNotes } : c
+  );
+  saveLocalConversations(allConvs);
+  return true;
+};
+
+export const toggleHumanHandover = async (conversationId, isRequired, phone) => {
+  const validUUID = isUUID(conversationId);
+  const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
+
+  if (isSupabaseConfigured() && supabaseInstance) {
+    try {
+      const payload = { human_handover_required: isRequired, updated_at: new Date().toISOString() };
+      if (validUUID) {
+        await supabaseInstance.from('conversations').update(payload).eq('id', conversationId);
+      } else if (cleanPhone) {
+        await supabaseInstance.from('conversations').update(payload).eq('phone', cleanPhone);
+      }
+    } catch (err) {
+      console.error('Supabase update handover error:', err);
+    }
+  }
+
+  const allConvs = getLocalConversations().map(c => 
+    c.id === conversationId ? { ...c, human_handover_required: isRequired } : c
+  );
+  saveLocalConversations(allConvs);
+  return true;
+};
+
+// Comprehensive lead details update that syncs to Supabase and Google Sheets / ATS
+export const updateLeadDetails = async (conversationId, phone, updatedFields, changedOnlyFields = null) => {
+  if (!conversationId) return false;
+
+  const now = new Date().toISOString();
+  const delta = (changedOnlyFields && Object.keys(changedOnlyFields).length > 0)
+    ? changedOnlyFields
+    : updatedFields;
+
+  const payload = {
+    ...delta,
+    updated_at: now
+  };
+
+  // 1. Update Supabase
+  if (isSupabaseConfigured() && supabaseInstance) {
+    try {
+      const validUUID = isUUID(conversationId);
+      const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
+      let query = supabaseInstance.from('conversations').update(payload);
+      if (validUUID) {
+        query = query.eq('id', conversationId);
+      } else if (cleanPhone) {
+        query = query.eq('phone', cleanPhone);
+      } else {
+        query = null;
+      }
+      if (query) {
+        const { error } = await query;
+        if (error) console.warn('Supabase updateLeadDetails notice:', error);
+      }
+    } catch (err) {
+      console.error('Supabase updateLeadDetails error:', err);
+    }
+  }
+
+  // 2. Local fallback sync
+  const allConvs = getLocalConversations().map(c => 
+    c.id === conversationId ? { ...c, ...updatedFields } : c
+  );
+  saveLocalConversations(allConvs);
+
+  // 3. Auto-sync changed fields to Google Sheets & ATS via n8n webhook if configured
+  const { n8nSheetsWebhook } = getStoredCredentials();
+  if (n8nSheetsWebhook) {
+    try {
+      const cleanPhone = String(phone || '').replace(/\D/g, '');
+      await fetch(n8nSheetsWebhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: cleanPhone,
+          timestamp: now,
+          action: 'update_lead_fields',
+          changed_fields: delta,
+          all_fields: updatedFields,
+          // Exact ATS & Google Sheets columns mapped
+          sheet_row_data: {
+            'Full Name': updatedFields.name,
+            'Email': updatedFields.email,
+            'AlternateEmail': updatedFields.alternate_email || 'mkleads@gmail.com',
+            'PhoneNumber': '+' + cleanPhone,
+            'Region': updatedFields.region || 'Australia',
+            'Position': updatedFields.position || updatedFields.profession,
+            'References': updatedFields.ats_references || 'Marketing Leads',
+            'Status': updatedFields.ats_status || 'Sourced',
+            'Screening Date': updatedFields.screening_date,
+            'Candidate Follow-up Date': updatedFields.candidate_followup_date,
+            'New Comments': updatedFields.new_comments || updatedFields.recruiter_notes,
+            'Latest Comments': updatedFields.latest_comments,
+            'Current_Country': updatedFields.current_country,
+            'Current_City': updatedFields.current_city,
+            'Qualification': updatedFields.qualification,
+            'Registration_Status': updatedFields.registration_status,
+            'Skills_Assessment': updatedFields.skills_assessment,
+            'English_Test_Type': updatedFields.english_test_type,
+            'Current_Visa': updatedFields.current_visa,
+            'Relocation_Preference': updatedFields.relocation_preference,
+            'Lead_Source': updatedFields.lead_source,
+            'Campaign': updatedFields.campaign,
+            'AI_Qualification': updatedFields.ai_qualification,
+            'Outcome': updatedFields.outcome,
+            'Meeting_Time_Melbourne': updatedFields.meeting_time_melbourne
+          }
+        })
+      });
+    } catch (webhookErr) {
+      console.warn('n8n Google Sheets sync webhook notice:', webhookErr);
+    }
+  }
+
+  return true;
+};
+
+export const markConversationAsRead = async (conversationId, phone) => {
+  if (!conversationId) return true;
+
+  // Check local cache first - if already 0, avoid redundant DB writes & Realtime events
+  const allConvs = getLocalConversations();
+  const existing = allConvs.find(c => c.id === conversationId);
+  if (existing && (!existing.unread_count || existing.unread_count === 0)) {
+    return true;
+  }
+
+  if (isSupabaseConfigured() && supabaseInstance) {
+    try {
+      const validUUID = isUUID(conversationId);
+      const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
+      let query = supabaseInstance.from('conversations').update({ unread_count: 0 });
+      if (validUUID) {
+        query = query.eq('id', conversationId);
+      } else if (cleanPhone) {
+        query = query.eq('phone', cleanPhone);
+      } else {
+        query = null;
+      }
+      if (query) {
+        await query.gt('unread_count', 0);
+      }
+    } catch (err) {
+      console.warn('Supabase mark as read notice:', err);
+    }
+  }
+
+  const updatedConvs = allConvs.map(c => 
+    c.id === conversationId ? { ...c, unread_count: 0 } : c
+  );
+  saveLocalConversations(updatedConvs);
+  return true;
+};
+
+// Supabase Realtime Subscriptions
+export const subscribeToRealtimeUpdates = ({ onNewMessage, onUpdatedConversation }) => {
+  if (!isSupabaseConfigured() || !supabaseInstance) return () => {};
+
+  const channel = supabaseInstance
+    .channel('orbit_live_changes')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'messages' },
+      (payload) => {
+        if (onNewMessage) onNewMessage(payload);
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'conversations' },
+      (payload) => {
+        if (onUpdatedConversation) onUpdatedConversation(payload);
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabaseInstance.removeChannel(channel);
+  };
+};
+
+// Master Passcode Auth Handling with Cryptographic Verification & Rate Limiting
+export const checkAuth = () => {
+  return checkSecureAuth();
+};
+
+export const loginWithPassword = async (password) => {
+  return await loginWithSecurePasscode(password);
+};
+
+export const logout = () => {
+  logoutSecure();
+};

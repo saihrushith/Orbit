@@ -1,0 +1,1473 @@
+{
+  "name": "ATS -> Salesforce Recruitment (Migration Leads)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "93040b21-f461-4925-b5bf-d64a2aec575c",
+      "name": "Every 10 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -2352,
+        4784
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ATS",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "1582bab0-8dc8-4b79-a1ef-ac0929b29f68",
+      "name": "Read ATS rows (push)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -2128,
+        4784
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "CRM_Sync_State",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "6cecd3aa-eaee-4ca1-bcaf-b5829fd370f2",
+      "name": "Read sync state",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1904,
+        4784
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// FLOW B: ATS sheet -> Salesforce. Only cells that changed since the last successful sync are pushed.\n// ATS column                 -> Salesforce field\n// Position                   -> Position__c\n// Latest Comments            -> Latest_comments__c\n// Candidate Follow-up Date   -> PTE_Follow_up_Date__c   (sent as yyyy-mm-dd)\n// Screening Date             -> Screening_Date__c       (ISO date/time, Melbourne time)\n// Full Name / Email          -> FirstName+LastName / Email\n// New Comments (lines that changed) -> merged line-by-line into New_Comments__c\nconst MAX_PER_RUN = 0;                           // 0 = NO LIMIT: every changed row is handled in one run\nconst RETRY_AFTER_MIN = 60;                      // a row that failed is not retried for this long, so it cannot block the queue\nconst CREATE_REFERENCES = ['Marketing Leads', 'Migration Leads']; // create a Contact only for rows with one of these References values ([] = any row not found in CRM)\nconst BACKFILL_FIRST_SEEN = ['Position'];        // cells pushed the first time a row is seen (all other cells only become the baseline)\nconst DEFAULT_ALT_EMAIL = 'mkleads@gmail.com';\n// ===== helpers ==================================================================\nconst clean = (v) => (v === null || v === undefined) ? '' : String(v).trim();\nconst digits = (v) => clean(v).replace(/\\D/g, '');\nconst normKey = (k) => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');\nconst pick = (row, spec) => {\n  const names = spec.split('|');\n  for (const n of names) if (Object.prototype.hasOwnProperty.call(row, n)) return clean(row[n]);\n  const keys = Object.keys(row);\n  for (const n of names) { const k = keys.find((x) => normKey(x) === normKey(n)); if (k) return clean(row[k]); }\n  return '';\n};\nconst isEmail = (s) => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(s);\n\n// ===== Screening date: Meeting_Time_Melbourne -> Salesforce Date/Time (Melbourne time) ==========\n// Date is read day-first: ddmmyyyy, dd/mm/yyyy, dd-mm-yyyy, \"15 Oct 2026\", \"Oct 15, 2026\", or yyyy-mm-dd.\n// Time may be 12h (3:30 PM, 3pm) or 24h (15:30, 1530). Weekday words / \"at\" / seconds are ignored.\n// The time is snapped DOWN to the CRM's 15-minute slots (12:00 AM ... 11:45 PM).\n// Returns '' when the cell cannot be read, so nothing wrong is ever written to Salesforce.\nconst MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };\nconst toScreeningIso = (raw) => {\n  let s = clean(raw);\n  if (!s) return '';\n  let d, mo, y, m;\n  if ((m = s.match(/(?<!\\d)(\\d{4})-(\\d{1,2})-(\\d{1,2})(?!\\d)/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }\n  else if ((m = s.match(/(?<!\\d)(\\d{2})(\\d{2})(\\d{4})(?!\\d)/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }\n  else if ((m = s.match(/(?<!\\d)(\\d{1,2})\\s*[\\/\\-.]\\s*(\\d{1,2})\\s*[\\/\\-.]\\s*(\\d{4})(?!\\d)/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }\n  else if ((m = s.match(/(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?([A-Za-z]{3,9})\\.?,?\\s+(\\d{4})(?!\\d)/))) { d = +m[1]; mo = MONTHS[m[2].slice(0, 3).toLowerCase()]; y = +m[3]; }\n  else if ((m = s.match(/([A-Za-z]{3,9})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)/))) { mo = MONTHS[m[1].slice(0, 3).toLowerCase()]; d = +m[2]; y = +m[3]; }\n  else if ((m = s.match(/(?<!\\d)(\\d{1,2})\\s+(\\d{1,2})\\s+(\\d{4})(?!\\d)/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }\n  else return '';\n  if (!mo) return '';\n  s = s.replace(m[0], ' ');\n  let t = s.match(/(?<!\\d)(\\d{1,2})\\s*[:.h]\\s*(\\d{2})(?:\\s*[:.]\\s*\\d{2})?\\s*([ap])\\.?\\s*m(?![a-z])/i), hh, mm = 0, ap = '';\n  if (t) { hh = +t[1]; mm = +t[2]; ap = t[3].toLowerCase(); }\n  else if ((t = s.match(/(?<!\\d)(\\d{1,2})\\s*([ap])\\.?\\s*m(?![a-z])/i))) { hh = +t[1]; ap = t[2].toLowerCase(); }\n  else if ((t = s.match(/(?<!\\d)(\\d{1,2})\\s*[:.h]\\s*(\\d{2})(?!\\d)/))) { hh = +t[1]; mm = +t[2]; }\n  else if ((t = s.match(/(?<!\\d)(\\d{1,2})(\\d{2})(?!\\d)\\s*(?:([ap])\\.?\\s*m(?![a-z]))?/i))) { hh = +t[1]; mm = +t[2]; ap = (t[3] || '').toLowerCase(); }\n  else return '';\n  if (ap) { if (hh < 1 || hh > 12) return ''; if (ap === 'p' && hh < 12) hh += 12; if (ap === 'a' && hh === 12) hh = 0; }\n  if (hh > 23 || mm > 59 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';\n  const chk = new Date(Date.UTC(y, mo - 1, d));\n  if (chk.getUTCMonth() !== mo - 1) return '';                              // e.g. 31/02\n  mm = Math.floor(mm / 15) * 15;                                            // 15-minute slots\n  // Melbourne daylight saving: first Sunday in Oct 02:00 -> first Sunday in Apr 03:00\n  const firstSunday = (yr, month) => 1 + (7 - new Date(Date.UTC(yr, month, 1)).getUTCDay()) % 7;\n  const wall = Date.UTC(y, mo - 1, d, hh);\n  const dst = wall >= Date.UTC(y, 9, firstSunday(y, 9), 2) || wall < Date.UTC(y, 3, firstSunday(y, 3), 3);\n  const p2 = (n) => String(n).padStart(2, '0');\n  return y + '-' + p2(mo) + '-' + p2(d) + 'T' + p2(hh) + ':' + p2(mm) + ':00' + (dst ? '+11:00' : '+10:00');\n};\n\n\nconst key9 = (p) => { const d = digits(p); return d.length > 9 ? d.slice(-9) : d; };\nconst soql = (s) => String(s).replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\");\nconst g = (r, k) => { const kk = Object.keys(r).find((x) => normKey(x) === normKey(k)); return kk ? clean(r[kk]) : ''; };\nconst p2 = (n) => String(n).padStart(2, '0');\n\n// Date-only value for Salesforce Date fields (day-first when written as 05/10/2026)\nconst toSfDate = (raw) => {\n  const s = clean(raw); if (!s) return '';\n  let d, mo, y, m;\n  if ((m = s.match(/(?<!\\d)(\\d{4})-(\\d{1,2})-(\\d{1,2})(?!\\d)/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }\n  else if ((m = s.match(/(?<!\\d)(\\d{1,2})\\s*[\\/\\-.]\\s*(\\d{1,2})\\s*[\\/\\-.]\\s*(\\d{4})(?!\\d)/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }\n  else if ((m = s.match(/(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?([A-Za-z]{3,9})\\.?,?\\s+(\\d{4})(?!\\d)/))) { d = +m[1]; mo = MONTHS[m[2].slice(0, 3).toLowerCase()]; y = +m[3]; }\n  else if ((m = s.match(/([A-Za-z]{3,9})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)/))) { mo = MONTHS[m[1].slice(0, 3).toLowerCase()]; d = +m[2]; y = +m[3]; }\n  else return '';\n  if (!mo || mo < 1 || mo > 12 || d < 1 || d > 31) return '';\n  if (new Date(Date.UTC(y, mo - 1, d)).getUTCMonth() !== mo - 1) return '';\n  return y + '-' + p2(mo) + '-' + p2(d);\n};\nconst toSfDateTime = (raw) => { const s = clean(raw); return /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}/.test(s) ? s : toScreeningIso(s); };\n\nconst atsRows = $('Read ATS rows (push)').all().map((i) => i.json);\nconst stateRows = $input.all().map((i) => i.json).filter((r) => r && clean(r.Phone));\nconst stateByPhone = new Map(stateRows.map((r) => [key9(r.Phone), r]));\nconst nowMs = Date.now();\n\n// ===== pass 1: look at EVERY ATS row and decide which ones need work ==========================\nconst seen = new Set();\nconst cands = [];\nfor (const row of atsRows) {\n  const rawPhone = g(row, 'PhoneNumber');\n  const ph = digits(rawPhone);\n  if (ph.length < 8) continue;\n  const k = key9(ph);\n  if (seen.has(k)) continue;\n  seen.add(k);\n\n  const em = g(row, 'Email');\n  const cur = {\n    Name: g(row, 'Full Name'), Email: isEmail(em) ? em : '', Position: g(row, 'Position'),\n    LatestComments: g(row, 'Latest Comments'), FollowUp: g(row, 'Candidate Follow-up Date'),\n    Screening: g(row, 'Screening Date'), NewComments: g(row, 'New Comments'),\n  };\n  const st = stateByPhone.get(k);\n  // a state row WITHOUT a snapshot is only a \"failed, retry later\" marker - it is not a baseline\n  const hasBase = !!(st && clean(st.Snapshot));\n\n  // back-off: a row that failed recently is skipped so it cannot use up the slots every run\n  if (st && /^ERROR/i.test(clean(st.Last_Action))) {\n    const t = Date.parse(clean(st.Last_Synced));\n    if (!isNaN(t) && nowMs - t < RETRY_AFTER_MIN * 60000) continue;\n  }\n\n  let prev = {};\n  if (hasBase) { try { prev = JSON.parse(st.Snapshot || '{}') || {}; } catch (e) { prev = {}; } }\n\n  // only cells that now hold a value different from the last synced value (a cleared cell is never pushed)\n  const changed = {};\n  for (const [key, v] of Object.entries(cur)) {\n    if (v === '') continue;\n    if (hasBase) { if (v !== clean(prev[key])) changed[key] = v; }\n    else if (BACKFILL_FIRST_SEEN.includes(key)) changed[key] = v;\n  }\n  if (hasBase && Object.keys(changed).length === 0) continue;   // nothing new -> nothing to do\n  cands.push({ row, rawPhone, ph, cur, st, hasBase, prev, changed, prio: hasBase ? 0 : 1 });\n}\n\n// real edits first, first-time baselines last, so a big first-time backlog can never hide an edit\ncands.sort((a, b) => a.prio - b.prio);\nconst picked = MAX_PER_RUN > 0 ? cands.slice(0, MAX_PER_RUN) : cands;\n\n// ===== run lock: with no limit a run can outlast the schedule; never let two runs work at once ==\n// (released by 'Release run lock' when the loop finishes; a crashed run's lock expires after 90 min)\nconst LOCK_MIN = 90;\nconst sd = $getWorkflowStaticData('global');\nif (sd.runLock && nowMs - Number(sd.runLock) < LOCK_MIN * 60000) return [];\nif (picked.length) sd.runLock = nowMs;\n\n// ===== pass 2: build what the loop needs for the rows picked for this run =====================\nconst out = [];\nfor (const { row, rawPhone, ph, cur, st, hasBase, prev, changed } of picked) {\n  const parts = cur.Name.split(/\\s+/).filter(Boolean);\n  const firstName = parts.length > 1 ? parts.slice(0, -1).join(' ') : '';\n  const lastName = parts.length ? parts[parts.length - 1] : 'Unknown';\n  let phonePlus = '+' + ph;\n  if (!/^\\s*\\+/.test(rawPhone) && ph.length === 10 && ph[0] === '0') phonePlus = '+61' + ph.slice(1);\n  const phDigits = phonePlus.slice(1);\n\n  // lookups in Salesforce\n  const phoneIn = \"('\" + [phDigits, phonePlus, rawPhone, ph].map(soql).filter((v, i, a) => v && a.indexOf(v) === i).join(\"','\") + \"')\";\n  const sfId = st ? clean(st.Salesforce_Id) : '';\n  const okId = /^[a-zA-Z0-9]{15,18}$/.test(sfId) ? sfId : '';\n  const cw = [], lw = [];\n  if (cur.Email) { cw.push(\"Email = '\" + soql(cur.Email) + \"'\"); lw.push(\"Email = '\" + soql(cur.Email) + \"'\"); }\n  cw.push('PhoneNumber__c IN ' + phoneIn);\n  lw.push('Phone IN ' + phoneIn);\n  if (okId.startsWith('003')) cw.push(\"Id = '\" + okId + \"'\");\n  if (okId.startsWith('00Q')) lw.push(\"Id = '\" + okId + \"'\");\n\n  // body used only when the lead does not exist yet and a new Contact is created\n  const createBody = { LastName: lastName, PhoneNumber__c: phonePlus,\n    AlternateEmail__c: g(row, 'AlternateEmail') || DEFAULT_ALT_EMAIL,\n    References__c: g(row, 'References') || 'Marketing Leads', Passport_Number__c: '.',\n    Region__c: g(row, 'Region') || 'Australia', Stage__c: 'Sourced' };\n  if (firstName) createBody.FirstName = firstName;\n  if (cur.Email) createBody.Email = cur.Email;\n  if (cur.NewComments) createBody.New_Comments__c = cur.NewComments;\n  if (cur.Position) createBody.Position__c = cur.Position.slice(0, 255);\n  if (cur.LatestComments) createBody.Latest_comments__c = cur.LatestComments;\n  const fu = toSfDate(cur.FollowUp); if (fu) createBody.PTE_Follow_up_Date__c = fu;\n  const sc = toSfDateTime(cur.Screening); if (sc) createBody.Screening_Date__c = sc;\n\n  const createAllowed = !CREATE_REFERENCES.length || CREATE_REFERENCES.some((x) => x.toLowerCase() === g(row, 'References').toLowerCase());\n\n  out.push({ json: {\n    phone: ph, phonePlus, name: cur.Name, firstName, lastName, email: cur.Email,\n    cur, changed, prevNewComments: clean(prev.NewComments), hasState: hasBase,\n    changedList: Object.keys(changed).join(', ').slice(0, 200),\n    snapshotJson: JSON.stringify(cur),\n    createAllowed, createBody,\n    contactWhere: cw.join(' OR '), leadWhere: lw.join(' OR '),\n    row_number: row.row_number ?? '',\n    queueTotal: cands.length, queueThisRun: picked.length,\n  } });\n}\nreturn out;\n"
+      },
+      "id": "af56343d-c1cb-4702-90c2-9ea410ae5e56",
+      "name": "Detect changed cells (ATS)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1680,
+        4784
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "5cb717fd-4098-4007-b27b-78c36b5586c3",
+      "name": "Loop over rows (one at a time)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1456,
+        4784
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://orbitstaffing.my.salesforce.com/services/data/v59.0/query?q={{ encodeURIComponent(\"SELECT Id, New_Comments__c FROM Contact WHERE \" + $('Loop over rows (one at a time)').item.json.contactWhere + \" LIMIT 1\") }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "salesforceOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "50b7b1f3-6432-484d-b319-aa9f5dfd57e8",
+      "name": "Search Contact (email OR phone)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1232,
+        4128
+      ],
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "oQajZCqc0zeWZJFL",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://orbitstaffing.my.salesforce.com/services/data/v59.0/query?q={{ encodeURIComponent(\"SELECT Id FROM Lead WHERE \" + $('Loop over rows (one at a time)').item.json.leadWhere + \" LIMIT 1\") }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "salesforceOAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "16d0157c-02bd-4498-b21a-700ac6ab6cd6",
+      "name": "Search Lead (email OR phone)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1008,
+        4128
+      ],
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "oQajZCqc0zeWZJFL",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Existing-lead check: a hit on Contact or Lead (by email OR phone) = the lead already exists.\nconst row = $('Loop over rows (one at a time)').item.json;\nconst c = $('Search Contact (email OR phone)').item.json;\nconst l = $('Search Lead (email OR phone)').item.json;\n\nconst body = (r) => { let b = r.body; if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = {}; } } return b || {}; };\nconst errs = [];\nif (Number(c.statusCode) !== 200) errs.push('Contact search failed: HTTP ' + c.statusCode + ' ' + JSON.stringify(c.body).slice(0, 300));\nif (Number(l.statusCode) !== 200) errs.push('Lead search failed: HTTP ' + l.statusCode + ' ' + JSON.stringify(l.body).slice(0, 300));\n\nconst contact = (body(c).records || [])[0];\nconst lead = (body(l).records || [])[0];\n\nreturn { json: {\n  ...row,\n  searchError: errs.join(' | '),\n  existingType: contact && contact.Id ? 'Contact' : (lead && lead.Id ? 'Lead' : ''),\n  existingId: (contact && contact.Id) || (lead && lead.Id) || '',\n  existingComments: (contact && contact.New_Comments__c) || '',\n} };"
+      },
+      "id": "e2d89032-a30f-410d-9c7a-ffce37949b0f",
+      "name": "Combine Contact/Lead match",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -784,
+        4128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "2f4924e8-ba45-48d8-a48c-54cc554ae9c2",
+              "leftValue": "={{ $json.searchError }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7c3c0c63-5b6b-4288-9b2c-501f2af37a33",
+      "name": "Search OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -560,
+        4128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Error",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $now.toISO() }}",
+            "full_name": "={{ $('Loop over rows (one at a time)').item.json.name }}",
+            "email": "={{ $('Loop over rows (one at a time)').item.json.email }}",
+            "phone_number": "={{ $('Loop over rows (one at a time)').item.json.phone }}",
+            "Error_Node": "Find existing contact",
+            "Error_Message": "={{ $json.searchError }}",
+            "Raw_Row_Number": "={{ $('Loop over rows (one at a time)').item.json.row_number }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone_number",
+              "displayName": "phone_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Node",
+              "displayName": "Error_Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Message",
+              "displayName": "Error_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Raw_Row_Number",
+              "displayName": "Raw_Row_Number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "4f803122-7088-4a71-b074-1c80bdb4f3bd",
+      "name": "Log Find error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1008,
+        3744
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "38d51b98-9968-419d-8e99-25db2c6ad091",
+              "leftValue": "={{ $json.existingId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "dc07cce2-74f0-44d9-abf4-28e17e7468ca",
+      "name": "Contact or Lead already exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -336,
+        4224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "5af972c2-ed6a-475e-bd82-8c39a8fe22a1",
+              "leftValue": "={{ $json.createAllowed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2ac97d18-3ff3-4faa-9612-6dba0f4127a5",
+      "name": "Allowed to create?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        4400
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Builds the Salesforce PATCH body from ONLY the ATS cells that changed.\nconst r = $json;\nconst ch = r.changed || {};\nconst cur = r.cur || {};\nconst body = {};\nconst notes = [];\nconst isContact = r.existingType === 'Contact';\n\nconst MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };\nconst p2 = (n) => String(n).padStart(2, '0');\nconst toSfDate = (raw) => {\n  const s = String(raw || '').trim(); if (!s) return '';\n  let d, mo, y, m;\n  if ((m = s.match(/(?<!\\d)(\\d{4})-(\\d{1,2})-(\\d{1,2})(?!\\d)/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }\n  else if ((m = s.match(/(?<!\\d)(\\d{1,2})\\s*[\\/\\-.]\\s*(\\d{1,2})\\s*[\\/\\-.]\\s*(\\d{4})(?!\\d)/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }\n  else if ((m = s.match(/(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?([A-Za-z]{3,9})\\.?,?\\s+(\\d{4})(?!\\d)/))) { d = +m[1]; mo = MONTHS[m[2].slice(0, 3).toLowerCase()]; y = +m[3]; }\n  else if ((m = s.match(/([A-Za-z]{3,9})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)/))) { mo = MONTHS[m[1].slice(0, 3).toLowerCase()]; d = +m[2]; y = +m[3]; }\n  else return '';\n  if (!mo || mo < 1 || mo > 12 || d < 1 || d > 31) return '';\n  if (new Date(Date.UTC(y, mo - 1, d)).getUTCMonth() !== mo - 1) return '';\n  return y + '-' + p2(mo) + '-' + p2(d);\n};\n// screening: ISO date/time as written by Flow A (hand-typed values in other formats are reported, not guessed)\nconst toSfDateTime = (raw) => { const s = String(raw || '').trim(); return /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}/.test(s) ? s : ''; };\n\nif (r.existingId) {\n  // Email / name (only for rows we have synced before)\n  if (r.hasState) {\n    if (ch.Email) body.Email = ch.Email;\n    if (ch.Name) { if (r.firstName) body.FirstName = r.firstName; body.LastName = r.lastName; }\n  }\n  if (isContact) {\n    if (ch.Position) body.Position__c = ch.Position.slice(0, 255);\n    if (ch.LatestComments) body.Latest_comments__c = ch.LatestComments;\n    if (ch.FollowUp) { const d = toSfDate(ch.FollowUp); if (d) body.PTE_Follow_up_Date__c = d; else notes.push('Follow-up date NOT read from: ' + ch.FollowUp); }\n    if (ch.Screening) { const s = toSfDateTime(ch.Screening); if (s) body.Screening_Date__c = s; else notes.push('Screening date NOT read from: ' + ch.Screening); }\n    // New Comments: only the changed lines are replaced (same label) / added; every other CRM line stays untouched\n    if (r.hasState && ch.NewComments) {\n      const prevLines = new Set(String(r.prevNewComments || '').split(/\\r?\\n/).map((x) => x.trim()));\n      const fresh = String(cur.NewComments || '').split(/\\r?\\n/).map((x) => x.trim()).filter((x) => x && !prevLines.has(x));\n      if (fresh.length) {\n        const base = String(r.existingComments || '');\n        const lines = base ? base.split(/\\r?\\n/) : [];\n        for (const wl of fresh) {\n          const prefix = wl.includes(': ') ? wl.slice(0, wl.indexOf(': ') + 2) : wl;\n          const i = lines.findIndex((x) => x.startsWith(prefix));\n          if (i >= 0) lines[i] = wl; else lines.push(wl);\n        }\n        const merged = lines.join('\\n');\n        if (merged !== base) body.New_Comments__c = merged;\n      }\n    }\n  }\n}\nconst hasUpdate = Object.keys(body).length > 0;\nconst lastAction = (hasUpdate ? 'Updated: ' + Object.keys(body).join(', ')\n  : (r.existingId ? 'No CRM change (baseline)' : 'Not in CRM - not created (References filter)'))\n  + (notes.length ? ' | ' + notes.join(' | ') : '');\nreturn { json: { ...r, sobject: r.existingType, patchBody: body, hasUpdate, lastAction } };"
+      },
+      "id": "6285ebfc-3025-4c6e-860f-67780f04e976",
+      "name": "Build update (changed cells only)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        4064
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "6cba39ff-cdba-45e6-ab97-76d8e08d5ef4",
+              "leftValue": "={{ $json.hasUpdate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6598ab3d-b129-43d5-9965-60c313cd65d2",
+      "name": "Anything to send to Salesforce?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        336,
+        4064
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://orbitstaffing.my.salesforce.com/services/data/v59.0/sobjects/{{ $json.sobject }}/{{ $json.existingId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "salesforceOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.patchBody) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "241d78f0-050b-46c2-b780-9e745c1d9560",
+      "name": "Update existing record (changed fields only)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        3984
+      ],
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "oQajZCqc0zeWZJFL",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "81f42f37-5cc3-4e7e-abcf-a47c82bf9297",
+              "leftValue": "={{ Number($json.statusCode) >= 200 && Number($json.statusCode) < 300 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "daf3e0f9-3d54-499d-b97d-538e6001d39c",
+      "name": "Update succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        784,
+        3984
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "CRM_Sync_State",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Phone": "={{ $('Build update (changed cells only)').item.json.phone }}",
+            "Salesforce_Id": "={{ $('Build update (changed cells only)').item.json.existingId }}",
+            "Snapshot": "={{ $('Build update (changed cells only)').item.json.snapshotJson }}",
+            "Last_Action": "={{ $('Build update (changed cells only)').item.json.lastAction }}",
+            "Last_Synced": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "Phone"
+          ],
+          "schema": [
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Salesforce_Id",
+              "displayName": "Salesforce_Id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Snapshot",
+              "displayName": "Snapshot",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Last_Action",
+              "displayName": "Last_Action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Last_Synced",
+              "displayName": "Last_Synced",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "8f422abc-40d8-49e4-a191-0052773f9004",
+      "name": "Save sync state (existing lead)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1008,
+        4160
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Error",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $now.toISO() }}",
+            "full_name": "={{ $('Loop over rows (one at a time)').item.json.name }}",
+            "email": "={{ $('Loop over rows (one at a time)').item.json.email }}",
+            "phone_number": "={{ $('Loop over rows (one at a time)').item.json.phone }}",
+            "Error_Node": "Update existing record",
+            "Error_Message": "={{ 'HTTP ' + $json.statusCode + ' ' + JSON.stringify($json.body).slice(0, 500) }}",
+            "Raw_Row_Number": "={{ $('Loop over rows (one at a time)').item.json.row_number }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone_number",
+              "displayName": "phone_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Node",
+              "displayName": "Error_Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Message",
+              "displayName": "Error_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Raw_Row_Number",
+              "displayName": "Raw_Row_Number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "24d06a17-8266-4f5d-bc15-94b0411098b1",
+      "name": "Log Update error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1008,
+        3936
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://orbitstaffing.my.salesforce.com/services/data/v59.0/sobjects/Contact",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "salesforceOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Loop over rows (one at a time)').item.json.createBody) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "da3ed50b-bfae-466f-990e-12d5ba91d985",
+      "name": "Create new contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        112,
+        4400
+      ],
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "oQajZCqc0zeWZJFL",
+          "name": "Salesforce account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "de68672f-0d8a-4f52-b60d-79ed6fc255a0",
+              "leftValue": "={{ Number($json.statusCode) >= 200 && Number($json.statusCode) < 300 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3b851dad-42ea-4be9-8730-db80411f2a1f",
+      "name": "Create succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        336,
+        4400
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "saihrushith.orbit@gmail.com",
+        "subject": "={{ 'New lead created in Salesforce: ' + ($('Loop over rows (one at a time)').item.json.name || $('Loop over rows (one at a time)').item.json.phone) }}",
+        "emailType": "text",
+        "message": "=A new lead was created in Salesforce from the ATS sheet.\n\nName: {{ $('Loop over rows (one at a time)').item.json.name }}\nPhone: {{ $('Loop over rows (one at a time)').item.json.phonePlus }}\nEmail: {{ $('Loop over rows (one at a time)').item.json.email || '(not collected yet)' }}\nPosition: {{ $('Loop over rows (one at a time)').item.json.cur.Position || '-' }}\n\nOpen in Salesforce: https://orbitstaffing.my.salesforce.com/{{ $('Create new contact').item.json.body.id }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "f8599400-1766-4e1f-a7fe-5874b8bd557f",
+      "name": "Send Gmail (new lead created)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        560,
+        4304
+      ],
+      "webhookId": "f9480e8e-bf53-42cb-a0ed-e7bf800202af",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S3QI0GKuZNOYOuNj",
+          "name": "Gmail account"
+        }
+      },
+      "disabled": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "CRM_Sync_State",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Phone": "={{ $('Loop over rows (one at a time)').item.json.phone }}",
+            "Salesforce_Id": "={{ $('Create new contact').item.json.body.id }}",
+            "Snapshot": "={{ $('Loop over rows (one at a time)').item.json.snapshotJson }}",
+            "Last_Action": "Created",
+            "Last_Synced": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "Phone"
+          ],
+          "schema": [
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Salesforce_Id",
+              "displayName": "Salesforce_Id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Snapshot",
+              "displayName": "Snapshot",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Last_Action",
+              "displayName": "Last_Action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Last_Synced",
+              "displayName": "Last_Synced",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "db731a76-80bc-4176-ba8c-671e068bc435",
+      "name": "Save sync state (new lead)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        784,
+        4304
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Error",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $now.toISO() }}",
+            "full_name": "={{ $('Loop over rows (one at a time)').item.json.name }}",
+            "email": "={{ $('Loop over rows (one at a time)').item.json.email }}",
+            "phone_number": "={{ $('Loop over rows (one at a time)').item.json.phone }}",
+            "Error_Node": "Create new contact",
+            "Error_Message": "={{ 'HTTP ' + $json.statusCode + ' ' + JSON.stringify($json.body).slice(0, 500) }}",
+            "Raw_Row_Number": "={{ $('Loop over rows (one at a time)').item.json.row_number }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_name",
+              "displayName": "full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone_number",
+              "displayName": "phone_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Node",
+              "displayName": "Error_Node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Error_Message",
+              "displayName": "Error_Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Raw_Row_Number",
+              "displayName": "Raw_Row_Number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "4dcb66c5-17dd-4d4d-b227-c7628cca29ae",
+      "name": "Log Create error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        560,
+        4496
+      ],
+      "retryOnFail": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "CRM_Sync_State",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Phone": "={{ $('Loop over rows (one at a time)').item.json.phone }}",
+            "Last_Action": "ERROR - see Error sheet (row is retried after 60 min)",
+            "Last_Synced": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "Phone"
+          ],
+          "schema": [
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Salesforce_Id",
+              "displayName": "Salesforce_Id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Snapshot",
+              "displayName": "Snapshot",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Last_Action",
+              "displayName": "Last_Action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Last_Synced",
+              "displayName": "Last_Synced",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "4688a664-a909-428e-a3fc-8f512114af79",
+      "name": "Mark row failed (retry later)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1232,
+        4224
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// releases the run lock set by 'Detect changed cells (ATS)'\nconst sd = $getWorkflowStaticData('global');\ndelete sd.runLock;\nreturn [{ json: { released: true } }];"
+      },
+      "id": "158f0c87-9c33-4059-a444-a220e1984753",
+      "name": "Release run lock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1232,
+        4592
+      ],
+      "executeOnce": true
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Read ATS rows (push)": {
+      "main": [
+        [
+          {
+            "node": "Read sync state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read sync state": {
+      "main": [
+        [
+          {
+            "node": "Detect changed cells (ATS)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect changed cells (ATS)": {
+      "main": [
+        [
+          {
+            "node": "Loop over rows (one at a time)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over rows (one at a time)": {
+      "main": [
+        [
+          {
+            "node": "Release run lock",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Contact (email OR phone)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Contact (email OR phone)": {
+      "main": [
+        [
+          {
+            "node": "Search Lead (email OR phone)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Lead (email OR phone)": {
+      "main": [
+        [
+          {
+            "node": "Combine Contact/Lead match",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Contact/Lead match": {
+      "main": [
+        [
+          {
+            "node": "Search OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search OK?": {
+      "main": [
+        [
+          {
+            "node": "Contact or Lead already exists?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Find error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact or Lead already exists?": {
+      "main": [
+        [
+          {
+            "node": "Build update (changed cells only)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Allowed to create?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allowed to create?": {
+      "main": [
+        [
+          {
+            "node": "Create new contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build update (changed cells only)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build update (changed cells only)": {
+      "main": [
+        [
+          {
+            "node": "Anything to send to Salesforce?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to send to Salesforce?": {
+      "main": [
+        [
+          {
+            "node": "Update existing record (changed fields only)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save sync state (existing lead)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update existing record (changed fields only)": {
+      "main": [
+        [
+          {
+            "node": "Update succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Save sync state (existing lead)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Update error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create new contact": {
+      "main": [
+        [
+          {
+            "node": "Create succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail (new lead created)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Create error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Gmail (new lead created)": {
+      "main": [
+        [
+          {
+            "node": "Save sync state (new lead)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save sync state (existing lead)": {
+      "main": [
+        [
+          {
+            "node": "Loop over rows (one at a time)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save sync state (new lead)": {
+      "main": [
+        [
+          {
+            "node": "Loop over rows (one at a time)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Update error": {
+      "main": [
+        [
+          {
+            "node": "Mark row failed (retry later)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Find error": {
+      "main": [
+        [
+          {
+            "node": "Mark row failed (retry later)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Create error": {
+      "main": [
+        [
+          {
+            "node": "Mark row failed (retry later)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 10 minutes": {
+      "main": [
+        [
+          {
+            "node": "Read ATS rows (push)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark row failed (retry later)": {
+      "main": [
+        [
+          {
+            "node": "Loop over rows (one at a time)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "timeSavedPerExecution": 3
+  },
+  "versionId": "47d1a15c-2d41-45cd-ba44-fb094abfc073",
+  "meta": {
+    "instanceId": "cd58433f38d1eefe6b0393b4c4b42287191c04f5d537fbdf008d5f7f8f8d7408"
+  },
+  "nodeGroups": [],
+  "id": "ot0bPWfNdOnKy4rP",
+  "tags": []
+}

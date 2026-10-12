@@ -1,0 +1,413 @@
+import React from 'react';
+import { 
+  ShieldCheck, 
+  Users, 
+  Sparkles, 
+  ArrowRight, 
+  Flame, 
+  Bot, 
+  Layers, 
+  RotateCw, 
+  Lock, 
+  Zap, 
+  MapPin, 
+  PhoneCall 
+} from 'lucide-react';
+import { BRANCHES } from '../lib/teamAuth';
+
+export default function PortalGateway({ 
+  onSelectPortal, 
+  adminSession, 
+  salesSession 
+}) {
+  return (
+    <div style={{
+      width: '100vw',
+      minHeight: '100vh',
+      backgroundColor: 'var(--wa-app-bg)',
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '40px 20px',
+      position: 'relative',
+      overflow: 'hidden',
+      fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
+    }}>
+      {/* Decorative Radial Background Luminance */}
+      <div style={{
+        position: 'absolute',
+        width: '650px',
+        height: '650px',
+        borderRadius: '50%',
+        background: 'radial-gradient(circle, rgba(0, 168, 132, 0.09) 0%, transparent 70%)',
+        pointerEvents: 'none'
+      }} />
+
+      {/* Top Brand Emblem */}
+      <div style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        textAlign: 'center',
+        marginBottom: '36px',
+        zIndex: 2
+      }}>
+        <div style={{
+          width: '72px',
+          height: '72px',
+          borderRadius: '24px',
+          background: 'linear-gradient(135deg, #00a884, #00705a)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#ffffff',
+          boxShadow: '0 12px 36px rgba(0, 168, 132, 0.35)',
+          marginBottom: '16px'
+        }}>
+          <Sparkles size={36} />
+        </div>
+
+        <div style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          padding: '4px 14px',
+          borderRadius: '20px',
+          backgroundColor: 'rgba(0, 168, 132, 0.12)',
+          border: '1px solid rgba(0, 168, 132, 0.3)',
+          fontSize: '11px',
+          fontWeight: 800,
+          color: 'var(--wa-green)',
+          textTransform: 'uppercase',
+          letterSpacing: '1px',
+          marginBottom: '10px'
+        }}>
+          <span>🇦🇺</span>
+          <span>Dual Branch Operations • Melbourne HQ & Sydney</span>
+        </div>
+
+        <h1 style={{
+          fontSize: '34px',
+          fontWeight: 800,
+          color: 'var(--wa-text-primary)',
+          margin: '0 0 10px 0',
+          letterSpacing: '-0.6px'
+        }}>
+          Orbit AU • Access Gateway
+        </h1>
+
+        <p style={{
+          fontSize: '15px',
+          color: 'var(--wa-text-secondary)',
+          maxWidth: '540px',
+          lineHeight: '1.6',
+          margin: 0
+        }}>
+          Select your operational role below. Sessions are strictly isolated so Admin and Sales Reps can work concurrently without account collisions.
+        </p>
+      </div>
+
+      {/* Dual Portal Selection Cards (Grid) */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 440px))',
+        gap: '24px',
+        width: '100%',
+        maxWidth: '920px',
+        zIndex: 2
+      }}>
+        {/* CARD 1: ADMIN COMMAND CENTER */}
+        <div 
+          onClick={() => onSelectPortal('admin')}
+          style={{
+            backgroundColor: 'var(--wa-sidebar-bg)',
+            border: '1.5px solid var(--wa-border)',
+            borderRadius: '20px',
+            padding: '32px 28px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            boxShadow: 'var(--shadow-lg)',
+            cursor: 'pointer',
+            transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+            position: 'relative',
+            overflow: 'hidden'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.borderColor = 'var(--wa-green)';
+            e.currentTarget.style.transform = 'translateY(-4px)';
+            e.currentTarget.style.boxShadow = '0 16px 40px rgba(0, 168, 132, 0.2)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.borderColor = 'var(--wa-border)';
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = 'var(--shadow-lg)';
+          }}
+        >
+          {adminSession && (
+            <div style={{
+              position: 'absolute',
+              top: '16px',
+              right: '16px',
+              backgroundColor: 'rgba(0, 168, 132, 0.15)',
+              color: 'var(--wa-green)',
+              border: '1px solid var(--wa-green)',
+              borderRadius: '12px',
+              padding: '3px 10px',
+              fontSize: '11px',
+              fontWeight: 700
+            }}>
+              Active Session ({adminSession.user?.name?.split(' ')[0]})
+            </div>
+          )}
+
+          <div>
+            <div style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '16px',
+              backgroundColor: 'rgba(0, 168, 132, 0.12)',
+              color: 'var(--wa-green)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: '20px',
+              border: '1px solid rgba(0, 168, 132, 0.25)'
+            }}>
+              <ShieldCheck size={30} />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--wa-green)', letterSpacing: '0.6px' }}>
+                Full Authority
+              </span>
+              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>•</span>
+              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>Executive Suite</span>
+            </div>
+
+            <h2 style={{
+              fontSize: '22px',
+              fontWeight: 800,
+              color: 'var(--wa-text-primary)',
+              margin: '0 0 10px 0'
+            }}>
+              Admin Command Center
+            </h2>
+
+            <p style={{
+              fontSize: '13.5px',
+              color: 'var(--wa-text-secondary)',
+              lineHeight: '1.6',
+              marginBottom: '20px'
+            }}>
+              Complete oversight across both branches. Track every moment of the sales team, approve new sales rep accounts, manage round-robin queues, and view all 305+ candidates.
+            </p>
+
+            {/* Feature Highlights */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '24px' }}>
+              {[
+                '👀 Track Every Moment of Sales Team (Live Activity Ticker)',
+                '🛡️ Approve or Reject Sales Rep Accounts with 1-click',
+                '🔄 Dual Branch Round-Robin Queue Engine',
+                '📊 Enterprise Operations & Conversion Funnel Telemetry'
+              ].map((feat, idx) => (
+                <div key={idx} style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '12px',
+                  color: 'var(--wa-text-primary)'
+                }}>
+                  <span style={{ color: 'var(--wa-green)' }}>✓</span>
+                  <span>{feat}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            id="portal-select-admin-btn"
+            style={{
+              width: '100%',
+              backgroundColor: 'var(--wa-green)',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '12px',
+              padding: '13px 18px',
+              fontSize: '14.5px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              cursor: 'pointer',
+              boxShadow: '0 4px 14px rgba(0, 168, 132, 0.35)'
+            }}
+          >
+            <span>{adminSession ? 'Resume Admin Session' : 'Enter Admin Command Center'}</span>
+            <ArrowRight size={17} />
+          </button>
+        </div>
+
+        {/* CARD 2: SALES TEAM WORKSPACE */}
+        <div 
+          onClick={() => onSelectPortal('sales')}
+          style={{
+            backgroundColor: 'var(--wa-sidebar-bg)',
+            border: '1.5px solid var(--wa-border)',
+            borderRadius: '20px',
+            padding: '32px 28px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            boxShadow: 'var(--shadow-lg)',
+            cursor: 'pointer',
+            transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+            position: 'relative',
+            overflow: 'hidden'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.borderColor = '#3b82f6';
+            e.currentTarget.style.transform = 'translateY(-4px)';
+            e.currentTarget.style.boxShadow = '0 16px 40px rgba(59, 130, 246, 0.2)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.borderColor = 'var(--wa-border)';
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = 'var(--shadow-lg)';
+          }}
+        >
+          {salesSession && (
+            <div style={{
+              position: 'absolute',
+              top: '16px',
+              right: '16px',
+              backgroundColor: 'rgba(59, 130, 246, 0.15)',
+              color: '#3b82f6',
+              border: '1px solid #3b82f6',
+              borderRadius: '12px',
+              padding: '3px 10px',
+              fontSize: '11px',
+              fontWeight: 700
+            }}>
+              Active Rep ({salesSession.user?.name?.split(' ')[0]} • {BRANCHES[salesSession.user?.branch]?.shortName})
+            </div>
+          )}
+
+          <div>
+            <div style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '16px',
+              backgroundColor: 'rgba(59, 130, 246, 0.12)',
+              color: '#3b82f6',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: '20px',
+              border: '1px solid rgba(59, 130, 246, 0.25)'
+            }}>
+              <Users size={30} />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: '#3b82f6', letterSpacing: '0.6px' }}>
+                Sales Reps & Agents
+              </span>
+              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>•</span>
+              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>Melbourne & Sydney</span>
+            </div>
+
+            <h2 style={{
+              fontSize: '22px',
+              fontWeight: 800,
+              color: 'var(--wa-text-primary)',
+              margin: '0 0 10px 0'
+            }}>
+              Sales Team Workspace
+            </h2>
+
+            <p style={{
+              fontSize: '13.5px',
+              color: 'var(--wa-text-secondary)',
+              lineHeight: '1.6',
+              marginBottom: '20px'
+            }}>
+              Direct candidate engagement platform for approved sales representatives. Leads automatically distributed via Round-Robin per branch with Shelly AI smart replies.
+            </p>
+
+            {/* Feature Highlights */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '24px' }}>
+              {[
+                '🎯 Dedicated "My Assigned Leads" Round-Robin Queue',
+                '🏢 Branch Isolation: Melbourne HQ vs Sydney Branch',
+                '🔒 Requires Admin Approval (Mail ID & Password sign-up)',
+                '⚡ Shelly AI Copilot & Verified Meta WhatsApp Templates'
+              ].map((feat, idx) => (
+                <div key={idx} style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '12px',
+                  color: 'var(--wa-text-primary)'
+                }}>
+                  <span style={{ color: '#3b82f6' }}>✓</span>
+                  <span>{feat}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            id="portal-select-sales-btn"
+            style={{
+              width: '100%',
+              backgroundColor: '#3b82f6',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '12px',
+              padding: '13px 18px',
+              fontSize: '14.5px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              cursor: 'pointer',
+              boxShadow: '0 4px 14px rgba(59, 130, 246, 0.35)'
+            }}
+          >
+            <span>{salesSession ? 'Resume Sales Session' : 'Enter Sales Team Workspace'}</span>
+            <ArrowRight size={17} />
+          </button>
+        </div>
+      </div>
+
+      {/* Branch Architecture Information Footer */}
+      <div style={{
+        marginTop: '36px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '24px',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        fontSize: '12px',
+        color: 'var(--wa-text-muted)',
+        zIndex: 2
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span>🇦🇺</span>
+          <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 1 (Melbourne HQ):</strong>
+          <span>Line +61 424 035 081 • Heavy Vehicle & Tech</span>
+        </div>
+        <span>•</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span>🦘</span>
+          <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 2 (Sydney):</strong>
+          <span>Line +61 420 746 737 • Allied Health & Visas</span>
+        </div>
+      </div>
+    </div>
+  );
+}

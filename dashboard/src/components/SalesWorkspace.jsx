@@ -1,0 +1,543 @@
+import React, { useState, useMemo } from 'react';
+import ChatSidebar from './ChatSidebar';
+import ChatView from './ChatView';
+import LeadDetailsDrawer from './LeadDetailsDrawer';
+import { 
+  BRANCHES, 
+  logTeamActivity 
+} from '../lib/teamAuth';
+import { 
+  Building2, 
+  LogOut, 
+  ArrowLeftRight, 
+  Flame, 
+  Users, 
+  AlertTriangle, 
+  CheckCircle2, 
+  Shield, 
+  MessageSquare,
+  Sparkles,
+  PhoneCall
+} from 'lucide-react';
+
+export default function SalesWorkspace({
+  salesSession,
+  conversations = [],
+  messages = [],
+  onSendMessage,
+  onDeleteMessage,
+  onDeleteConversation,
+  onUpdateStatus,
+  onUpdateNotes,
+  onToggleHandover,
+  onUpdateLead,
+  onLogout,
+  onSwitchPortal
+}) {
+  const rep = salesSession?.user || {
+    id: 'unknown',
+    name: 'Sales Rep',
+    branch: 'melbourne'
+  };
+
+  const branchInfo = BRANCHES[rep.branch] || BRANCHES.melbourne;
+
+  // Filter conversations for this sales rep:
+  // 1. Leads assigned to this rep
+  // 2. Unassigned leads belonging to this rep's branch
+  const [salesFilter, setSalesFilter] = useState('my_assigned'); 
+  // 'my_assigned' | 'branch_unassigned' | 'hot' | 'handover' | 'all_branch'
+
+  const [activeConvId, setActiveConvId] = useState(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Partitioned lists
+  const myAssignedLeads = useMemo(() => {
+    return conversations.filter(c => c.assigned_to_user_id === rep.id);
+  }, [conversations, rep.id]);
+
+  const branchUnassignedLeads = useMemo(() => {
+    return conversations.filter(c => {
+      // Must not be assigned to anyone
+      if (c.assigned_to_user_id) return false;
+      // Must match branch line or sector
+      if (rep.branch === 'melbourne') {
+        return c.business_phone_number_id === '1326541553874195' || !c.business_phone_number_id;
+      } else {
+        return c.business_phone_number_id === '1332437583293252';
+      }
+    });
+  }, [conversations, rep.branch]);
+
+  const allBranchLeads = useMemo(() => {
+    return conversations.filter(c => {
+      if (c.assigned_to_user_id === rep.id) return true;
+      if (rep.branch === 'melbourne') {
+        return c.business_phone_number_id === '1326541553874195';
+      } else {
+        return c.business_phone_number_id === '1332437583293252';
+      }
+    });
+  }, [conversations, rep.branch, rep.id]);
+
+  // Leads matching the active sales filter
+  const displayedLeads = useMemo(() => {
+    let base = myAssignedLeads;
+    if (salesFilter === 'branch_unassigned') base = branchUnassignedLeads;
+    if (salesFilter === 'all_branch') base = allBranchLeads;
+    if (salesFilter === 'hot') base = myAssignedLeads.filter(c => c.lead_status === 'hot');
+    if (salesFilter === 'handover') base = myAssignedLeads.filter(c => c.human_handover_required);
+
+    if (!searchQuery.trim()) return base;
+    const q = searchQuery.toLowerCase();
+    return base.filter(c => 
+      (c.name && c.name.toLowerCase().includes(q)) ||
+      (c.phone && c.phone.includes(q)) ||
+      (c.last_message && c.last_message.toLowerCase().includes(q))
+    );
+  }, [salesFilter, myAssignedLeads, branchUnassignedLeads, allBranchLeads, searchQuery]);
+
+  // Selected Conversation
+  const activeConversation = useMemo(() => {
+    if (!activeConvId) return displayedLeads[0] || null;
+    return conversations.find(c => c.id === activeConvId) || displayedLeads[0] || null;
+  }, [activeConvId, displayedLeads, conversations]);
+
+  // Claim an unassigned lead for this sales rep
+  const handleClaimLead = (lead) => {
+    if (!lead) return;
+    if (onUpdateLead) {
+      onUpdateLead(lead.id, lead.phone, {
+        assigned_to_user_id: rep.id,
+        assigned_to_name: rep.name,
+        assigned_to_email: rep.email,
+        assigned_branch: rep.branch,
+        assigned_at: new Date().toISOString()
+      });
+    }
+
+    logTeamActivity({
+      userId: rep.id,
+      userName: rep.name,
+      userEmail: rep.email,
+      branch: rep.branch,
+      actionType: 'lead_claimed',
+      leadName: lead.name,
+      leadPhone: lead.phone,
+      details: `${rep.name} claimed unassigned lead from ${branchInfo.shortName} queue`
+    });
+  };
+
+  // Wrapped Send Message to record real-time activity for Admin Tracker
+  const handleSalesSendMessage = (msgPayload) => {
+    if (onSendMessage) {
+      onSendMessage({
+        ...msgPayload,
+        senderName: `${rep.name} (${branchInfo.shortName})`
+      });
+    }
+
+    logTeamActivity({
+      userId: rep.id,
+      userName: rep.name,
+      userEmail: rep.email,
+      branch: rep.branch,
+      actionType: 'message_sent',
+      leadName: activeConversation?.name,
+      leadPhone: activeConversation?.phone,
+      details: `Replied: "${(msgPayload.body || '').slice(0, 40)}..."`
+    });
+  };
+
+  // Wrapped Status Update
+  const handleSalesUpdateStatus = (convId, newStatus, isManual) => {
+    if (onUpdateStatus) {
+      onUpdateStatus(convId, newStatus, isManual);
+    }
+
+    logTeamActivity({
+      userId: rep.id,
+      userName: rep.name,
+      userEmail: rep.email,
+      branch: rep.branch,
+      actionType: 'status_locked',
+      leadName: activeConversation?.name,
+      leadPhone: activeConversation?.phone,
+      details: `Locked lead temperature to ${newStatus.toUpperCase()}`
+    });
+  };
+
+  return (
+    <div style={{
+      width: '100vw',
+      height: '100vh',
+      display: 'flex',
+      flexDirection: 'column',
+      backgroundColor: 'var(--wa-app-bg)',
+      overflow: 'hidden',
+      fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
+    }}>
+      {/* 1. TOP SALES COMMAND HEADER BAR */}
+      <div style={{
+        height: '56px',
+        backgroundColor: 'var(--wa-header-bg)',
+        borderBottom: '1px solid var(--wa-border)',
+        padding: '0 20px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexShrink: 0,
+        zIndex: 20
+      }}>
+        {/* Left: Rep Badge & Branch */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            backgroundColor: 'var(--wa-sidebar-bg)',
+            border: '1px solid var(--wa-border)',
+            borderRadius: '24px',
+            padding: '4px 14px 4px 6px'
+          }}>
+            <div style={{
+              width: '28px',
+              height: '28px',
+              borderRadius: '50%',
+              backgroundColor: branchInfo.badgeBg,
+              color: branchInfo.color,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '12.5px',
+              fontWeight: 800
+            }}>
+              {rep.name.charAt(0)}
+            </div>
+            <div>
+              <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
+                {rep.name}
+              </span>
+              <span style={{ fontSize: '11px', color: branchInfo.color, fontWeight: 700, marginLeft: '6px' }}>
+                • {branchInfo.shortName}
+              </span>
+            </div>
+          </div>
+
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            fontSize: '11.5px',
+            color: 'var(--wa-green)',
+            backgroundColor: 'rgba(0, 168, 132, 0.1)',
+            padding: '3px 10px',
+            borderRadius: '12px',
+            fontWeight: 700
+          }}>
+            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--wa-green)', boxShadow: '0 0 6px var(--wa-green)' }} />
+            <span>Shift Active • Round-Robin Ready</span>
+          </div>
+
+          <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
+            WhatsApp Line: <strong style={{ color: 'var(--wa-text-secondary)' }}>{branchInfo.phoneLine}</strong>
+          </span>
+        </div>
+
+        {/* Right: Quick Switch Portal & Logout */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <button
+            onClick={onSwitchPortal}
+            title="Switch to Admin Gateway"
+            style={{
+              padding: '6px 12px',
+              borderRadius: '8px',
+              backgroundColor: 'var(--wa-sidebar-bg)',
+              border: '1px solid var(--wa-border)',
+              color: 'var(--wa-text-secondary)',
+              fontSize: '12px',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer'
+            }}
+          >
+            <ArrowLeftRight size={13} />
+            <span>Switch Role / Portal</span>
+          </button>
+
+          <button
+            onClick={onLogout}
+            title="Sign out of Sales Workspace"
+            style={{
+              padding: '6px 12px',
+              borderRadius: '8px',
+              backgroundColor: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.25)',
+              color: '#ef4444',
+              fontSize: '12px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: 'pointer'
+            }}
+          >
+            <LogOut size={13} />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 2. SALES WORKSPACE BODY */}
+      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+        {/* Left Sales Sidebar */}
+        <div style={{
+          width: '380px',
+          height: '100%',
+          backgroundColor: 'var(--wa-sidebar-bg)',
+          borderRight: '1px solid var(--wa-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          flexShrink: 0
+        }}>
+          {/* Quick Filter Metrics Bar */}
+          <div style={{
+            padding: '12px 14px',
+            borderBottom: '1px solid var(--wa-border)',
+            backgroundColor: 'var(--wa-header-bg)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px'
+          }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+              {/* My Assigned */}
+              <button
+                onClick={() => setSalesFilter('my_assigned')}
+                style={{
+                  padding: '8px 6px',
+                  borderRadius: '8px',
+                  border: `1.5px solid ${salesFilter === 'my_assigned' ? 'var(--wa-green)' : 'var(--wa-border)'}`,
+                  backgroundColor: salesFilter === 'my_assigned' ? 'rgba(0, 168, 132, 0.12)' : 'var(--card-bg)',
+                  color: salesFilter === 'my_assigned' ? 'var(--wa-green)' : 'var(--wa-text-primary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  cursor: 'pointer'
+                }}
+              >
+                <span style={{ fontSize: '16px', fontWeight: 800 }}>{myAssignedLeads.length}</span>
+                <span style={{ fontSize: '10px', fontWeight: 600 }}>My Leads</span>
+              </button>
+
+              {/* Branch Unassigned */}
+              <button
+                onClick={() => setSalesFilter('branch_unassigned')}
+                style={{
+                  padding: '8px 6px',
+                  borderRadius: '8px',
+                  border: `1.5px solid ${salesFilter === 'branch_unassigned' ? '#3b82f6' : 'var(--wa-border)'}`,
+                  backgroundColor: salesFilter === 'branch_unassigned' ? 'rgba(59, 130, 246, 0.12)' : 'var(--card-bg)',
+                  color: salesFilter === 'branch_unassigned' ? '#3b82f6' : 'var(--wa-text-primary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  cursor: 'pointer'
+                }}
+              >
+                <span style={{ fontSize: '16px', fontWeight: 800 }}>{branchUnassignedLeads.length}</span>
+                <span style={{ fontSize: '10px', fontWeight: 600 }}>Unassigned</span>
+              </button>
+
+              {/* Hot Leads */}
+              <button
+                onClick={() => setSalesFilter('hot')}
+                style={{
+                  padding: '8px 6px',
+                  borderRadius: '8px',
+                  border: `1.5px solid ${salesFilter === 'hot' ? '#ef4444' : 'var(--wa-border)'}`,
+                  backgroundColor: salesFilter === 'hot' ? 'rgba(239, 68, 68, 0.12)' : 'var(--card-bg)',
+                  color: salesFilter === 'hot' ? '#ef4444' : 'var(--wa-text-primary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  cursor: 'pointer'
+                }}
+              >
+                <span style={{ fontSize: '16px', fontWeight: 800 }}>
+                  {myAssignedLeads.filter(c => c.lead_status === 'hot').length}
+                </span>
+                <span style={{ fontSize: '10px', fontWeight: 600 }}>🔥 Hot Leads</span>
+              </button>
+            </div>
+
+            {/* Search Input */}
+            <input
+              type="text"
+              placeholder="Search candidate name, phone or skill..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{
+                width: '100%',
+                backgroundColor: 'var(--input-bg)',
+                border: '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '8px 12px',
+                fontSize: '12.5px',
+                color: 'var(--wa-text-primary)',
+                outline: 'none'
+              }}
+            />
+          </div>
+
+          {/* Conversations List */}
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            {displayedLeads.length === 0 ? (
+              <div style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--wa-text-muted)' }}>
+                <p style={{ fontSize: '13px', fontWeight: 600 }}>No candidates in this view</p>
+                <p style={{ fontSize: '11.5px' }}>
+                  {salesFilter === 'branch_unassigned' 
+                    ? 'All leads in your branch are currently assigned.' 
+                    : 'Switch filters or wait for new round-robin assignments.'}
+                </p>
+              </div>
+            ) : (
+              displayedLeads.map(conv => {
+                const isSelected = activeConversation?.id === conv.id;
+                const isUnassigned = !conv.assigned_to_user_id;
+
+                return (
+                  <div
+                    key={conv.id}
+                    onClick={() => setActiveConvId(conv.id)}
+                    style={{
+                      padding: '12px 16px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      cursor: 'pointer',
+                      borderBottom: '1px solid var(--wa-border)',
+                      backgroundColor: isSelected ? 'var(--wa-active-bg)' : 'transparent',
+                      borderLeft: isSelected ? '4px solid var(--wa-green)' : '4px solid transparent',
+                      transition: 'background-color 0.15s ease'
+                    }}
+                  >
+                    <div style={{
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '50%',
+                      backgroundColor: 'var(--wa-header-bg)',
+                      color: 'var(--wa-text-primary)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 700,
+                      fontSize: '15px',
+                      flexShrink: 0
+                    }}>
+                      {(conv.name || conv.phone || '#').charAt(0).toUpperCase()}
+                    </div>
+
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--wa-text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {conv.name || conv.phone}
+                        </span>
+                        {conv.lead_status && (
+                          <span style={{
+                            fontSize: '9.5px',
+                            fontWeight: 800,
+                            padding: '1px 5px',
+                            borderRadius: '4px',
+                            backgroundColor: conv.lead_status === 'hot' ? 'rgba(239, 68, 68, 0.15)' : conv.lead_status === 'warm' ? 'rgba(234, 179, 8, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+                            color: conv.lead_status === 'hot' ? '#ef4444' : conv.lead_status === 'warm' ? '#eab308' : '#3b82f6'
+                          }}>
+                            {conv.lead_status === 'hot' ? '🔥' : conv.lead_status === 'warm' ? '☀️' : '❄️'} {conv.lead_status.toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{
+                        fontSize: '12px',
+                        color: 'var(--wa-text-secondary)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        marginTop: '2px'
+                      }}>
+                        {conv.last_message || 'Candidate connected on WhatsApp'}
+                      </div>
+
+                      {isUnassigned && (
+                        <div style={{ marginTop: '6px' }}>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleClaimLead(conv);
+                            }}
+                            style={{
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              backgroundColor: '#3b82f6',
+                              color: '#ffffff',
+                              border: 'none',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            + Claim Lead for Me
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Center WhatsApp Chat View */}
+        <ChatView
+          conversation={activeConversation}
+          messages={messages}
+          onSendMessage={handleSalesSendMessage}
+          onDeleteMessage={onDeleteMessage}
+          onDeleteConversation={onDeleteConversation}
+          onToggleDrawer={() => setIsDrawerOpen(!isDrawerOpen)}
+          isDrawerOpen={isDrawerOpen}
+          onUpdateStatus={handleSalesUpdateStatus}
+        />
+
+        {/* Right Lead Details Drawer */}
+        {isDrawerOpen && activeConversation && (
+          <LeadDetailsDrawer
+            conversation={activeConversation}
+            isOpen={isDrawerOpen}
+            onClose={() => setIsDrawerOpen(false)}
+            onUpdateStatus={handleSalesUpdateStatus}
+            onUpdateNotes={(id, notes) => {
+              if (onUpdateNotes) onUpdateNotes(id, notes);
+              logTeamActivity({
+                userId: rep.id,
+                userName: rep.name,
+                userEmail: rep.email,
+                branch: rep.branch,
+                actionType: 'note_saved',
+                leadName: activeConversation.name,
+                leadPhone: activeConversation.phone,
+                details: `Updated recruiter comments`
+              });
+            }}
+            onToggleHandover={onToggleHandover}
+            onDeleteLead={onDeleteConversation}
+            onUpdateLead={onUpdateLead}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
