@@ -658,9 +658,18 @@ export function assignLeadRoundRobin(lead, preferredBranch = null) {
 export function autoAssignConversations(conversations) {
   if (!Array.isArray(conversations)) return conversations;
 
+  const users = getTeamUsers();
+  const validReps = users.filter(u => u.role === 'sales' && u.status === 'approved');
+  const validRepIds = new Set(validReps.map(u => u.id));
+  const validRepEmails = new Set(validReps.map(u => u.email.toLowerCase()));
+
   let hasChanges = false;
   const updated = conversations.map(c => {
-    if (c.assigned_to_user_id && c.assigned_to_name) {
+    // Keep existing assignment only if assigned to an active approved sales rep
+    const isIdValid = c.assigned_to_user_id && validRepIds.has(c.assigned_to_user_id);
+    const isEmailValid = c.assigned_to_email && validRepEmails.has(c.assigned_to_email.toLowerCase());
+
+    if (isIdValid || isEmailValid) {
       return c;
     }
 

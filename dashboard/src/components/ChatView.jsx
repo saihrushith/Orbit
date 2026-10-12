@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
   Paperclip, 
   Smile, 
@@ -55,22 +55,51 @@ export default function ChatView({
 
   const QUICK_EMOJIS = ['👍', '👋', '🙏', '😊', '🇦🇺', '💼', '📄', '✅', '❤️', '🔥'];
 
-  // Filter messages strictly to this active conversation so messages never bleed across chats
-  const conversationMessages = messages.filter(msg => {
-    if (!conversation) return false;
-    if (msg.conversation_id && conversation.id && msg.conversation_id === conversation.id) {
-      return true;
-    }
-    // Match by phone number if conversation_id is pending
-    if (msg.sender_phone && conversation.phone) {
-      const cleanMsgPhone = String(msg.sender_phone).replace(/\D/g, '');
-      const cleanConvPhone = String(conversation.phone).replace(/\D/g, '');
-      if (cleanMsgPhone && cleanConvPhone && cleanMsgPhone === cleanConvPhone) {
+  // Filter messages strictly to this active conversation with phone normalization & fallback
+  const conversationMessages = useMemo(() => {
+    if (!conversation) return [];
+
+    const cleanConvPhone = conversation.phone ? String(conversation.phone).replace(/\D/g, '') : '';
+
+    let list = (messages || []).filter(msg => {
+      if (!msg) return false;
+      // Match by exact conversation ID
+      if (msg.conversation_id && conversation.id && msg.conversation_id === conversation.id) {
         return true;
       }
+      // Match by phone number if conversation ID is pending or differently keyed
+      if (cleanConvPhone && msg.sender_phone) {
+        const cleanMsgPhone = String(msg.sender_phone).replace(/\D/g, '');
+        if (cleanMsgPhone && (cleanMsgPhone === cleanConvPhone || cleanConvPhone.endsWith(cleanMsgPhone) || cleanMsgPhone.endsWith(cleanConvPhone))) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+    // Fallback 1: If main list empty, check if conversation object carries embedded messages array
+    if (list.length === 0 && Array.isArray(conversation?.messages) && conversation.messages.length > 0) {
+      list = conversation.messages;
     }
-    return !msg.conversation_id;
-  });
+
+    // Fallback 2: If still empty but conversation has a last_message snippet, synthesize candidate message
+    if (list.length === 0 && conversation?.last_message && String(conversation.last_message).trim()) {
+      const rawText = String(conversation.last_message).trim();
+      const isOutbound = rawText.startsWith('Agent:') || rawText.startsWith('Orbit:');
+      list = [{
+        id: `synth-${conversation.id || cleanConvPhone || Date.now()}`,
+        conversation_id: conversation.id,
+        sender_phone: conversation.phone,
+        sender_type: isOutbound ? 'human' : 'candidate',
+        sender_name: isOutbound ? 'Orbit Agent' : (conversation.name || 'Candidate'),
+        body: rawText,
+        status: 'delivered',
+        created_at: conversation.last_message_at || conversation.created_at || new Date().toISOString()
+      }];
+    }
+
+    return list;
+  }, [messages, conversation]);
 
   // Scroll to bottom on new messages
   useEffect(() => {

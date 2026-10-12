@@ -566,6 +566,8 @@ export default function App() {
         <SalesWorkspace
           salesSession={salesSession}
           conversations={conversations}
+          activeConversationId={activeConversationId}
+          onSelectConversation={handleSelectConversation}
           messages={messages}
           onSendMessage={handleSendMessage}
           onDeleteMessage={handleDeleteMessage}

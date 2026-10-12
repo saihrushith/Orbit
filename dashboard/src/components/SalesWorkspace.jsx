@@ -1,11 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import ChatSidebar from './ChatSidebar';
 import ChatView from './ChatView';
 import LeadDetailsDrawer from './LeadDetailsDrawer';
 import { 
   BRANCHES, 
-  logTeamActivity 
+  logTeamActivity,
+  determineLeadBranch
 } from '../lib/teamAuth';
+import { fetchMessages, getLocalMessages } from '../lib/supabaseClient';
+import { ALL_HISTORICAL_MESSAGES } from '../lib/allHistoricalLeads';
 import { 
   Building2, 
   LogOut, 
@@ -23,6 +26,8 @@ import {
 export default function SalesWorkspace({
   salesSession,
   conversations = [],
+  activeConversationId,
+  onSelectConversation,
   messages = [],
   onSendMessage,
   onDeleteMessage,
@@ -48,38 +53,46 @@ export default function SalesWorkspace({
   const [salesFilter, setSalesFilter] = useState('my_assigned'); 
   // 'my_assigned' | 'branch_unassigned' | 'hot' | 'handover' | 'all_branch'
 
-  const [activeConvId, setActiveConvId] = useState(null);
+  const [activeConvId, setActiveConvId] = useState(() => activeConversationId || null);
+  const [workspaceMessages, setWorkspaceMessages] = useState([]);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Keep activeConvId in sync with parent activeConversationId
+  useEffect(() => {
+    if (activeConversationId) {
+      setActiveConvId(activeConversationId);
+    }
+  }, [activeConversationId]);
+
   // Partitioned lists
   const myAssignedLeads = useMemo(() => {
-    return conversations.filter(c => c.assigned_to_user_id === rep.id);
-  }, [conversations, rep.id]);
+    return conversations.filter(c => {
+      if (c.assigned_to_user_id === rep.id) return true;
+      if (rep.email && c.assigned_to_email && c.assigned_to_email.toLowerCase() === rep.email.toLowerCase()) return true;
+      if (rep.name && c.assigned_to_name && c.assigned_to_name.toLowerCase() === rep.name.toLowerCase()) return true;
+      return false;
+    });
+  }, [conversations, rep.id, rep.email, rep.name]);
 
   const branchUnassignedLeads = useMemo(() => {
     return conversations.filter(c => {
       // Must not be assigned to anyone
-      if (c.assigned_to_user_id) return false;
-      // Must match branch line or sector
-      if (rep.branch === 'recruitment') {
-        return c.business_phone_number_id === '1326541553874195' || !c.business_phone_number_id;
-      } else {
-        return c.business_phone_number_id === '1332437583293252';
-      }
+      const isAssigned = c.assigned_to_user_id && c.assigned_to_name;
+      if (isAssigned) return false;
+      // Must match branch
+      const leadBranch = determineLeadBranch(c);
+      return leadBranch === rep.branch;
     });
   }, [conversations, rep.branch]);
 
   const allBranchLeads = useMemo(() => {
     return conversations.filter(c => {
       if (c.assigned_to_user_id === rep.id) return true;
-      if (rep.branch === 'recruitment') {
-        return c.business_phone_number_id === '1326541553874195';
-      } else {
-        return c.business_phone_number_id === '1332437583293252';
-      }
+      if (rep.email && c.assigned_to_email && c.assigned_to_email.toLowerCase() === rep.email.toLowerCase()) return true;
+      return determineLeadBranch(c) === rep.branch;
     });
-  }, [conversations, rep.branch, rep.id]);
+  }, [conversations, rep.branch, rep.id, rep.email]);
 
   // Leads matching the active sales filter
   const displayedLeads = useMemo(() => {
@@ -100,9 +113,53 @@ export default function SalesWorkspace({
 
   // Selected Conversation
   const activeConversation = useMemo(() => {
-    if (!activeConvId) return displayedLeads[0] || null;
-    return conversations.find(c => c.id === activeConvId) || displayedLeads[0] || null;
+    if (activeConvId) {
+      const match = conversations.find(c => c.id === activeConvId);
+      if (match) return match;
+    }
+    return displayedLeads[0] || conversations[0] || null;
   }, [activeConvId, displayedLeads, conversations]);
+
+  // Load messages for currently selected lead
+  useEffect(() => {
+    if (!activeConversation) return;
+
+    let isMounted = true;
+
+    // 1. Immediately check local cache or historical leads
+    try {
+      const allMsgs = getLocalMessages ? getLocalMessages() : JSON.parse(localStorage.getItem('orbit_local_messages') || '{}');
+      const cached = allMsgs[activeConversation.id] || ALL_HISTORICAL_MESSAGES?.[activeConversation.id];
+      if (cached && Array.isArray(cached) && cached.length > 0) {
+        setWorkspaceMessages(cached);
+      }
+    } catch (e) {}
+
+    // 2. Fetch live messages from Supabase
+    fetchMessages(activeConversation.id, activeConversation.phone).then(msgs => {
+      if (isMounted && msgs && msgs.length > 0) {
+        setWorkspaceMessages(msgs);
+      }
+    }).catch(err => {
+      console.warn('Error fetching messages for sales lead:', err);
+    });
+
+    // 3. Notify parent so Admin and Sales states stay aligned
+    if (onSelectConversation && activeConversation.id !== activeConversationId) {
+      onSelectConversation(activeConversation.id);
+    }
+
+    return () => { isMounted = false; };
+  }, [activeConversation?.id, activeConversation?.phone]);
+
+  // Handle lead selection
+  const handleSelectLead = (conv) => {
+    if (!conv) return;
+    setActiveConvId(conv.id);
+    if (onSelectConversation) {
+      onSelectConversation(conv.id);
+    }
+  };
 
   // Claim an unassigned lead for this sales rep
   const handleClaimLead = (lead) => {
@@ -131,6 +188,22 @@ export default function SalesWorkspace({
 
   // Wrapped Send Message to record real-time activity for Admin Tracker
   const handleSalesSendMessage = (msgPayload) => {
+    // Optimistic message append
+    if (activeConversation) {
+      const optimisticMsg = {
+        id: `msg-${Date.now()}`,
+        conversation_id: activeConversation.id,
+        business_phone_number_id: activeConversation.business_phone_number_id || branchInfo.businessPhoneNumberId,
+        sender_phone: activeConversation.phone,
+        sender_type: 'human',
+        sender_name: `${rep.name} (${branchInfo.shortName})`,
+        body: msgPayload.body,
+        status: 'sent',
+        created_at: new Date().toISOString()
+      };
+      setWorkspaceMessages(prev => [...prev, optimisticMsg]);
+    }
+
     if (onSendMessage) {
       onSendMessage({
         ...msgPayload,
@@ -149,6 +222,13 @@ export default function SalesWorkspace({
       details: `Replied: "${(msgPayload.body || '').slice(0, 40)}..."`
     });
   };
+
+  // Combine workspace messages with prop messages
+  const currentChatMessages = useMemo(() => {
+    if (workspaceMessages && workspaceMessages.length > 0) return workspaceMessages;
+    if (messages && messages.length > 0) return messages;
+    return [];
+  }, [workspaceMessages, messages]);
 
   // Wrapped Status Update
   const handleSalesUpdateStatus = (convId, newStatus, isManual) => {
@@ -411,7 +491,7 @@ export default function SalesWorkspace({
                 return (
                   <div
                     key={conv.id}
-                    onClick={() => setActiveConvId(conv.id)}
+                    onClick={() => handleSelectLead(conv)}
                     style={{
                       padding: '12px 16px',
                       display: 'flex',
@@ -503,7 +583,7 @@ export default function SalesWorkspace({
         {/* Center WhatsApp Chat View */}
         <ChatView
           conversation={activeConversation}
-          messages={messages}
+          messages={currentChatMessages}
           onSendMessage={handleSalesSendMessage}
           onDeleteMessage={onDeleteMessage}
           onDeleteConversation={onDeleteConversation}
