@@ -39,7 +39,7 @@ export default function AdminTeamApprovalsModal({
   const [users, setUsers] = useState(getTeamUsers());
   const [activities, setActivities] = useState(getActivityLogs());
   const [activeTab, setActiveTab] = useState('approvals'); // 'approvals' | 'branches' | 'live_activity'
-  const [selectedBranchFilter, setSelectedBranchFilter] = useState('all'); // 'all' | 'melbourne' | 'sydney'
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState('all'); // 'all' | 'recruitment' | 'migration'
   const [notification, setNotification] = useState(null);
 
   const refreshData = () => {
@@ -63,8 +63,8 @@ export default function AdminTeamApprovalsModal({
   if (!isOpen) return null;
 
   const pendingUsers = users.filter(u => u.status === 'pending');
-  const melbourneReps = users.filter(u => u.role === 'sales' && u.branch === 'melbourne' && u.status === 'approved');
-  const sydneyReps = users.filter(u => u.role === 'sales' && u.branch === 'sydney' && u.status === 'approved');
+  const recruitmentReps = users.filter(u => u.role === 'sales' && u.branch === 'recruitment' && u.status === 'approved');
+  const migrationReps = users.filter(u => u.role === 'sales' && u.branch === 'migration' && u.status === 'approved');
 
   const showNotification = (msg, type = 'success') => {
     setNotification({ msg, type });
@@ -381,7 +381,7 @@ export default function AdminTeamApprovalsModal({
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {pendingUsers.map(user => {
-                  const branchInfo = BRANCHES[user.branch] || BRANCHES.melbourne;
+                  const branchInfo = BRANCHES[user.branch] || BRANCHES.recruitment;
                   return (
                     <div 
                       key={user.id}
@@ -484,7 +484,7 @@ export default function AdminTeamApprovalsModal({
         {/* Tab 2: DUAL BRANCH TEAMS & ROUND-ROBIN QUEUE */}
         {activeTab === 'branches' && (
           <div style={{ flex: 1, overflowY: 'auto', padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            {/* BRANCH 1: MELBOURNE HQ */}
+            {/* BRANCH 1: RECRUITMENT */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{
                 display: 'flex',
@@ -494,22 +494,22 @@ export default function AdminTeamApprovalsModal({
                 paddingBottom: '8px'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '18px' }}>🇦🇺</span>
+                  <span style={{ fontSize: '18px' }}>💼</span>
                   <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
-                    Branch 1: Melbourne HQ Sales Team
+                    Branch 1: Recruitment Sales Team
                   </h3>
                   <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 700, backgroundColor: 'rgba(0, 168, 132, 0.1)', padding: '2px 8px', borderRadius: '4px' }}>
-                    Line: +61 424 035 081 • Heavy Vehicle & Tech
+                    Line: +61 424 035 081 • Toyota, Scania & Healthcare
                   </span>
                 </div>
 
                 <span style={{ fontSize: '12px', color: 'var(--wa-text-secondary)', fontWeight: 600 }}>
-                  {melbourneReps.length} Active Sales Reps
+                  {recruitmentReps.length} Active Sales Reps
                 </span>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
-                {melbourneReps.map(rep => {
+                {recruitmentReps.map(rep => {
                   const leadCount = getRepLeadCount(rep.id);
                   return (
                     <div 
@@ -570,7 +570,7 @@ export default function AdminTeamApprovalsModal({
               </div>
             </div>
 
-            {/* BRANCH 2: SYDNEY BRANCH */}
+            {/* BRANCH 2: MIGRATION */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{
                 display: 'flex',
@@ -582,20 +582,20 @@ export default function AdminTeamApprovalsModal({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ fontSize: '18px' }}>🦘</span>
                   <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
-                    Branch 2: Sydney Sales Team
+                    Branch 2: Migration Sales Team
                   </h3>
                   <span style={{ fontSize: '11px', color: '#3b82f6', fontWeight: 700, backgroundColor: 'rgba(59, 130, 246, 0.1)', padding: '2px 8px', borderRadius: '4px' }}>
-                    Line: +61 420 746 737 • Allied Health & Visas
+                    Line: +61 420 746 737 • Visas (189, 190, 485, WHV)
                   </span>
                 </div>
 
                 <span style={{ fontSize: '12px', color: 'var(--wa-text-secondary)', fontWeight: 600 }}>
-                  {sydneyReps.length} Active Sales Reps
+                  {migrationReps.length} Active Sales Reps
                 </span>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
-                {sydneyReps.map(rep => {
+                {migrationReps.map(rep => {
                   const leadCount = getRepLeadCount(rep.id);
                   return (
                     <div 
@@ -684,8 +684,8 @@ export default function AdminTeamApprovalsModal({
               <div style={{ display: 'flex', gap: '4px', backgroundColor: 'var(--wa-header-bg)', padding: '2px', borderRadius: '8px', border: '1px solid var(--wa-border)' }}>
                 {[
                   { id: 'all', label: 'All Branches' },
-                  { id: 'melbourne', label: '🇦🇺 Melbourne' },
-                  { id: 'sydney', label: '🦘 Sydney' }
+                  { id: 'recruitment', label: '💼 Recruitment' },
+                  { id: 'migration', label: '🦘 Migration' }
                 ].map(b => (
                   <button
                     key={b.id}
@@ -710,7 +710,7 @@ export default function AdminTeamApprovalsModal({
             {/* Events Timeline */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {filteredActivities.map(act => {
-                const branchInfo = BRANCHES[act.branch] || BRANCHES.melbourne;
+                const branchInfo = BRANCHES[act.branch] || BRANCHES.recruitment;
                 return (
                   <div
                     key={act.id}

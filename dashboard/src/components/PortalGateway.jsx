@@ -84,7 +84,7 @@ export default function PortalGateway({
           marginBottom: '10px'
         }}>
           <span>🇦🇺</span>
-          <span>Dual Branch Operations • Melbourne HQ & Sydney</span>
+          <span>Dual Branch Operations • Recruitment & Migration</span>
         </div>
 
         <h1 style={{
@@ -316,7 +316,7 @@ export default function PortalGateway({
                 Sales Reps & Agents
               </span>
               <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>•</span>
-              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>Melbourne & Sydney</span>
+              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>Recruitment & Migration</span>
             </div>
 
             <h2 style={{
@@ -341,7 +341,8 @@ export default function PortalGateway({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '24px' }}>
               {[
                 '🎯 Dedicated "My Assigned Leads" Round-Robin Queue',
-                '🏢 Branch Isolation: Melbourne HQ vs Sydney Branch',
+                '💼 Recruitment Branch: Toyota, Scania & Healthcare',
+                '🦘 Migration Branch: Australian Visas (189, 190, 485)',
                 '🔒 Requires Admin Approval (Mail ID & Password sign-up)',
                 '⚡ Shelly AI Copilot & Verified Meta WhatsApp Templates'
               ].map((feat, idx) => (
@@ -397,15 +398,15 @@ export default function PortalGateway({
         zIndex: 2
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span>🇦🇺</span>
-          <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 1 (Melbourne HQ):</strong>
-          <span>Line +61 424 035 081 • Heavy Vehicle & Tech</span>
+          <span>💼</span>
+          <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 1 (Recruitment):</strong>
+          <span>Line +61 424 035 081 • Toyota, Scania & Healthcare</span>
         </div>
         <span>•</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <span>🦘</span>
-          <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 2 (Sydney):</strong>
-          <span>Line +61 420 746 737 • Allied Health & Visas</span>
+          <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 2 (Migration):</strong>
+          <span>Line +61 420 746 737 • Australian Visas (189, 190, 485)</span>
         </div>
       </div>
     </div>

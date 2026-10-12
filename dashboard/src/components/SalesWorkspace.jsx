@@ -37,10 +37,10 @@ export default function SalesWorkspace({
   const rep = salesSession?.user || {
     id: 'unknown',
     name: 'Sales Rep',
-    branch: 'melbourne'
+    branch: 'recruitment'
   };
 
-  const branchInfo = BRANCHES[rep.branch] || BRANCHES.melbourne;
+  const branchInfo = BRANCHES[rep.branch] || BRANCHES.recruitment;
 
   // Filter conversations for this sales rep:
   // 1. Leads assigned to this rep
@@ -62,7 +62,7 @@ export default function SalesWorkspace({
       // Must not be assigned to anyone
       if (c.assigned_to_user_id) return false;
       // Must match branch line or sector
-      if (rep.branch === 'melbourne') {
+      if (rep.branch === 'recruitment') {
         return c.business_phone_number_id === '1326541553874195' || !c.business_phone_number_id;
       } else {
         return c.business_phone_number_id === '1332437583293252';
@@ -73,7 +73,7 @@ export default function SalesWorkspace({
   const allBranchLeads = useMemo(() => {
     return conversations.filter(c => {
       if (c.assigned_to_user_id === rep.id) return true;
-      if (rep.branch === 'melbourne') {
+      if (rep.branch === 'recruitment') {
         return c.business_phone_number_id === '1326541553874195';
       } else {
         return c.business_phone_number_id === '1332437583293252';

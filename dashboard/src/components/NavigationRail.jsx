@@ -8,7 +8,9 @@ import {
   Sparkles,
   Database,
   Sun,
-  Moon
+  Moon,
+  ShieldCheck,
+  ArrowLeftRight
 } from 'lucide-react';
 
 export default function NavigationRail({ 
@@ -19,7 +21,10 @@ export default function NavigationRail({
   isLiveSupabase,
   unreadCount = 0,
   theme = 'light',
-  onToggleTheme
+  onToggleTheme,
+  onOpenTeamManagement,
+  pendingApprovalsCount = 0,
+  onSwitchPortal
 }) {
   return (
     <div style={{
@@ -295,6 +300,27 @@ export default function NavigationRail({
         >
           <Settings size={22} />
         </button>
+
+        {/* Switch Portal Button */}
+        {onSwitchPortal && (
+          <button
+            id="nav-switch-portal-btn"
+            title="Switch Workspace / Role (Gateway)"
+            onClick={onSwitchPortal}
+            style={{
+              width: '44px',
+              height: '44px',
+              borderRadius: '12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--wa-icon-default)',
+              transition: 'all 0.15s ease'
+            }}
+          >
+            <ArrowLeftRight size={20} />
+          </button>
+        )}
 
         {/* Profile Avatar / Logout */}
         <button

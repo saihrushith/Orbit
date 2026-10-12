@@ -35,7 +35,7 @@ export default function TeamAuthModal({
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regBranch, setRegBranch] = useState('melbourne');
+  const [regBranch, setRegBranch] = useState('recruitment');
   
   // Feedback
   const [error, setError] = useState('');
@@ -357,7 +357,7 @@ export default function TeamAuthModal({
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={isAdmin ? 'admin@orbit.com.au' : 'e.g. liam.melbourne@orbit.com.au'}
+                    placeholder={isAdmin ? 'admin@orbit.com.au' : 'e.g. liam.recruitment@orbit.com.au'}
                     style={{
                       width: '100%',
                       backgroundColor: 'var(--input-bg)',
@@ -505,13 +505,13 @@ export default function TeamAuthModal({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   <button
                     type="button"
-                    onClick={() => setRegBranch('melbourne')}
+                    onClick={() => setRegBranch('recruitment')}
                     style={{
                       padding: '10px',
                       borderRadius: '8px',
-                      border: `1.5px solid ${regBranch === 'melbourne' ? 'var(--wa-green)' : 'var(--wa-border)'}`,
-                      backgroundColor: regBranch === 'melbourne' ? 'rgba(0, 168, 132, 0.12)' : 'var(--input-bg)',
-                      color: regBranch === 'melbourne' ? 'var(--wa-green)' : 'var(--wa-text-secondary)',
+                      border: `1.5px solid ${regBranch === 'recruitment' ? 'var(--wa-green)' : 'var(--wa-border)'}`,
+                      backgroundColor: regBranch === 'recruitment' ? 'rgba(0, 168, 132, 0.12)' : 'var(--input-bg)',
+                      color: regBranch === 'recruitment' ? 'var(--wa-green)' : 'var(--wa-text-secondary)',
                       fontSize: '12px',
                       fontWeight: 700,
                       cursor: 'pointer',
@@ -521,19 +521,19 @@ export default function TeamAuthModal({
                       gap: '4px'
                     }}
                   >
-                    <span>🇦🇺 Melbourne HQ</span>
-                    <span style={{ fontSize: '10px', opacity: 0.8 }}>Heavy Vehicle & Tech</span>
+                    <span>💼 Recruitment Branch</span>
+                    <span style={{ fontSize: '10px', opacity: 0.8 }}>Toyota, Scania & Healthcare</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setRegBranch('sydney')}
+                    onClick={() => setRegBranch('migration')}
                     style={{
                       padding: '10px',
                       borderRadius: '8px',
-                      border: `1.5px solid ${regBranch === 'sydney' ? '#3b82f6' : 'var(--wa-border)'}`,
-                      backgroundColor: regBranch === 'sydney' ? 'rgba(59, 130, 246, 0.12)' : 'var(--input-bg)',
-                      color: regBranch === 'sydney' ? '#3b82f6' : 'var(--wa-text-secondary)',
+                      border: `1.5px solid ${regBranch === 'migration' ? '#3b82f6' : 'var(--wa-border)'}`,
+                      backgroundColor: regBranch === 'migration' ? 'rgba(59, 130, 246, 0.12)' : 'var(--input-bg)',
+                      color: regBranch === 'migration' ? '#3b82f6' : 'var(--wa-text-secondary)',
                       fontSize: '12px',
                       fontWeight: 700,
                       cursor: 'pointer',
@@ -543,8 +543,8 @@ export default function TeamAuthModal({
                       gap: '4px'
                     }}
                   >
-                    <span>🦘 Sydney Branch</span>
-                    <span style={{ fontSize: '10px', opacity: 0.8 }}>Allied Health & Visas</span>
+                    <span>🦘 Migration Branch</span>
+                    <span style={{ fontSize: '10px', opacity: 0.8 }}>Visas (189, 190, 485, WHV)</span>
                   </button>
                 </div>
               </div>
@@ -634,7 +634,7 @@ export default function TeamAuthModal({
                     type="button"
                     onClick={() => {
                       setMode('login');
-                      fillDemoCredentials('liam.melbourne@orbit.com.au', 'sales2026');
+                      fillDemoCredentials('liam.recruitment@orbit.com.au', 'sales2026');
                     }}
                     style={{
                       padding: '4px 10px',
@@ -647,14 +647,14 @@ export default function TeamAuthModal({
                       fontWeight: 600
                     }}
                   >
-                    ✓ Liam (Melbourne Rep)
+                    ✓ Liam (Recruitment Rep)
                   </button>
 
                   <button
                     type="button"
                     onClick={() => {
                       setMode('login');
-                      fillDemoCredentials('sarah.sydney@orbit.com.au', 'sales2026');
+                      fillDemoCredentials('sarah.migration@orbit.com.au', 'sales2026');
                     }}
                     style={{
                       padding: '4px 10px',
@@ -667,14 +667,14 @@ export default function TeamAuthModal({
                       fontWeight: 600
                     }}
                   >
-                    ✓ Sarah (Sydney Rep)
+                    ✓ Sarah (Migration Rep)
                   </button>
 
                   <button
                     type="button"
                     onClick={() => {
                       setMode('login');
-                      fillDemoCredentials('marcus.vance@orbit.com.au', 'sales2026');
+                      fillDemoCredentials('marcus.recruitment@orbit.com.au', 'sales2026');
                     }}
                     title="Click to test what happens when an unapproved account tries to sign in!"
                     style={{
