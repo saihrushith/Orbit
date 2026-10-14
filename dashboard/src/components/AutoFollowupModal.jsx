@@ -338,7 +338,7 @@ export default function AutoFollowupModal({
               lineHeight: 1.4
             }}>
               <strong>Stage 1 (after 3h inactivity):</strong><br />
-              "Hi! 👋 Just checking in—it looks like you forgot to answer this question: <em>[specific missing question]</em>. Could you please let us know so we can guide you on the next steps? 🇦🇺"
+              "Hi! 👋 Just checking in—it looks like you haven't answered the last question. Could you please let us know so we can guide you on the next steps? 🇦🇺"
             </div>
 
             <div style={{
@@ -351,7 +351,7 @@ export default function AutoFollowupModal({
               lineHeight: 1.4
             }}>
               <strong>Stage 2 (after 6h inactivity):</strong><br />
-              "Hi! Following up on our previous note regarding <em>[specific missing question]</em>. Whenever you have a moment, please share this detail so our team can review your file! 🙂"
+              "Hi! Following up on our previous note—you haven't answered the last question yet. Whenever you have a moment, please reply so our team can review your profile! 🙂"
             </div>
 
             <div style={{
@@ -364,7 +364,7 @@ export default function AutoFollowupModal({
               lineHeight: 1.4
             }}>
               <strong>Stage 3+ (every 3h up to 24h):</strong><br />
-              "Hi! Just a quick check-in regarding <em>[specific missing question]</em>. Our consultants are reviewing candidate profiles today—happy to help if you have any questions! 📄"
+              "Hi! Just a quick check-in—you haven't answered the last question. Whenever you have a second, please send your answer so we can keep things moving! 📄"
             </div>
 
             <div style={{

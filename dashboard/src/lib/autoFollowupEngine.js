@@ -1,27 +1,32 @@
 // ============================================================================
 // ORBIT AU: Client-Side Automated Follow-Up Engine
-// Rules:
-// 1. As many follow-ups as possible within the 24h window
-// 2. Gap between reminders must be AT LEAST 3 hours
-// 3. If inactivity reaches 24 hours, LEAVE IT (Zero Meta fees)
-// 4. Natural conversational language, NO candidate names
+// Exact Rules:
+// 1. Only if the chat is completed/ended, leave them.
+//    If NOT completed, follow up with them!
+// 2. Rather than guessing questions, tell them: "you haven't answered the last question"
+// 3. Gap between reminders must be AT LEAST 3 hours
+// 4. If inactivity reaches 24 hours, LEAVE IT (Zero Meta fees)
+// 5. As many follow-ups as can fit in the 24h window
+// 6. Natural conversational language, NO candidate names
 // ============================================================================
 
-import { determineLeadBranch, BRANCHES, logTeamActivity } from './teamAuth';
+import { determineLeadBranch, BRANCHES, logTeamActivity } from './teamAuth.js';
 
 export const FOLLOWUP_CONFIG = {
   GAP_HOURS: 3,           // Minimum gap between reminders (at least 3 hours)
   MAX_WINDOW_HOURS: 24,   // Strictly leave it if total inactivity reaches 24 hours
   INTERVAL_MS: 60 * 1000, // Background scan interval (every 60 seconds)
-  STORAGE_KEY: 'orbit_auto_followup_state_v2',
+  STORAGE_KEY: 'orbit_auto_followup_state_v3',
   ENABLED_KEY: 'orbit_auto_followup_enabled_v1'
 };
 
 // Retrieve persistent follow-up state from localStorage
 export function getFollowupState() {
   try {
-    const raw = localStorage.getItem(FOLLOWUP_CONFIG.STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(FOLLOWUP_CONFIG.STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    }
   } catch (e) {
     console.warn('Error reading followup state:', e);
   }
@@ -30,7 +35,9 @@ export function getFollowupState() {
 
 export function saveFollowupState(state) {
   try {
-    localStorage.setItem(FOLLOWUP_CONFIG.STORAGE_KEY, JSON.stringify(state));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FOLLOWUP_CONFIG.STORAGE_KEY, JSON.stringify(state));
+    }
   } catch (e) {
     console.warn('Error saving followup state:', e);
   }
@@ -38,8 +45,11 @@ export function saveFollowupState(state) {
 
 export function isAutoFollowupEnabled() {
   try {
-    const val = localStorage.getItem(FOLLOWUP_CONFIG.ENABLED_KEY);
-    return val !== 'false'; // Default to TRUE
+    if (typeof localStorage !== 'undefined') {
+      const val = localStorage.getItem(FOLLOWUP_CONFIG.ENABLED_KEY);
+      return val !== 'false'; // Default to TRUE
+    }
+    return true;
   } catch (e) {
     return true;
   }
@@ -47,32 +57,37 @@ export function isAutoFollowupEnabled() {
 
 export function setAutoFollowupEnabled(enabled) {
   try {
-    localStorage.setItem(FOLLOWUP_CONFIG.ENABLED_KEY, enabled ? 'true' : 'false');
-    window.dispatchEvent(new CustomEvent('orbit:auto_followup_toggle', { detail: { enabled } }));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FOLLOWUP_CONFIG.ENABLED_KEY, enabled ? 'true' : 'false');
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('orbit:auto_followup_toggle', { detail: { enabled } }));
+    }
   } catch (e) {}
 }
 
 /**
  * Natural conversational follow-up wording generator.
+ * Directly reminds candidates: "you haven't answered the last question".
  * Cycles naturally for as many follow-ups as fit in the 24-hour window (at least 3h apart).
  * STRICT RULE: No candidate names are used.
  */
-export function generateFollowupMessage(followupNumber, missingLabel) {
+export function generateFollowupMessage(followupNumber) {
   const templates = [
     // Follow-up 1 (at 3h inactivity)
-    `Hi! 👋 Just checking in—it looks like you forgot to answer this question: ${missingLabel}. Could you please let us know so we can guide you on the next steps? 🇦🇺`,
+    `Hi! 👋 Just checking in—it looks like you haven't answered the last question. Could you please let us know so we can guide you on the next steps? 🇦🇺`,
     // Follow-up 2 (at 6h inactivity)
-    `Hi! Following up on our previous note regarding ${missingLabel}. Whenever you have a moment, please share this detail so our team can review your file! 🙂`,
+    `Hi! Following up on our previous note—you haven't answered the last question yet. Whenever you have a moment, please reply so our team can review your profile! 🙂`,
     // Follow-up 3 (at 9h inactivity)
-    `Hi! Just a quick check-in regarding ${missingLabel}. Our consultants are reviewing candidate profiles today—happy to help if you have any questions! 📄`,
+    `Hi! Just a quick check-in—you haven't answered the last question. Whenever you have a second, please send your answer so we can keep things moving! 📄`,
     // Follow-up 4 (at 12h inactivity)
-    `Hi there! Hope you are having a great day. Whenever you're free, please share ${missingLabel} so we can keep your Australian application moving forward smoothly! 🇦🇺`,
+    `Hi! Hope you're having a good day—just checking in as you haven't answered the last question. Feel free to reply whenever you are free! 🇦🇺`,
     // Follow-up 5 (at 15h inactivity)
-    `Hi! Checking in again about ${missingLabel}. We want to make sure you have all the information you need—feel free to reply whenever you have a second! 👍`,
+    `Hi! Checking in again—we noticed you haven't answered the last question. Feel free to reply whenever you have a moment! 👍`,
     // Follow-up 6 (at 18h inactivity)
-    `Hi! A quick reminder regarding ${missingLabel}. If you're still interested in opportunities in Australia, let us know your details so our team can advise you! 🌏`,
+    `Hi! A quick reminder—you haven't answered the last question. If you are still interested in opportunities in Australia, please let us know! 🌏`,
     // Follow-up 7 (at 21h inactivity - final before 24h window closes)
-    `Hi! Just checking in one last time regarding ${missingLabel}. If you would like to proceed with your application, please drop your answer here today! 🚀`
+    `Hi! Checking in one last time—you haven't answered the last question. If you would like to proceed with your application, please drop your answer here today! 🚀`
   ];
 
   const idx = Math.min(Math.max(0, followupNumber - 1), templates.length - 1);
@@ -80,80 +95,137 @@ export function generateFollowupMessage(followupNumber, missingLabel) {
 }
 
 /**
- * Evaluates what question the candidate forgot to answer.
+ * Checks if a conversation is completed or ended.
+ * STRICT RULE: Only if the chat is completed/ended, leave them.
+ * If NOT completed, the candidate is eligible for follow-ups!
  */
-export function getMissingQuestionLabel(conv) {
-  if (!conv) return 'your availability to continue your inquiry';
+export function isChatCompleted(conv) {
+  if (!conv) return false;
 
-  const branch = determineLeadBranch(conv);
-
-  // 1. Profession or trade check
-  const prof = String(conv.profession || conv.position || '').trim().toLowerCase();
-  if (!prof || prof === 'candidate' || prof === 'lead' || prof === 'sourced') {
-    return branch === 'migration' 
-      ? 'which Australian visa subclass you are interested in (189, 190, 485, or Visitor)' 
-      : 'which profession or trade role you are applying for';
+  // 1. Progress Status (Completed, Ended, Closed, Opted Out, etc.)
+  const status = String(conv.status || '').toLowerCase().trim();
+  if (
+    status === 'completed' ||
+    status === 'ended' ||
+    status === 'closed' ||
+    status === 'opted_out' ||
+    status === 'opt_out' ||
+    status === 'hired' ||
+    status === 'placed'
+  ) {
+    return true;
   }
 
-  // 2. Skills Assessment / Registration status
-  const reg = String(conv.registration_status || conv.skills_assessment || '').trim().toLowerCase();
-  if (!reg) {
-    return branch === 'migration'
-      ? 'whether you have completed a skills assessment for your occupation'
-      : 'your Australian registration or skills assessment status';
+  // 2. Lead Outcome (e.g., 'Completed - Needs team review', 'Ended - Not qualified')
+  const outcome = String(conv.outcome || '').toLowerCase().trim();
+  if (
+    outcome.startsWith('completed') ||
+    outcome.startsWith('ended') ||
+    outcome.includes('opted out') ||
+    outcome.includes('not qualified') ||
+    outcome.includes('closed')
+  ) {
+    return true;
   }
 
-  if ((reg.includes('in progress') || reg.includes('started')) && !conv.registration_eta && !conv.registration_date) {
-    return 'when you expect your skills assessment outcome';
+  // 3. Custom fields or explicit conversation status
+  const chatStatus = String(
+    conv.chat_status || 
+    conv.conversation_status || 
+    conv.custom_fields?.status || 
+    conv.custom_fields?.outcome || 
+    conv.custom_fields?.chat_status || 
+    ''
+  ).toLowerCase().trim();
+  if (
+    chatStatus === 'completed' ||
+    chatStatus === 'ended' ||
+    chatStatus === 'closed' ||
+    chatStatus.startsWith('completed') ||
+    chatStatus.startsWith('ended')
+  ) {
+    return true;
   }
 
-  // 3. English Proficiency
-  const eng = String(conv.english_test_type || '').trim().toLowerCase();
-  if (!eng) {
-    return 'which English test you have taken (IELTS, PTE, or OET)';
+  // 4. ATS Status
+  const ats = String(conv.ats_status || '').toLowerCase().trim();
+  if (ats === 'hired' || ats === 'placed' || ats === 'closed' || ats === 'rejected') {
+    return true;
   }
 
-  if (eng !== 'not yet' && eng !== 'no' && !conv.english_scores && !conv.ielts_score) {
-    return 'your English test score breakdown';
+  // 5. Explicit completed status in lead_status
+  const leadStatus = String(conv.lead_status || '').toLowerCase().trim();
+  if (leadStatus === 'completed' || leadStatus === 'ended' || leadStatus === 'closed' || leadStatus === 'opted_out') {
+    return true;
   }
 
-  // 4. Contact / Details
-  if (!conv.email && !conv.candidate_email) {
-    return 'the best email address to send role details to';
+  // 6. Check last message if it's the Step 10 closing confirmation
+  const lastMsg = String(conv.last_message || '').toLowerCase();
+  if (
+    lastMsg.includes('recruitment team will go through your details') ||
+    lastMsg.includes('won\'t continue the recruitment conversation') ||
+    lastMsg.includes('our team will review your profile')
+  ) {
+    return true;
   }
 
-  return 'your preferred timeline to relocate or begin';
+  return false;
 }
 
 /**
- * Detailed diagnostic check for a conversation's follow-up eligibility.
- * - Gap must be AT LEAST 3 hours.
- * - If inactive time reaches 24 hours, LEAVE IT.
- * - As many follow-ups as can fit in the 24h window.
+ * Safely parse date from multiple possible formats (ISO, DD/MM/YYYY, timestamp)
+ */
+function parseSafeTimestamp(raw) {
+  if (!raw) return NaN;
+  if (typeof raw === 'number') return raw;
+  const direct = Date.parse(raw);
+  if (!isNaN(direct)) return direct;
+
+  const dmy = String(raw).match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s*,\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?)?/i);
+  if (dmy) {
+    const day = parseInt(dmy[1], 10);
+    const month = parseInt(dmy[2], 10) - 1;
+    const year = parseInt(dmy[3], 10);
+    let hour = dmy[4] ? parseInt(dmy[4], 10) : 0;
+    const min = dmy[5] ? parseInt(dmy[5], 10) : 0;
+    const sec = dmy[6] ? parseInt(dmy[6], 10) : 0;
+    const ampm = dmy[7] ? dmy[7].toLowerCase() : null;
+    if (ampm === 'pm' && hour < 12) hour += 12;
+    if (ampm === 'am' && hour === 12) hour = 0;
+    const d = new Date(year, month, day, hour, min, sec);
+    if (!isNaN(d.getTime())) return d.getTime();
+  }
+  return NaN;
+}
+
+/**
+ * Detailed diagnostic check for a conversation's follow-up eligibility:
+ * 1. ONLY if chat is completed/ended -> leave them. If NOT completed -> send follow-ups!
+ * 2. Inactive for AT LEAST 3 hours.
+ * 3. Inactive for >= 24 hours -> LEAVE IT (Zero Meta fees).
+ * 4. At least 3h gap between successive follow-ups.
  */
 export function evaluateConversationFollowup(conv) {
   if (!conv) return { eligible: false, reason: 'Invalid conversation' };
 
-  // 1. Check conversation outcome/status
-  const status = String(conv.lead_status || '').toLowerCase();
-  if (status === 'completed' || status === 'ended' || status === 'closed' || status === 'opted_out') {
-    return { eligible: false, reason: 'Candidate chat already completed or ended' };
+  // Rule 1: Only if the chat is completed, leave them. If NOT, send follow-ups!
+  if (isChatCompleted(conv)) {
+    return { eligible: false, reason: 'Chat completed / ended - Left alone' };
   }
 
   const phone = String(conv.phone || conv.sender_phone || '').replace(/\D/g, '');
   if (!phone) return { eligible: false, reason: 'No valid phone number' };
 
-  // 2. Calculate inactivity time from last message
+  // Rule 2: Inactivity time from last message
   const now = Date.now();
   const lastMsgTime = conv.last_message_at || conv.updated_at || conv.created_at;
-  const parsedTime = Date.parse(lastMsgTime);
+  const parsedTime = parseSafeTimestamp(lastMsgTime);
   if (isNaN(parsedTime)) return { eligible: false, reason: 'No message timestamp available' };
 
   const inactivityMs = now - parsedTime;
   const inactivityHours = inactivityMs / (3600 * 1000);
   const hoursLeftInWindow = Math.max(0, FOLLOWUP_CONFIG.MAX_WINDOW_HOURS - inactivityHours);
 
-  // 3. Inactivity bounds:
   // Must be AT LEAST 3 hours inactive
   if (inactivityHours < FOLLOWUP_CONFIG.GAP_HOURS) {
     const hoursToWait = (FOLLOWUP_CONFIG.GAP_HOURS - inactivityHours).toFixed(1);
@@ -178,7 +250,7 @@ export function evaluateConversationFollowup(conv) {
     };
   }
 
-  // 4. Check gap since our last follow-up (must be AT LEAST 3 hours gap)
+  // Rule 3: Check gap since our last follow-up (must be AT LEAST 3 hours gap)
   const state = getFollowupState();
   const history = state[phone] || { count: 0, lastFollowupAt: 0 };
 
@@ -193,15 +265,12 @@ export function evaluateConversationFollowup(conv) {
     };
   }
 
-  const missingLabel = getMissingQuestionLabel(conv);
-
   return {
     eligible: true,
     isStalled: true,
     inactivityHours: parseFloat(inactivityHours.toFixed(1)),
     hoursLeftInWindow: parseFloat(hoursLeftInWindow.toFixed(1)),
     followupNumber: history.count + 1,
-    missingLabel,
     phone
   };
 }
@@ -222,13 +291,13 @@ export async function runAutoFollowupCycle(conversations, onSendMessage) {
     const evalResult = evaluateConversationFollowup(conv);
     if (!evalResult.eligible) continue;
 
-    const { phone, missingLabel, followupNumber } = evalResult;
+    const { phone, followupNumber } = evalResult;
     const branch = determineLeadBranch(conv);
     const branchConfig = BRANCHES[branch] || BRANCHES.recruitment;
     const bizId = conv.business_phone_number_id || branchConfig.businessPhoneNumberId;
 
-    // Construct natural conversational message (No candidate names, zero Meta charges)
-    const naturalMessage = generateFollowupMessage(followupNumber, missingLabel);
+    // Natural message: "you haven't answered the last question"
+    const naturalMessage = generateFollowupMessage(followupNumber);
 
     try {
       // 1. Dispatch through the application's unified messaging handler
@@ -247,8 +316,7 @@ export async function runAutoFollowupCycle(conversations, onSendMessage) {
         phone,
         count: followupNumber,
         lastFollowupAt: Date.now(),
-        lastMessage: naturalMessage,
-        missingLabel
+        lastMessage: naturalMessage
       };
       saveFollowupState(state);
 
@@ -261,7 +329,7 @@ export async function runAutoFollowupCycle(conversations, onSendMessage) {
         actionType: 'auto_followup_sent',
         leadName: conv.name || phone,
         leadPhone: phone,
-        details: `[Auto-Followup #${followupNumber}] Dispatched reminder (gap >= 3h, < 24h) for: ${missingLabel}`
+        details: `[Auto-Followup #${followupNumber}] Dispatched: you haven't answered the last question`
       });
 
       sentThisCycle++;
