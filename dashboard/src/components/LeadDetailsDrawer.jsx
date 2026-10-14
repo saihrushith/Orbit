@@ -77,31 +77,57 @@ export default function LeadDetailsDrawer({
     alternate_email: conv.alternate_email || 'mkleads@gmail.com',
     phone: conv.phone || '',
     position: conv.position || conv.profession || '',
+    profession: conv.profession || conv.position || '',
     region: conv.region || 'Australia',
     ats_references: conv.ats_references || 'Marketing Leads',
     ats_status: conv.ats_status || 'Sourced',
     screening_date: conv.screening_date || conv.meeting_time_melbourne || '',
     candidate_followup_date: conv.candidate_followup_date || '',
     latest_comments: conv.latest_comments || '',
-    new_comments: conv.new_comments || conv.recruiter_notes || '',
+    new_comments: conv.new_comments || '',
     recruiter_notes: conv.recruiter_notes || '',
     salesforce_id: conv.salesforce_id || '',
     current_country: conv.current_country || '',
     current_city: conv.current_city || '',
-    qualification: conv.qualification || '',
+    qualification: conv.qualification || conv.course || '',
     experience_years: conv.experience_years || '',
     registration_status: conv.registration_status || 'Not started',
     skills_assessment: conv.skills_assessment || '',
     english_test_type: conv.english_test_type || '',
-    english_scores: conv.english_scores || {},
-    current_visa: conv.current_visa || '',
+    english_scores: conv.english_scores || conv.points_score || '',
+    current_visa: conv.current_visa || conv.visa_interested || '',
     visa_expiry: conv.visa_expiry || '',
     relocation_preference: conv.relocation_preference || '',
     lead_source: conv.lead_source || 'Organic/Direct',
     campaign: conv.campaign || '',
     ai_qualification: conv.ai_qualification || 'Under Review',
     outcome: conv.outcome || 'In progress',
-    meeting_time_melbourne: conv.meeting_time_melbourne || ''
+    meeting_time_melbourne: conv.meeting_time_melbourne || '',
+    // Detailed Visa Sheet Fields
+    visit_purpose: conv.visit_purpose || conv.custom_fields?.visit_purpose || '',
+    stay_duration: conv.stay_duration || conv.custom_fields?.stay_duration || '',
+    funds_status: conv.funds_status || conv.custom_fields?.funds_status || '',
+    employment_status: conv.employment_status || conv.custom_fields?.employment_status || '',
+    travel_timeline: conv.travel_timeline || conv.custom_fields?.travel_timeline || '',
+    previous_application: conv.previous_application || conv.custom_fields?.previous_application || '',
+    australia_contacts: conv.australia_contacts || conv.custom_fields?.australia_contacts || '',
+    passport_status: conv.passport_status || conv.custom_fields?.passport_status || '',
+    assistance_timeline: conv.assistance_timeline || conv.custom_fields?.assistance_timeline || '',
+    points_score: conv.points_score || conv.custom_fields?.points_score || '',
+    eoi_status: conv.eoi_status || conv.custom_fields?.eoi_status || '',
+    citizenship_country: conv.citizenship_country || conv.custom_fields?.citizenship_country || '',
+    age: conv.age || conv.custom_fields?.age || '',
+    valid_passport: conv.valid_passport || conv.custom_fields?.valid_passport || '',
+    previous_working_holiday_visa: conv.previous_working_holiday_visa || conv.custom_fields?.previous_working_holiday_visa || '',
+    sufficient_funds: conv.sufficient_funds || conv.custom_fields?.sufficient_funds || '',
+    job_interest: conv.job_interest || conv.custom_fields?.job_interest || '',
+    wants_guidance: conv.wants_guidance || conv.custom_fields?.wants_guidance || '',
+    study_status: conv.study_status || conv.custom_fields?.study_status || '',
+    course: conv.course || conv.custom_fields?.course || '',
+    qualification_level: conv.qualification_level || conv.custom_fields?.qualification_level || '',
+    institution: conv.institution || conv.custom_fields?.institution || '',
+    completion_date: conv.completion_date || conv.custom_fields?.completion_date || '',
+    previous_485_476: conv.previous_485_476 || conv.custom_fields?.previous_485_476 || ''
   });
 
   const handleFetchFromSheets = async (silent = false, targetConv = null) => {
@@ -140,7 +166,32 @@ export default function LeadDetailsDrawer({
           campaign: fields.campaign !== undefined ? fields.campaign : (conv.campaign || ''),
           lead_source: fields.lead_source !== undefined ? fields.lead_source : (conv.lead_source || 'Organic/Direct'),
           ai_qualification: fields.ai_qualification !== undefined ? fields.ai_qualification : (conv.ai_qualification || 'Under Review'),
-          outcome: fields.outcome !== undefined ? fields.outcome : (conv.outcome || 'In progress')
+          outcome: fields.outcome !== undefined ? fields.outcome : (conv.outcome || 'In progress'),
+          // Visa fields
+          visit_purpose: fields.visit_purpose || conv.visit_purpose || '',
+          stay_duration: fields.stay_duration || conv.stay_duration || '',
+          funds_status: fields.funds_status || conv.funds_status || '',
+          employment_status: fields.employment_status || conv.employment_status || '',
+          travel_timeline: fields.travel_timeline || conv.travel_timeline || '',
+          previous_application: fields.previous_application || conv.previous_application || '',
+          australia_contacts: fields.australia_contacts || conv.australia_contacts || '',
+          passport_status: fields.passport_status || conv.passport_status || '',
+          assistance_timeline: fields.assistance_timeline || conv.assistance_timeline || '',
+          points_score: fields.points_score || conv.points_score || '',
+          eoi_status: fields.eoi_status || conv.eoi_status || '',
+          citizenship_country: fields.citizenship_country || conv.citizenship_country || '',
+          age: fields.age || conv.age || '',
+          valid_passport: fields.valid_passport || conv.valid_passport || '',
+          previous_working_holiday_visa: fields.previous_working_holiday_visa || conv.previous_working_holiday_visa || '',
+          sufficient_funds: fields.sufficient_funds || conv.sufficient_funds || '',
+          job_interest: fields.job_interest || conv.job_interest || '',
+          wants_guidance: fields.wants_guidance || conv.wants_guidance || '',
+          study_status: fields.study_status || conv.study_status || '',
+          course: fields.course || conv.course || '',
+          qualification_level: fields.qualification_level || conv.qualification_level || '',
+          institution: fields.institution || conv.institution || '',
+          completion_date: fields.completion_date || conv.completion_date || '',
+          previous_485_476: fields.previous_485_476 || conv.previous_485_476 || ''
         };
 
         setFormData(prev => ({ ...prev, ...updated }));
@@ -1079,6 +1130,242 @@ export default function LeadDetailsDrawer({
         {/* SECTION 2: Qualification & Verification Data (Google Sheets Tabs) */}
         {activeSection === 'qualification' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {/* DYNAMIC VISA SPECIFIC CARD IF CANDIDATE HAS VISA ATTRIBUTES OR IS ON A VISA PATHWAY */}
+            {(() => {
+              const visaStr = `${formData.position || ''} ${formData.current_visa || ''} ${formData.visa_interested || ''}`.toLowerCase();
+              const hasVisitor = Boolean(formData.visit_purpose || formData.stay_duration || formData.funds_status || visaStr.includes('visitor'));
+              const has189 = Boolean(formData.points_score || formData.eoi_status || formData.skills_assessment || visaStr.includes('189') || visaStr.includes('190') || visaStr.includes('491'));
+              const hasHoliday = Boolean(formData.citizenship_country || formData.previous_working_holiday_visa || visaStr.includes('holiday') || visaStr.includes('417') || visaStr.includes('462'));
+              const has485 = Boolean(formData.course || formData.study_status || formData.institution || visaStr.includes('485') || visaStr.includes('graduate'));
+
+              if (!hasVisitor && !has189 && !hasHoliday && !has485) return null;
+
+              return (
+                <div style={{
+                  backgroundColor: 'rgba(59, 130, 246, 0.05)',
+                  border: '1px solid rgba(59, 130, 246, 0.25)',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(59, 130, 246, 0.15)', paddingBottom: '6px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#2563eb', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <span>🦘</span>
+                      <span>Visa Assessment & Details</span>
+                    </span>
+                    <span style={{ fontSize: '10px', color: 'var(--wa-text-muted)', fontWeight: 600 }}>
+                      Live Sheet Sync
+                    </span>
+                  </div>
+
+                  {/* VISITOR VISA SPECIFIC FIELDS */}
+                  {hasVisitor && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Visit Purpose</label>
+                          <input
+                            type="text"
+                            value={formData.visit_purpose || ''}
+                            onChange={(e) => handleFieldChange('visit_purpose', e.target.value)}
+                            placeholder="e.g. Tourism / Holiday"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Stay Duration</label>
+                          <input
+                            type="text"
+                            value={formData.stay_duration || ''}
+                            onChange={(e) => handleFieldChange('stay_duration', e.target.value)}
+                            placeholder="e.g. Less than 1 month"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Available Funds / Financial Status</label>
+                        <input
+                          type="text"
+                          value={formData.funds_status || ''}
+                          onChange={(e) => handleFieldChange('funds_status', e.target.value)}
+                          placeholder="e.g. Bank statements available"
+                          style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Travel Timeline</label>
+                          <input
+                            type="text"
+                            value={formData.travel_timeline || ''}
+                            onChange={(e) => handleFieldChange('travel_timeline', e.target.value)}
+                            placeholder="e.g. Within 1 month"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Previous Applications</label>
+                          <input
+                            type="text"
+                            value={formData.previous_application || ''}
+                            onChange={(e) => handleFieldChange('previous_application', e.target.value)}
+                            placeholder="e.g. First time applicant"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                      </div>
+
+                      {formData.australia_contacts && (
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Australia Contacts / Family</label>
+                          <input
+                            type="text"
+                            value={formData.australia_contacts || ''}
+                            onChange={(e) => handleFieldChange('australia_contacts', e.target.value)}
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 189 / 190 SKILLED VISA SPECIFIC FIELDS */}
+                  {has189 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Points Score</label>
+                          <input
+                            type="text"
+                            value={formData.points_score || ''}
+                            onChange={(e) => handleFieldChange('points_score', e.target.value)}
+                            placeholder="e.g. 65-74 points"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>EOI Status</label>
+                          <input
+                            type="text"
+                            value={formData.eoi_status || ''}
+                            onChange={(e) => handleFieldChange('eoi_status', e.target.value)}
+                            placeholder="e.g. Submitted / Not submitted"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Skills Assessment Outcome</label>
+                        <input
+                          type="text"
+                          value={formData.skills_assessment || ''}
+                          onChange={(e) => handleFieldChange('skills_assessment', e.target.value)}
+                          placeholder="e.g. Completed / In progress / Not started"
+                          style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* WORKING HOLIDAY VISA SPECIFIC FIELDS */}
+                  {hasHoliday && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Citizenship Country</label>
+                          <input
+                            type="text"
+                            value={formData.citizenship_country || formData.region || ''}
+                            onChange={(e) => handleFieldChange('citizenship_country', e.target.value)}
+                            placeholder="e.g. UK, Pakistan, France"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Age</label>
+                          <input
+                            type="text"
+                            value={formData.age || ''}
+                            onChange={(e) => handleFieldChange('age', e.target.value)}
+                            placeholder="e.g. 26"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Valid Passport</label>
+                          <input
+                            type="text"
+                            value={formData.valid_passport || ''}
+                            onChange={(e) => handleFieldChange('valid_passport', e.target.value)}
+                            placeholder="Yes / No"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Sufficient Relocation Funds</label>
+                          <input
+                            type="text"
+                            value={formData.sufficient_funds || ''}
+                            onChange={(e) => handleFieldChange('sufficient_funds', e.target.value)}
+                            placeholder="Yes ($5k AUD) / No"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 485 GRADUATE VISA SPECIFIC FIELDS */}
+                  {has485 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Course / Major</label>
+                          <input
+                            type="text"
+                            value={formData.course || formData.qualification || ''}
+                            onChange={(e) => handleFieldChange('course', e.target.value)}
+                            placeholder="e.g. Speech Pathology"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Study Status</label>
+                          <input
+                            type="text"
+                            value={formData.study_status || ''}
+                            onChange={(e) => handleFieldChange('study_status', e.target.value)}
+                            placeholder="e.g. Completed / Enrolled"
+                            style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>Australian University / Institution</label>
+                        <input
+                          type="text"
+                          value={formData.institution || ''}
+                          onChange={(e) => handleFieldChange('institution', e.target.value)}
+                          placeholder="e.g. Sri Ramachandra / Melbourne Uni"
+                          style={{ width: '100%', fontSize: '12px', padding: '6px 8px', borderRadius: '5px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--input-bg)', color: 'var(--wa-text-primary)' }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Registration Status */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <label style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--wa-text-secondary)' }}>
@@ -1299,12 +1586,9 @@ export default function LeadDetailsDrawer({
               </div>
               <textarea
                 rows={4}
-                value={formData.new_comments || formData.recruiter_notes || ''}
-                onChange={(e) => {
-                  handleFieldChange('new_comments', e.target.value);
-                  handleFieldChange('recruiter_notes', e.target.value);
-                }}
-                placeholder="Enter recruiter qualification notes, interview results, or employer feedback..."
+                value={formData.new_comments || ''}
+                onChange={(e) => handleFieldChange('new_comments', e.target.value)}
+                placeholder="Enter ATS recruiter qualification notes, interview results, or employer feedback..."
                 style={{
                   backgroundColor: 'var(--input-bg)',
                   border: '1px solid var(--wa-border)',
@@ -1333,6 +1617,29 @@ export default function LeadDetailsDrawer({
                   border: '1px solid var(--wa-border)',
                   borderRadius: '6px',
                   padding: '10px 12px',
+                  fontSize: '13px',
+                  color: 'var(--wa-text-primary)',
+                  lineHeight: '1.45',
+                  resize: 'vertical'
+                }}
+              />
+            </div>
+
+            {/* Recruiter Internal Notes */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <label style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--wa-text-secondary)' }}>
+                Recruiter Notes (Internal Notes)
+              </label>
+              <textarea
+                rows={2}
+                value={formData.recruiter_notes || ''}
+                onChange={(e) => handleFieldChange('recruiter_notes', e.target.value)}
+                placeholder="Internal recruiter notes..."
+                style={{
+                  backgroundColor: 'var(--input-bg)',
+                  border: '1px solid var(--wa-border)',
+                  borderRadius: '6px',
+                  padding: '8px 10px',
                   fontSize: '13px',
                   color: 'var(--wa-text-primary)',
                   lineHeight: '1.45',

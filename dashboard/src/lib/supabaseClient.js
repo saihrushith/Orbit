@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
-import { INITIAL_CONVERSATIONS, INITIAL_MESSAGES } from './mockData';
-import { ALL_HISTORICAL_CONVERSATIONS, ALL_HISTORICAL_MESSAGES } from './allHistoricalLeads';
-import { checkSecureAuth, loginWithSecurePasscode, logoutSecure } from './security';
-import { parseTimestamp, getConversationSortTime, computeAutoLeadStatus, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers } from './formatters';
+import { INITIAL_CONVERSATIONS, INITIAL_MESSAGES } from './mockData.js';
+import { ALL_HISTORICAL_CONVERSATIONS, ALL_HISTORICAL_MESSAGES } from './allHistoricalLeads.js';
+import { checkSecureAuth, loginWithSecurePasscode, logoutSecure } from './security.js';
+import { parseTimestamp, getConversationSortTime, computeAutoLeadStatus, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers } from './formatters.js';
 
 // LocalStorage Keys for credentials and settings
 const STORAGE_KEYS = {
@@ -21,24 +21,25 @@ const STORAGE_KEYS = {
 export const isUUID = (str) => Boolean(str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str));
 
 export const getStoredCredentials = () => {
-  let defaultUrl = import.meta.env.VITE_SUPABASE_URL || 'https://xpgmplgbqxmzphawhrnv.supabase.co';
+  const env = (typeof import.meta !== 'undefined' && import.meta.env) ? import.meta.env : {};
+  let defaultUrl = env.VITE_SUPABASE_URL || 'https://xpgmplgbqxmzphawhrnv.supabase.co';
   // When running locally in browser (localhost/127.0.0.1), use Vite proxy to bypass ISP DNS sinkhole
   if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
     defaultUrl = `${window.location.origin}/supabase-proxy`;
   }
 
-  let storedUrl = localStorage.getItem(STORAGE_KEYS.SUPABASE_URL);
+  let storedUrl = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SUPABASE_URL) : null;
   if (!storedUrl || (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && storedUrl.includes('xpgmplgbqxmzphawhrnv.supabase.co'))) {
     storedUrl = defaultUrl;
   }
 
   return {
     supabaseUrl: storedUrl,
-    supabaseKey: localStorage.getItem(STORAGE_KEYS.SUPABASE_KEY) || import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI',
-    waPhoneId1: localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_1) || import.meta.env.VITE_WA_PHONE_ID_1 || '1332437583293252', // Main (+61 420 746 737)
-    waPhoneId2: localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_2) || import.meta.env.VITE_WA_PHONE_ID_2 || '1326541553874195', // Second (+61 424 035 081)
-    waToken: localStorage.getItem(STORAGE_KEYS.WA_TOKEN) || import.meta.env.VITE_WA_TOKEN || '',
-    n8nSheetsWebhook: localStorage.getItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK) || import.meta.env.VITE_N8N_SHEETS_WEBHOOK_URL || ''
+    supabaseKey: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SUPABASE_KEY) : null) || env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI',
+    waPhoneId1: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_1) : null) || env.VITE_WA_PHONE_ID_1 || '1332437583293252', // Main (+61 420 746 737)
+    waPhoneId2: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_2) : null) || env.VITE_WA_PHONE_ID_2 || '1326541553874195', // Second (+61 424 035 081)
+    waToken: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_TOKEN) : null) || env.VITE_WA_TOKEN || '',
+    n8nSheetsWebhook: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK) : null) || env.VITE_N8N_SHEETS_WEBHOOK_URL || ''
   };
 };
 
@@ -181,17 +182,21 @@ export const getLocalConversations = () => {
 
 export const saveLocalConversations = (convs) => {
   try {
-    localStorage.setItem(STORAGE_KEYS.LOCAL_CONVERSATIONS, JSON.stringify(convs));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEYS.LOCAL_CONVERSATIONS, JSON.stringify(convs));
+    }
   } catch (e) {}
 };
 
 export const getLocalMessages = () => {
   try {
-    const data = localStorage.getItem(STORAGE_KEYS.LOCAL_MESSAGES);
-    if (data) {
-      const parsed = JSON.parse(data);
-      if (parsed && typeof parsed === 'object') {
-        return { ...(ALL_HISTORICAL_MESSAGES || {}), ...parsed };
+    if (typeof localStorage !== 'undefined') {
+      const data = localStorage.getItem(STORAGE_KEYS.LOCAL_MESSAGES);
+      if (data) {
+        const parsed = JSON.parse(data);
+        if (parsed && typeof parsed === 'object') {
+          return { ...(ALL_HISTORICAL_MESSAGES || {}), ...parsed };
+        }
       }
     }
   } catch (e) {
@@ -201,14 +206,18 @@ export const getLocalMessages = () => {
     ? { ...(ALL_HISTORICAL_MESSAGES || {}) }
     : INITIAL_MESSAGES;
   try {
-    localStorage.setItem(STORAGE_KEYS.LOCAL_MESSAGES, JSON.stringify(defaultMsgs));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEYS.LOCAL_MESSAGES, JSON.stringify(defaultMsgs));
+    }
   } catch (e) {}
   return defaultMsgs;
 };
 
 export const saveLocalMessages = (msgs) => {
   try {
-    localStorage.setItem(STORAGE_KEYS.LOCAL_MESSAGES, JSON.stringify(msgs));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEYS.LOCAL_MESSAGES, JSON.stringify(msgs));
+    }
   } catch (e) {}
 };
 

@@ -3,6 +3,16 @@
 export function getCandidateTagline(conv) {
   if (!conv) return 'New WhatsApp Inquiry';
 
+  // Specific occupation or course from Visa sheets
+  const occ = (conv.occupation || conv.custom_fields?.occupation || '').trim();
+  const course = (conv.course || conv.custom_fields?.course || '').trim();
+  if (occ && occ.toLowerCase() !== 'visitor visa' && !occ.toLowerCase().includes('candidate')) {
+    return occ;
+  }
+  if (course && !course.toLowerCase().includes('candidate')) {
+    return course;
+  }
+
   // 1. Explicit specific position or profession from ATS / CRM / Sheets
   const pos = (conv.position || '').trim();
   const prof = (conv.profession || '').trim();
@@ -19,6 +29,9 @@ export function getCandidateTagline(conv) {
       !rLower.includes('healthcare candidate') && 
       !rLower.includes('healthcare professional')
     ) {
+      if (rLower === 'visitor visa' && conv.visit_purpose) {
+        return `Visitor Visa (${conv.visit_purpose})`;
+      }
       return rawRole;
     }
   }

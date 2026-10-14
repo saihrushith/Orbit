@@ -130,21 +130,92 @@ export function parseCommentsBlock(commentsText) {
     if (colonIdx === -1) continue;
     const label = line.slice(0, colonIdx).trim().toLowerCase();
     const value = line.slice(colonIdx + 1).trim();
+    if (!value) continue;
 
-    if (label.includes('country')) result.current_country = value;
-    else if (label.includes('city')) result.current_city = value;
-    else if (label.includes('course') || label.includes('qualification')) result.qualification = value;
-    else if (label.includes('experience')) result.experience_years = value;
-    else if (label.includes('registration')) result.registration_status = value;
-    else if (label.includes('english test')) result.english_test_type = value;
-    else if (label.includes('english score') || label.includes('scores')) result.english_scores = value;
-    else if (label.includes('current visa') || label.includes('visa interested')) result.current_visa = value;
-    else if (label.includes('relocation') || label.includes('location')) result.relocation_preference = value;
-    else if (label.includes('lead source')) result.lead_source = value;
-    else if (label.includes('campaign')) result.campaign = value;
-    else if (label.includes('ai qualification')) result.ai_qualification = value;
-    else if (label.includes('outcome')) result.outcome = value;
-    else if (label.includes('notes') || label.includes('recruiter notes')) result.recruiter_notes = value;
+    if (label.includes('citizenship')) {
+      result.citizenship_country = value;
+    } else if (label.includes('country')) {
+      result.current_country = value;
+    } else if (label.includes('city')) {
+      result.current_city = value;
+    } else if (label.includes('course') || label.includes('major')) {
+      result.course = value;
+      if (!result.qualification) result.qualification = value;
+    } else if (label.includes('qualification level')) {
+      result.qualification_level = value;
+    } else if (label.includes('qualification') || label.includes('education')) {
+      result.qualification = value;
+    } else if (label.includes('institution') || label.includes('university') || label.includes('college')) {
+      result.institution = value;
+    } else if (label.includes('study status')) {
+      result.study_status = value;
+    } else if (label.includes('completion date') || label.includes('graduation date')) {
+      result.completion_date = value;
+    } else if (label.includes('visa expiry') || label.includes('expiry date')) {
+      result.visa_expiry = value;
+    } else if (label.includes('485') || label.includes('476')) {
+      result.previous_485_476 = value;
+    } else if (label.includes('experience')) {
+      result.experience_years = value;
+    } else if (label.includes('registration')) {
+      result.registration_status = value;
+    } else if (label.includes('english test') || label.includes('english level')) {
+      result.english_test_type = value;
+    } else if (label.includes('english score') || label.includes('scores')) {
+      result.english_scores = value;
+    } else if (label.includes('visit purpose') || label.includes('purpose of visit')) {
+      result.visit_purpose = value;
+    } else if (label.includes('stay duration') || label.includes('duration of stay') || label.includes('stay')) {
+      result.stay_duration = value;
+    } else if (label.includes('funds status') || label.includes('sufficient funds') || label.includes('funds')) {
+      result.funds_status = value;
+      result.sufficient_funds = value;
+    } else if (label.includes('employment status') || label.includes('employment')) {
+      result.employment_status = value;
+    } else if (label.includes('travel timeline')) {
+      result.travel_timeline = value;
+    } else if (label.includes('previous application') || label.includes('previous refusal') || label.includes('refusal')) {
+      result.previous_application = value;
+      result.previous_working_holiday_visa = value;
+    } else if (label.includes('australia contact') || label.includes('contacts')) {
+      result.australia_contacts = value;
+    } else if (label.includes('passport')) {
+      result.passport_status = value;
+      result.valid_passport = value;
+    } else if (label.includes('assistance timeline')) {
+      result.assistance_timeline = value;
+    } else if (label.includes('points') || label.includes('points score')) {
+      result.points_score = value;
+    } else if (label.includes('eoi')) {
+      result.eoi_status = value;
+    } else if (label.includes('skills assessment') || label.includes('skill assessment')) {
+      result.skills_assessment = value;
+    } else if (label.includes('occupation') || label.includes('job title')) {
+      result.occupation = value;
+    } else if (label.includes('job interest')) {
+      result.job_interest = value;
+    } else if (label.includes('guidance')) {
+      result.wants_guidance = value;
+    } else if (label.includes('current visa')) {
+      result.current_visa = value;
+    } else if (label.includes('visa interested')) {
+      result.visa_interested = value;
+      if (!result.current_visa) result.current_visa = value;
+    } else if (label.includes('relocation') || label.includes('location')) {
+      result.relocation_preference = value;
+    } else if (label.includes('lead source')) {
+      result.lead_source = value;
+    } else if (label.includes('campaign')) {
+      result.campaign = value;
+    } else if (label.includes('ai qualification')) {
+      result.ai_qualification = value;
+    } else if (label.includes('outcome')) {
+      result.outcome = value;
+    } else if (label.includes('recruiter notes') || label.includes('recruiter note')) {
+      result.recruiter_notes = value;
+    } else if (label.includes('age')) {
+      result.age = value;
+    }
   }
   return result;
 }
@@ -225,48 +296,112 @@ export function extractHeadersAndRows(jsonOrRows, isCsv = false) {
  * No reliance on column order or fixed indexes!
  */
 export function mapRowToLead(rowObj, sourceName, rowIndex = 0) {
-  const get = (...keys) => {
-    // Pass 1: Exact normalized key match (fast & zero collision risk)
+  // Pass 1: exact normalized match (highest precision & zero collision)
+  const exact = (...keys) => {
     for (const k of keys) {
       const norm = normalizeHeader(k);
       if (rowObj[norm] !== undefined && rowObj[norm] !== '') {
         return rowObj[norm];
       }
     }
-    // Pass 2: Fuzzy / substring / contains match
+    return '';
+  };
+
+  // Pass 2: fuzzy / alias match
+  const get = (...keys) => {
+    const val = exact(...keys);
+    if (val) return val;
     for (const k of keys) {
       const norm = normalizeHeader(k);
-      for (const [prop, val] of Object.entries(rowObj)) {
-        if (val && (prop === norm || prop.includes(norm) || norm.includes(prop))) {
-          return val;
+      for (const [prop, v] of Object.entries(rowObj)) {
+        if (v && (prop === norm || prop.includes(norm) || norm.includes(prop))) {
+          return v;
         }
       }
     }
     return '';
   };
 
-  const phone = get('phone', 'phonenumber', 'mobile', 'whatsapp', 'contact', 'contactnumber');
-  const name = get('fullname', 'name', 'candidatename');
-  const email = get('email', 'emailaddress', 'candidateemail');
-  const alternateEmail = get('alternateemail', 'altemail') || 'mkleads@gmail.com';
-  const position = get('position', 'profession', 'role', 'occupation', 'jobtitle', 'visainterested');
-  const region = get('region', 'country', 'currentcountry', 'location') || 'Australia';
-  const atsReferences = get('references', 'atsreferences', 'leadsource', 'source') || 'Marketing Leads';
-  const atsStatus = get('status', 'atsstatus', 'leadstatus') || 'Sourced';
-  const newComments = get('newcomments', 'comments', 'recruiternotes', 'notes');
-  const latestComments = get('latestcomments', 'lastmessage');
-  const screeningDate = get('screeningdate', 'meetingtimemelbourne', 'meetingtime', 'interviewdate');
-  const followupDate = get('candidatefollowupdate', 'followupdate');
-  const qualification = get('qualification', 'education', 'degree', 'course');
-  const experienceYears = get('experience', 'experienceyears', 'totalexperience', 'scaniaexperience');
-  const registrationStatus = get('registrationstatus', 'skillsassessment');
-  const registrationDate = get('registrationdate', 'registrationeta');
-  const englishTestType = get('englishtesttype', 'englishtest', 'englishlevel');
-  const englishScores = get('englishscores', 'ielts', 'pte', 'oet', 'englishtestresult');
-  const currentVisa = get('currentvisa', 'visainterested', 'currentvisastatus');
-  const campaign = get('campaign');
-  const outcome = get('outcome');
-  const recruiterNotes = get('recruiternotes', 'notes');
+  const phone = exact('phone', 'phonenumber', 'mobile', 'whatsapp', 'contact', 'contactnumber') ||
+    get('phone', 'phonenumber', 'mobile', 'whatsapp');
+  const name = exact('fullname', 'name', 'candidatename') || get('fullname', 'name');
+  const email = exact('email', 'emailaddress', 'candidateemail') || get('email');
+  const alternateEmail = exact('alternateemail', 'altemail') || '';
+
+  // Position, Profession & Course/Occupation
+  const occupation = exact('occupation', 'professionother', 'clinicalarea');
+  const course = exact('course');
+  const position = exact('position', 'profession', 'occupation', 'role', 'jobtitle') ||
+    (course ? course : '') ||
+    get('position', 'profession', 'role');
+  
+  const visaInterested = exact('visainterested', 'currentvisa', 'currentvisastatus') ||
+    get('visainterested', 'currentvisa');
+
+  // STRICT ATS Status: Match ONLY exact status or atsstatus!
+  // NEVER allow fundsstatus, studystatus, passportstatus, or currentvisastatus to bleed into ats_status!
+  const atsStatus = exact('status', 'atsstatus', 'leadstatus') || 'Sourced';
+
+  // Region & Location
+  const region = exact('region', 'country', 'currentcountry', 'citizenshipcountry', 'location') || 'Australia';
+  const currentCity = exact('currentcity', 'city', 'employmentlocation', 'workcountry');
+
+  // Comments & Notes
+  const newComments = exact('newcomments', 'comments', 'recruiternotes', 'notes') || get('newcomments');
+  const latestComments = exact('latestcomments', 'lastmessage') || get('latestcomments');
+
+  // Screening & Follow-up Dates
+  const screeningDate = exact('screeningdate', 'meetingtimemelbourne', 'meetingtime', 'interviewdate') || get('screeningdate');
+  const followupDate = exact('candidatefollowupdate', 'followupdate') || get('candidatefollowupdate');
+
+  // Qualifications & Experience
+  const qualification = exact('qualification', 'course', 'qualificationlevel', 'education', 'degree') || get('qualification');
+  const experienceYears = exact('experience', 'experienceyears', 'totalexperience', 'scaniaexperience', 'toyotaoverseasexperience') || get('experience');
+
+  // Registration & English
+  const registrationStatus = exact('registrationstatus', 'skillsassessment') || get('registrationstatus');
+  const registrationDate = exact('registrationdate', 'registrationeta');
+  const englishTestType = exact('englishtesttype', 'englishtest', 'englishlevel', 'englishtestresult') || get('englishtesttype');
+  const englishScores = exact('englishscores', 'pointsscore', 'ielts', 'pte', 'oet') || get('englishscores');
+
+  // Dedicated Visa Fields:
+  // Visitor Visa:
+  const visitPurpose = exact('visitpurpose');
+  const stayDuration = exact('stayduration');
+  const fundsStatus = exact('fundsstatus');
+  const employmentStatus = exact('employmentstatus');
+  const travelTimeline = exact('traveltimeline');
+  const previousApplication = exact('previousapplication', 'previousrefusalorcancellation');
+  const australiaContacts = exact('australiacontacts');
+  const passportStatus = exact('passportstatus', 'validpassport');
+  const assistanceTimeline = exact('assistancetimeline');
+
+  // 189 Skilled Visa:
+  const pointsScore = exact('pointsscore');
+  const eoiStatus = exact('eoistatus');
+  const skillsAssessment = exact('skillsassessment');
+
+  // Working Holiday Visa:
+  const citizenshipCountry = exact('citizenshipcountry');
+  const age = exact('age');
+  const validPassport = exact('validpassport');
+  const previousWorkingHolidayVisa = exact('previousworkingholidayvisa');
+  const sufficientFunds = exact('sufficientfunds');
+  const jobInterest = exact('jobinterest');
+  const wantsGuidance = exact('wantsguidance');
+
+  // 485 Graduate Visa:
+  const studyStatus = exact('studystatus');
+  const qualificationLevel = exact('qualificationlevel');
+  const institution = exact('institution');
+  const completionDate = exact('completiondate');
+  const visaExpiry = exact('visaexpiry');
+  const previous485 = exact('previous485476');
+
+  const atsReferences = exact('references', 'atsreferences', 'leadsource') || 'Marketing Leads';
+  const campaign = exact('campaign') || get('campaign');
+  const outcome = exact('outcome') || get('outcome');
+  const recruiterNotes = exact('recruiternotes');
 
   const parsedComments = parseCommentsBlock(newComments);
 
@@ -277,8 +412,12 @@ export function mapRowToLead(rowObj, sourceName, rowIndex = 0) {
     email,
     alternate_email: alternateEmail,
     region,
+    current_city: currentCity,
     position,
     profession: position,
+    occupation: occupation || position,
+    visa_interested: visaInterested,
+    current_visa: visaInterested,
     ats_references: atsReferences,
     ats_status: atsStatus,
     new_comments: newComments,
@@ -291,11 +430,37 @@ export function mapRowToLead(rowObj, sourceName, rowIndex = 0) {
     registration_date: registrationDate,
     english_test_type: englishTestType,
     english_scores: englishScores,
-    current_visa: currentVisa,
     campaign,
     outcome,
     recruiter_notes: recruiterNotes,
-    source: sourceName
+    source: sourceName,
+    // Visa specific details
+    visit_purpose: visitPurpose,
+    stay_duration: stayDuration,
+    funds_status: fundsStatus,
+    employment_status: employmentStatus,
+    travel_timeline: travelTimeline,
+    previous_application: previousApplication,
+    australia_contacts: australiaContacts,
+    passport_status: passportStatus,
+    assistance_timeline: assistanceTimeline,
+    points_score: pointsScore,
+    eoi_status: eoiStatus,
+    skills_assessment: skillsAssessment,
+    citizenship_country: citizenshipCountry,
+    age,
+    valid_passport: validPassport,
+    previous_working_holiday_visa: previousWorkingHolidayVisa,
+    sufficient_funds: sufficientFunds,
+    job_interest: jobInterest,
+    wants_guidance: wantsGuidance,
+    study_status: studyStatus,
+    course,
+    qualification_level: qualificationLevel,
+    institution,
+    completion_date: completionDate,
+    visa_expiry: visaExpiry,
+    previous_485_476: previous485
   };
 
   // Supplement any unpopulated fields from structured comments block
@@ -401,12 +566,14 @@ export async function fetchAllGoogleSheetsCandidates() {
     if (existing) {
       if (isPriority) {
         // ATS PRIORITY: ATS values overwrite existing, while preserving non-empty sector sheet values that ATS lacks
-        const merged = { ...existing, ...lead, source: lead.source, ats_synced: true };
+        const merged = { ...existing };
         for (const [k, v] of Object.entries(lead)) {
           if (v !== '' && v !== null && v !== undefined) {
             merged[k] = v;
           }
         }
+        merged.source = lead.source || existing.source;
+        merged.ats_synced = true;
         if (clean) {
           map.set(clean, merged);
           if (clean.length >= 9) map.set(clean.slice(-9), merged);
@@ -496,8 +663,9 @@ export async function fetchAllGoogleSheetsCandidates() {
       const { dataRows } = extractHeadersAndRows(v189Res.value, false);
       dataRows.forEach((r, idx) => {
         const lead = mapRowToLead(r.obj, '189 Visa Sheet', 4000 + idx);
-        if (!lead.position) lead.position = '189 / 190 Skilled Visa Candidate';
-        if (!lead.current_visa) lead.current_visa = '189 / 190 / 491';
+        if (!lead.position) lead.position = lead.occupation || '189 / 190 Skilled Visa Candidate';
+        if (!lead.profession) lead.profession = lead.occupation || lead.position;
+        if (!lead.current_visa) lead.current_visa = lead.visa_interested || '189 / 190 / 491';
         addLead(lead, false);
       });
     }
@@ -507,8 +675,9 @@ export async function fetchAllGoogleSheetsCandidates() {
       const { dataRows } = extractHeadersAndRows(visitorRes.value, false);
       dataRows.forEach((r, idx) => {
         const lead = mapRowToLead(r.obj, 'Visitor Visa Sheet', 5000 + idx);
-        if (!lead.position) lead.position = 'Visitor Visa Candidate';
-        if (!lead.profession) lead.profession = 'Visitor Visa Candidate';
+        if (!lead.position) lead.position = lead.occupation ? `${lead.occupation} (Visitor Visa)` : (lead.visa_interested || 'Australian Visitor Visa');
+        if (!lead.profession) lead.profession = lead.occupation || lead.position;
+        if (!lead.current_visa) lead.current_visa = lead.visa_interested || 'Australian Visitor Visa';
         addLead(lead, false);
       });
     }
@@ -518,8 +687,9 @@ export async function fetchAllGoogleSheetsCandidates() {
       const { dataRows } = extractHeadersAndRows(whRes.value, false);
       dataRows.forEach((r, idx) => {
         const lead = mapRowToLead(r.obj, 'Working Holiday Visa Sheet', 6000 + idx);
-        if (!lead.position) lead.position = 'Working Holiday Visa Candidate';
-        if (!lead.profession) lead.profession = 'Working Holiday Visa Candidate';
+        if (!lead.position) lead.position = lead.visa_interested || 'Australian Working Holiday Visa';
+        if (!lead.profession) lead.profession = lead.position;
+        if (!lead.current_visa) lead.current_visa = lead.visa_interested || 'Working Holiday Visa (Subclass 417/462)';
         addLead(lead, false);
       });
     }
@@ -529,8 +699,10 @@ export async function fetchAllGoogleSheetsCandidates() {
       const { dataRows } = extractHeadersAndRows(v485Res.value, false);
       dataRows.forEach((r, idx) => {
         const lead = mapRowToLead(r.obj, '485 Visa Sheet', 7000 + idx);
-        if (!lead.position) lead.position = '485 Graduate Visa Candidate';
-        if (!lead.profession) lead.profession = '485 Graduate Visa Candidate';
+        if (!lead.position) lead.position = lead.course ? `${lead.course} (485 Graduate)` : '485 Graduate Visa Candidate';
+        if (!lead.profession) lead.profession = lead.course || lead.position;
+        if (!lead.qualification) lead.qualification = lead.course || lead.qualification_level || '';
+        if (!lead.current_visa) lead.current_visa = lead.visa_interested || 'Temporary Graduate Visa (Subclass 485)';
         addLead(lead, false);
       });
     }
@@ -644,6 +816,34 @@ export function enrichConversationsWithSheetData(conversations = [], sheetCandid
         current_visa: sheet.current_visa || conv.current_visa || '',
         campaign: sheet.campaign || conv.campaign || '',
         lead_source: sheet.lead_source || conv.lead_source || '',
+        outcome: sheet.outcome || conv.outcome || '',
+        occupation: sheet.occupation || conv.occupation || '',
+        visit_purpose: sheet.visit_purpose || conv.visit_purpose || '',
+        stay_duration: sheet.stay_duration || conv.stay_duration || '',
+        funds_status: sheet.funds_status || conv.funds_status || '',
+        employment_status: sheet.employment_status || conv.employment_status || '',
+        travel_timeline: sheet.travel_timeline || conv.travel_timeline || '',
+        previous_application: sheet.previous_application || conv.previous_application || '',
+        australia_contacts: sheet.australia_contacts || conv.australia_contacts || '',
+        passport_status: sheet.passport_status || conv.passport_status || '',
+        assistance_timeline: sheet.assistance_timeline || conv.assistance_timeline || '',
+        points_score: sheet.points_score || conv.points_score || '',
+        eoi_status: sheet.eoi_status || conv.eoi_status || '',
+        skills_assessment: sheet.skills_assessment || conv.skills_assessment || '',
+        citizenship_country: sheet.citizenship_country || conv.citizenship_country || '',
+        age: sheet.age || conv.age || '',
+        valid_passport: sheet.valid_passport || conv.valid_passport || '',
+        previous_working_holiday_visa: sheet.previous_working_holiday_visa || conv.previous_working_holiday_visa || '',
+        sufficient_funds: sheet.sufficient_funds || conv.sufficient_funds || '',
+        job_interest: sheet.job_interest || conv.job_interest || '',
+        wants_guidance: sheet.wants_guidance || conv.wants_guidance || '',
+        study_status: sheet.study_status || conv.study_status || '',
+        course: sheet.course || conv.course || '',
+        qualification_level: sheet.qualification_level || conv.qualification_level || '',
+        institution: sheet.institution || conv.institution || '',
+        completion_date: sheet.completion_date || conv.completion_date || '',
+        visa_expiry: sheet.visa_expiry || conv.visa_expiry || '',
+        previous_485_476: sheet.previous_485_476 || conv.previous_485_476 || '',
         sheet_source: sheet.source || 'Google Sheets',
         sheet_synced: true,
         custom_fields: {
@@ -651,6 +851,16 @@ export function enrichConversationsWithSheetData(conversations = [], sheetCandid
           ...sheet
         }
       };
+    }
+
+    // Supplement any unpopulated visa or qualification fields from structured comments
+    if (enriched.new_comments) {
+      const parsedBlock = parseCommentsBlock(enriched.new_comments);
+      for (const [k, v] of Object.entries(parsedBlock)) {
+        if (v && (!enriched[k] || enriched[k] === 'Not started' || enriched[k] === 'Under Review')) {
+          enriched[k] = v;
+        }
+      }
     }
 
     const histMsgs = ALL_HISTORICAL_MESSAGES?.[enriched.id] || allStoredMsgs[enriched.id] || enriched.messages || [];
@@ -722,6 +932,7 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
         const resolved = resolveLeadStatus(lead, count, manualOverrides);
 
         sheetOnlyLeads.push({
+          ...lead,
           id: `sheet-${cleanDigitsPhone || key}`,
           phone: lead.phone.startsWith('+') ? lead.phone : `+${cleanDigitsPhone}`,
           name: lead.name || 'Candidate',
@@ -733,7 +944,9 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
           ats_status: lead.ats_status || 'Sourced',
           screening_date: lead.screening_date || '',
           candidate_followup_date: lead.candidate_followup_date || '',
-          recruiter_notes: lead.recruiter_notes || lead.new_comments || '',
+          recruiter_notes: lead.recruiter_notes || '',
+          new_comments: lead.new_comments || '',
+          latest_comments: lead.latest_comments || '',
           last_message: lead.latest_comments || (lead.screening_date ? 'Screening scheduled' : 'Candidate synced from Google Sheets'),
           last_message_at: new Date().toISOString(),
           unread_count: 0,
