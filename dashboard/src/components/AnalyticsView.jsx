@@ -253,20 +253,20 @@ export default function AnalyticsView({
     return Object.values(map).sort((a, b) => b.count - a.count);
   }, [timeFilteredLeads]);
 
-  // Dual Line Telemetry
+  // Dual Line Telemetry (Line 1 = Recruitment / Line 2 = Migration)
   const lineStats = useMemo(() => {
-    const line1 = timeFilteredLeads.filter(c => c.business_phone_number_id === '1326541553874195');
-    const line2 = timeFilteredLeads.filter(c => c.business_phone_number_id !== '1326541553874195');
+    const line1 = timeFilteredLeads.filter(c => c.business_phone_number_id === '1332437583293252' || (!c.business_phone_number_id && determineLeadBranch(c) === 'recruitment'));
+    const line2 = timeFilteredLeads.filter(c => c.business_phone_number_id === '1326541553874195' || (!c.business_phone_number_id && determineLeadBranch(c) === 'migration'));
     return {
       line1: {
-        number: '+61 424 035 081',
+        number: '+61 420 746 737',
         label: 'Recruitment Branch (Toyota, Scania & Healthcare)',
         total: line1.length,
         hot: line1.filter(c => c.lead_status === 'hot').length,
         handover: line1.filter(c => c.human_handover_required).length
       },
       line2: {
-        number: '+61 420 746 737',
+        number: '+61 424 035 081',
         label: 'Migration Branch (Australian Visas)',
         total: line2.length,
         hot: line2.filter(c => c.lead_status === 'hot').length,
@@ -274,6 +274,14 @@ export default function AnalyticsView({
       }
     };
   }, [timeFilteredLeads]);
+
+  const recruitmentRepsList = useMemo(() => {
+    return getTeamUsers().filter(u => u.role === 'sales' && u.branch === 'recruitment' && u.status === 'approved');
+  }, []);
+
+  const migrationRepsList = useMemo(() => {
+    return getTeamUsers().filter(u => u.role === 'sales' && u.branch === 'migration' && u.status === 'approved');
+  }, []);
 
   // Branch Specific Metrics & Dual-Branch Head-to-Head Comparison
   const recruitmentBranchLeads = useMemo(() => {
@@ -774,7 +782,7 @@ export default function AnalyticsView({
                 alignItems: 'center',
                 gap: '6px'
               }}>
-                <span>WhatsApp Line: {lineFilter === 'line1' ? '+61 424 035 081' : '+61 420 746 737'}</span>
+                <span>WhatsApp Line: {lineFilter === 'line1' ? '+61 420 746 737 (Recruitment)' : '+61 424 035 081 (Migration)'}</span>
                 <button 
                   onClick={() => setLineFilter('all')}
                   style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--wa-text-muted)', fontSize: '12px', padding: 0 }}
@@ -1328,7 +1336,7 @@ export default function AnalyticsView({
                 </div>
               </div>
               <span style={{ fontSize: '10.5px', color: 'var(--wa-green)', fontWeight: 700, backgroundColor: 'rgba(0, 168, 132, 0.15)', padding: '2px 8px', borderRadius: '8px' }}>
-                Line: +61 424 035 081
+                Line: +61 420 746 737
               </span>
             </div>
 
@@ -1358,7 +1366,7 @@ export default function AnalyticsView({
             </div>
 
             <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', display: 'flex', justifyContent: 'space-between' }}>
-              <span>Assigned Reps: <strong>Liam O'Connor, Chloe Davis</strong></span>
+              <span>Assigned Reps: <strong>{recruitmentRepsList.length > 0 ? recruitmentRepsList.map(r => r.name).join(', ') : 'None yet (Register sales reps)'}</strong></span>
               <span style={{ color: '#ef4444', fontWeight: 600 }}>⚠️ {branchComparison.recruitment.handover} handovers</span>
             </div>
           </div>
@@ -1387,7 +1395,7 @@ export default function AnalyticsView({
                 </div>
               </div>
               <span style={{ fontSize: '10.5px', color: '#3b82f6', fontWeight: 700, backgroundColor: 'rgba(59, 130, 246, 0.15)', padding: '2px 8px', borderRadius: '8px' }}>
-                Line: +61 420 746 737
+                Line: +61 424 035 081
               </span>
             </div>
 
@@ -1417,7 +1425,7 @@ export default function AnalyticsView({
             </div>
 
             <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', display: 'flex', justifyContent: 'space-between' }}>
-              <span>Assigned Reps: <strong>Sarah Jenkins, David Zhang</strong></span>
+              <span>Assigned Reps: <strong>{migrationRepsList.length > 0 ? migrationRepsList.map(r => r.name).join(', ') : 'None yet (Register sales reps)'}</strong></span>
               <span style={{ color: '#ef4444', fontWeight: 600 }}>⚠️ {branchComparison.migration.handover} handovers</span>
             </div>
           </div>

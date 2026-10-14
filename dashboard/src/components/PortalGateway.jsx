@@ -400,13 +400,13 @@ export default function PortalGateway({
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <span>💼</span>
           <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 1 (Recruitment):</strong>
-          <span>Line +61 424 035 081 • Toyota, Scania & Healthcare</span>
+          <span>Line +61 420 746 737 • Toyota, Scania & Healthcare</span>
         </div>
         <span>•</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <span>🦘</span>
           <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 2 (Migration):</strong>
-          <span>Line +61 420 746 737 • Australian Visas (189, 190, 485)</span>
+          <span>Line +61 424 035 081 • Australian Visas (189, 190, 485)</span>
         </div>
       </div>
     </div>

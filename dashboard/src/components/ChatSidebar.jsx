@@ -559,8 +559,8 @@ export default function ChatSidebar({
                 }}
               >
                 <option value="all">All Lines</option>
-                <option value="1332437583293252">Line 1 (+61 480 746 727)</option>
-                <option value="1326541553874195">Line 2 (+61 480 001 026)</option>
+                <option value="1332437583293252">Branch 1: Recruitment (+61 420 746 737)</option>
+                <option value="1326541553874195">Branch 2: Migration (+61 424 035 081)</option>
               </select>
             </div>
           </div>

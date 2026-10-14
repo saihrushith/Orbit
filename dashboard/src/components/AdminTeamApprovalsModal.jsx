@@ -17,13 +17,15 @@ import {
   ArrowRight,
   TrendingUp,
   RefreshCw,
-  Power
+  Power,
+  Trash2
 } from 'lucide-react';
 import { 
   getTeamUsers, 
   getActivityLogs, 
   approveTeamMember, 
   rejectTeamMember, 
+  deleteTeamMember,
   toggleMemberActiveStatus, 
   updateUserBranch,
   BRANCHES,
@@ -99,6 +101,16 @@ export default function AdminTeamApprovalsModal({
   const handleChangeBranch = (user, newBranch) => {
     updateUserBranch(user.id, newBranch);
     refreshData();
+  };
+
+  // 5. Delete Rep Account
+  const handleDeleteRep = (user) => {
+    if (!window.confirm(`Are you sure you want to permanently delete the sales profile for ${user.name}?`)) return;
+    const res = deleteTeamMember(user.id);
+    if (res.success) {
+      showNotification(`Deleted profile for ${user.name}.`, 'info');
+      refreshData();
+    }
   };
 
   // 5. Trigger Round-Robin Allocation Across Leads
@@ -499,7 +511,7 @@ export default function AdminTeamApprovalsModal({
                     Branch 1: Recruitment Sales Team
                   </h3>
                   <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 700, backgroundColor: 'rgba(0, 168, 132, 0.1)', padding: '2px 8px', borderRadius: '4px' }}>
-                    Line: +61 424 035 081 • Toyota, Scania & Healthcare
+                    Line: +61 420 746 737 • Toyota, Scania & Healthcare
                   </span>
                 </div>
 
@@ -508,66 +520,97 @@ export default function AdminTeamApprovalsModal({
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
-                {recruitmentReps.map(rep => {
-                  const leadCount = getRepLeadCount(rep.id);
-                  return (
-                    <div 
-                      key={rep.id}
-                      style={{
-                        backgroundColor: 'var(--card-bg)',
-                        border: '1px solid var(--wa-border)',
-                        borderRadius: '12px',
-                        padding: '14px 16px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '10px'
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <div>
-                          <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
-                            {rep.name}
+              {recruitmentReps.length === 0 ? (
+                <div style={{
+                  padding: '24px',
+                  borderRadius: '12px',
+                  backgroundColor: 'var(--card-bg)',
+                  border: '1px dashed var(--wa-border)',
+                  textAlign: 'center',
+                  color: 'var(--wa-text-secondary)',
+                  fontSize: '13px'
+                }}>
+                  No sales reps in Branch 1 yet. Reps can sign up via <strong>Sales Team Workspace &gt; Create Sales Account</strong>.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+                  {recruitmentReps.map(rep => {
+                    const leadCount = getRepLeadCount(rep.id);
+                    return (
+                      <div 
+                        key={rep.id}
+                        style={{
+                          backgroundColor: 'var(--card-bg)',
+                          border: '1px solid var(--wa-border)',
+                          borderRadius: '12px',
+                          padding: '14px 16px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <div>
+                            <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
+                              {rep.name}
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
+                              {rep.email}
+                            </div>
                           </div>
-                          <div style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-                            {rep.email}
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <button
+                              onClick={() => handleToggleActive(rep)}
+                              title={rep.is_active ? 'Pause Round-Robin shift' : 'Activate Round-Robin shift'}
+                              style={{
+                                padding: '3px 8px',
+                                borderRadius: '10px',
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                backgroundColor: rep.is_active ? 'rgba(0, 168, 132, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                                color: rep.is_active ? 'var(--wa-green)' : '#ef4444',
+                                border: `1px solid ${rep.is_active ? 'var(--wa-green)' : '#ef4444'}`,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {rep.is_active ? '● ON SHIFT' : '○ PAUSED'}
+                            </button>
+                            <button
+                              onClick={() => handleDeleteRep(rep)}
+                              title="Delete Sales Profile"
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                color: '#ef4444',
+                                cursor: 'pointer',
+                                padding: '4px',
+                                display: 'flex',
+                                alignItems: 'center'
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
                           </div>
                         </div>
 
-                        <button
-                          onClick={() => handleToggleActive(rep)}
-                          title={rep.is_active ? 'Pause Round-Robin shift' : 'Activate Round-Robin shift'}
-                          style={{
-                            padding: '3px 8px',
-                            borderRadius: '10px',
-                            fontSize: '10px',
-                            fontWeight: 800,
-                            backgroundColor: rep.is_active ? 'rgba(0, 168, 132, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                            color: rep.is_active ? 'var(--wa-green)' : '#ef4444',
-                            border: `1px solid ${rep.is_active ? 'var(--wa-green)' : '#ef4444'}`,
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {rep.is_active ? '● ON SHIFT' : '○ PAUSED'}
-                        </button>
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: '11px',
+                          color: 'var(--wa-text-secondary)',
+                          paddingTop: '8px',
+                          borderTop: '1px solid var(--wa-border)'
+                        }}>
+                          <span>Assigned Leads: <strong style={{ color: 'var(--wa-green)' }}>{leadCount}</strong></span>
+                          <span>Active: {formatTimeAgo(rep.last_active_at)}</span>
+                        </div>
                       </div>
-
-                      <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        fontSize: '11px',
-                        color: 'var(--wa-text-secondary)',
-                        paddingTop: '8px',
-                        borderTop: '1px solid var(--wa-border)'
-                      }}>
-                        <span>Assigned Leads: <strong style={{ color: 'var(--wa-green)' }}>{leadCount}</strong></span>
-                        <span>Active: {formatTimeAgo(rep.last_active_at)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* BRANCH 2: MIGRATION */}
@@ -585,7 +628,7 @@ export default function AdminTeamApprovalsModal({
                     Branch 2: Migration Sales Team
                   </h3>
                   <span style={{ fontSize: '11px', color: '#3b82f6', fontWeight: 700, backgroundColor: 'rgba(59, 130, 246, 0.1)', padding: '2px 8px', borderRadius: '4px' }}>
-                    Line: +61 420 746 737 • Visas (189, 190, 485, WHV)
+                    Line: +61 424 035 081 • Visas (189, 190, 485, WHV)
                   </span>
                 </div>
 
@@ -594,66 +637,97 @@ export default function AdminTeamApprovalsModal({
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
-                {migrationReps.map(rep => {
-                  const leadCount = getRepLeadCount(rep.id);
-                  return (
-                    <div 
-                      key={rep.id}
-                      style={{
-                        backgroundColor: 'var(--card-bg)',
-                        border: '1px solid var(--wa-border)',
-                        borderRadius: '12px',
-                        padding: '14px 16px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '10px'
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                        <div>
-                          <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
-                            {rep.name}
+              {migrationReps.length === 0 ? (
+                <div style={{
+                  padding: '24px',
+                  borderRadius: '12px',
+                  backgroundColor: 'var(--card-bg)',
+                  border: '1px dashed var(--wa-border)',
+                  textAlign: 'center',
+                  color: 'var(--wa-text-secondary)',
+                  fontSize: '13px'
+                }}>
+                  No sales reps in Branch 2 yet. Reps can sign up via <strong>Sales Team Workspace &gt; Create Sales Account</strong>.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+                  {migrationReps.map(rep => {
+                    const leadCount = getRepLeadCount(rep.id);
+                    return (
+                      <div 
+                        key={rep.id}
+                        style={{
+                          backgroundColor: 'var(--card-bg)',
+                          border: '1px solid var(--wa-border)',
+                          borderRadius: '12px',
+                          padding: '14px 16px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <div>
+                            <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
+                              {rep.name}
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
+                              {rep.email}
+                            </div>
                           </div>
-                          <div style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-                            {rep.email}
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <button
+                              onClick={() => handleToggleActive(rep)}
+                              title={rep.is_active ? 'Pause Round-Robin shift' : 'Activate Round-Robin shift'}
+                              style={{
+                                padding: '3px 8px',
+                                borderRadius: '10px',
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                backgroundColor: rep.is_active ? 'rgba(59, 130, 246, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                                color: rep.is_active ? '#3b82f6' : '#ef4444',
+                                border: `1px solid ${rep.is_active ? '#3b82f6' : '#ef4444'}`,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {rep.is_active ? '● ON SHIFT' : '○ PAUSED'}
+                            </button>
+                            <button
+                              onClick={() => handleDeleteRep(rep)}
+                              title="Delete Sales Profile"
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                color: '#ef4444',
+                                cursor: 'pointer',
+                                padding: '4px',
+                                display: 'flex',
+                                alignItems: 'center'
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
                           </div>
                         </div>
 
-                        <button
-                          onClick={() => handleToggleActive(rep)}
-                          title={rep.is_active ? 'Pause Round-Robin shift' : 'Activate Round-Robin shift'}
-                          style={{
-                            padding: '3px 8px',
-                            borderRadius: '10px',
-                            fontSize: '10px',
-                            fontWeight: 800,
-                            backgroundColor: rep.is_active ? 'rgba(59, 130, 246, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                            color: rep.is_active ? '#3b82f6' : '#ef4444',
-                            border: `1px solid ${rep.is_active ? '#3b82f6' : '#ef4444'}`,
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {rep.is_active ? '● ON SHIFT' : '○ PAUSED'}
-                        </button>
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: '11px',
+                          color: 'var(--wa-text-secondary)',
+                          paddingTop: '8px',
+                          borderTop: '1px solid var(--wa-border)'
+                        }}>
+                          <span>Assigned Leads: <strong style={{ color: '#3b82f6' }}>{leadCount}</strong></span>
+                          <span>Active: {formatTimeAgo(rep.last_active_at)}</span>
+                        </div>
                       </div>
-
-                      <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        fontSize: '11px',
-                        color: 'var(--wa-text-secondary)',
-                        paddingTop: '8px',
-                        borderTop: '1px solid var(--wa-border)'
-                      }}>
-                        <span>Assigned Leads: <strong style={{ color: '#3b82f6' }}>{leadCount}</strong></span>
-                        <span>Active: {formatTimeAgo(rep.last_active_at)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -349,7 +349,7 @@ export default function TeamAuthModal({
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={isAdmin ? 'admin@orbit.com.au' : 'e.g. liam.recruitment@orbit.com.au'}
+                    placeholder={isAdmin ? 'admin@orbit.com.au' : 'e.g. rep@orbit.com.au'}
                     style={{
                       width: '100%',
                       backgroundColor: 'var(--input-bg)',

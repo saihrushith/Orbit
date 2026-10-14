@@ -8,8 +8,8 @@ export const BRANCHES = {
     id: 'recruitment',
     name: 'Recruitment Branch (Toyota, Scania & Healthcare)',
     shortName: 'Recruitment',
-    phoneLine: '+61 424 035 081',
-    businessPhoneNumberId: '1326541553874195',
+    phoneLine: '+61 420 746 737', // Line 1 / Main in n8n
+    businessPhoneNumberId: '1332437583293252',
     focus: 'Toyota Technicians, Scania Heavy Vehicle & Healthcare / Clinical Specialists',
     subsectors: ['Toyota Technicians', 'Scania Technicians', 'Healthcare & Clinical'],
     color: '#00a884',
@@ -20,8 +20,8 @@ export const BRANCHES = {
     id: 'migration',
     name: 'Migration Branch (Visas)',
     shortName: 'Migration',
-    phoneLine: '+61 420 746 737',
-    businessPhoneNumberId: '1332437583293252',
+    phoneLine: '+61 424 035 081', // Line 2 / Second number in n8n
+    businessPhoneNumberId: '1326541553874195',
     focus: 'Australian Visas (189, 190, 485, 482, Working Holiday & Visitor Visas)',
     subsectors: ['189 Skilled Visa', '190 State Nominated', '485 Graduate', 'Working Holiday'],
     color: '#3b82f6',
@@ -30,7 +30,7 @@ export const BRANCHES = {
   }
 };
 
-// Default seed users for immediate operation and testing
+// Default seed users: ONLY Admin. All dummy sales profiles removed so team integrates their own accounts.
 const DEFAULT_SEED_USERS = [
   {
     id: 'user_admin_01',
@@ -45,144 +45,22 @@ const DEFAULT_SEED_USERS = [
     approved_by: 'System',
     last_active_at: new Date().toISOString(),
     is_active: true
-  },
-  // Branch 1: Recruitment (Toyota, Scania & Healthcare)
-  {
-    id: 'user_sales_rec_01',
-    name: 'Liam O\'Connor',
-    email: 'liam.recruitment@orbit.com.au',
-    password: 'sales2026',
-    role: 'sales',
-    branch: 'recruitment',
-    status: 'approved',
-    created_at: '2026-09-10T09:30:00.000Z',
-    approved_at: '2026-09-10T10:00:00.000Z',
-    approved_by: 'admin@orbit.com.au',
-    last_active_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-    is_active: true
-  },
-  {
-    id: 'user_sales_rec_02',
-    name: 'Chloe Davis',
-    email: 'chloe.recruitment@orbit.com.au',
-    password: 'sales2026',
-    role: 'sales',
-    branch: 'recruitment',
-    status: 'approved',
-    created_at: '2026-09-12T11:00:00.000Z',
-    approved_at: '2026-09-12T11:30:00.000Z',
-    approved_by: 'admin@orbit.com.au',
-    last_active_at: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-    is_active: true
-  },
-  {
-    id: 'user_sales_rec_pending',
-    name: 'Marcus Vance (Applicant)',
-    email: 'marcus.recruitment@orbit.com.au',
-    password: 'sales2026',
-    role: 'sales',
-    branch: 'recruitment',
-    status: 'pending',
-    created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-    approved_at: null,
-    approved_by: null,
-    last_active_at: null,
-    is_active: false
-  },
-  // Branch 2: Migration (Visas)
-  {
-    id: 'user_sales_mig_01',
-    name: 'Sarah Jenkins',
-    email: 'sarah.migration@orbit.com.au',
-    password: 'sales2026',
-    role: 'sales',
-    branch: 'migration',
-    status: 'approved',
-    created_at: '2026-09-15T14:00:00.000Z',
-    approved_at: '2026-09-15T14:15:00.000Z',
-    approved_by: 'admin@orbit.com.au',
-    last_active_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-    is_active: true
-  },
-  {
-    id: 'user_sales_mig_02',
-    name: 'David Zhang',
-    email: 'david.migration@orbit.com.au',
-    password: 'sales2026',
-    role: 'sales',
-    branch: 'migration',
-    status: 'approved',
-    created_at: '2026-09-18T10:00:00.000Z',
-    approved_at: '2026-09-18T10:45:00.000Z',
-    approved_by: 'admin@orbit.com.au',
-    last_active_at: new Date(Date.now() - 120 * 60 * 1000).toISOString(),
-    is_active: true
-  },
-  {
-    id: 'user_sales_mig_pending',
-    name: 'Priya Sharma (Applicant)',
-    email: 'priya.migration@orbit.com.au',
-    password: 'sales2026',
-    role: 'sales',
-    branch: 'migration',
-    status: 'pending',
-    created_at: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
-    approved_at: null,
-    approved_by: null,
-    last_active_at: null,
-    is_active: false
   }
 ];
 
-// Sample initial team activity logs
+// Clean initial team activity logs
 const INITIAL_ACTIVITY_LOGS = [
   {
-    id: 'act_01',
-    user_id: 'user_sales_rec_01',
-    user_name: 'Liam O\'Connor',
-    user_email: 'liam.recruitment@orbit.com.au',
+    id: 'act_init',
+    user_id: 'user_admin_01',
+    user_name: 'Executive Director (Admin HQ)',
+    user_email: 'admin@orbit.com.au',
     branch: 'recruitment',
-    action_type: 'message_sent',
-    lead_name: 'Robert Scania Tech',
-    lead_phone: '+61 412 345 678',
-    details: 'Sent Scania workshop screening invite (Toyota/Scania Line)',
-    created_at: new Date(Date.now() - 12 * 60 * 1000).toISOString()
-  },
-  {
-    id: 'act_02',
-    user_id: 'user_sales_mig_01',
-    user_name: 'Sarah Jenkins',
-    user_email: 'sarah.migration@orbit.com.au',
-    branch: 'migration',
-    action_type: 'status_locked',
-    lead_name: 'fazlifazalsubhan361',
-    lead_phone: '+93772848361',
-    details: 'Locked lead status to 🔥 HOT for 485 Graduate Visa',
-    created_at: new Date(Date.now() - 28 * 60 * 1000).toISOString()
-  },
-  {
-    id: 'act_03',
-    user_id: 'user_sales_rec_02',
-    user_name: 'Chloe Davis',
-    user_email: 'chloe.recruitment@orbit.com.au',
-    branch: 'recruitment',
-    action_type: 'screening_scheduled',
-    lead_name: 'Anika Occupational Therapist',
-    lead_phone: '+61 423 456 789',
-    details: 'Booked Healthcare screening for Allied Health placement',
-    created_at: new Date(Date.now() - 55 * 60 * 1000).toISOString()
-  },
-  {
-    id: 'act_04',
-    user_id: 'user_sales_rec_pending',
-    user_name: 'Marcus Vance',
-    user_email: 'marcus.recruitment@orbit.com.au',
-    branch: 'recruitment',
-    action_type: 'account_registered',
+    action_type: 'system_ready',
     lead_name: null,
     lead_phone: null,
-    details: 'New sales rep account created for Recruitment Branch. Pending Admin approval.',
-    created_at: new Date(Date.now() - 120 * 60 * 1000).toISOString()
+    details: 'System initialized. Dual branches ready for live sales reps onboarding.',
+    created_at: new Date().toISOString()
   }
 ];
 
@@ -190,10 +68,12 @@ const INITIAL_ACTIVITY_LOGS = [
 
 export function getTeamUsers() {
   try {
-    const raw = localStorage.getItem('orbit_team_users_v2');
+    const raw = localStorage.getItem('orbit_team_users_v3');
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      // Filter out any stale dummy sales users if present
+      const cleaned = parsed.filter(u => !u.id.startsWith('user_sales_rec_') && !u.id.startsWith('user_sales_mig_'));
+      if (Array.isArray(cleaned) && cleaned.length > 0) return cleaned;
     }
   } catch (e) {
     console.warn('Error reading team users:', e);
@@ -204,7 +84,7 @@ export function getTeamUsers() {
 
 export function saveTeamUsers(users) {
   try {
-    localStorage.setItem('orbit_team_users_v2', JSON.stringify(users));
+    localStorage.setItem('orbit_team_users_v3', JSON.stringify(users));
   } catch (e) {
     console.warn('Error saving team users:', e);
   }
@@ -212,7 +92,7 @@ export function saveTeamUsers(users) {
 
 export function getActivityLogs() {
   try {
-    const raw = localStorage.getItem('orbit_team_activity_log_v2');
+    const raw = localStorage.getItem('orbit_team_activity_log_v3');
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -226,7 +106,7 @@ export function getActivityLogs() {
 
 export function saveActivityLogs(logs) {
   try {
-    localStorage.setItem('orbit_team_activity_log_v2', JSON.stringify(logs));
+    localStorage.setItem('orbit_team_activity_log_v3', JSON.stringify(logs));
   } catch (e) {
     console.warn('Error saving activity log:', e);
   }
@@ -536,14 +416,40 @@ export function updateUserBranch(userId, newBranch) {
   return { success: true, user };
 }
 
+// Delete a team member account (Admin only, cannot delete root admin)
+export function deleteTeamMember(userId) {
+  if (userId === 'user_admin_01') {
+    return { success: false, error: 'Cannot delete root Admin HQ profile' };
+  }
+
+  const users = getTeamUsers();
+  const targetUser = users.find(u => u.id === userId);
+  if (!targetUser) return { success: false, error: 'User not found' };
+
+  const updatedUsers = users.filter(u => u.id !== userId);
+  saveTeamUsers(updatedUsers);
+
+  logTeamActivity({
+    userId: 'user_admin_01',
+    userName: 'Executive Director (Admin HQ)',
+    userEmail: 'admin@orbit.com.au',
+    branch: targetUser.branch,
+    actionType: 'user_account_deleted',
+    details: `Deleted ${targetUser.role} account for ${targetUser.name} (${targetUser.email})`
+  });
+
+  window.dispatchEvent(new CustomEvent('orbit:team_users_updated'));
+  return { success: true };
+}
+
 // --- DUAL BRANCH CLASSIFICATION HELPER ---
 
 export function determineLeadBranch(lead) {
   if (!lead) return 'recruitment';
 
-  // 1. WhatsApp phone line ID
-  if (lead.business_phone_number_id === '1332437583293252') return 'migration';
-  if (lead.business_phone_number_id === '1326541553874195') return 'recruitment';
+  // 1. WhatsApp phone line ID (Line 1 = Recruitment / Line 2 = Migration)
+  if (lead.business_phone_number_id === '1332437583293252') return 'recruitment';
+  if (lead.business_phone_number_id === '1326541553874195') return 'migration';
 
   // 2. Keyword matching across candidate details
   const haystack = [
@@ -599,7 +505,7 @@ export function determineLeadBranch(lead) {
 
 function getRoundRobinPointers() {
   try {
-    const raw = localStorage.getItem('orbit_round_robin_pointers_v2');
+    const raw = localStorage.getItem('orbit_round_robin_pointers_v3');
     if (raw) return JSON.parse(raw);
   } catch (e) {}
   return { recruitment: 0, migration: 0 };
@@ -607,7 +513,7 @@ function getRoundRobinPointers() {
 
 function saveRoundRobinPointers(pointers) {
   try {
-    localStorage.setItem('orbit_round_robin_pointers_v2', JSON.stringify(pointers));
+    localStorage.setItem('orbit_round_robin_pointers_v3', JSON.stringify(pointers));
   } catch (e) {}
 }
 
