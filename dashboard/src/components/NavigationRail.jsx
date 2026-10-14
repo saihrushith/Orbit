@@ -27,8 +27,183 @@ export default function NavigationRail({
   pendingApprovalsCount = 0,
   onSwitchPortal,
   onOpenAutoFollowup,
-  autoFollowupMetrics
+  autoFollowupMetrics,
+  isMobile = false
 }) {
+  if (isMobile) {
+    return (
+      <div 
+        id="mobile-bottom-navigation"
+        style={{
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          height: '56px',
+          backgroundColor: 'var(--wa-header-bg)',
+          borderTop: '1px solid var(--wa-border)',
+          display: 'flex',
+          justifyContent: 'space-around',
+          alignItems: 'center',
+          zIndex: 90,
+          backdropFilter: 'blur(12px)',
+          padding: '0 4px',
+          boxShadow: '0 -2px 10px rgba(0,0,0,0.06)'
+        }}
+      >
+        {/* Chats Tab */}
+        <button
+          onClick={() => setCurrentTab('chats')}
+          style={{
+            background: 'none',
+            border: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '2px',
+            color: currentTab === 'chats' ? 'var(--wa-green)' : 'var(--wa-icon-default)',
+            cursor: 'pointer',
+            padding: '4px 8px',
+            position: 'relative'
+          }}
+        >
+          <MessageSquare size={19} />
+          <span style={{ fontSize: '10px', fontWeight: currentTab === 'chats' ? 700 : 500 }}>Chats</span>
+          {unreadCount > 0 && (
+            <span style={{
+              position: 'absolute',
+              top: '2px',
+              right: '6px',
+              backgroundColor: 'var(--wa-green)',
+              color: '#ffffff',
+              borderRadius: '10px',
+              padding: '1px 5px',
+              fontSize: '9px',
+              fontWeight: 800
+            }}>
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
+        </button>
+
+        {/* Hot Leads */}
+        <button
+          onClick={() => setCurrentTab('hot')}
+          style={{
+            background: 'none',
+            border: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '2px',
+            color: currentTab === 'hot' ? '#ef4444' : 'var(--wa-icon-default)',
+            cursor: 'pointer',
+            padding: '4px 8px'
+          }}
+        >
+          <Flame size={19} />
+          <span style={{ fontSize: '10px', fontWeight: currentTab === 'hot' ? 700 : 500 }}>Hot</span>
+        </button>
+
+        {/* Analytics Tab */}
+        <button
+          onClick={() => setCurrentTab('analytics')}
+          style={{
+            background: 'none',
+            border: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '2px',
+            color: currentTab === 'analytics' ? 'var(--wa-green)' : 'var(--wa-icon-default)',
+            cursor: 'pointer',
+            padding: '4px 8px'
+          }}
+        >
+          <BarChart3 size={19} />
+          <span style={{ fontSize: '10px', fontWeight: currentTab === 'analytics' ? 700 : 500 }}>Stats</span>
+        </button>
+
+        {/* Auto Follow-ups */}
+        {onOpenAutoFollowup && (
+          <button
+            onClick={onOpenAutoFollowup}
+            style={{
+              background: 'none',
+              border: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '2px',
+              color: '#00a884',
+              cursor: 'pointer',
+              padding: '4px 8px',
+              position: 'relative'
+            }}
+          >
+            <Zap size={19} />
+            <span style={{ fontSize: '10px', fontWeight: 600 }}>Follow-up</span>
+            {autoFollowupMetrics?.eligibleCount > 0 && (
+              <span style={{
+                position: 'absolute',
+                top: '2px',
+                right: '4px',
+                backgroundColor: '#ef4444',
+                color: '#ffffff',
+                borderRadius: '8px',
+                padding: '1px 4px',
+                fontSize: '8px',
+                fontWeight: 800
+              }}>
+                {autoFollowupMetrics.eligibleCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Theme Toggle */}
+        <button
+          onClick={onToggleTheme}
+          title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+          style={{
+            background: 'none',
+            border: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '2px',
+            color: 'var(--wa-icon-default)',
+            cursor: 'pointer',
+            padding: '4px 8px'
+          }}
+        >
+          {theme === 'light' ? <Moon size={19} /> : <Sun size={19} />}
+          <span style={{ fontSize: '10px', fontWeight: 500 }}>Theme</span>
+        </button>
+
+        {/* Settings & Supabase Configuration */}
+        <button
+          onClick={openSettings}
+          title="Settings"
+          style={{
+            background: 'none',
+            border: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '2px',
+            color: 'var(--wa-icon-default)',
+            cursor: 'pointer',
+            padding: '4px 8px'
+          }}
+        >
+          <Settings size={19} />
+          <span style={{ fontSize: '10px', fontWeight: 500 }}>Settings</span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div style={{
       width: '64px',

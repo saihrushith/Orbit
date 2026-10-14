@@ -43,7 +43,8 @@ export default function LeadDetailsDrawer({
   onUpdateNotes,
   onToggleHandover,
   onDeleteLead,
-  onUpdateLead
+  onUpdateLead,
+  isMobile = false
 }) {
   const [formData, setFormData] = useState({});
   const [initialData, setInitialData] = useState({});
@@ -138,7 +139,7 @@ export default function LeadDetailsDrawer({
     if (!silent) setSheetStatus({ message: 'Searching Google Sheets...', type: 'info' });
 
     try {
-      const match = await fetchCandidateFromSheets(conv.phone, conv.name);
+      const match = await fetchCandidateFromSheets(conv.phone, conv.name, conv, !silent);
       if (match && match.matched && match.fields) {
         const fields = match.fields;
         const updated = {
@@ -309,15 +310,20 @@ export default function LeadDetailsDrawer({
 
   return (
     <div style={{
-      width: '400px',
+      width: isMobile ? '100vw' : '400px',
       height: '100%',
       backgroundColor: 'var(--wa-sidebar-bg)',
-      borderLeft: '1px solid var(--wa-border)',
+      borderLeft: isMobile ? 'none' : '1px solid var(--wa-border)',
+      position: isMobile ? 'fixed' : 'relative',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
       display: 'flex',
       flexDirection: 'column',
       flexShrink: 0,
-      zIndex: 15,
-      boxShadow: '-4px 0 20px rgba(0,0,0,0.06)',
+      zIndex: isMobile ? 1000 : 15,
+      boxShadow: isMobile ? 'none' : '-4px 0 20px rgba(0,0,0,0.06)',
       animation: 'fadeIn 0.15s ease'
     }}>
       {/* Drawer Header */}

@@ -34,7 +34,8 @@ export default function ChatSidebar({
   onOpenSettings,
   onSyncPreviousChats,
   isSyncingSheets = false,
-  onLogout
+  onLogout,
+  isMobile = false
 }) {
   // Advanced Filter & Sort states
   const [sortBy, setSortBy] = useState('updated_desc'); // Default to recent activity / newest message
@@ -221,10 +222,10 @@ export default function ChatSidebar({
 
   return (
     <div style={{
-      width: '400px',
-      height: '100%',
+      width: isMobile ? '100vw' : '400px',
+      height: isMobile ? 'calc(100vh - 56px)' : '100%',
       backgroundColor: 'var(--wa-sidebar-bg)',
-      borderRight: '1px solid var(--wa-border)',
+      borderRight: isMobile ? 'none' : '1px solid var(--wa-border)',
       display: 'flex',
       flexDirection: 'column',
       flexShrink: 0

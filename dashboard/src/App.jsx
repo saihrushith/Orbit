@@ -6,6 +6,7 @@ import LeadDetailsDrawer from './components/LeadDetailsDrawer';
 import AnalyticsView from './components/AnalyticsView';
 import SettingsModal from './components/SettingsModal';
 import NewChatModal from './components/NewChatModal';
+import useIsMobile from './hooks/useIsMobile';
 
 // Enterprise Multi-Portal & Production Components
 import PortalGateway from './components/PortalGateway';
@@ -131,7 +132,12 @@ export default function App() {
     return autoAssignConversations(initialList);
   });
 
+  const isMobile = useIsMobile();
+
   const [activeConversationId, setActiveConversationId] = useState(() => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      return null; // On mobile, show the chat list first
+    }
     try {
       const saved = localStorage.getItem('orbit_active_conv_id');
       if (saved) return saved;
@@ -162,7 +168,12 @@ export default function App() {
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
 
   // Modals & Compliance States
-  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(() => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      return false; // On mobile, keep drawer closed until tapped
+    }
+    return true;
+  });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [isTeamApprovalsOpen, setIsTeamApprovalsOpen] = useState(false);
@@ -266,7 +277,7 @@ export default function App() {
     });
   }, []);
 
-  // Full sync of all previous chats from Google Sheets
+  // Full sync of all previous chats from Google Sheets (triggered explicitly by user)
   const handleSyncPreviousChats = useCallback(async () => {
     setIsSyncingSheets(true);
     try {
@@ -275,16 +286,18 @@ export default function App() {
       if (res && res.conversations && res.conversations.length > 0) {
         const allocated = autoAssignConversations(res.conversations);
         setConversations(allocated);
-        setActiveConversationId(prev => prev || allocated[0].id);
+        if (!isMobile) {
+          setActiveConversationId(prev => prev || allocated[0].id);
+        }
       }
     } catch (err) {
       console.error('Error syncing previous chats from sheets:', err);
     } finally {
       setIsSyncingSheets(false);
     }
-  }, []);
+  }, [isMobile]);
 
-  // Load conversations
+  // Load conversations - Light & fast on-demand approach
   const loadConversations = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -293,7 +306,7 @@ export default function App() {
         const allocated = autoAssignConversations(data);
         setConversations(allocated);
         setActiveConversationId(prev => {
-          if (!prev) {
+          if (!prev && !isMobile) {
             const firstId = allocated[0].id;
             markConversationAsRead(firstId, allocated[0]?.phone);
             return firstId;
@@ -304,23 +317,16 @@ export default function App() {
         await handleSyncPreviousChats();
       }
 
-      fetchAllGoogleSheetsCandidates().then(({ candidatesMap }) => {
-        if (candidatesMap && candidatesMap.size > 0) {
-          setConversations(prev => {
-            const enriched = enrichConversationsWithSheetData(prev, candidatesMap);
-            const allocated = autoAssignConversations(enriched);
-            saveLocalConversations(allocated);
-            return allocated;
-          });
-        }
-      }).catch(err => console.warn('Background sheets enrichment notice:', err));
+      // Note: Full 9-sheet background candidate fetch removed per user request.
+      // Individual candidate data is now fetched on-demand in LeadDetailsDrawer,
+      // saving >80% Google Sheets burden, eliminating rate limits, and speeding up initial load.
     } catch (err) {
       console.error('Error fetching conversations:', err);
       await handleSyncPreviousChats();
     } finally {
       setIsLoading(false);
     }
-  }, [handleSyncPreviousChats]);
+  }, [handleSyncPreviousChats, isMobile]);
 
   // Initial load on mount only (breaks any re-render infinite loops)
   useEffect(() => {
@@ -674,30 +680,33 @@ export default function App() {
         backgroundColor: 'var(--wa-app-bg)'
       }}>
         {/* Main Work Area */}
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-          {/* 1. Left Navigation Rail */}
-          <NavigationRail
-            currentTab={currentTab}
-            setCurrentTab={(tab) => {
-              if (tab === 'hot') {
-                setActiveFilter('hot');
-                setCurrentTab('chats');
-              } else {
-                setCurrentTab(tab);
-              }
-            }}
-            openSettings={() => setIsSettingsOpen(true)}
-            onLogout={handleAdminLogout}
-            isLiveSupabase={isLiveSupabase}
-            unreadCount={totalUnread}
-            theme={theme}
-            onToggleTheme={handleToggleTheme}
-            onOpenTeamManagement={() => setIsTeamApprovalsOpen(true)}
-            pendingApprovalsCount={pendingApprovalsCount}
-            onSwitchPortal={() => switchPortalMode('gateway')}
-            onOpenAutoFollowup={() => setIsAutoFollowupOpen(true)}
-            autoFollowupMetrics={autoFollowupMetrics}
-          />
+        <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+          {/* 1. Navigation Rail (Desktop: left rail. Mobile: bottom bar when browsing conversation list) */}
+          {(!isMobile || (!activeConversationId && currentTab !== 'analytics')) && (
+            <NavigationRail
+              isMobile={isMobile}
+              currentTab={currentTab}
+              setCurrentTab={(tab) => {
+                if (tab === 'hot') {
+                  setActiveFilter('hot');
+                  setCurrentTab('chats');
+                } else {
+                  setCurrentTab(tab);
+                }
+              }}
+              openSettings={() => setIsSettingsOpen(true)}
+              onLogout={handleAdminLogout}
+              isLiveSupabase={isLiveSupabase}
+              unreadCount={totalUnread}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
+              onOpenTeamManagement={() => setIsTeamApprovalsOpen(true)}
+              pendingApprovalsCount={pendingApprovalsCount}
+              onSwitchPortal={() => switchPortalMode('gateway')}
+              onOpenAutoFollowup={() => setIsAutoFollowupOpen(true)}
+              autoFollowupMetrics={autoFollowupMetrics}
+            />
+          )}
 
           {/* Main Content Area based on Tab */}
           {currentTab === 'analytics' ? (
@@ -711,38 +720,46 @@ export default function App() {
             />
           ) : (
             <>
-              {/* 2. Chats Sidebar */}
-              <ChatSidebar
-                conversations={conversations}
-                activeConversationId={activeConversationId}
-                onSelectConversation={handleSelectConversation}
-                searchQuery={searchQuery}
-                setSearchQuery={setSearchQuery}
-                activeFilter={activeFilter}
-                setActiveFilter={setActiveFilter}
-                onRefresh={loadConversations}
-                onOpenNewChat={() => setIsNewChatOpen(true)}
-                onOpenSettings={() => setIsSettingsOpen(true)}
-                onSyncPreviousChats={handleSyncPreviousChats}
-                isSyncingSheets={isSyncingSheets}
-                onLogout={handleAdminLogout}
-              />
+              {/* 2. Chats Sidebar: On mobile, rendered full width when no chat is open */}
+              {(!isMobile || !activeConversationId) && (
+                <ChatSidebar
+                  isMobile={isMobile}
+                  conversations={conversations}
+                  activeConversationId={activeConversationId}
+                  onSelectConversation={handleSelectConversation}
+                  searchQuery={searchQuery}
+                  setSearchQuery={setSearchQuery}
+                  activeFilter={activeFilter}
+                  setActiveFilter={setActiveFilter}
+                  onRefresh={loadConversations}
+                  onOpenNewChat={() => setIsNewChatOpen(true)}
+                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  onSyncPreviousChats={handleSyncPreviousChats}
+                  isSyncingSheets={isSyncingSheets}
+                  onLogout={handleAdminLogout}
+                />
+              )}
 
-              {/* 3. WhatsApp Chat View */}
-              <ChatView
-                conversation={activeConversation}
-                messages={messages}
-                onSendMessage={handleSendMessage}
-                onDeleteMessage={handleDeleteMessage}
-                onDeleteConversation={handleDeleteConversation}
-                onToggleDrawer={() => setIsDrawerOpen(!isDrawerOpen)}
-                isDrawerOpen={isDrawerOpen}
-                onUpdateStatus={handleUpdateStatus}
-              />
+              {/* 3. WhatsApp Chat View: On mobile, rendered full screen with back button */}
+              {(!isMobile || activeConversationId) && (
+                <ChatView
+                  isMobile={isMobile}
+                  conversation={activeConversation}
+                  messages={messages}
+                  onSendMessage={handleSendMessage}
+                  onDeleteMessage={handleDeleteMessage}
+                  onDeleteConversation={handleDeleteConversation}
+                  onToggleDrawer={() => setIsDrawerOpen(!isDrawerOpen)}
+                  isDrawerOpen={isDrawerOpen}
+                  onUpdateStatus={handleUpdateStatus}
+                  onBackToList={() => setActiveConversationId(null)}
+                />
+              )}
 
-              {/* 4. Lead Intelligence CRM Side Drawer */}
+              {/* 4. Lead Intelligence CRM Side Drawer (Full screen modal on mobile) */}
               {isDrawerOpen && activeConversation && (
                 <LeadDetailsDrawer
+                  isMobile={isMobile}
                   conversation={activeConversation}
                   isOpen={isDrawerOpen}
                   onClose={() => setIsDrawerOpen(false)}
@@ -757,48 +774,50 @@ export default function App() {
           )}
         </div>
 
-        {/* Real Australian Corporate Entity Footer (Item 19 from checklist) */}
-        <div style={{
-          height: '24px',
-          backgroundColor: 'var(--wa-header-bg)',
-          borderTop: '1px solid var(--wa-border)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 16px',
-          fontSize: '10.5px',
-          color: 'var(--wa-text-muted)',
-          flexShrink: 0
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>🏢 Orbit AU Recruitment Pty Ltd • Level 18, 120 Collins St, Melbourne VIC 3000</span>
-            <span>•</span>
-            <span>ABN: 48 623 891 405</span>
-            <span>•</span>
-            <span>Labour Hire: #VIC-84920</span>
-          </div>
+        {/* Real Australian Corporate Entity Footer (Item 19 from checklist) - Hidden on mobile for maximum chat real estate */}
+        {!isMobile && (
+          <div style={{
+            height: '24px',
+            backgroundColor: 'var(--wa-header-bg)',
+            borderTop: '1px solid var(--wa-border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '0 16px',
+            fontSize: '10.5px',
+            color: 'var(--wa-text-muted)',
+            flexShrink: 0
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span>🏢 Orbit AU Recruitment Pty Ltd • Level 18, 120 Collins St, Melbourne VIC 3000</span>
+              <span>•</span>
+              <span>ABN: 48 623 891 405</span>
+              <span>•</span>
+              <span>Labour Hire: #VIC-84920</span>
+            </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button 
-              onClick={() => setIsPrivacyOpen(true)} 
-              style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0, fontSize: '10.5px' }}
-            >
-              Privacy Policy
-            </button>
-            <button 
-              onClick={() => setIsTermsOpen(true)} 
-              style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0, fontSize: '10.5px' }}
-            >
-              Terms of Service
-            </button>
-            <button 
-              onClick={() => switchPortalMode('sales')} 
-              style={{ background: 'none', border: 'none', color: 'var(--wa-green)', cursor: 'pointer', padding: 0, fontSize: '10.5px', fontWeight: 600 }}
-            >
-              Open Sales Portal ↗
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <button 
+                onClick={() => setIsPrivacyOpen(true)} 
+                style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0, fontSize: '10.5px' }}
+              >
+                Privacy Policy
+              </button>
+              <button 
+                onClick={() => setIsTermsOpen(true)} 
+                style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0, fontSize: '10.5px' }}
+              >
+                Terms of Service
+              </button>
+              <button 
+                onClick={() => switchPortalMode('sales')} 
+                style={{ background: 'none', border: 'none', color: 'var(--wa-green)', cursor: 'pointer', padding: 0, fontSize: '10.5px', fontWeight: 600 }}
+              >
+                Open Sales Portal ↗
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Modals */}
         <SettingsModal

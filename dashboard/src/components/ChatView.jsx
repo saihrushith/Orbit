@@ -20,7 +20,8 @@ import {
   Copy,
   Check,
   Lock,
-  Calendar
+  Calendar,
+  ArrowLeft
 } from 'lucide-react';
 import { getCandidateTagline, formatPhoneNumber, parseTimestamp } from '../lib/formatters';
 import { getCandidateCountryInfo, getGhostingStatus } from '../lib/aiCopilot';
@@ -37,7 +38,9 @@ export default function ChatView({
   isDrawerOpen,
   onUpdateStatus,
   onUpdateLead,
-  senderName = 'Orbit Recruiter'
+  senderName = 'Orbit Recruiter',
+  onBackToList,
+  isMobile = false
 }) {
   const [inputText, setInputText] = useState('');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -340,6 +343,7 @@ export default function ChatView({
   return (
     <div style={{
       flex: 1,
+      width: isMobile ? '100vw' : undefined,
       height: '100%',
       display: 'flex',
       flexDirection: 'column',
@@ -351,7 +355,7 @@ export default function ChatView({
         height: '60px',
         backgroundColor: 'var(--wa-header-bg)',
         borderBottom: '1px solid var(--wa-border)',
-        padding: '0 16px',
+        padding: isMobile ? '0 10px' : '0 16px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -359,17 +363,41 @@ export default function ChatView({
         zIndex: 10
       }}>
         {/* Contact Profile & Status */}
-        <div 
-          onClick={onToggleDrawer}
-          style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', flex: 1, minWidth: 0 }}
-        >
-          {conversation.avatar ? (
-            <img 
-              src={conversation.avatar} 
-              alt={conversation.name} 
-              style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover' }}
-            />
-          ) : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '6px' : '10px', flex: 1, minWidth: 0 }}>
+          {onBackToList && (
+            <button
+              id="chat-mobile-back-btn"
+              onClick={onBackToList}
+              title="Back to conversation list"
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--wa-text-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '6px',
+                cursor: 'pointer',
+                borderRadius: '50%',
+                flexShrink: 0,
+                marginLeft: '-4px'
+              }}
+            >
+              <ArrowLeft size={20} />
+            </button>
+          )}
+
+          <div 
+            onClick={onToggleDrawer}
+            style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '8px' : '12px', cursor: 'pointer', flex: 1, minWidth: 0 }}
+          >
+            {conversation.avatar ? (
+              <img 
+                src={conversation.avatar} 
+                alt={conversation.name} 
+                style={{ width: '38px', height: '38px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }}
+              />
+            ) : (
             <div style={{
               width: '40px',
               height: '40px',
@@ -584,6 +612,7 @@ export default function ChatView({
               )}
             </div>
           </div>
+          </div>
         </div>
 
         {/* Header Action Buttons Cluster */}
@@ -634,7 +663,7 @@ export default function ChatView({
             }}
           >
             <Calendar size={13} />
-            <span>Book Call</span>
+            <span>{isMobile ? 'Call' : 'Book Call'}</span>
           </button>
 
 
@@ -645,14 +674,14 @@ export default function ChatView({
             onClick={onToggleDrawer}
             className={`btn-pill-crm ${isDrawerOpen ? 'btn-pill-crm-active' : ''}`}
             style={{
-              padding: '5px 10px',
+              padding: isMobile ? '5px 8px' : '5px 10px',
               fontSize: '11.5px',
               borderRadius: '6px',
               gap: '5px'
             }}
           >
             <UserCheck size={14} />
-            <span>CRM Profile</span>
+            <span>{isMobile ? 'CRM' : 'CRM Profile'}</span>
           </button>
 
           {/* Delete Chat Action */}
@@ -1020,15 +1049,15 @@ export default function ChatView({
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Type a message to candidate... (Press Enter to send)"
+            placeholder={isMobile ? "Type a message..." : "Type a message to candidate... (Press Enter to send)"}
             style={{
               width: '100%',
               backgroundColor: 'var(--input-bg)',
               border: '1px solid var(--wa-border)',
               borderRadius: '24px',
-              padding: '11px 20px',
+              padding: isMobile ? '10px 16px' : '11px 20px',
               color: 'var(--wa-text-primary)',
-              fontSize: '14px',
+              fontSize: isMobile ? '16px' : '14px',
               outline: 'none',
               boxShadow: 'var(--shadow-inner)',
               transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)'

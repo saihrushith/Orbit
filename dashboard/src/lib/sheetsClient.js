@@ -741,24 +741,166 @@ export async function fetchAllGoogleSheetsCandidates() {
   };
 }
 
+// Dedicated Single-Candidate In-Memory Cache (TTL: 5 minutes)
+const singleCandidateCache = new Map();
+const SINGLE_CACHE_TTL_MS = 5 * 60 * 1000;
+
 /**
- * Searches across Google Sheets for a candidate matching phone or exact name.
+ * Determines only the specific Google Sheet URL(s) needed for a candidate
+ * based on their sector / pathway hint, avoiding unnecessary sheet hits.
  */
-export async function fetchCandidateFromSheets(phone, name) {
+export function getRelevantSheetConfigs(candidate = {}) {
+  const configs = [
+    { key: 'ats', url: SHEET_URLS.ATS_CSV, isCsv: true, name: 'ATS Sheet' }
+  ];
+  
+  const text = `${candidate?.position || ''} ${candidate?.profession || ''} ${candidate?.current_visa || ''} ${candidate?.visa_interested || ''}`.toLowerCase();
+  
+  if (text.includes('visitor')) {
+    configs.push({ key: 'visitor', url: SHEET_URLS.VISA_VISITOR, isCsv: false, name: 'Visitor Visa Sheet' });
+  } else if (text.includes('189') || text.includes('190') || text.includes('skilled')) {
+    configs.push({ key: '189', url: SHEET_URLS.VISA_189, isCsv: false, name: '189 Visa Sheet' });
+  } else if (text.includes('485') || text.includes('graduate')) {
+    configs.push({ key: '485', url: SHEET_URLS.VISA_485, isCsv: false, name: '485 Visa Sheet' });
+  } else if (text.includes('holiday') || text.includes('417') || text.includes('462')) {
+    configs.push({ key: 'holiday', url: SHEET_URLS.VISA_WORKING_HOLIDAY, isCsv: false, name: 'Working Holiday Visa Sheet' });
+  } else if (text.includes('toyota')) {
+    configs.push({ key: 'toyota', url: SHEET_URLS.TOYOTA_LEADS, isCsv: false, name: 'Toyota Technician Sheet' });
+  } else if (text.includes('scania')) {
+    configs.push({ key: 'scania', url: SHEET_URLS.SCANIA_LEADS, isCsv: false, name: 'Scania Technician Sheet' });
+  } else if (text.includes('occupational') || text.includes('speech') || text.includes('sonographer') || text.includes('health') || text.includes('nurse')) {
+    configs.push({ key: 'healthcare', url: SHEET_URLS.HEALTHCARE_LEADS, isCsv: false, name: 'Healthcare Leads Sheet' });
+  }
+  
+  return configs;
+}
+
+/**
+ * Searches across Google Sheets for a SINGLE candidate matching phone or exact name.
+ * Queries ONLY the master ATS sheet and the candidate's specific sector sheet
+ * rather than fetching all 9 sheets across the entire organisation!
+ */
+export async function fetchCandidateFromSheets(phone, name, candidateHint = null, forceRefresh = false) {
   if (!phone && !name) return { matched: false };
 
-  // Ensure index is loaded
-  if (globalSheetCandidatesMap.size === 0) {
-    await fetchAllGoogleSheetsCandidates();
+  const cleanPhone = normalizePhone(phone);
+  const normName = normalizeName(name);
+  const cacheKey = cleanPhone || normName;
+
+  // 1. Check in-memory single candidate cache
+  if (!forceRefresh && singleCandidateCache.has(cacheKey)) {
+    const cached = singleCandidateCache.get(cacheKey);
+    if (Date.now() - cached.timestamp < SINGLE_CACHE_TTL_MS) {
+      return {
+        matched: true,
+        source: cached.source || 'Google Sheets Cache',
+        fields: cached.fields
+      };
+    }
   }
 
-  const item = findCandidateInMap(globalSheetCandidatesMap, phone, name, globalSheetNamesMap);
-  if (item) {
-    return {
-      matched: true,
-      source: item.source || 'Google Sheets',
-      fields: item
-    };
+  // 2. Check if already present in global candidates map
+  if (!forceRefresh && globalSheetCandidatesMap.size > 0) {
+    const item = findCandidateInMap(globalSheetCandidatesMap, phone, name, globalSheetNamesMap);
+    if (item) {
+      singleCandidateCache.set(cacheKey, { source: item.source || 'Google Sheets', fields: item, timestamp: Date.now() });
+      return {
+        matched: true,
+        source: item.source || 'Google Sheets',
+        fields: item
+      };
+    }
+  }
+
+  // 3. TARGETED SINGLE FETCH:
+  // Fetch only ATS + the candidate's specific sector sheet (at most 2 sheets instead of 9!)
+  const configs = getRelevantSheetConfigs(candidateHint || {});
+  let sectorLead = null;
+  let atsLead = null;
+
+  try {
+    const fetchPromises = configs.map(async cfg => {
+      try {
+        if (cfg.isCsv) {
+          const rawRows = await fetchCsvSheet(cfg.url);
+          if (!rawRows || rawRows.length === 0) return null;
+          const { dataRows } = extractHeadersAndRows(rawRows, true);
+          for (const r of dataRows) {
+            const lead = mapRowToLead(r.obj, cfg.name, r.rowIndex);
+            const lp = normalizePhone(lead.phone);
+            const ln = normalizeName(lead.name);
+            const phoneMatches = cleanPhone && lp && (lp === cleanPhone || lp.endsWith(cleanPhone) || cleanPhone.endsWith(lp));
+            const nameMatches = normName && ln && (ln === normName || ln.includes(normName) || normName.includes(ln));
+            if (phoneMatches || nameMatches) {
+              return { cfg, lead };
+            }
+          }
+        } else {
+          const json = await fetchGvizSheet(cfg.url);
+          if (!json) return null;
+          const { dataRows } = extractHeadersAndRows(json, false);
+          for (const r of dataRows) {
+            const lead = mapRowToLead(r.obj, cfg.name, r.rowIndex);
+            const lp = normalizePhone(lead.phone);
+            const ln = normalizeName(lead.name);
+            const phoneMatches = cleanPhone && lp && (lp === cleanPhone || lp.endsWith(cleanPhone) || cleanPhone.endsWith(lp));
+            const nameMatches = normName && ln && (ln === normName || ln.includes(normName) || normName.includes(ln));
+            if (phoneMatches || nameMatches) {
+              return { cfg, lead };
+            }
+          }
+        }
+      } catch (e) {
+        console.warn(`[SheetsClient] Targeted single fetch warning for ${cfg.name}:`, e);
+      }
+      return null;
+    });
+
+    const results = await Promise.allSettled(fetchPromises);
+    for (const res of results) {
+      if (res.status === 'fulfilled' && res.value) {
+        const { cfg, lead } = res.value;
+        if (cfg.key === 'ats') {
+          atsLead = lead;
+        } else {
+          sectorLead = lead;
+        }
+      }
+    }
+
+    // Merge: Sector details + ATS priority values
+    let finalLead = null;
+    if (sectorLead && atsLead) {
+      finalLead = { ...sectorLead };
+      for (const [k, v] of Object.entries(atsLead)) {
+        if (v !== '' && v !== null && v !== undefined) {
+          finalLead[k] = v;
+        }
+      }
+      finalLead.ats_synced = true;
+    } else if (atsLead) {
+      finalLead = atsLead;
+    } else if (sectorLead) {
+      finalLead = sectorLead;
+    }
+
+    if (finalLead) {
+      if (cleanPhone) globalSheetCandidatesMap.set(cleanPhone, finalLead);
+      if (finalLead.name) globalSheetNamesMap.set(normalizeName(finalLead.name), finalLead);
+      singleCandidateCache.set(cacheKey, {
+        source: finalLead.source || 'Google Sheets',
+        fields: finalLead,
+        timestamp: Date.now()
+      });
+
+      return {
+        matched: true,
+        source: finalLead.source || 'Google Sheets',
+        fields: finalLead
+      };
+    }
+  } catch (err) {
+    console.error('[SheetsClient] Error in targeted candidate fetch:', err);
   }
 
   return { matched: false };

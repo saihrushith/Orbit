@@ -3,6 +3,7 @@ import ChatSidebar from './ChatSidebar';
 import ChatView from './ChatView';
 import LeadDetailsDrawer from './LeadDetailsDrawer';
 import SalesAnalyticsView from './SalesAnalyticsView';
+import useIsMobile from '../hooks/useIsMobile';
 import { 
   BRANCHES, 
   logTeamActivity,
@@ -58,18 +59,29 @@ export default function SalesWorkspace({
   const [salesFilter, setSalesFilter] = useState('my_assigned'); 
   // 'my_assigned' | 'branch_unassigned' | 'hot' | 'handover' | 'all_branch'
 
+  const isMobile = useIsMobile();
   const [salesViewMode, setSalesViewMode] = useState('chats'); // 'chats' | 'analytics'
-  const [activeConvId, setActiveConvId] = useState(() => activeConversationId || null);
+  const [activeConvId, setActiveConvId] = useState(() => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      return null; // On mobile, show list of leads first
+    }
+    return activeConversationId || null;
+  });
   const [workspaceMessages, setWorkspaceMessages] = useState([]);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(() => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      return false; // Closed by default on mobile
+    }
+    return true;
+  });
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Keep activeConvId in sync with parent activeConversationId
+  // Keep activeConvId in sync with parent activeConversationId (only if not mobile or explicit)
   useEffect(() => {
-    if (activeConversationId) {
+    if (activeConversationId && !isMobile) {
       setActiveConvId(activeConversationId);
     }
-  }, [activeConversationId]);
+  }, [activeConversationId, isMobile]);
 
   // Partitioned lists
   const myAssignedLeads = useMemo(() => {
@@ -123,8 +135,11 @@ export default function SalesWorkspace({
       const match = conversations.find(c => c.id === activeConvId);
       if (match) return match;
     }
+    if (isMobile) {
+      return null; // On mobile, do not fallback to first conversation so list stays visible
+    }
     return displayedLeads[0] || conversations[0] || null;
-  }, [activeConvId, displayedLeads, conversations]);
+  }, [activeConvId, displayedLeads, conversations, isMobile]);
 
   // Load messages for currently selected lead
   useEffect(() => {
@@ -266,10 +281,10 @@ export default function SalesWorkspace({
     }}>
       {/* 1. TOP SALES COMMAND HEADER BAR */}
       <div style={{
-        height: '56px',
+        height: isMobile ? '50px' : '56px',
         backgroundColor: 'var(--wa-header-bg)',
         borderBottom: '1px solid var(--wa-border)',
-        padding: '0 20px',
+        padding: isMobile ? '0 10px' : '0 20px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -277,7 +292,7 @@ export default function SalesWorkspace({
         zIndex: 20
       }}>
         {/* Left: Rep Badge & Branch */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '6px' : '14px' }}>
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -285,50 +300,54 @@ export default function SalesWorkspace({
             backgroundColor: 'var(--wa-sidebar-bg)',
             border: '1px solid var(--wa-border)',
             borderRadius: '24px',
-            padding: '4px 14px 4px 6px'
+            padding: isMobile ? '3px 8px 3px 4px' : '4px 14px 4px 6px'
           }}>
             <div style={{
-              width: '28px',
-              height: '28px',
+              width: isMobile ? '24px' : '28px',
+              height: isMobile ? '24px' : '28px',
               borderRadius: '50%',
               backgroundColor: branchInfo.badgeBg,
               color: branchInfo.color,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: '12.5px',
+              fontSize: isMobile ? '11px' : '12.5px',
               fontWeight: 800
             }}>
               {rep.name.charAt(0)}
             </div>
             <div>
-              <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
-                {rep.name}
+              <span style={{ fontSize: isMobile ? '11.5px' : '12.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
+                {isMobile ? rep.name.split(' ')[0] : rep.name}
               </span>
-              <span style={{ fontSize: '11px', color: branchInfo.color, fontWeight: 700, marginLeft: '6px' }}>
+              <span style={{ fontSize: '11px', color: branchInfo.color, fontWeight: 700, marginLeft: '4px' }}>
                 • {branchInfo.shortName}
               </span>
             </div>
           </div>
 
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '11.5px',
-            color: 'var(--wa-green)',
-            backgroundColor: 'rgba(0, 168, 132, 0.1)',
-            padding: '3px 10px',
-            borderRadius: '12px',
-            fontWeight: 700
-          }}>
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--wa-green)', boxShadow: '0 0 6px var(--wa-green)' }} />
-            <span>Shift Active • Round-Robin Ready</span>
-          </div>
+          {!isMobile && (
+            <>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '11.5px',
+                color: 'var(--wa-green)',
+                backgroundColor: 'rgba(0, 168, 132, 0.1)',
+                padding: '3px 10px',
+                borderRadius: '12px',
+                fontWeight: 700
+              }}>
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--wa-green)', boxShadow: '0 0 6px var(--wa-green)' }} />
+                <span>Shift Active • Round-Robin Ready</span>
+              </div>
 
-          <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-            WhatsApp Line: <strong style={{ color: 'var(--wa-text-secondary)' }}>{branchInfo.phoneLine}</strong>
-          </span>
+              <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
+                WhatsApp Line: <strong style={{ color: 'var(--wa-text-secondary)' }}>{branchInfo.phoneLine}</strong>
+              </span>
+            </>
+          )}
         </div>
 
         {/* Center: View Switcher (Chats vs Sales Analytics) */}
@@ -338,14 +357,14 @@ export default function SalesWorkspace({
           backgroundColor: 'var(--wa-sidebar-bg)',
           border: '1px solid var(--wa-border)',
           borderRadius: '10px',
-          padding: '3px',
-          gap: '4px'
+          padding: '2px',
+          gap: '2px'
         }}>
           <button
             id="sales-view-chats-btn"
             onClick={() => setSalesViewMode('chats')}
             style={{
-              padding: '5px 14px',
+              padding: isMobile ? '5px 8px' : '5px 14px',
               borderRadius: '7px',
               border: 'none',
               fontSize: '12px',
@@ -360,14 +379,14 @@ export default function SalesWorkspace({
             }}
           >
             <MessageSquare size={13} />
-            <span>Workspace Chats</span>
+            {!isMobile && <span>Workspace Chats</span>}
           </button>
 
           <button
             id="sales-view-analytics-btn"
             onClick={() => setSalesViewMode('analytics')}
             style={{
-              padding: '5px 14px',
+              padding: isMobile ? '5px 8px' : '5px 14px',
               borderRadius: '7px',
               border: 'none',
               fontSize: '12px',
@@ -382,18 +401,18 @@ export default function SalesWorkspace({
             }}
           >
             <BarChart3 size={13} />
-            <span>My Sales Analytics & Quota</span>
+            {!isMobile && <span>My Sales Analytics & Quota</span>}
           </button>
         </div>
 
         {/* Right: Quick Switch Portal & Logout */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '6px' : '10px' }}>
           {onOpenAutoFollowup && (
             <button
               onClick={onOpenAutoFollowup}
               title="Automated Follow-Up Engine (3h Inactivity • Zero Meta Fees)"
               style={{
-                padding: '6px 12px',
+                padding: isMobile ? '6px 8px' : '6px 12px',
                 borderRadius: '8px',
                 backgroundColor: 'rgba(0, 168, 132, 0.1)',
                 border: '1px solid rgba(0, 168, 132, 0.25)',
@@ -407,7 +426,7 @@ export default function SalesWorkspace({
               }}
             >
               <Zap size={13} />
-              <span>Auto-Followups</span>
+              {!isMobile && <span>Auto-Followups</span>}
               {autoFollowupMetrics?.eligibleCount > 0 && (
                 <span style={{
                   backgroundColor: '#00a884',
@@ -426,7 +445,7 @@ export default function SalesWorkspace({
             onClick={onSwitchPortal}
             title="Switch to Admin Gateway"
             style={{
-              padding: '6px 12px',
+              padding: isMobile ? '6px 8px' : '6px 12px',
               borderRadius: '8px',
               backgroundColor: 'var(--wa-sidebar-bg)',
               border: '1px solid var(--wa-border)',
@@ -440,14 +459,14 @@ export default function SalesWorkspace({
             }}
           >
             <ArrowLeftRight size={13} />
-            <span>Switch Role / Portal</span>
+            {!isMobile && <span>Switch Role / Portal</span>}
           </button>
 
           <button
             onClick={onLogout}
             title="Sign out of Sales Workspace"
             style={{
-              padding: '6px 12px',
+              padding: isMobile ? '6px 8px' : '6px 12px',
               borderRadius: '8px',
               backgroundColor: 'rgba(239, 68, 68, 0.1)',
               border: '1px solid rgba(239, 68, 68, 0.25)',
@@ -461,7 +480,7 @@ export default function SalesWorkspace({
             }}
           >
             <LogOut size={13} />
-            <span>Sign Out</span>
+            {!isMobile && <span>Sign Out</span>}
           </button>
         </div>
       </div>
@@ -478,17 +497,18 @@ export default function SalesWorkspace({
           onReturnToChats={() => setSalesViewMode('chats')}
         />
       ) : (
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-          {/* Left Sales Sidebar */}
-          <div style={{
-            width: '380px',
-            height: '100%',
-            backgroundColor: 'var(--wa-sidebar-bg)',
-            borderRight: '1px solid var(--wa-border)',
-            display: 'flex',
-            flexDirection: 'column',
-            flexShrink: 0
-          }}>
+        <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+          {/* Left Sales Sidebar: On mobile, only rendered when browsing list */}
+          {(!isMobile || !activeConvId) && (
+            <div style={{
+              width: isMobile ? '100vw' : '380px',
+              height: '100%',
+              backgroundColor: 'var(--wa-sidebar-bg)',
+              borderRight: isMobile ? 'none' : '1px solid var(--wa-border)',
+              display: 'flex',
+              flexDirection: 'column',
+              flexShrink: 0
+            }}>
           {/* Quick Filter Metrics Bar */}
           <div style={{
             padding: '12px 14px',
@@ -685,22 +705,28 @@ export default function SalesWorkspace({
             )}
           </div>
         </div>
+        )}
 
         {/* Center WhatsApp Chat View */}
-        <ChatView
-          conversation={activeConversation}
-          messages={currentChatMessages}
-          onSendMessage={handleSalesSendMessage}
-          onDeleteMessage={onDeleteMessage}
-          onDeleteConversation={onDeleteConversation}
-          onToggleDrawer={() => setIsDrawerOpen(!isDrawerOpen)}
-          isDrawerOpen={isDrawerOpen}
-          onUpdateStatus={handleSalesUpdateStatus}
-        />
+        {(!isMobile || activeConvId) && (
+          <ChatView
+            isMobile={isMobile}
+            conversation={activeConversation}
+            messages={currentChatMessages}
+            onSendMessage={handleSalesSendMessage}
+            onDeleteMessage={onDeleteMessage}
+            onDeleteConversation={onDeleteConversation}
+            onToggleDrawer={() => setIsDrawerOpen(!isDrawerOpen)}
+            isDrawerOpen={isDrawerOpen}
+            onUpdateStatus={handleSalesUpdateStatus}
+            onBackToList={() => setActiveConvId(null)}
+          />
+        )}
 
         {/* Right Lead Details Drawer */}
         {isDrawerOpen && activeConversation && (
           <LeadDetailsDrawer
+            isMobile={isMobile}
             conversation={activeConversation}
             isOpen={isDrawerOpen}
             onClose={() => setIsDrawerOpen(false)}
