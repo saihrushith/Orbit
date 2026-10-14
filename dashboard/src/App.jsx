@@ -241,12 +241,16 @@ export default function App() {
       setMessages([]);
     }
 
-    setConversations(prev => prev.map(c => 
-      c.id === convId ? { ...c, unread_count: 0 } : c
-    ));
-    const activeConv = conversations.find(c => c.id === convId);
-    markConversationAsRead(convId, activeConv?.phone);
-  }, [conversations]);
+    setConversations(prev => {
+      const activeConv = prev.find(c => c.id === convId);
+      if (activeConv?.phone) {
+        markConversationAsRead(convId, activeConv.phone);
+      }
+      return prev.map(c => 
+        c.id === convId ? { ...c, unread_count: 0 } : c
+      );
+    });
+  }, []);
 
   // Full sync of all previous chats from Google Sheets
   const handleSyncPreviousChats = useCallback(async () => {
@@ -257,16 +261,14 @@ export default function App() {
       if (res && res.conversations && res.conversations.length > 0) {
         const allocated = autoAssignConversations(res.conversations);
         setConversations(allocated);
-        if (!activeConversationId) {
-          handleSelectConversation(allocated[0].id);
-        }
+        setActiveConversationId(prev => prev || allocated[0].id);
       }
     } catch (err) {
       console.error('Error syncing previous chats from sheets:', err);
     } finally {
       setIsSyncingSheets(false);
     }
-  }, [activeConversationId, handleSelectConversation]);
+  }, []);
 
   // Load conversations
   const loadConversations = useCallback(async () => {
@@ -276,11 +278,14 @@ export default function App() {
       if (data && data.length > 0) {
         const allocated = autoAssignConversations(data);
         setConversations(allocated);
-        if (!activeConversationId) {
-          const firstId = allocated[0].id;
-          setActiveConversationId(firstId);
-          markConversationAsRead(firstId, allocated[0]?.phone);
-        }
+        setActiveConversationId(prev => {
+          if (!prev) {
+            const firstId = allocated[0].id;
+            markConversationAsRead(firstId, allocated[0]?.phone);
+            return firstId;
+          }
+          return prev;
+        });
       } else {
         await handleSyncPreviousChats();
       }
@@ -301,12 +306,13 @@ export default function App() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeConversationId, handleSyncPreviousChats]);
+  }, [handleSyncPreviousChats]);
 
+  // Initial load on mount only (breaks any re-render infinite loops)
   useEffect(() => {
     loadConversations();
     setIsLiveSupabase(isSupabaseConfigured());
-  }, [loadConversations]);
+  }, []);
 
   // Load messages when conversation changes
   useEffect(() => {
@@ -420,18 +426,22 @@ export default function App() {
     }
   };
 
-  const handleUpdateStatus = async (conversationId, newStatus, isManual = false) => {
+  const handleUpdateStatus = async (conversationId, newStatus, isManual = true) => {
     try {
-      const target = conversations.find(c => c.id === conversationId);
-      await updateLeadStatus(conversationId, newStatus, target?.phone, isManual);
+      // 1. Instantly update React state with lock flags so UI responds with 0 latency and 0 bounce
       setConversations(prev => prev.map(c => 
         c.id === conversationId ? { 
           ...c, 
           lead_status: newStatus, 
+          lead_status_override: isManual ? newStatus : null,
           is_manual_status: isManual,
           lead_status_source: isManual ? 'recruiter' : 'ai_score'
         } : c
       ));
+
+      // 2. Persist to storage & database with manual lock
+      const target = conversations.find(c => c.id === conversationId);
+      await updateLeadStatus(conversationId, newStatus, target?.phone, isManual);
     } catch (err) {
       console.error('Failed to update lead status:', err);
     }
@@ -652,6 +662,7 @@ export default function App() {
                 handleSelectConversation(id);
                 setCurrentTab('chats');
               }}
+              onLogout={handleAdminLogout}
             />
           ) : (
             <>
@@ -669,6 +680,7 @@ export default function App() {
                 onOpenSettings={() => setIsSettingsOpen(true)}
                 onSyncPreviousChats={handleSyncPreviousChats}
                 isSyncingSheets={isSyncingSheets}
+                onLogout={handleAdminLogout}
               />
 
               {/* 3. WhatsApp Chat View */}

@@ -305,16 +305,20 @@ export default function NavigationRail({
         {onSwitchPortal && (
           <button
             id="nav-switch-portal-btn"
-            title="Switch Workspace / Role (Gateway)"
+            title="Switch Workspace / Gateway (Portal Select)"
             onClick={onSwitchPortal}
+            className="hover-scale"
             style={{
-              width: '44px',
-              height: '44px',
+              width: '42px',
+              height: '42px',
               borderRadius: '12px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               color: 'var(--wa-icon-default)',
+              backgroundColor: 'transparent',
+              border: 'none',
+              cursor: 'pointer',
               transition: 'all 0.15s ease'
             }}
           >
@@ -322,28 +326,49 @@ export default function NavigationRail({
           </button>
         )}
 
-        {/* Profile Avatar / Logout */}
-        <button
-          id="nav-logout-btn"
-          title="Orbit AU Recruiter (Click to Logout)"
-          onClick={onLogout}
+        {/* Admin Badge */}
+        <div
+          title="Admin HQ (admin@orbit.com.au)"
           style={{
-            width: '38px',
-            height: '38px',
+            width: '36px',
+            height: '36px',
             borderRadius: '50%',
-            backgroundColor: '#005c4b',
-            color: '#fff',
+            backgroundColor: 'rgba(0, 168, 132, 0.15)',
+            color: 'var(--wa-green)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontWeight: 600,
-            fontSize: '13px',
-            border: '2px solid rgba(255,255,255,0.15)',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
-            marginTop: '4px'
+            fontWeight: 800,
+            fontSize: '11px',
+            border: '1.5px solid var(--wa-green)',
+            marginTop: '2px'
           }}
         >
-          OA
+          HQ
+        </div>
+
+        {/* Proper Prominent Admin Logout Button */}
+        <button
+          id="nav-admin-logout-btn"
+          title="Log Out of Admin Command Center"
+          onClick={onLogout}
+          className="hover-scale"
+          style={{
+            width: '42px',
+            height: '42px',
+            borderRadius: '12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#ef4444',
+            backgroundColor: 'rgba(239, 68, 68, 0.12)',
+            border: '1.5px solid rgba(239, 68, 68, 0.35)',
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+            boxShadow: '0 2px 8px rgba(239, 68, 68, 0.2)'
+          }}
+        >
+          <LogOut size={20} />
         </button>
       </div>
     </div>

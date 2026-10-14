@@ -26,7 +26,19 @@ export function getCandidateTagline(conv) {
   // 2. Visa or Campaign or Last Message heuristics
   const camp = (conv.campaign || '').toLowerCase();
   const visa = (conv.visa_interested || conv.current_visa || '').toLowerCase();
-  const lastMsg = (conv.last_message || '').toLowerCase();
+  let lastMsg = (conv.last_message || '').toLowerCase();
+  // Filter out system / Shelly AI bot inquiry prompts so bot questions aren't misattributed as candidate answers
+  if (
+    lastMsg.startsWith('sorry') || 
+    lastMsg.startsWith('hi ') || 
+    lastMsg.startsWith('hi!') || 
+    lastMsg.startsWith('hi,') || 
+    lastMsg.startsWith('hello') || 
+    lastMsg.includes('which australian visa are you planning') ||
+    lastMsg.includes('which visa')
+  ) {
+    lastMsg = '';
+  }
   const qual = (conv.qualification || '').toLowerCase();
   const notes = (conv.recruiter_notes || '').toLowerCase();
   const comments = (conv.new_comments || '').toLowerCase();
@@ -285,16 +297,19 @@ export function setManualStatusOverride(convIdOrPhone, status) {
   try {
     const map = getManualStatusOverrides();
     const cleanPhone = String(convIdOrPhone || '').replace(/\D/g, '');
+    const phone9 = cleanPhone.length >= 8 ? cleanPhone.slice(-9) : cleanPhone;
     const key = cleanPhone || String(convIdOrPhone || '');
     if (!key) return;
     
     if (status && (status === 'hot' || status === 'warm' || status === 'cold')) {
       map[key] = status;
+      if (phone9) map[phone9] = status;
       if (convIdOrPhone && String(convIdOrPhone) !== key) {
         map[String(convIdOrPhone)] = status;
       }
     } else {
       delete map[key];
+      if (phone9) delete map[phone9];
       if (convIdOrPhone) delete map[String(convIdOrPhone)];
     }
     localStorage.setItem('orbit_manual_lead_status_overrides', JSON.stringify(map));
@@ -534,13 +549,18 @@ export function resolveLeadStatus(conv, candidateMsgCount, manualOverrides = nul
   const cleanPhone = conv?.phone ? String(conv.phone).replace(/\D/g, '') : '';
   const phone9 = cleanPhone.length >= 8 ? cleanPhone.slice(-9) : cleanPhone;
   
-  // Check if recruiter manually locked this status
-  const manual = 
-    conv?.lead_status_override || 
-    (conv?.custom_fields?.manual_lead_status) ||
+  // 1. Recruiter manual overrides in storage take absolute highest priority (latest user intent)
+  const storedOverride = 
     (idKey && overrides[idKey]) || 
     (cleanPhone && overrides[cleanPhone]) || 
     (phone9 && overrides[phone9]) ||
+    null;
+
+  // 2. Check conversation object properties if no override in storage
+  const manual = storedOverride ||
+    conv?.lead_status_override || 
+    (conv?.custom_fields?.manual_lead_status) ||
+    (conv?.is_manual_status && conv?.lead_status ? conv.lead_status : null) ||
     null;
 
   const intel = computeLeadIntelligenceScore(conv, candidateMsgCount, messages);

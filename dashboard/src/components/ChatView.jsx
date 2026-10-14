@@ -1,9 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
-  Paperclip, 
   Smile, 
   Send, 
-  Mic, 
   Trash2, 
   Search, 
   UserCheck, 
@@ -20,11 +18,14 @@ import {
   ChevronDown,
   Zap,
   Copy,
-  Check
+  Check,
+  Lock,
+  Calendar
 } from 'lucide-react';
 import { getCandidateTagline, formatPhoneNumber, parseTimestamp } from '../lib/formatters';
-import { getCandidateCountryInfo, generateSmartReplies } from '../lib/aiCopilot';
-import TemplateModal from './TemplateModal';
+import { getCandidateCountryInfo, getGhostingStatus } from '../lib/aiCopilot';
+import AntiGhostingModal from './AntiGhostingModal';
+import ScreeningBookingModal from './ScreeningBookingModal';
 
 export default function ChatView({
   conversation,
@@ -34,12 +35,15 @@ export default function ChatView({
   onDeleteConversation,
   onToggleDrawer,
   isDrawerOpen,
-  onUpdateStatus
+  onUpdateStatus,
+  onUpdateLead,
+  senderName = 'Orbit Recruiter'
 }) {
   const [inputText, setInputText] = useState('');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [showGhostingModal, setShowGhostingModal] = useState(false);
+  const [showScreeningModal, setShowScreeningModal] = useState(false);
   const [showStatusMenu, setShowStatusMenu] = useState(false);
   const [hoveredMessageId, setHoveredMessageId] = useState(null);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
@@ -49,9 +53,7 @@ export default function ChatView({
     ? getCandidateCountryInfo(conversation.phone, conversation.current_country) 
     : null;
 
-  const smartReplies = conversation 
-    ? generateSmartReplies(conversation, conversation.last_message) 
-    : [];
+  const ghostStatus = conversation ? getGhostingStatus(conversation) : null;
 
   const QUICK_EMOJIS = ['👍', '👋', '🙏', '😊', '🇦🇺', '💼', '📄', '✅', '❤️', '🔥'];
 
@@ -115,7 +117,9 @@ export default function ChatView({
       conversationId: conversation.id,
       phone: conversation.phone,
       body: trimmed,
-      senderName: 'Orbit Team',
+      senderName: senderName || 'Orbit Team',
+      senderType: 'human',
+      isInternal: false,
       businessPhoneNumberId: conversation.business_phone_number_id || '1332437583293252'
     });
 
@@ -243,7 +247,7 @@ export default function ChatView({
               lineHeight: '1.6',
               margin: 0
             }}>
-              Select any candidate conversation to inspect full message transcripts, track screening calls, or send WhatsApp Cloud API verified templates.
+              Select any candidate conversation to inspect full message transcripts, track screening calls, and communicate with candidates directly on WhatsApp.
             </p>
           </div>
 
@@ -385,14 +389,14 @@ export default function ChatView({
           <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{
-                fontSize: '15.5px',
-                fontWeight: 600,
+                fontSize: '16px',
+                fontWeight: 700,
                 color: 'var(--wa-text-primary)',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap'
               }}>
-                {conversation.name || conversation.phone}
+                {conversation.name || formatPhoneNumber(conversation.phone)}
               </span>
 
               {conversation.lead_status && (
@@ -404,7 +408,7 @@ export default function ChatView({
                     }}
                     title={`${conversation.lead_reason ? `${conversation.lead_reason} • ` : ''}Click to change or lock lead status`}
                     style={{
-                      fontSize: '9.5px',
+                      fontSize: '10px',
                       textTransform: 'uppercase',
                       fontWeight: 700,
                       padding: '2px 7px',
@@ -432,12 +436,8 @@ export default function ChatView({
                       cursor: onUpdateStatus ? 'pointer' : 'default'
                     }}>
                     <span>{conversation.lead_status === 'hot' ? '🔥' : conversation.lead_status === 'warm' ? '☀️' : '❄️'} {conversation.lead_status}</span>
-                    {conversation.is_manual_status ? (
-                      <span style={{ opacity: 0.9, fontSize: '9px' }}>• 🔒 Locked</span>
-                    ) : (
-                      <span style={{ opacity: 0.85, fontSize: '9px' }}>
-                        {conversation.lead_score ? `• ⚡ ${conversation.lead_score} pts` : `(${conversation.candidate_msg_count ?? 1} msgs)`}
-                      </span>
+                    {conversation.is_manual_status && (
+                      <span style={{ opacity: 0.9, fontSize: '9px' }}>🔒</span>
                     )}
                     {onUpdateStatus && <ChevronDown size={11} style={{ opacity: 0.7 }} />}
                   </button>
@@ -538,120 +538,121 @@ export default function ChatView({
                   )}
                 </div>
               )}
-
-              {/* Screening Call Tag if booked */}
-              {conversation.screening_date && (
-                <span 
-                  title={`Screening Call Scheduled: ${conversation.screening_date}`}
-                  style={{
-                    fontSize: '10px',
-                    padding: '2px 7px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                    color: '#059669',
-                    fontWeight: 700,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    border: '1px solid rgba(16, 185, 129, 0.3)'
-                  }}
-                >
-                  <span>📅</span>
-                  <span>Screening: {conversation.screening_date}</span>
-                </span>
-              )}
-
-              {/* Candidate Timezone Pill */}
-              {countryInfo && (
-                <span 
-                  title={`Candidate Timezone: ${countryInfo.timeZone} (${countryInfo.name}) | Melbourne HQ: ${countryInfo.melbourneTimeStr}`}
-                  style={{
-                    fontSize: '10px',
-                    padding: '2px 7px',
-                    borderRadius: '10px',
-                    backgroundColor: countryInfo.hoursStatus.bg,
-                    color: countryInfo.hoursStatus.color,
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}
-                >
-                  <span>{countryInfo.flag}</span>
-                  <span>{countryInfo.name}</span>
-                  <span>•</span>
-                  <span>{countryInfo.candidateTimeStr}</span>
-                  <span style={{ fontSize: '9px', opacity: 0.85 }}>({countryInfo.hoursStatus.label})</span>
-                </span>
-              )}
-
-              {/* WhatsApp Line Badge */}
-              <span 
-                title={`Triggered on WhatsApp Line: ${conversation.business_phone_number_id === '1326541553874195' ? '+61 424 035 081' : '+61 420 746 737'}`}
-                style={{
-                  fontSize: '9.5px',
-                  backgroundColor: conversation.business_phone_number_id === '1326541553874195' ? 'rgba(168, 85, 247, 0.2)' : 'rgba(0, 168, 132, 0.2)',
-                  color: conversation.business_phone_number_id === '1326541553874195' ? '#c084fc' : '#34d399',
-                  border: `1px solid ${conversation.business_phone_number_id === '1326541553874195' ? 'rgba(168, 85, 247, 0.4)' : 'rgba(0, 168, 132, 0.4)'}`,
-                  padding: '1px 6px',
-                  borderRadius: '4px',
-                  fontWeight: 600
-                }}
-              >
-                Line: {conversation.business_phone_number_id === '1326541553874195' ? '+61 424 035 081' : '+61 420 746 737'}
-              </span>
             </div>
 
-            <span style={{
+            {/* Clean Subtitle: Position • Phone • Country */}
+            <div style={{
               fontSize: '12px',
               color: conversation.human_handover_required 
                 ? '#f87171' 
                 : 'var(--wa-text-secondary)',
               display: 'flex',
               alignItems: 'center',
-              gap: '4px'
+              gap: '6px',
+              marginTop: '1px'
             }}>
               {conversation.human_handover_required ? (
                 <>
                   <AlertTriangle size={12} color="#f87171" />
-                  <span>Handover Needed • Candidate awaiting team response</span>
+                  <span style={{ fontWeight: 600 }}>Handover Needed</span>
+                  <span>•</span>
+                  <span>{formatPhoneNumber(conversation.phone)}</span>
                 </>
               ) : (
                 <>
-                  <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: 'var(--wa-green)' }} />
-                  <span>{formatPhoneNumber(conversation.phone)} • {getCandidateTagline(conversation)}</span>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--wa-green)', flexShrink: 0 }} />
+                  <span style={{ fontWeight: 500 }}>{getCandidateTagline(conversation)}</span>
+                  <span>•</span>
+                  <span>{formatPhoneNumber(conversation.phone)}</span>
+                  {countryInfo?.flag && (
+                    <span 
+                      title={`${countryInfo.name} • Local time: ${countryInfo.candidateTimeStr} (${countryInfo.hoursStatus.label})`}
+                      style={{ cursor: 'help', fontSize: '12px' }}
+                    >
+                      {countryInfo.flag}
+                    </span>
+                  )}
+                  {conversation.screening_date && (
+                    <span 
+                      title={`Screening: ${conversation.screening_date}`}
+                      style={{ color: '#059669', fontWeight: 600, fontSize: '11px' }}
+                    >
+                      • 📅 {conversation.screening_date}
+                    </span>
+                  )}
                 </>
               )}
-            </span>
+            </div>
           </div>
         </div>
 
         {/* Header Action Buttons Cluster */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {/* Templates Quick Action */}
+          {/* Anti-Ghosting Stalled Nudge Button */}
+          {ghostStatus?.isStalled && (
+            <button
+              id="chat-header-ghost-nudge-btn"
+              title={`Candidate has been silent for ${ghostStatus.hoursSilent} hours. Click to launch 3-step re-engagement sequence.`}
+              onClick={() => setShowGhostingModal(true)}
+              style={{
+                padding: '5px 10px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                color: '#fbbf24',
+                border: '1px solid rgba(245, 158, 11, 0.4)',
+                borderRadius: '8px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                cursor: 'pointer',
+                boxShadow: '0 1px 4px rgba(245, 158, 11, 0.2)'
+              }}
+            >
+              <span>⚡</span>
+              <span>Stalled {ghostStatus.hoursSilent}h</span>
+            </button>
+          )}
+
+          {/* 1-Click Dual-Timezone Screening Booking Button */}
           <button
-            id="chat-header-templates-btn"
-            title="Browse & send Meta WhatsApp approved templates"
-            onClick={() => setShowTemplateModal(true)}
-            className="btn-secondary"
+            id="chat-header-screening-btn"
+            title="1-Click Dual-Timezone Interview Booking (Melbourne vs Candidate Local Time)"
+            onClick={() => setShowScreeningModal(true)}
             style={{
-              padding: '6px 11px',
-              fontSize: '12px'
+              padding: '5px 9px',
+              fontSize: '11.5px',
+              fontWeight: 600,
+              backgroundColor: 'rgba(0, 168, 132, 0.1)',
+              color: 'var(--wa-green)',
+              border: '1px solid rgba(0, 168, 132, 0.3)',
+              borderRadius: '6px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              cursor: 'pointer'
             }}
           >
-            <Zap size={14} color="var(--wa-green)" />
-            <span>Templates</span>
+            <Calendar size={13} />
+            <span>Book Call</span>
           </button>
+
 
           {/* Lead Profile CRM Toggle */}
           <button
             id="chat-toggle-crm-btn"
-            title="Toggle Lead Intelligence CRM Profile"
+            title="Toggle Lead CRM Drawer"
             onClick={onToggleDrawer}
             className={`btn-pill-crm ${isDrawerOpen ? 'btn-pill-crm-active' : ''}`}
+            style={{
+              padding: '5px 10px',
+              fontSize: '11.5px',
+              borderRadius: '6px',
+              gap: '5px'
+            }}
           >
-            <UserCheck size={15} />
-            <span>Lead Profile & CRM</span>
+            <UserCheck size={14} />
+            <span>CRM Profile</span>
           </button>
 
           {/* Delete Chat Action */}
@@ -661,12 +662,13 @@ export default function ChatView({
             onClick={() => setShowDeleteModal(true)}
             className="btn-icon"
             style={{
-              color: '#ef4444',
-              width: '32px',
-              height: '32px'
+              color: 'var(--wa-text-muted)',
+              width: '30px',
+              height: '30px',
+              borderRadius: '6px'
             }}
           >
-            <Trash2 size={16} />
+            <Trash2 size={15} />
           </button>
         </div>
       </div>
@@ -724,6 +726,7 @@ export default function ChatView({
           const isCandidate = msg.sender_type === 'candidate';
           const isAI = msg.sender_type === 'ai';
           const isHuman = msg.sender_type === 'human';
+          const isInternalNote = msg.sender_type === 'internal_note' || msg.is_internal === true;
 
           const currentDateLabel = getMessageDateLabel(msg.created_at);
           const prevDateLabel = idx > 0 ? getMessageDateLabel(conversationMessages[idx - 1].created_at) : null;
@@ -754,21 +757,27 @@ export default function ChatView({
                 onMouseLeave={() => setHoveredMessageId(null)}
                 style={{
                   display: 'flex',
-                  justifyContent: isCandidate ? 'flex-start' : 'flex-end',
+                  justifyContent: isInternalNote ? 'center' : isCandidate ? 'flex-start' : 'flex-end',
                   position: 'relative',
-                  margin: '3px 0'
+                  margin: isInternalNote ? '8px 0' : '3px 0'
                 }}
               >
                 <div 
-                  className={isCandidate ? 'bubble-incoming' : 'bubble-outgoing'}
+                  className={isInternalNote ? 'bubble-internal-note' : isCandidate ? 'bubble-incoming' : 'bubble-outgoing'}
                   style={{
-                    maxWidth: '72%',
-                    minWidth: '130px',
-                    padding: '8px 12px 9px 12px',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+                    maxWidth: isInternalNote ? '84%' : '72%',
+                    minWidth: isInternalNote ? '200px' : '130px',
+                    padding: isInternalNote ? '10px 14px 10px 14px' : '8px 12px 9px 12px',
+                    boxShadow: isInternalNote ? '0 2px 10px rgba(245, 158, 11, 0.15)' : '0 1px 3px rgba(0,0,0,0.1)',
                     position: 'relative',
-                    borderRadius: isCandidate ? '14px 14px 14px 3px' : '14px 14px 3px 14px',
-                    border: isCandidate ? '1px solid var(--wa-border)' : '1px solid rgba(255,255,255,0.06)'
+                    borderRadius: isInternalNote ? '12px' : isCandidate ? '14px 14px 14px 3px' : '14px 14px 3px 14px',
+                    backgroundColor: isInternalNote ? 'rgba(245, 158, 11, 0.08)' : undefined,
+                    border: isInternalNote 
+                      ? '1px solid rgba(245, 158, 11, 0.35)' 
+                      : isCandidate 
+                      ? '1px solid var(--wa-border)' 
+                      : '1px solid rgba(255,255,255,0.06)',
+                    borderLeft: isInternalNote ? '4px solid #f59e0b' : undefined
                   }}
                 >
                   {/* Sender Tag Header & Hover Floating Actions */}
@@ -781,7 +790,21 @@ export default function ChatView({
                     fontSize: '11px',
                     fontWeight: 600
                   }}>
-                    {isCandidate ? (
+                    {isInternalNote ? (
+                      <span style={{ 
+                        color: '#fbbf24', 
+                        display: 'inline-flex', 
+                        alignItems: 'center', 
+                        gap: '5px',
+                        backgroundColor: 'rgba(245, 158, 11, 0.18)',
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        fontSize: '10px',
+                        fontWeight: 700
+                      }}>
+                        <Lock size={11} /> 🔒 TEAM NOTE ONLY • {msg.sender_name || 'Recruiter'}
+                      </span>
+                    ) : isCandidate ? (
                       <span style={{ color: '#53bdeb', display: 'flex', alignItems: 'center', gap: '4px' }}>
                         <span>👤</span>
                         <span>{msg.sender_name || conversation.name || 'Candidate'}</span>
@@ -880,7 +903,7 @@ export default function ChatView({
                     lineHeight: '20px',
                     whiteSpace: 'pre-wrap',
                     wordBreak: 'break-word',
-                    color: 'var(--wa-incoming-text)',
+                    color: isInternalNote ? '#fbbf24' : 'var(--wa-incoming-text)',
                     paddingRight: '64px',
                     letterSpacing: '0.1px'
                   }}>
@@ -896,10 +919,12 @@ export default function ChatView({
                     alignItems: 'center',
                     gap: '4px',
                     fontSize: '10.5px',
-                    color: 'var(--wa-text-muted)'
+                    color: isInternalNote ? '#d97706' : 'var(--wa-text-muted)'
                   }}>
                     <span>{formatMessageTime(msg.created_at)}</span>
-                    {!isCandidate && (
+                    {isInternalNote ? (
+                      <span style={{ fontSize: '9px', fontWeight: 600 }}>• Note</span>
+                    ) : !isCandidate && (
                       msg.status === 'failed' ? (
                         <span title="Delivery failed on WhatsApp" style={{ color: '#ef4444', display: 'flex', alignItems: 'center' }}>
                           <AlertTriangle size={13} />
@@ -911,99 +936,11 @@ export default function ChatView({
                   </div>
                 </div>
               </div>
-          </React.Fragment>
-        );
+            </React.Fragment>
+          );
         })}
         <div ref={messagesEndRef} />
       </div>
-
-      {/* AI Smart Replies Suggestions Bar */}
-      {smartReplies.length > 0 && (
-        <div style={{
-          padding: '6px 16px',
-          backgroundColor: 'var(--wa-header-bg)',
-          borderTop: '1px solid var(--wa-border)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          overflowX: 'auto',
-          flexShrink: 0
-        }}>
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            color: 'var(--wa-green)',
-            fontSize: '11px',
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: '0.5px',
-            whiteSpace: 'nowrap'
-          }}>
-            <Sparkles size={13} />
-            <span>AI Smart Reply:</span>
-          </div>
-
-          {smartReplies.map(reply => (
-            <button
-              key={reply.id}
-              type="button"
-              onClick={() => setInputText(reply.text)}
-              title={reply.preview}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '14px',
-                backgroundColor: 'var(--wa-active-bg)',
-                color: 'var(--wa-text-primary)',
-                border: '1px solid var(--wa-border)',
-                fontSize: '11.5px',
-                fontWeight: 500,
-                whiteSpace: 'nowrap',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                transition: 'all 0.15s ease'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = 'var(--wa-green)';
-                e.currentTarget.style.color = 'var(--wa-green)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = 'var(--wa-border)';
-                e.currentTarget.style.color = 'var(--wa-text-primary)';
-              }}
-            >
-              <span>{reply.tag}</span>
-            </button>
-          ))}
-
-          <button
-            type="button"
-            onClick={() => setShowTemplateModal(true)}
-            id="chat-meta-templates-chip-btn"
-            title="Open Meta WhatsApp Cloud API Templates"
-            style={{
-              padding: '4px 10px',
-              borderRadius: '14px',
-              backgroundColor: 'rgba(0, 168, 132, 0.15)',
-              color: 'var(--wa-green)',
-              border: '1px solid var(--wa-green)',
-              fontSize: '11.5px',
-              fontWeight: 600,
-              whiteSpace: 'nowrap',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              marginLeft: 'auto'
-            }}
-          >
-            <Zap size={13} />
-            <span>⚡ Meta Templates</span>
-          </button>
-        </div>
-      )}
 
       {/* Quick Emojis Drawer */}
       {showEmojiPicker && (
@@ -1043,7 +980,7 @@ export default function ChatView({
         </div>
       )}
 
-      {/* WhatsApp Input Footer */}
+      {/* WhatsApp Message Input Footer */}
       <form 
         onSubmit={handleSend}
         style={{
@@ -1057,56 +994,23 @@ export default function ChatView({
           flexShrink: 0
         }}
       >
-        {/* Left Action Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-          {/* Emoji Button */}
-          <button
-            type="button"
-            id="chat-emoji-btn"
-            title="Emojis"
-            onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-            className="btn-icon"
-            style={{
-              color: showEmojiPicker ? 'var(--wa-green)' : 'var(--wa-icon-default)',
-              backgroundColor: showEmojiPicker ? 'var(--wa-green-light)' : 'transparent',
-              width: '38px',
-              height: '38px'
-            }}
-          >
-            <Smile size={21} />
-          </button>
-
-          {/* Meta WhatsApp Templates Button */}
-          <button
-            type="button"
-            id="chat-templates-btn"
-            title="Browse & Send Meta WhatsApp Templates"
-            onClick={() => setShowTemplateModal(true)}
-            className="btn-icon"
-            style={{
-              color: 'var(--wa-green)',
-              width: '38px',
-              height: '38px'
-            }}
-          >
-            <Zap size={20} />
-          </button>
-
-          {/* Attach Document Button */}
-          <button
-            type="button"
-            id="chat-attachment-btn"
-            title="Attach candidate document or CV"
-            onClick={() => alert('Attachments can be sent via WhatsApp Cloud API webhook.')}
-            className="btn-icon"
-            style={{
-              width: '38px',
-              height: '38px'
-            }}
-          >
-            <Paperclip size={20} />
-          </button>
-        </div>
+        {/* Emoji Button */}
+        <button
+          type="button"
+          id="chat-emoji-btn"
+          title="Emojis"
+          onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+          className="btn-icon"
+          style={{
+            color: showEmojiPicker ? 'var(--wa-green)' : 'var(--wa-icon-default)',
+            backgroundColor: showEmojiPicker ? 'var(--wa-green-light)' : 'transparent',
+            width: '38px',
+            height: '38px',
+            flexShrink: 0
+          }}
+        >
+          <Smile size={21} />
+        </button>
 
         {/* Message Input Field */}
         <div style={{ flex: 1, position: 'relative' }}>
@@ -1116,7 +1020,7 @@ export default function ChatView({
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Type a message as Human Agent... (Press Enter to send)"
+            placeholder="Type a message to candidate... (Press Enter to send)"
             style={{
               width: '100%',
               backgroundColor: 'var(--input-bg)',
@@ -1140,12 +1044,12 @@ export default function ChatView({
           />
         </div>
 
-        {/* Send / Mic Button */}
+        {/* Send Button */}
         <button
           type="submit"
           id="chat-send-btn"
           disabled={!inputText.trim()}
-          title={inputText.trim() ? "Send reply to candidate on WhatsApp" : "Voice message"}
+          title="Send reply to candidate on WhatsApp"
           className="hover-scale"
           style={{
             width: '42px',
@@ -1159,13 +1063,15 @@ export default function ChatView({
             alignItems: 'center',
             justifyContent: 'center',
             cursor: inputText.trim() ? 'pointer' : 'default',
-            boxShadow: inputText.trim() ? '0 4px 14px rgba(0, 168, 132, 0.4)' : 'none',
+            boxShadow: inputText.trim() 
+              ? '0 4px 14px rgba(0, 168, 132, 0.4)' 
+              : 'none',
             border: 'none',
             flexShrink: 0,
             transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
           }}
         >
-          {inputText.trim() ? <Send size={18} /> : <Mic size={20} />}
+          <Send size={18} />
         </button>
       </form>
 
@@ -1238,12 +1144,51 @@ export default function ChatView({
         </div>
       )}
 
-      {/* Meta WhatsApp Templates Modal */}
-      <TemplateModal
-        isOpen={showTemplateModal}
-        onClose={() => setShowTemplateModal(false)}
-        candidate={conversation}
-        onSelectTemplate={(text) => setInputText(text)}
+      {/* Anti-Ghosting Smart Nudge Modal */}
+      <AntiGhostingModal
+        isOpen={showGhostingModal}
+        onClose={() => setShowGhostingModal(false)}
+        conversation={conversation}
+        onInsertMessage={(text) => {
+          setInputText(text);
+        }}
+        onSendMessageDirect={(text) => {
+          onSendMessage({
+            conversationId: conversation.id,
+            phone: conversation.phone,
+            body: text,
+            senderName: senderName || 'Orbit Team',
+            senderType: 'human',
+            isInternal: false,
+            businessPhoneNumberId: conversation.business_phone_number_id || '1332437583293252'
+          });
+        }}
+      />
+
+      {/* 1-Click Dual-Timezone Interview Booking Modal */}
+      <ScreeningBookingModal
+        isOpen={showScreeningModal}
+        onClose={() => setShowScreeningModal(false)}
+        conversation={conversation}
+        recruiterName={senderName || 'Orbit Recruitment Team'}
+        onConfirmBooking={async (bookingData) => {
+          if (onUpdateLead) {
+            await onUpdateLead(conversation.id, {
+              screening_date: bookingData.screeningDate,
+              meeting_time_melbourne: bookingData.melbourneTime,
+              latest_comments: `Screening booked on ${bookingData.platform} for ${bookingData.screeningDate}`
+            });
+          }
+          onSendMessage({
+            conversationId: conversation.id,
+            phone: conversation.phone,
+            body: bookingData.confirmationMessage,
+            senderName: senderName || 'Orbit Team',
+            senderType: 'human',
+            isInternal: false,
+            businessPhoneNumberId: conversation.business_phone_number_id || '1332437583293252'
+          });
+        }}
       />
     </div>
   );

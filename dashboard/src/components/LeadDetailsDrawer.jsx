@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { fetchCandidateFromSheets } from '../lib/sheetsClient';
 import { computeLeadIntelligenceScore } from '../lib/formatters';
+import CvParserModal from './CvParserModal';
 
 export default function LeadDetailsDrawer({
   conversation,
@@ -52,7 +53,23 @@ export default function LeadDetailsDrawer({
   const [isFetchingFromSheets, setIsFetchingFromSheets] = useState(false);
   const [sheetStatus, setSheetStatus] = useState(null);
   const [activeSection, setActiveSection] = useState('ats'); // 'ats' | 'qualification' | 'visa' | 'notes'
+  const [showCvParserModal, setShowCvParserModal] = useState(false);
   const currentConvIdRef = useRef(null);
+
+  const handleApplyExtractedData = (extractedData) => {
+    setFormData(prev => ({
+      ...prev,
+      ...extractedData
+    }));
+    if (onUpdateLead) {
+      onUpdateLead(conversation.id, conversation.phone, extractedData, extractedData);
+    }
+    setSheetStatus({
+      message: '✓ Extracted CV credentials applied & saved to CRM!',
+      type: 'success'
+    });
+    setTimeout(() => setSheetStatus(null), 4000);
+  };
 
   const extractLeadFields = (conv) => ({
     name: conv.name || '',
@@ -89,40 +106,53 @@ export default function LeadDetailsDrawer({
 
   const handleFetchFromSheets = async (silent = false, targetConv = null) => {
     const conv = targetConv || conversation;
-    if (!conv) return;
+    if (!conv || (!conv.phone && !conv.name)) return;
 
     setIsFetchingFromSheets(true);
     if (!silent) setSheetStatus({ message: 'Searching Google Sheets...', type: 'info' });
 
     try {
       const match = await fetchCandidateFromSheets(conv.phone, conv.name);
-      if (match && match.matched) {
-        setFormData(prev => {
-          const merged = { ...prev };
-          for (const [k, v] of Object.entries(match.fields)) {
-            if (v !== '' && v !== null && v !== undefined) {
-              merged[k] = v;
-            }
-          }
-          return merged;
-        });
-        setInitialData(prev => {
-          const merged = { ...prev };
-          for (const [k, v] of Object.entries(match.fields)) {
-            if (v !== '' && v !== null && v !== undefined) {
-              merged[k] = v;
-            }
-          }
-          return merged;
-        });
+      if (match && match.matched && match.fields) {
+        const fields = match.fields;
+        const updated = {
+          name: fields.name || conv.name || '',
+          phone: conv.phone || fields.phone || '',
+          email: fields.email !== undefined ? fields.email : (conv.email || ''),
+          alternate_email: fields.alternate_email || conv.alternate_email || 'mkleads@gmail.com',
+          position: fields.position !== undefined ? fields.position : (conv.position || ''),
+          profession: fields.profession !== undefined ? fields.profession : (conv.profession || ''),
+          region: fields.region || conv.region || 'Australia',
+          ats_references: fields.ats_references || conv.ats_references || 'Marketing Leads',
+          ats_status: fields.ats_status || conv.ats_status || 'Sourced',
+          screening_date: fields.screening_date !== undefined ? fields.screening_date : (conv.screening_date || ''),
+          candidate_followup_date: fields.candidate_followup_date !== undefined ? fields.candidate_followup_date : (conv.candidate_followup_date || ''),
+          new_comments: fields.new_comments !== undefined ? fields.new_comments : (conv.new_comments || ''),
+          latest_comments: fields.latest_comments !== undefined ? fields.latest_comments : (conv.latest_comments || ''),
+          recruiter_notes: fields.recruiter_notes !== undefined ? fields.recruiter_notes : (conv.recruiter_notes || ''),
+          salesforce_id: fields.salesforce_id !== undefined ? fields.salesforce_id : (conv.salesforce_id || ''),
+          current_country: fields.current_country !== undefined ? fields.current_country : (conv.current_country || ''),
+          current_city: fields.current_city !== undefined ? fields.current_city : (conv.current_city || ''),
+          qualification: fields.qualification !== undefined ? fields.qualification : (conv.qualification || ''),
+          experience_years: fields.experience_years !== undefined ? fields.experience_years : (conv.experience_years || ''),
+          registration_status: fields.registration_status !== undefined ? fields.registration_status : (conv.registration_status || 'Not started'),
+          current_visa: fields.current_visa !== undefined ? fields.current_visa : (conv.current_visa || ''),
+          campaign: fields.campaign !== undefined ? fields.campaign : (conv.campaign || ''),
+          lead_source: fields.lead_source !== undefined ? fields.lead_source : (conv.lead_source || 'Organic/Direct'),
+          ai_qualification: fields.ai_qualification !== undefined ? fields.ai_qualification : (conv.ai_qualification || 'Under Review'),
+          outcome: fields.outcome !== undefined ? fields.outcome : (conv.outcome || 'In progress')
+        };
+
+        setFormData(prev => ({ ...prev, ...updated }));
+        setInitialData(prev => ({ ...prev, ...updated }));
 
         // Persist fetched fields into Supabase
         if (onUpdateLead) {
-          onUpdateLead(conv.id, conv.phone, match.fields, match.fields);
+          onUpdateLead(conv.id, conv.phone, updated, updated);
         }
 
         setSheetStatus({
-          message: `✓ Synced live data from ${match.source}!`,
+          message: `✓ Synced verified live data from ${match.source}!`,
           type: 'success'
         });
       } else {
@@ -157,10 +187,8 @@ export default function LeadDetailsDrawer({
       setFormData(initial);
       setInitialData(initial);
 
-      // Auto-fetch from Google Sheets if candidate has missing details
-      if (!conversation.position || conversation.position === 'Not provided' || !conversation.screening_date) {
-        handleFetchFromSheets(true, conversation);
-      }
+      // Auto-fetch from Google Sheets to verify details against live sheet
+      handleFetchFromSheets(true, conversation);
     }
   }, [conversation?.id]);
 
@@ -354,6 +382,27 @@ export default function LeadDetailsDrawer({
             >
               <RotateCw size={14} className={isFetchingFromSheets ? "animate-spin" : ""} color="var(--wa-green)" />
               <span>{isFetchingFromSheets ? "Fetching..." : "Fetch Sheets"}</span>
+            </button>
+
+            <button
+              id="drawer-cv-parser-btn"
+              onClick={() => setShowCvParserModal(true)}
+              title="Parse resume/CV document and auto-populate candidate credentials"
+              className="btn-secondary hover-scale"
+              style={{
+                padding: '8px 12px',
+                fontSize: '12px',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                color: '#8b5cf6',
+                borderColor: 'rgba(139, 92, 246, 0.4)'
+              }}
+            >
+              <Sparkles size={14} color="#8b5cf6" />
+              <span>AI Parse CV</span>
             </button>
           </div>
 
@@ -1323,6 +1372,16 @@ export default function LeadDetailsDrawer({
           </button>
         </div>
       </div>
+
+      {/* 4. AI CV Parser Simulator Modal */}
+      {showCvParserModal && (
+        <CvParserModal
+          isOpen={showCvParserModal}
+          onClose={() => setShowCvParserModal(false)}
+          conversation={conversation}
+          onApplyExtractedData={handleApplyExtractedData}
+        />
+      )}
     </div>
   );
 }

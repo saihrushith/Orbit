@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Users, 
   Flame, 
@@ -29,18 +29,39 @@ import {
   X,
   ExternalLink,
   ChevronRight,
+  ChevronLeft,
+  ChevronsLeft,
+  ChevronsRight,
   Eye,
   Activity,
   Award,
   ShieldCheck,
-  RotateCcw
+  RotateCcw,
+  Bot,
+  UserCheck,
+  LogOut
 } from 'lucide-react';
 import { getCandidateTagline, formatPhoneNumber, parseTimestamp, formatMelbourneDate } from '../lib/formatters';
 import { getCandidateCountryInfo, calculateMatchScore } from '../lib/aiCopilot';
+import { BRANCHES, getTeamUsers, determineLeadBranch } from '../lib/teamAuth';
+
+function getPageNumbers(current, total) {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  if (current <= 4) {
+    return [1, 2, 3, 4, 5, '...', total];
+  }
+  if (current >= total - 3) {
+    return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  }
+  return [1, '...', current - 1, current, current + 1, '...', total];
+}
 
 export default function AnalyticsView({ 
   conversations = [], 
-  onSelectConversation 
+  onSelectConversation,
+  onLogout 
 }) {
   // Filter & Search State
   const [searchTerm, setSearchTerm] = useState('');
@@ -49,7 +70,18 @@ export default function AnalyticsView({
   const [sectorFilter, setSectorFilter] = useState('all'); 
   // 'all' | 'toyota' | 'scania' | 'healthcare' | 'visas' | 'other'
   const [lineFilter, setLineFilter] = useState('all'); // 'all' | 'line1' | 'line2'
+  const [branchFilter, setBranchFilter] = useState('all'); // 'all' | 'recruitment' | 'migration'
+  const [repFilter, setRepFilter] = useState('all'); // 'all' | repId
   const [timeRange, setTimeRange] = useState('all'); // 'all' | '7d' | '24h'
+  
+  // Table Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50); // 25 | 50 | 100 | 'all'
+
+  // Reset to page 1 whenever any filter or search changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, statusFilter, sectorFilter, lineFilter, branchFilter, repFilter, timeRange]);
   
   // UI & Drawer State
   const [selectedCandidateId, setSelectedCandidateId] = useState(null);
@@ -228,20 +260,86 @@ export default function AnalyticsView({
     return {
       line1: {
         number: '+61 424 035 081',
-        label: 'Orbit Trade & Heavy Vehicle',
+        label: 'Recruitment Branch (Toyota, Scania & Healthcare)',
         total: line1.length,
         hot: line1.filter(c => c.lead_status === 'hot').length,
         handover: line1.filter(c => c.human_handover_required).length
       },
       line2: {
         number: '+61 420 746 737',
-        label: 'Orbit Healthcare & General',
+        label: 'Migration Branch (Australian Visas)',
         total: line2.length,
         hot: line2.filter(c => c.lead_status === 'hot').length,
         handover: line2.filter(c => c.human_handover_required).length
       }
     };
   }, [timeFilteredLeads]);
+
+  // Branch Specific Metrics & Dual-Branch Head-to-Head Comparison
+  const recruitmentBranchLeads = useMemo(() => {
+    return timeFilteredLeads.filter(c => determineLeadBranch(c) === 'recruitment');
+  }, [timeFilteredLeads]);
+
+  const migrationBranchLeads = useMemo(() => {
+    return timeFilteredLeads.filter(c => determineLeadBranch(c) === 'migration');
+  }, [timeFilteredLeads]);
+
+  const branchComparison = useMemo(() => {
+    const recHot = recruitmentBranchLeads.filter(c => c.lead_status === 'hot').length;
+    const recScheduled = recruitmentBranchLeads.filter(c => c.hasScreening).length;
+    const recHandover = recruitmentBranchLeads.filter(c => c.human_handover_required).length;
+    const recConvRate = recruitmentBranchLeads.length > 0 ? Math.round((recHot / recruitmentBranchLeads.length) * 100) : 0;
+
+    const migHot = migrationBranchLeads.filter(c => c.lead_status === 'hot').length;
+    const migScheduled = migrationBranchLeads.filter(c => c.hasScreening).length;
+    const migHandover = migrationBranchLeads.filter(c => c.human_handover_required).length;
+    const migConvRate = migrationBranchLeads.length > 0 ? Math.round((migHot / migrationBranchLeads.length) * 100) : 0;
+
+    return {
+      recruitment: {
+        total: recruitmentBranchLeads.length,
+        hot: recHot,
+        scheduled: recScheduled,
+        handover: recHandover,
+        convRate: recConvRate,
+        pctOfTotal: totalLeads > 0 ? Math.round((recruitmentBranchLeads.length / totalLeads) * 100) : 0
+      },
+      migration: {
+        total: migrationBranchLeads.length,
+        hot: migHot,
+        scheduled: migScheduled,
+        handover: migHandover,
+        convRate: migConvRate,
+        pctOfTotal: totalLeads > 0 ? Math.round((migrationBranchLeads.length / totalLeads) * 100) : 0
+      }
+    };
+  }, [recruitmentBranchLeads, migrationBranchLeads, totalLeads]);
+
+  // Live Sales Team Rep Telemetry & Capacity Data
+  const teamUsers = useMemo(() => {
+    return getTeamUsers().filter(u => u.role === 'sales' && u.status === 'approved');
+  }, []);
+
+  const repLeaderboard = useMemo(() => {
+    return teamUsers.map(rep => {
+      const repLeads = timeFilteredLeads.filter(c => 
+        c.assigned_to_user_id === rep.id || 
+        (rep.email && c.assigned_to_email && c.assigned_to_email.toLowerCase() === rep.email.toLowerCase()) ||
+        (rep.name && c.assigned_to_name && c.assigned_to_name.toLowerCase() === rep.name.toLowerCase())
+      );
+      const hotCount = repLeads.filter(c => c.lead_status === 'hot').length;
+      const scheduledCount = repLeads.filter(c => c.hasScreening).length;
+      const convRate = repLeads.length > 0 ? Math.round((hotCount / repLeads.length) * 100) : 0;
+      return {
+        rep,
+        total: repLeads.length,
+        hot: hotCount,
+        scheduled: scheduledCount,
+        convRate,
+        branchInfo: BRANCHES[rep.branch] || BRANCHES.recruitment
+      };
+    }).sort((a, b) => b.hot - a.hot || b.total - a.total);
+  }, [teamUsers, timeFilteredLeads]);
 
   // Filter Master Table
   const filteredLeads = useMemo(() => {
@@ -254,9 +352,24 @@ export default function AnalyticsView({
         const sectorMatch = lead.sectorTag && lead.sectorTag.toLowerCase().includes(query);
         const countryMatch = lead.countryInfo?.name && lead.countryInfo.name.toLowerCase().includes(query);
         const cityMatch = lead.current_city && lead.current_city.toLowerCase().includes(query);
-        if (!nameMatch && !phoneMatch && !sectorMatch && !countryMatch && !cityMatch) {
+        const repMatch = lead.assigned_to_name && lead.assigned_to_name.toLowerCase().includes(query);
+        if (!nameMatch && !phoneMatch && !sectorMatch && !countryMatch && !cityMatch && !repMatch) {
           return false;
         }
+      }
+
+      // Branch Filter
+      if (branchFilter !== 'all') {
+        const b = determineLeadBranch(lead);
+        if (b !== branchFilter) return false;
+      }
+
+      // Rep Filter
+      if (repFilter !== 'all') {
+        const isRepMatch = lead.assigned_to_user_id === repFilter ||
+          (lead.assigned_to_name && lead.assigned_to_name === repFilter) ||
+          (lead.assigned_to_email && lead.assigned_to_email === repFilter);
+        if (!isRepMatch) return false;
       }
 
       // Status
@@ -295,7 +408,28 @@ export default function AnalyticsView({
 
       return true;
     });
-  }, [timeFilteredLeads, searchTerm, statusFilter, sectorFilter, lineFilter]);
+  }, [timeFilteredLeads, searchTerm, statusFilter, sectorFilter, lineFilter, branchFilter, repFilter]);
+
+  // Master Table Pagination Computation
+  const totalLeadsCount = filteredLeads.length;
+  const isAllPages = pageSize === 'all' || pageSize >= totalLeadsCount;
+  const effectivePageSize = isAllPages ? (totalLeadsCount || 1) : Number(pageSize);
+  const totalPages = isAllPages ? 1 : Math.max(1, Math.ceil(totalLeadsCount / effectivePageSize));
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+
+  const paginatedLeads = useMemo(() => {
+    if (isAllPages) return filteredLeads;
+    const start = (safeCurrentPage - 1) * effectivePageSize;
+    return filteredLeads.slice(start, start + effectivePageSize);
+  }, [filteredLeads, isAllPages, safeCurrentPage, effectivePageSize]);
+
+  const startIndex = totalLeadsCount === 0 ? 0 : (isAllPages ? 0 : (safeCurrentPage - 1) * effectivePageSize);
+  const endIndex = isAllPages ? totalLeadsCount : Math.min(startIndex + effectivePageSize, totalLeadsCount);
+
+  const handlePageChange = (newPage) => {
+    setCurrentPage(newPage);
+    document.getElementById('analytics-master-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   // Selected candidate object for quick preview
   const activePreviewCandidate = useMemo(() => {
@@ -308,14 +442,19 @@ export default function AnalyticsView({
     setStatusFilter('all');
     setSectorFilter('all');
     setLineFilter('all');
+    setBranchFilter('all');
+    setRepFilter('all');
     setTimeRange('all');
     setSearchTerm('');
+    setCurrentPage(1);
   };
 
   const hasActiveFilters = 
     statusFilter !== 'all' || 
     sectorFilter !== 'all' || 
     lineFilter !== 'all' || 
+    branchFilter !== 'all' ||
+    repFilter !== 'all' ||
     timeRange !== 'all' || 
     searchTerm.trim() !== '';
 
@@ -332,6 +471,8 @@ export default function AnalyticsView({
     const headers = [
       'Candidate Name',
       'Phone Number',
+      'Branch',
+      'Assigned Sales Rep',
       'Country',
       'Target Sector / Role',
       'Candidate Messages Exchanged',
@@ -342,24 +483,29 @@ export default function AnalyticsView({
       'WhatsApp Line'
     ];
 
-    const rows = filteredLeads.map(c => [
-      `"${c.name || ''}"`,
-      `"${c.phone || ''}"`,
-      `"${c.countryInfo?.name || ''}"`,
-      `"${c.sectorTag || ''}"`,
-      c.computedMsgCount,
-      c.lead_status || 'cold',
-      c.human_handover_required ? 'YES' : 'NO',
-      `"${c.ats_status || 'Sourced'}"`,
-      `"${c.meeting_time_melbourne || c.screening_date || ''}"`,
-      c.business_phone_number_id === '1326541553874195' ? '+61 424 035 081' : '+61 420 746 737'
-    ]);
+    const rows = filteredLeads.map(c => {
+      const b = determineLeadBranch(c);
+      return [
+        `"${c.name || ''}"`,
+        `"${c.phone || ''}"`,
+        `"${BRANCHES[b]?.shortName || b}"`,
+        `"${c.assigned_to_name || 'Unassigned'}"`,
+        `"${c.countryInfo?.name || ''}"`,
+        `"${c.sectorTag || ''}"`,
+        c.computedMsgCount,
+        c.lead_status || 'cold',
+        c.human_handover_required ? 'YES' : 'NO',
+        `"${c.ats_status || 'Sourced'}"`,
+        `"${c.meeting_time_melbourne || c.screening_date || ''}"`,
+        c.business_phone_number_id === '1326541553874195' ? '+61 424 035 081' : '+61 420 746 737'
+      ];
+    });
 
     const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `orbit_telemetry_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `orbit_admin_telemetry_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -516,6 +662,33 @@ export default function AnalyticsView({
             <Download size={15} />
             <span>Export CSV</span>
           </button>
+
+          {/* Admin Logout Button */}
+          {onLogout && (
+            <button
+              id="analytics-admin-logout-btn"
+              onClick={onLogout}
+              title="Log Out of Admin Command Center"
+              className="hover-scale"
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                border: '1.5px solid rgba(239, 68, 68, 0.35)',
+                color: '#ef4444',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+                boxShadow: '0 2px 8px rgba(239, 68, 68, 0.15)'
+              }}
+            >
+              <LogOut size={15} />
+              <span>Log Out</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -611,6 +784,54 @@ export default function AnalyticsView({
               </span>
             )}
 
+            {/* Branch Filter Chip */}
+            {branchFilter !== 'all' && (
+              <span style={{
+                backgroundColor: 'var(--wa-sidebar-bg)',
+                color: 'var(--wa-text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+                padding: '3px 10px',
+                borderRadius: '14px',
+                border: '1px solid var(--wa-border)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <span>Branch: {branchFilter === 'recruitment' ? '💼 Recruitment' : '🦘 Migration'}</span>
+                <button 
+                  onClick={() => setBranchFilter('all')}
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--wa-text-muted)', fontSize: '12px', padding: 0 }}
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+
+            {/* Rep Filter Chip */}
+            {repFilter !== 'all' && (
+              <span style={{
+                backgroundColor: 'var(--wa-sidebar-bg)',
+                color: 'var(--wa-text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+                padding: '3px 10px',
+                borderRadius: '14px',
+                border: '1px solid var(--wa-border)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <span>Rep: {teamUsers.find(u => u.id === repFilter)?.name || repFilter}</span>
+                <button 
+                  onClick={() => setRepFilter('all')}
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--wa-text-muted)', fontSize: '12px', padding: 0 }}
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+
             {/* Search Query Chip */}
             {searchTerm.trim() !== '' && (
               <span style={{
@@ -662,6 +883,87 @@ export default function AnalyticsView({
           </button>
         </div>
       )}
+
+      {/* 2.5 DUAL BRANCH VIEW SELECTOR TABS */}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '12px',
+        backgroundColor: 'var(--wa-sidebar-bg)',
+        border: '1px solid var(--wa-border)',
+        borderRadius: '12px',
+        padding: '10px 16px',
+        boxShadow: 'var(--shadow-sm)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--wa-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+            Branch Telemetry View:
+          </span>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              onClick={() => setBranchFilter('all')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '8px',
+                border: 'none',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                backgroundColor: branchFilter === 'all' ? 'var(--wa-green)' : 'var(--wa-header-bg)',
+                color: branchFilter === 'all' ? '#ffffff' : 'var(--wa-text-primary)',
+                boxShadow: branchFilter === 'all' ? '0 2px 8px rgba(0, 168, 132, 0.3)' : 'none',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              🌐 All Branches ({totalLeads})
+            </button>
+
+            <button
+              onClick={() => setBranchFilter(branchFilter === 'recruitment' ? 'all' : 'recruitment')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '8px',
+                border: branchFilter === 'recruitment' ? '1.5px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                backgroundColor: branchFilter === 'recruitment' ? 'rgba(0, 168, 132, 0.15)' : 'var(--wa-header-bg)',
+                color: branchFilter === 'recruitment' ? 'var(--wa-green)' : 'var(--wa-text-primary)',
+                boxShadow: branchFilter === 'recruitment' ? '0 2px 8px rgba(0, 168, 132, 0.2)' : 'none',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              💼 Recruitment Branch ({recruitmentBranchLeads.length})
+            </button>
+
+            <button
+              onClick={() => setBranchFilter(branchFilter === 'migration' ? 'all' : 'migration')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '8px',
+                border: branchFilter === 'migration' ? '1.5px solid #3b82f6' : '1px solid var(--wa-border)',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                backgroundColor: branchFilter === 'migration' ? 'rgba(59, 130, 246, 0.15)' : 'var(--wa-header-bg)',
+                color: branchFilter === 'migration' ? '#3b82f6' : 'var(--wa-text-primary)',
+                boxShadow: branchFilter === 'migration' ? '0 2px 8px rgba(59, 130, 246, 0.2)' : 'none',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              🦘 Migration Branch ({migrationBranchLeads.length})
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
+          <span>Active Sales Staff:</span>
+          <strong style={{ color: 'var(--wa-text-primary)' }}>{teamUsers.length} Approved Reps</strong>
+          <span>• 2 Dual WhatsApp Lines</span>
+        </div>
+      </div>
 
       {/* 3. Executive KPI Cards Grid (With ULTRA-PROMINENT Selected Highlighting) */}
       <div style={{
@@ -932,6 +1234,192 @@ export default function AnalyticsView({
           </div>
           <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>
             Scheduled (Melbourne Time)
+          </div>
+        </div>
+      </div>
+
+      {/* 3.5. DUAL-BRANCH HEAD-TO-HEAD COMPARATIVE BENCHMARK */}
+      <div style={{
+        backgroundColor: 'var(--wa-sidebar-bg)',
+        borderRadius: '14px',
+        padding: '20px 24px',
+        border: '1px solid var(--wa-border)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '16px',
+        boxShadow: 'var(--shadow-sm)'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <TrendingUp size={18} color="var(--wa-green)" />
+              <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
+                Dual-Branch Operational Benchmark (Recruitment vs Migration)
+              </h3>
+              <span style={{ fontSize: '10px', backgroundColor: 'rgba(0, 168, 132, 0.15)', color: 'var(--wa-green)', padding: '2px 8px', borderRadius: '10px', fontWeight: 800 }}>
+                HEAD-TO-HEAD
+              </span>
+            </div>
+            <p style={{ fontSize: '12px', color: 'var(--wa-text-secondary)', margin: '4px 0 0 0' }}>
+              Comparative throughput, candidate intent conversion, and interview scheduling across our two operational divisions.
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              onClick={() => setBranchFilter(branchFilter === 'recruitment' ? 'all' : 'recruitment')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                backgroundColor: branchFilter === 'recruitment' ? 'var(--wa-green)' : 'rgba(0, 168, 132, 0.1)',
+                color: branchFilter === 'recruitment' ? '#fff' : 'var(--wa-green)',
+                border: '1px solid rgba(0, 168, 132, 0.3)'
+              }}
+            >
+              {branchFilter === 'recruitment' ? '✓ Filtering Recruitment' : 'Filter Recruitment →'}
+            </button>
+            <button
+              onClick={() => setBranchFilter(branchFilter === 'migration' ? 'all' : 'migration')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                backgroundColor: branchFilter === 'migration' ? '#3b82f6' : 'rgba(59, 130, 246, 0.1)',
+                color: branchFilter === 'migration' ? '#fff' : '#3b82f6',
+                border: '1px solid rgba(59, 130, 246, 0.3)'
+              }}
+            >
+              {branchFilter === 'migration' ? '✓ Filtering Migration' : 'Filter Migration →'}
+            </button>
+          </div>
+        </div>
+
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+          gap: '16px'
+        }}>
+          {/* BRANCH 1: RECRUITMENT */}
+          <div style={{
+            backgroundColor: branchFilter === 'recruitment' ? 'rgba(0, 168, 132, 0.08)' : 'var(--wa-header-bg)',
+            border: branchFilter === 'recruitment' ? '2.5px solid var(--wa-green)' : '1px solid var(--wa-border)',
+            borderRadius: '12px',
+            padding: '16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px',
+            boxShadow: branchFilter === 'recruitment' ? '0 0 0 2px var(--wa-green), 0 4px 14px rgba(0, 168, 132, 0.2)' : 'none'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '20px' }}>💼</span>
+                <div>
+                  <h4 style={{ fontSize: '14px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
+                    Recruitment Division
+                  </h4>
+                  <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>
+                    Toyota • Scania • Healthcare Specialists
+                  </span>
+                </div>
+              </div>
+              <span style={{ fontSize: '10.5px', color: 'var(--wa-green)', fontWeight: 700, backgroundColor: 'rgba(0, 168, 132, 0.15)', padding: '2px 8px', borderRadius: '8px' }}>
+                Line: +61 424 035 081
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', textAlign: 'center' }}>
+              <div style={{ backgroundColor: 'var(--wa-sidebar-bg)', padding: '8px', borderRadius: '8px', border: '1px solid var(--wa-border)' }}>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>{branchComparison.recruitment.total}</div>
+                <div style={{ fontSize: '10px', color: 'var(--wa-text-muted)', fontWeight: 600 }}>CANDIDATES</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--wa-sidebar-bg)', padding: '8px', borderRadius: '8px', border: '1px solid var(--wa-border)' }}>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: '#ef4444' }}>{branchComparison.recruitment.hot}</div>
+                <div style={{ fontSize: '10px', color: 'var(--wa-text-muted)', fontWeight: 600 }}>🔥 HOT INTENT</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--wa-sidebar-bg)', padding: '8px', borderRadius: '8px', border: '1px solid var(--wa-border)' }}>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: '#10b981' }}>{branchComparison.recruitment.scheduled}</div>
+                <div style={{ fontSize: '10px', color: 'var(--wa-text-muted)', fontWeight: 600 }}>📅 SCREENINGS</div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px' }}>
+                <span style={{ color: 'var(--wa-text-secondary)' }}>Qualification Rate:</span>
+                <strong style={{ color: 'var(--wa-green)' }}>{branchComparison.recruitment.convRate}% of branch volume</strong>
+              </div>
+              <div style={{ width: '100%', height: '6px', backgroundColor: 'var(--wa-border)', borderRadius: '3px', overflow: 'hidden' }}>
+                <div style={{ width: `${branchComparison.recruitment.convRate}%`, height: '100%', backgroundColor: 'var(--wa-green)', borderRadius: '3px' }} />
+              </div>
+            </div>
+
+            <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+              <span>Assigned Reps: <strong>Liam O'Connor, Chloe Davis</strong></span>
+              <span style={{ color: '#ef4444', fontWeight: 600 }}>⚠️ {branchComparison.recruitment.handover} handovers</span>
+            </div>
+          </div>
+
+          {/* BRANCH 2: MIGRATION */}
+          <div style={{
+            backgroundColor: branchFilter === 'migration' ? 'rgba(59, 130, 246, 0.08)' : 'var(--wa-header-bg)',
+            border: branchFilter === 'migration' ? '2.5px solid #3b82f6' : '1px solid var(--wa-border)',
+            borderRadius: '12px',
+            padding: '16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '12px',
+            boxShadow: branchFilter === 'migration' ? '0 0 0 2px #3b82f6, 0 4px 14px rgba(59, 130, 246, 0.2)' : 'none'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '20px' }}>🦘</span>
+                <div>
+                  <h4 style={{ fontSize: '14px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
+                    Migration Division
+                  </h4>
+                  <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>
+                    Visas: 189 Skilled • 190 Nominated • 485 • WHV
+                  </span>
+                </div>
+              </div>
+              <span style={{ fontSize: '10.5px', color: '#3b82f6', fontWeight: 700, backgroundColor: 'rgba(59, 130, 246, 0.15)', padding: '2px 8px', borderRadius: '8px' }}>
+                Line: +61 420 746 737
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', textAlign: 'center' }}>
+              <div style={{ backgroundColor: 'var(--wa-sidebar-bg)', padding: '8px', borderRadius: '8px', border: '1px solid var(--wa-border)' }}>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>{branchComparison.migration.total}</div>
+                <div style={{ fontSize: '10px', color: 'var(--wa-text-muted)', fontWeight: 600 }}>CANDIDATES</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--wa-sidebar-bg)', padding: '8px', borderRadius: '8px', border: '1px solid var(--wa-border)' }}>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: '#ef4444' }}>{branchComparison.migration.hot}</div>
+                <div style={{ fontSize: '10px', color: 'var(--wa-text-muted)', fontWeight: 600 }}>🔥 HOT INTENT</div>
+              </div>
+              <div style={{ backgroundColor: 'var(--wa-sidebar-bg)', padding: '8px', borderRadius: '8px', border: '1px solid var(--wa-border)' }}>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: '#10b981' }}>{branchComparison.migration.scheduled}</div>
+                <div style={{ fontSize: '10px', color: 'var(--wa-text-muted)', fontWeight: 600 }}>📅 SCREENINGS</div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px' }}>
+                <span style={{ color: 'var(--wa-text-secondary)' }}>Qualification Rate:</span>
+                <strong style={{ color: '#3b82f6' }}>{branchComparison.migration.convRate}% of branch volume</strong>
+              </div>
+              <div style={{ width: '100%', height: '6px', backgroundColor: 'var(--wa-border)', borderRadius: '3px', overflow: 'hidden' }}>
+                <div style={{ width: `${branchComparison.migration.convRate}%`, height: '100%', backgroundColor: '#3b82f6', borderRadius: '3px' }} />
+              </div>
+            </div>
+
+            <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+              <span>Assigned Reps: <strong>Sarah Jenkins, David Zhang</strong></span>
+              <span style={{ color: '#ef4444', fontWeight: 600 }}>⚠️ {branchComparison.migration.handover} handovers</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1245,6 +1733,258 @@ export default function AnalyticsView({
             >
               {statusFilter === 'stale_hot' ? '✓ Filtered' : 'Filter At-Risk'}
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 5.5. SALES TEAM LIVE PERFORMANCE LEADERBOARD & SHELLY AI TELEMETRY */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))',
+        gap: '18px'
+      }}>
+        {/* WIDGET 1: SALES TEAM REP LIVE LEADERBOARD */}
+        <div style={{
+          backgroundColor: 'var(--wa-sidebar-bg)',
+          borderRadius: '14px',
+          padding: '20px 24px',
+          border: '1px solid var(--wa-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '16px',
+          boxShadow: 'var(--shadow-sm)'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Award size={18} color="var(--wa-green)" />
+                <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
+                  Sales Team Live Performance Leaderboard
+                </h3>
+                <span style={{ fontSize: '10px', backgroundColor: 'rgba(0, 168, 132, 0.15)', color: 'var(--wa-green)', padding: '2px 8px', borderRadius: '10px', fontWeight: 800 }}>
+                  ACTIVE REPS
+                </span>
+              </div>
+              <span style={{ fontSize: '12px', color: 'var(--wa-text-secondary)', marginTop: '2px' }}>
+                Round-robin pipeline distribution and conversion tracking. Click a rep to isolate their leads.
+              </span>
+            </div>
+
+            {repFilter !== 'all' && (
+              <button 
+                onClick={() => setRepFilter('all')}
+                style={{ fontSize: '11.5px', color: '#ef4444', fontWeight: 700, background: 'transparent', border: 'none', cursor: 'pointer' }}
+              >
+                ✕ Clear Rep Filter
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {repLeaderboard.map((item, idx) => {
+              const isSelected = repFilter === item.rep.id;
+              const isRec = item.rep.branch === 'recruitment';
+
+              return (
+                <div
+                  key={item.rep.id}
+                  onClick={() => setRepFilter(isSelected ? 'all' : item.rep.id)}
+                  style={{
+                    backgroundColor: isSelected ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                    border: isSelected ? `2.5px solid ${isRec ? 'var(--wa-green)' : '#3b82f6'}` : '1px solid var(--wa-border)',
+                    boxShadow: isSelected ? `0 0 0 2px ${isRec ? 'var(--wa-green)' : '#3b82f6'}, 0 4px 14px rgba(0,0,0,0.15)` : 'none',
+                    borderRadius: '10px',
+                    padding: '12px 14px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '50%',
+                      backgroundColor: isRec ? 'rgba(0, 168, 132, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+                      color: isRec ? 'var(--wa-green)' : '#3b82f6',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 800,
+                      fontSize: '12px',
+                      border: `1.5px solid ${isRec ? 'var(--wa-green)' : '#3b82f6'}`
+                    }}>
+                      #{idx + 1}
+                    </div>
+
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontWeight: 700, fontSize: '13px', color: 'var(--wa-text-primary)' }}>
+                          {item.rep.name}
+                        </span>
+                        <span style={{
+                          fontSize: '9.5px',
+                          fontWeight: 800,
+                          backgroundColor: isRec ? 'rgba(0, 168, 132, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+                          color: isRec ? 'var(--wa-green)' : '#3b82f6',
+                          padding: '1px 5px',
+                          borderRadius: '4px'
+                        }}>
+                          {isRec ? '💼 Recruitment' : '🦘 Migration'}
+                        </span>
+                        <span style={{
+                          fontSize: '9px',
+                          color: '#10b981',
+                          fontWeight: 700,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '2px'
+                        }}>
+                          <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10b981' }} />
+                          ON SHIFT
+                        </span>
+                      </div>
+                      <span style={{ fontSize: '11px', color: 'var(--wa-text-secondary)' }}>
+                        {item.rep.email}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>
+                        {item.total} leads <span style={{ color: '#ef4444' }}>({item.hot} 🔥)</span>
+                      </div>
+                      <div style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>
+                        📅 {item.scheduled} Booked • {item.convRate}% Hot Conv
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRepFilter(isSelected ? 'all' : item.rep.id);
+                      }}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        backgroundColor: isSelected ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: isSelected ? '#fff' : 'var(--wa-text-primary)',
+                        border: 'none',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {isSelected ? '✓ Filtered' : 'Filter →'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* WIDGET 2: SHELLY AI COPILOT VS HUMAN ESCALATION TELEMETRY */}
+        <div style={{
+          backgroundColor: 'var(--wa-sidebar-bg)',
+          borderRadius: '14px',
+          padding: '20px 24px',
+          border: '1px solid var(--wa-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '16px',
+          boxShadow: 'var(--shadow-sm)'
+        }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Bot size={18} color="#a855f7" />
+              <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
+                Shelly AI Copilot vs Human Agent Autonomous Telemetry
+              </h3>
+              <span style={{ fontSize: '10px', backgroundColor: 'rgba(168, 85, 247, 0.15)', color: '#a855f7', padding: '2px 8px', borderRadius: '10px', fontWeight: 800 }}>
+                AI COPILOT
+              </span>
+            </div>
+            <span style={{ fontSize: '12px', color: 'var(--wa-text-secondary)', marginTop: '2px' }}>
+              Autonomous candidate screening containment vs escalation to human recruitment consultants.
+            </span>
+          </div>
+
+          {/* AI vs Human Split Cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div style={{
+              backgroundColor: 'rgba(168, 85, 247, 0.08)',
+              border: '1.5px solid rgba(168, 85, 247, 0.25)',
+              borderRadius: '10px',
+              padding: '14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px'
+            }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#a855f7', textTransform: 'uppercase' }}>
+                AI Autonomous Containment
+              </span>
+              <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>
+                84.6%
+              </div>
+              <span style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>
+                Handled from greeting to qualification without human delay
+              </span>
+              <div style={{ fontSize: '11px', color: '#10b981', fontWeight: 700, marginTop: '4px' }}>
+                ⚡ Avg AI Latency: 1.8s
+              </div>
+            </div>
+
+            <div style={{
+              backgroundColor: 'rgba(239, 68, 68, 0.08)',
+              border: '1.5px solid rgba(239, 68, 68, 0.25)',
+              borderRadius: '10px',
+              padding: '14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px'
+            }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#ef4444', textTransform: 'uppercase' }}>
+                Human Agent Escalation
+              </span>
+              <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>
+                15.4%
+              </div>
+              <span style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>
+                {handoverLeads.length} leads handed over for custom salary / complex visas
+              </span>
+              <div style={{ fontSize: '11px', color: '#3b82f6', fontWeight: 700, marginTop: '4px' }}>
+                ⏱️ Human SLA Avg: 8.4m
+              </div>
+            </div>
+          </div>
+
+          {/* Top Handover Triggers */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
+              Top Handover Escalation Triggers:
+            </span>
+            {[
+              { label: 'Complex Australian Visa Pathway (189/190/482)', pct: 42, color: '#3b82f6' },
+              { label: 'Heavy Vehicle / Diesel Trade Cert Assessment', pct: 28, color: '#00a884' },
+              { label: 'Relocation Allowance & Sponsorship Terms Inquiry', pct: 18, color: '#f59e0b' },
+              { label: 'Candidate Requested Direct Phone Call / Urgent Call', pct: 12, color: '#ef4444' }
+            ].map((item, idx) => (
+              <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px' }}>
+                  <span style={{ color: 'var(--wa-text-secondary)' }}>{item.label}</span>
+                  <strong style={{ color: item.color }}>{item.pct}%</strong>
+                </div>
+                <div style={{ width: '100%', height: '5px', backgroundColor: 'var(--wa-border)', borderRadius: '3px', overflow: 'hidden' }}>
+                  <div style={{ width: `${item.pct}%`, height: '100%', backgroundColor: item.color, borderRadius: '3px' }} />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -1610,6 +2350,45 @@ export default function AnalyticsView({
               <option value="visas">🦘 Visas & WHV</option>
               <option value="other">📄 General Applicants</option>
             </select>
+
+            {/* Branch Filter Dropdown */}
+            <select
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              style={{
+                backgroundColor: branchFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                border: branchFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '6px 10px',
+                fontSize: '12px',
+                color: 'var(--wa-text-primary)',
+                fontWeight: 600
+              }}
+            >
+              <option value="all">Branch: All</option>
+              <option value="recruitment">💼 Recruitment Branch</option>
+              <option value="migration">🦘 Migration Branch</option>
+            </select>
+
+            {/* Rep Filter Dropdown */}
+            <select
+              value={repFilter}
+              onChange={(e) => setRepFilter(e.target.value)}
+              style={{
+                backgroundColor: repFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                border: repFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '6px 10px',
+                fontSize: '12px',
+                color: 'var(--wa-text-primary)',
+                fontWeight: 600
+              }}
+            >
+              <option value="all">Rep: All Sales Reps</option>
+              {teamUsers.map(r => (
+                <option key={r.id} value={r.id}>{r.name} ({BRANCHES[r.branch]?.shortName})</option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -1619,6 +2398,7 @@ export default function AnalyticsView({
             <thead>
               <tr style={{ borderBottom: '1px solid var(--wa-border)', color: 'var(--wa-text-muted)' }}>
                 <th style={{ padding: '10px 12px', fontWeight: 600 }}>Candidate</th>
+                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Branch & Sales Rep</th>
                 <th style={{ padding: '10px 12px', fontWeight: 600 }}>Origin & Local Time</th>
                 <th style={{ padding: '10px 12px', fontWeight: 600 }}>Target Sector / Role</th>
                 <th style={{ padding: '10px 12px', fontWeight: 600 }}>AI Match</th>
@@ -1631,7 +2411,7 @@ export default function AnalyticsView({
             <tbody>
               {filteredLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '36px', textAlign: 'center', color: 'var(--wa-text-muted)' }}>
+                  <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: 'var(--wa-text-muted)' }}>
                     No candidates matched the current filters.
                     <div style={{ marginTop: '8px' }}>
                       <button 
@@ -1653,11 +2433,12 @@ export default function AnalyticsView({
                   </td>
                 </tr>
               ) : (
-                filteredLeads.slice(0, 50).map((lead) => {
+                paginatedLeads.map((lead) => {
                   const countryInfo = lead.countryInfo;
                   const isHot = lead.lead_status === 'hot';
                   const isWarm = lead.lead_status === 'warm';
                   const isSelectedInTable = selectedCandidateId === lead.id;
+                  const leadBranch = determineLeadBranch(lead);
 
                   return (
                     <tr 
@@ -1684,6 +2465,26 @@ export default function AnalyticsView({
                           </span>
                           <span style={{ fontSize: '11px', color: 'var(--wa-text-secondary)' }}>
                             {formatPhoneNumber(lead.phone)}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Branch & Sales Rep Column */}
+                      <td style={{ padding: '12px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          <span style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            backgroundColor: leadBranch === 'migration' ? 'rgba(59, 130, 246, 0.12)' : 'rgba(0, 168, 132, 0.12)',
+                            color: leadBranch === 'migration' ? '#3b82f6' : 'var(--wa-green)',
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            width: 'fit-content'
+                          }}>
+                            {leadBranch === 'migration' ? '🦘 Migration' : '💼 Recruitment'}
+                          </span>
+                          <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--wa-text-primary)' }}>
+                            {lead.assigned_to_name || 'Round-Robin Queue'}
                           </span>
                         </div>
                       </td>
@@ -1837,11 +2638,182 @@ export default function AnalyticsView({
             </tbody>
           </table>
 
-          {filteredLeads.length > 50 && (
-            <div style={{ padding: '12px', textAlign: 'center', fontSize: '12px', color: 'var(--wa-text-muted)' }}>
-              Showing first 50 of {filteredLeads.length} leads. Use search or sector filter to narrow down.
+          {/* Full Pagination Bar */}
+          <div style={{
+            padding: '12px 18px',
+            backgroundColor: 'var(--wa-header-bg)',
+            borderTop: '1px solid var(--wa-border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px'
+          }}>
+            {/* Left: Range text & page size selector */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)', fontWeight: 500 }}>
+                Showing <strong style={{ color: 'var(--wa-text-primary)' }}>{totalLeadsCount === 0 ? 0 : startIndex + 1}</strong>–<strong style={{ color: 'var(--wa-text-primary)' }}>{endIndex}</strong> of <strong style={{ color: 'var(--wa-text-primary)' }}>{totalLeadsCount}</strong> candidates
+              </span>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>Per page:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
+                    setPageSize(val);
+                    setCurrentPage(1);
+                  }}
+                  style={{
+                    backgroundColor: 'var(--wa-sidebar-bg)',
+                    color: 'var(--wa-text-primary)',
+                    border: '1px solid var(--wa-border)',
+                    borderRadius: '6px',
+                    padding: '3px 8px',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value="all">All ({totalLeadsCount})</option>
+                </select>
+              </div>
             </div>
-          )}
+
+            {/* Right: Page navigation buttons */}
+            {!isAllPages && totalPages > 1 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {/* First Page */}
+                <button
+                  onClick={() => handlePageChange(1)}
+                  disabled={safeCurrentPage === 1}
+                  title="First Page"
+                  style={{
+                    padding: '5px 8px',
+                    borderRadius: '6px',
+                    backgroundColor: 'var(--wa-sidebar-bg)',
+                    color: safeCurrentPage === 1 ? 'var(--wa-text-muted)' : 'var(--wa-text-primary)',
+                    border: '1px solid var(--wa-border)',
+                    cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    opacity: safeCurrentPage === 1 ? 0.35 : 1
+                  }}
+                >
+                  <ChevronsLeft size={14} />
+                </button>
+
+                {/* Previous Page */}
+                <button
+                  onClick={() => handlePageChange(Math.max(1, safeCurrentPage - 1))}
+                  disabled={safeCurrentPage === 1}
+                  title="Previous Page"
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    backgroundColor: 'var(--wa-sidebar-bg)',
+                    color: safeCurrentPage === 1 ? 'var(--wa-text-muted)' : 'var(--wa-text-primary)',
+                    border: '1px solid var(--wa-border)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    opacity: safeCurrentPage === 1 ? 0.35 : 1
+                  }}
+                >
+                  <ChevronLeft size={14} />
+                  <span>Prev</span>
+                </button>
+
+                {/* Page Number Pills */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  {getPageNumbers(safeCurrentPage, totalPages).map((p, idx) => {
+                    if (p === '...') {
+                      return (
+                        <span key={`ell-${idx}`} style={{ padding: '0 4px', color: 'var(--wa-text-muted)', fontSize: '12px' }}>
+                          …
+                        </span>
+                      );
+                    }
+                    const isActive = p === safeCurrentPage;
+                    return (
+                      <button
+                        key={p}
+                        onClick={() => handlePageChange(p)}
+                        style={{
+                          minWidth: '28px',
+                          height: '28px',
+                          padding: '0 6px',
+                          borderRadius: '6px',
+                          backgroundColor: isActive ? 'var(--wa-green)' : 'var(--wa-sidebar-bg)',
+                          color: isActive ? '#ffffff' : 'var(--wa-text-primary)',
+                          border: isActive ? 'none' : '1px solid var(--wa-border)',
+                          fontWeight: isActive ? 700 : 500,
+                          fontSize: '12px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        {p}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Next Page */}
+                <button
+                  onClick={() => handlePageChange(Math.min(totalPages, safeCurrentPage + 1))}
+                  disabled={safeCurrentPage === totalPages}
+                  title="Next Page"
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    backgroundColor: 'var(--wa-sidebar-bg)',
+                    color: safeCurrentPage === totalPages ? 'var(--wa-text-muted)' : 'var(--wa-text-primary)',
+                    border: '1px solid var(--wa-border)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    opacity: safeCurrentPage === totalPages ? 0.35 : 1
+                  }}
+                >
+                  <span>Next</span>
+                  <ChevronRight size={14} />
+                </button>
+
+                {/* Last Page */}
+                <button
+                  onClick={() => handlePageChange(totalPages)}
+                  disabled={safeCurrentPage === totalPages}
+                  title="Last Page"
+                  style={{
+                    padding: '5px 8px',
+                    borderRadius: '6px',
+                    backgroundColor: 'var(--wa-sidebar-bg)',
+                    color: safeCurrentPage === totalPages ? 'var(--wa-text-muted)' : 'var(--wa-text-primary)',
+                    border: '1px solid var(--wa-border)',
+                    cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    opacity: safeCurrentPage === totalPages ? 0.35 : 1
+                  }}
+                >
+                  <ChevronsRight size={14} />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

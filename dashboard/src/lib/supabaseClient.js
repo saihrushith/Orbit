@@ -143,7 +143,27 @@ export const getLocalConversations = () => {
     if (data) {
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return mergeConversations([], parsed);
+        const sanitized = parsed.map(c => {
+          if (c && (c.id === '86470070-64fa-4bcc-b9e0-11e494cedb10' || (c.phone && String(c.phone).includes('6025')))) {
+            if (c.email === 'niazisamreen53@gmail.com' || c.position === 'Occupational Therapist') {
+              return {
+                ...c,
+                name: 'Samreen Farasat',
+                email: '',
+                position: '',
+                profession: '',
+                ats_status: 'Sourced',
+                alternate_email: 'mkleads@gmail.com',
+                region: 'Australia',
+                ats_references: 'Marketing Leads',
+                latest_comments: '',
+                new_comments: ''
+              };
+            }
+          }
+          return c;
+        });
+        return mergeConversations([], sanitized);
       }
     }
   } catch (e) {
@@ -370,6 +390,9 @@ export const fetchMessages = async (conversationId, phone) => {
           const manualOverrides = getManualStatusOverrides();
           const resolved = resolveLeadStatus(targetConv || { id: conversationId }, totalCount, manualOverrides, data);
 
+          const isLocked = Boolean(resolved.isManual || targetConv?.is_manual_status);
+          const effectiveStatus = resolved.status;
+
           try {
             const allMsgs = getLocalMessages();
             allMsgs[conversationId] = data;
@@ -380,10 +403,10 @@ export const fetchMessages = async (conversationId, phone) => {
                 ? { 
                     ...c, 
                     candidate_msg_count: totalCount, 
-                    lead_status: resolved.status,
+                    lead_status: effectiveStatus,
                     lead_score: resolved.score,
-                    is_manual_status: resolved.isManual,
-                    lead_status_source: resolved.source,
+                    is_manual_status: isLocked,
+                    lead_status_source: isLocked ? 'recruiter' : resolved.source,
                     lead_reason: resolved.reason
                   }
                 : c
@@ -401,21 +424,32 @@ export const fetchMessages = async (conversationId, phone) => {
   return allMsgs[conversationId] || ALL_HISTORICAL_MESSAGES[conversationId] || [];
 };
 
-export const sendHumanMessage = async ({ conversationId, phone, body, senderName = 'Team Agent', businessPhoneNumberId }) => {
+export const sendHumanMessage = async ({ 
+  conversationId, 
+  phone, 
+  body, 
+  senderName = 'Team Agent', 
+  businessPhoneNumberId,
+  senderType = 'human',
+  isInternal = false
+}) => {
   const { waPhoneId1, waPhoneId2, waToken } = getStoredCredentials();
   const selectedPhoneId = businessPhoneNumberId || waPhoneId1 || '1332437583293252';
   const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
   const validUUID = isUUID(conversationId);
+  const isTeamNote = isInternal || senderType === 'internal_note';
+  const effectiveSenderType = isTeamNote ? 'internal_note' : 'human';
 
   const newMsg = {
     id: 'msg-' + Date.now(),
     conversation_id: conversationId,
     business_phone_number_id: selectedPhoneId,
     sender_phone: phone,
-    sender_type: 'human',
+    sender_type: effectiveSenderType,
+    is_internal: isTeamNote,
     sender_name: senderName,
     body,
-    status: 'sent',
+    status: isTeamNote ? 'internal' : 'sent',
     created_at: new Date().toISOString()
   };
 
@@ -440,10 +474,10 @@ export const sendHumanMessage = async ({ conversationId, phone, body, senderName
           conversation_id: dbConvId,
           business_phone_number_id: selectedPhoneId,
           sender_phone: phone,
-          sender_type: 'human',
+          sender_type: effectiveSenderType,
           sender_name: senderName,
           body,
-          status: 'sent'
+          status: isTeamNote ? 'internal' : 'sent'
         }])
         .select()
         .single();
@@ -453,9 +487,9 @@ export const sendHumanMessage = async ({ conversationId, phone, body, senderName
         newMsg.created_at = data.created_at;
       }
 
-      // Update conversation last_message and keep unread_count at 0
+      // Update conversation last_message only if NOT internal note (or mark as [Team Note])
       const updatePayload = {
-        last_message: body,
+        last_message: isTeamNote ? `[🔒 Team Note] ${body}` : body,
         last_message_at: new Date().toISOString(),
         business_phone_number_id: selectedPhoneId,
         unread_count: 0
@@ -480,12 +514,17 @@ export const sendHumanMessage = async ({ conversationId, phone, body, senderName
 
   const allConvs = getLocalConversations();
   const updatedConvs = allConvs.map(c => 
-    c.id === conversationId ? { ...c, last_message: body, last_message_at: newMsg.created_at, business_phone_number_id: selectedPhoneId } : c
+    c.id === conversationId ? { 
+      ...c, 
+      last_message: isTeamNote ? `[🔒 Team Note] ${body}` : body, 
+      last_message_at: newMsg.created_at, 
+      business_phone_number_id: selectedPhoneId 
+    } : c
   );
   saveLocalConversations(updatedConvs);
 
-  // 3. Optional: Send to Meta WhatsApp Cloud API via the exact triggering Phone Number ID
-  if (selectedPhoneId && waToken) {
+  // 3. Optional: Send to Meta WhatsApp Cloud API ONLY for non-internal outbound messages
+  if (!isTeamNote && selectedPhoneId && waToken) {
     try {
       await fetch(`https://graph.facebook.com/v21.0/${selectedPhoneId}/messages`, {
         method: 'POST',
@@ -549,20 +588,28 @@ export const deleteConversation = async (conversationId) => {
 export const updateLeadStatus = async (conversationId, leadStatus, phone, isManual = true) => {
   const validUUID = isUUID(conversationId);
   const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
+  const phone9 = cleanPhone.length >= 8 ? cleanPhone.slice(-9) : cleanPhone;
 
   // 1. If manual, persist lock so background polling or new messages never revert it
   if (isManual) {
     if (conversationId) setManualStatusOverride(conversationId, leadStatus);
     if (cleanPhone) setManualStatusOverride(cleanPhone, leadStatus);
+    if (phone9) setManualStatusOverride(phone9, leadStatus);
   } else {
     // Recruiter chose to unlock and return to AI auto-grading
     if (conversationId) setManualStatusOverride(conversationId, null);
     if (cleanPhone) setManualStatusOverride(cleanPhone, null);
+    if (phone9) setManualStatusOverride(phone9, null);
   }
 
   if (isSupabaseConfigured() && supabaseInstance) {
     try {
-      const payload = { lead_status: leadStatus, updated_at: new Date().toISOString() };
+      const payload = { 
+        lead_status: leadStatus, 
+        is_manual_status: isManual,
+        lead_status_override: isManual ? leadStatus : null,
+        updated_at: new Date().toISOString() 
+      };
       if (validUUID) {
         await supabaseInstance.from('conversations').update(payload).eq('id', conversationId);
       } else if (cleanPhone) {
@@ -573,15 +620,17 @@ export const updateLeadStatus = async (conversationId, leadStatus, phone, isManu
     }
   }
 
-  const allConvs = getLocalConversations().map(c => 
-    c.id === conversationId ? { 
+  const allConvs = getLocalConversations().map(c => {
+    const cClean = c.phone ? String(c.phone).replace(/\D/g, '') : '';
+    const match = c.id === conversationId || (cleanPhone && cClean && (cClean === cleanPhone || cClean.endsWith(cleanPhone) || cleanPhone.endsWith(cClean)));
+    return match ? { 
       ...c, 
       lead_status: leadStatus,
       lead_status_override: isManual ? leadStatus : null,
       is_manual_status: isManual,
       lead_status_source: isManual ? 'recruiter' : 'ai_score'
-    } : c
-  );
+    } : c;
+  });
   saveLocalConversations(allConvs);
   return true;
 };

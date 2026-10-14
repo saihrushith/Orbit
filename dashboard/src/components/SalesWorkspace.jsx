@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import ChatSidebar from './ChatSidebar';
 import ChatView from './ChatView';
 import LeadDetailsDrawer from './LeadDetailsDrawer';
+import SalesAnalyticsView from './SalesAnalyticsView';
 import { 
   BRANCHES, 
   logTeamActivity,
@@ -20,7 +21,8 @@ import {
   Shield, 
   MessageSquare,
   Sparkles,
-  PhoneCall
+  PhoneCall,
+  BarChart3
 } from 'lucide-react';
 
 export default function SalesWorkspace({
@@ -53,6 +55,7 @@ export default function SalesWorkspace({
   const [salesFilter, setSalesFilter] = useState('my_assigned'); 
   // 'my_assigned' | 'branch_unassigned' | 'hot' | 'handover' | 'all_branch'
 
+  const [salesViewMode, setSalesViewMode] = useState('chats'); // 'chats' | 'analytics'
   const [activeConvId, setActiveConvId] = useState(() => activeConversationId || null);
   const [workspaceMessages, setWorkspaceMessages] = useState([]);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
@@ -325,6 +328,61 @@ export default function SalesWorkspace({
           </span>
         </div>
 
+        {/* Center: View Switcher (Chats vs Sales Analytics) */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          backgroundColor: 'var(--wa-sidebar-bg)',
+          border: '1px solid var(--wa-border)',
+          borderRadius: '10px',
+          padding: '3px',
+          gap: '4px'
+        }}>
+          <button
+            id="sales-view-chats-btn"
+            onClick={() => setSalesViewMode('chats')}
+            style={{
+              padding: '5px 14px',
+              borderRadius: '7px',
+              border: 'none',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              backgroundColor: salesViewMode === 'chats' ? 'var(--wa-green)' : 'transparent',
+              color: salesViewMode === 'chats' ? '#ffffff' : 'var(--wa-text-secondary)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              transition: 'all 0.15s ease'
+            }}
+          >
+            <MessageSquare size={13} />
+            <span>Workspace Chats</span>
+          </button>
+
+          <button
+            id="sales-view-analytics-btn"
+            onClick={() => setSalesViewMode('analytics')}
+            style={{
+              padding: '5px 14px',
+              borderRadius: '7px',
+              border: 'none',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              backgroundColor: salesViewMode === 'analytics' ? 'var(--wa-green)' : 'transparent',
+              color: salesViewMode === 'analytics' ? '#ffffff' : 'var(--wa-text-secondary)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              transition: 'all 0.15s ease'
+            }}
+          >
+            <BarChart3 size={13} />
+            <span>My Sales Analytics & Quota</span>
+          </button>
+        </div>
+
         {/* Right: Quick Switch Portal & Logout */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <button
@@ -372,17 +430,28 @@ export default function SalesWorkspace({
       </div>
 
       {/* 2. SALES WORKSPACE BODY */}
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        {/* Left Sales Sidebar */}
-        <div style={{
-          width: '380px',
-          height: '100%',
-          backgroundColor: 'var(--wa-sidebar-bg)',
-          borderRight: '1px solid var(--wa-border)',
-          display: 'flex',
-          flexDirection: 'column',
-          flexShrink: 0
-        }}>
+      {salesViewMode === 'analytics' ? (
+        <SalesAnalyticsView
+          salesSession={salesSession}
+          conversations={conversations}
+          onSelectLead={(lead) => {
+            handleSelectLead(lead);
+            setSalesViewMode('chats');
+          }}
+          onReturnToChats={() => setSalesViewMode('chats')}
+        />
+      ) : (
+        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+          {/* Left Sales Sidebar */}
+          <div style={{
+            width: '380px',
+            height: '100%',
+            backgroundColor: 'var(--wa-sidebar-bg)',
+            borderRight: '1px solid var(--wa-border)',
+            display: 'flex',
+            flexDirection: 'column',
+            flexShrink: 0
+          }}>
           {/* Quick Filter Metrics Bar */}
           <div style={{
             padding: '12px 14px',
@@ -618,6 +687,7 @@ export default function SalesWorkspace({
           />
         )}
       </div>
+      )}
     </div>
   );
 }

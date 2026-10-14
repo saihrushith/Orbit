@@ -52,6 +52,12 @@ CREATE TABLE public.conversations (
     current_visa VARCHAR(100),
     visa_expiry VARCHAR(50),
     meeting_time_melbourne VARCHAR(100),
+    -- Sales Team Round-Robin Allocation Fields
+    assigned_to_user_id VARCHAR(80),
+    assigned_to_name VARCHAR(120),
+    assigned_to_email VARCHAR(160),
+    assigned_branch VARCHAR(40) DEFAULT 'recruitment',
+    assigned_at TIMESTAMPTZ,
     custom_fields JSONB DEFAULT '{}'::jsonb,
     last_message TEXT DEFAULT '',
     last_message_at TIMESTAMPTZ DEFAULT NOW(),
@@ -79,6 +85,11 @@ ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS skills_assessment VARC
 ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS current_visa VARCHAR(100);
 ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS visa_expiry VARCHAR(50);
 ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS meeting_time_melbourne VARCHAR(100);
+ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS assigned_to_user_id VARCHAR(80);
+ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS assigned_to_name VARCHAR(120);
+ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS assigned_to_email VARCHAR(160);
+ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS assigned_branch VARCHAR(40) DEFAULT 'recruitment';
+ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
 ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS custom_fields JSONB DEFAULT '{}'::jsonb;
 
 -- Indexes for fast lookup by phone number and sort by last activity & creation date
@@ -88,6 +99,8 @@ CREATE INDEX IF NOT EXISTS idx_conversations_last_message_at ON public.conversat
 CREATE INDEX IF NOT EXISTS idx_conversations_lead_status ON public.conversations(lead_status);
 CREATE INDEX IF NOT EXISTS idx_conversations_ats_status ON public.conversations(ats_status);
 CREATE INDEX IF NOT EXISTS idx_conversations_biz_phone ON public.conversations(business_phone_number_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_assigned_rep ON public.conversations(assigned_to_user_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_branch ON public.conversations(assigned_branch);
 
 -- 4. Create Messages Table
 CREATE TABLE public.messages (

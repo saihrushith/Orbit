@@ -16,7 +16,8 @@ import {
   PhoneCall,
   Briefcase,
   CheckCircle2,
-  CloudDownload
+  CloudDownload,
+  LogOut
 } from 'lucide-react';
 import { getCandidateTagline, formatPhoneNumber, formatTime, parseTimestamp, getConversationTimestamp, getConversationSortTime } from '../lib/formatters';
 
@@ -32,7 +33,8 @@ export default function ChatSidebar({
   onOpenNewChat,
   onOpenSettings,
   onSyncPreviousChats,
-  isSyncingSheets = false
+  isSyncingSheets = false,
+  onLogout
 }) {
   // Advanced Filter & Sort states
   const [sortBy, setSortBy] = useState('updated_desc'); // Default to recent activity / newest message
@@ -307,6 +309,22 @@ export default function ChatSidebar({
           >
             <MoreVertical size={18} />
           </button>
+
+          {onLogout && (
+            <button
+              id="sidebar-admin-logout-btn"
+              title="Log Out of Admin Command Center"
+              onClick={onLogout}
+              className="btn-icon hover-scale"
+              style={{
+                color: '#ef4444',
+                backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                border: '1px solid rgba(239, 68, 68, 0.25)'
+              }}
+            >
+              <LogOut size={16} />
+            </button>
+          )}
         </div>
       </div>
 

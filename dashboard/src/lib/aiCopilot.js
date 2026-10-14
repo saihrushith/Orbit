@@ -238,3 +238,281 @@ export function generateExecutiveBrief(conv) {
     `💡 Next Action: ${conv.human_handover_required ? 'Human recruiter takeover pending response' : 'AI qualification active; proceed to screening invite'}`
   ];
 }
+
+// ==========================================
+// 1. ANTI-GHOSTING CADENCE ENGINE
+// ==========================================
+export function getGhostingStatus(conv) {
+  if (!conv) return { isStalled: false, hoursSilent: 0, cadenceLevel: 0, cadences: [] };
+
+  const lastAt = conv.last_message_at || conv.created_at;
+  let hoursSilent = 0;
+  if (lastAt) {
+    try {
+      const ts = new Date(lastAt).getTime();
+      if (!isNaN(ts)) {
+        hoursSilent = Math.max(0, Math.floor((Date.now() - ts) / (1000 * 60 * 60)));
+      }
+    } catch (e) {
+      hoursSilent = 0;
+    }
+  }
+
+  // Treat as stalled if silent for 12+ hours
+  const isStalled = hoursSilent >= 12;
+  const name = conv.name ? conv.name.split(' ')[0] : 'there';
+  const role = conv.position || conv.profession || 'Australian sponsorship pathway';
+  const branch = conv.assigned_branch === 'migration' ? 'migration' : 'recruitment';
+
+  let cadenceLevel = 1;
+  if (hoursSilent >= 72) cadenceLevel = 3;
+  else if (hoursSilent >= 24) cadenceLevel = 2;
+
+  const cadences = [
+    {
+      step: 1,
+      title: 'Cadence 1: Friendly Check-in (12h - 24h)',
+      urgency: 'Low / Friendly',
+      icon: '👋',
+      badgeColor: '#3b82f6',
+      recommended: hoursSilent >= 12 && hoursSilent < 24,
+      subject: `Quick check-in regarding ${role}`,
+      text: branch === 'migration'
+        ? `Hi ${name}! 👋 Just following up on your Australian visa inquiry. Did you have any quick questions about the migration requirements or visa eligibility we can clarify for you today? 🇦🇺`
+        : `Hi ${name}! 👋 Just checking in to see if you had a moment to review our note regarding the ${role} position in Australia. We're happy to answer any questions about the role or sponsorship package! 🇦🇺`
+    },
+    {
+      step: 2,
+      title: 'Cadence 2: Value Offer & Interview Slot Hold (24h - 48h)',
+      urgency: 'Medium / Priority',
+      icon: '⏰',
+      badgeColor: '#f59e0b',
+      recommended: hoursSilent >= 24 && hoursSilent < 72,
+      subject: `Holding screening slot for ${name}`,
+      text: branch === 'migration'
+        ? `Hi ${name}! ⏰ Our senior registered migration agent is reviewing new applicant files this week for employer-sponsored and skilled visas. We have a few open consultation windows—would you like us to hold a 15-minute slot for you? 📋`
+        : `Hi ${name}! ⏰ Our Australian recruitment team is finalizing shortlist interviews for Australian dealership and healthcare employers this week. Would you like us to reserve a preliminary 15-minute screening video slot for you before applications close? 🇦🇺`
+    },
+    {
+      step: 3,
+      title: 'Cadence 3: Graceful Closure / File Hold Notice (72h+)',
+      urgency: 'High / Urgency',
+      icon: '📦',
+      badgeColor: '#ef4444',
+      recommended: hoursSilent >= 72,
+      subject: `Application file status update for ${name}`,
+      text: branch === 'migration'
+        ? `Hi ${name}, checking in one final time regarding your Australian visa inquiry. We are updating our active registry today. If you're still interested in pursuing Australian sponsorship, please let us know so we keep your file open! Otherwise, we wish you all the best. 🇦🇺`
+        : `Hi ${name}, we are updating our candidate roster today and wanted to check in one last time before archiving your ${role} file. Please reply if you'd still like to proceed with Australian employer sponsorship, otherwise we'll place your profile on hold. Thanks! 🇦🇺`
+    }
+  ];
+
+  return {
+    isStalled,
+    hoursSilent,
+    cadenceLevel,
+    cadences
+  };
+}
+
+// ==========================================
+// 2. DUAL-TIMEZONE INTERVIEW SCHEDULER
+// ==========================================
+export function generateDualTimezoneSlots(conv) {
+  const country = getCandidateCountryInfo(conv?.phone, conv?.current_country);
+  const candidateTz = country.timeZone || 'UTC';
+  const candidateCountryName = country.name;
+  const candidateFlag = country.flag;
+
+  // Generate 4 optimal candidate slots over next 2 business days
+  const now = new Date();
+  const slots = [];
+
+  const timeProfiles = [
+    { melbHour: 10, melbMin: 0, dayOffset: 1, label: 'Tomorrow Morning' },
+    { melbHour: 14, melbMin: 0, dayOffset: 1, label: 'Tomorrow Afternoon' },
+    { melbHour: 11, melbMin: 30, dayOffset: 2, label: 'Day After Tomorrow (Morning)' },
+    { melbHour: 15, melbMin: 30, dayOffset: 2, label: 'Day After Tomorrow (Late Arvo)' }
+  ];
+
+  timeProfiles.forEach((tp, i) => {
+    const targetDate = new Date(now);
+    targetDate.setDate(targetDate.getDate() + tp.dayOffset);
+    targetDate.setHours(tp.melbHour, tp.melbMin, 0, 0);
+
+    // Format in Melbourne Time
+    const melbDateStr = targetDate.toLocaleDateString('en-AU', {
+      timeZone: 'Australia/Melbourne',
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric'
+    });
+    const melbTimeStr = targetDate.toLocaleTimeString('en-AU', {
+      timeZone: 'Australia/Melbourne',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+
+    // Format in Candidate Local Time
+    let candDateStr = '';
+    let candTimeStr = '';
+    let candHour = 12;
+    try {
+      candDateStr = targetDate.toLocaleDateString('en-US', {
+        timeZone: candidateTz,
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric'
+      });
+      candTimeStr = targetDate.toLocaleTimeString('en-US', {
+        timeZone: candidateTz,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      });
+      candHour = parseInt(targetDate.toLocaleTimeString('en-US', {
+        timeZone: candidateTz,
+        hour: '2-digit',
+        hour12: false
+      }), 10);
+    } catch (e) {
+      candDateStr = melbDateStr;
+      candTimeStr = melbTimeStr;
+    }
+
+    const isWakingHours = candHour >= 8 && candHour <= 20;
+
+    slots.push({
+      id: `slot-${i + 1}`,
+      period: tp.label,
+      melbFull: `${melbDateStr} at ${melbTimeStr} (AEST/AEDT)`,
+      melbDate: melbDateStr,
+      melbTime: melbTimeStr,
+      candFull: `${candDateStr} at ${candTimeStr} (${candidateCountryName})`,
+      candDate: candDateStr,
+      candTime: candTimeStr,
+      candidateTz,
+      candidateCountryName,
+      candidateFlag,
+      isWakingHours,
+      safetyBadge: isWakingHours ? '✅ Convenient Local Time' : '⚠️ Late Night / Early Morning'
+    });
+  });
+
+  return {
+    candidateTz,
+    candidateCountryName,
+    candidateFlag,
+    slots
+  };
+}
+
+// ==========================================
+// 3. SAMPLE RESUMES & DOCUMENT AI EXTRACTION
+// ==========================================
+export const CV_SAMPLE_TEMPLATES = [
+  {
+    id: 'diesel_tech_scania',
+    title: 'Scania & Heavy Commercial Vehicle Technician',
+    branch: 'recruitment',
+    subtitle: '7 Yrs Dealership Experience • TRA Ready • IELTS 6.5',
+    icon: '🔧',
+    badge: 'Recruitment - Scania/Heavy',
+    extracted: {
+      position: 'Scania Heavy Vehicle Technician',
+      qualification: 'Cert III in Heavy Commercial Vehicle Mechanical Technology (Equivalent)',
+      experience_years: '7 years (Authorized Scania Dealership)',
+      registration_status: 'TRA Stage 1 Ready',
+      skills_assessment: 'TRA Migration Skills Assessment in progress',
+      english_test_type: 'IELTS Academic',
+      english_scores: { overall: '6.5', reading: '6.5', writing: '6.0', listening: '7.0', speaking: '6.5' },
+      current_visa: 'Offshore (Seeking TSS Subclass 482)',
+      relocation_preference: 'Melbourne, Victoria or Regional VIC',
+      current_country: 'Philippines',
+      current_city: 'Manila',
+      ai_qualification: 'Pre-Qualified - High Match',
+      outcome: 'Ready for Sponsor Interview'
+    }
+  },
+  {
+    id: 'automotive_tech_toyota',
+    title: 'Toyota Master Automotive Diagnostic Tech',
+    branch: 'recruitment',
+    subtitle: '6 Yrs Toyota Dealership • Hybrid/EV Trained • PTE 62',
+    icon: '🚗',
+    badge: 'Recruitment - Toyota Tech',
+    extracted: {
+      position: 'Toyota Master Diagnostic Technician',
+      qualification: 'Diploma in Automotive Technology / Toyota Pro-Tech Certified',
+      experience_years: '6 years (Toyota Motor Philippines / Gulf)',
+      registration_status: 'TRA Ready',
+      skills_assessment: 'Trade Recognition Australia paperwork prepared',
+      english_test_type: 'PTE Academic',
+      english_scores: { overall: '62', reading: '60', writing: '64', listening: '61', speaking: '65' },
+      current_visa: 'Offshore (Seeking Subclass 482 / 186)',
+      relocation_preference: 'Melbourne, Sydney, or Brisbane Dealerships',
+      current_country: 'United Arab Emirates',
+      current_city: 'Dubai',
+      ai_qualification: 'Pre-Qualified - High Match',
+      outcome: 'Ready for Technical Screen'
+    }
+  },
+  {
+    id: 'healthcare_registered_nurse',
+    title: 'Registered Nurse (Critical Care / Aged Care)',
+    branch: 'recruitment',
+    subtitle: '5 Yrs ICU Experience • AHPRA Stage 1 • OET Grade B',
+    icon: '🏥',
+    badge: 'Recruitment - Healthcare',
+    extracted: {
+      position: 'Registered Nurse (Critical Care & Aged Care)',
+      qualification: 'Bachelor of Science in Nursing (BSN)',
+      experience_years: '5 years (Tertiary Hospital ICU)',
+      registration_status: 'AHPRA Initial Portfolio Assessment Submitted',
+      skills_assessment: 'ANMAC Skilled Migration Assessment in review',
+      english_test_type: 'OET (Occupational English Test)',
+      english_scores: { overall: 'Grade B', reading: '360', writing: '350', listening: '370', speaking: '360' },
+      current_visa: 'Offshore (Seeking TSS 482 / PR 186)',
+      relocation_preference: 'Melbourne or Regional Victoria Hospitals',
+      current_country: 'India',
+      current_city: 'Kerala',
+      ai_qualification: 'Pre-Qualified - High Match',
+      outcome: 'Ready for Clinical Interview'
+    }
+  },
+  {
+    id: 'migration_visa_applicant',
+    title: 'TSS Subclass 482 / 186 Migration Pathway Lead',
+    branch: 'migration',
+    subtitle: 'Full Documentation Complete • Positive Skills Assessment • Ready to Lodge',
+    icon: '🦘',
+    badge: 'Migration Branch',
+    extracted: {
+      position: 'Skilled Migration Applicant',
+      qualification: 'Recognized Australian Equivalent Degree/Diploma',
+      experience_years: '8 years verified professional experience',
+      registration_status: 'Full Positive Skills Assessment Issued',
+      skills_assessment: 'VETASSESS / Engineers Australia Positive Outcome',
+      english_test_type: 'PTE Academic',
+      english_scores: { overall: '71', reading: '68', writing: '74', listening: '70', speaking: '72' },
+      current_visa: 'Offshore Subclass 482 / 186 Nomination Candidate',
+      relocation_preference: 'Australia-wide (Accredited Sponsor)',
+      current_country: 'United Kingdom',
+      current_city: 'London',
+      ai_qualification: 'Migration Verified - Immediate Lodgment',
+      outcome: 'Ready for Legal Lodgment'
+    }
+  }
+];
+
+export function simulateCvExtraction(templateId = 'diesel_tech_scania') {
+  const match = CV_SAMPLE_TEMPLATES.find(t => t.id === templateId) || CV_SAMPLE_TEMPLATES[0];
+  return {
+    template: match,
+    data: match.extracted,
+    confidence: '97.4%',
+    parsedAt: new Date().toISOString()
+  };
+}
+
