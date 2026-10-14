@@ -159,7 +159,12 @@ export function isChatCompleted(conv) {
     return true;
   }
 
-  // 6. Check last message if it's the Step 10 closing confirmation
+  // 6. Email Provided Check: In the Orbit workflow, email is the final question. Providing email signifies chat completion.
+  if (hasProvidedCandidateEmail(conv)) {
+    return true;
+  }
+
+  // 7. Check last message if it's the Step 10 closing confirmation
   const lastMsg = String(conv.last_message || '').toLowerCase();
   if (
     lastMsg.includes('recruitment team will go through your details') ||
@@ -170,6 +175,31 @@ export function isChatCompleted(conv) {
   }
 
   return false;
+}
+
+/**
+ * Checks if candidate has provided a valid email address.
+ * In the Orbit automation workflow, email is the final question across branches.
+ * Providing email signifies chat completion.
+ */
+export function hasProvidedCandidateEmail(conv) {
+  if (!conv) return false;
+  const rawEmail = String(
+    conv.email || 
+    conv.candidate_email || 
+    conv.custom_fields?.candidate_email || 
+    conv.custom_fields?.email || 
+    conv.custom_fields?.Email || 
+    ''
+  ).trim().toLowerCase();
+
+  if (!rawEmail) return false;
+  // Ignore fallback system/internal marketing email
+  if (rawEmail === 'mkleads@gmail.com' || rawEmail.includes('orbit.com.au') || rawEmail.includes('admin@')) {
+    return false;
+  }
+  // Standard valid email format check
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail);
 }
 
 /**
