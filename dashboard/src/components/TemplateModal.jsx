@@ -38,9 +38,9 @@ export const META_WHATSAPP_TEMPLATES = [
     category: 'MARKETING',
     language: 'en_US',
     description: 'Meta-compliant template to reopen 24h customer care window with warm re-engagement.',
-    preview: 'Hi {{name}}, Shelly here from Orbit AU. Are you still interested in Australian sponsorship roles?',
+    preview: 'Hi! 👋 Shelly here from Orbit AU. Are you still interested in Australian sponsorship roles?',
     templateBody: (name, role) => 
-      `Hi ${name}! 👋 Shelly here from Orbit AU.\n\nWe wanted to quickly check in regarding your Australian migration and ${role} placement inquiry. We have several accredited sponsors currently reviewing candidate profiles.\n\nAre you still available to continue your application? Reply YES to proceed! 🚀`
+      `Hi! 👋 Shelly here from Orbit AU.\n\nWe wanted to quickly check in regarding your Australian migration and ${role || 'sponsorship'} placement inquiry. We have several accredited sponsors currently reviewing candidate profiles.\n\nAre you still available to continue your application? Reply YES to proceed! 🚀`
   },
   {
     id: 'orbit_visa_cost_breakdown',
