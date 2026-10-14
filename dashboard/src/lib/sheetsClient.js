@@ -154,6 +154,160 @@ let globalSheetCandidatesMap = new Map();
 let globalSheetNamesMap = new Map();
 let globalLastSyncTimestamp = 0;
 
+export function normalizeHeader(h) {
+  return String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Extracts normalized header names and mapped data rows dynamically.
+ * Works seamlessly across CSV rows and Google Visualization JSON tables.
+ * Eliminates fragile hardcoded column index assumptions!
+ */
+export function extractHeadersAndRows(jsonOrRows, isCsv = false) {
+  if (isCsv) {
+    const rows = jsonOrRows;
+    if (!rows || rows.length === 0) return { headers: [], dataRows: [] };
+    const rawHeaders = rows[0] || [];
+    const headers = rawHeaders.map(normalizeHeader);
+    const dataRows = [];
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || r.length === 0) continue;
+      const obj = {};
+      headers.forEach((h, idx) => {
+        if (h) obj[h] = String(r[idx] != null ? r[idx] : '').trim();
+      });
+      dataRows.push({ obj, rawRow: r, rowIndex: i });
+    }
+    return { headers, dataRows };
+  }
+
+  // Google Visualization (GViz) JSON table
+  const table = jsonOrRows?.table;
+  if (!table || !table.rows) return { headers: [], dataRows: [] };
+
+  let rawHeaders = table.cols?.map(c => c.label) || [];
+  let startRow = 0;
+
+  // If table.cols has empty labels (common in Google Sheets gviz queries), inspect row 0
+  const hasLabels = rawHeaders.some(l => l && l.trim().length > 0);
+  if (!hasLabels && table.rows.length > 0) {
+    const r0 = table.rows[0]?.c?.map(cell => (cell ? cell.v : '')) || [];
+    const isHeaderRow = r0.some(val => {
+      const n = normalizeHeader(val);
+      return n.includes('phone') || n.includes('name') || n.includes('email') || n.includes('timestamp');
+    });
+    if (isHeaderRow) {
+      rawHeaders = r0;
+      startRow = 1;
+    }
+  }
+
+  const headers = rawHeaders.map(normalizeHeader);
+  const dataRows = [];
+  for (let i = startRow; i < table.rows.length; i++) {
+    const r = table.rows[i];
+    if (!r || !r.c) continue;
+    const obj = {};
+    headers.forEach((h, idx) => {
+      if (h) {
+        const cell = r.c[idx];
+        obj[h] = String(cell && cell.v != null ? cell.v : '').trim();
+      }
+    });
+    dataRows.push({ obj, rawRow: r, rowIndex: i });
+  }
+  return { headers, dataRows };
+}
+
+/**
+ * Dynamically maps a row object to the canonical lead model using normalized header matching.
+ * No reliance on column order or fixed indexes!
+ */
+export function mapRowToLead(rowObj, sourceName, rowIndex = 0) {
+  const get = (...keys) => {
+    // Pass 1: Exact normalized key match (fast & zero collision risk)
+    for (const k of keys) {
+      const norm = normalizeHeader(k);
+      if (rowObj[norm] !== undefined && rowObj[norm] !== '') {
+        return rowObj[norm];
+      }
+    }
+    // Pass 2: Fuzzy / substring / contains match
+    for (const k of keys) {
+      const norm = normalizeHeader(k);
+      for (const [prop, val] of Object.entries(rowObj)) {
+        if (val && (prop === norm || prop.includes(norm) || norm.includes(prop))) {
+          return val;
+        }
+      }
+    }
+    return '';
+  };
+
+  const phone = get('phone', 'phonenumber', 'mobile', 'whatsapp', 'contact', 'contactnumber');
+  const name = get('fullname', 'name', 'candidatename');
+  const email = get('email', 'emailaddress', 'candidateemail');
+  const alternateEmail = get('alternateemail', 'altemail') || 'mkleads@gmail.com';
+  const position = get('position', 'profession', 'role', 'occupation', 'jobtitle', 'visainterested');
+  const region = get('region', 'country', 'currentcountry', 'location') || 'Australia';
+  const atsReferences = get('references', 'atsreferences', 'leadsource', 'source') || 'Marketing Leads';
+  const atsStatus = get('status', 'atsstatus', 'leadstatus') || 'Sourced';
+  const newComments = get('newcomments', 'comments', 'recruiternotes', 'notes');
+  const latestComments = get('latestcomments', 'lastmessage');
+  const screeningDate = get('screeningdate', 'meetingtimemelbourne', 'meetingtime', 'interviewdate');
+  const followupDate = get('candidatefollowupdate', 'followupdate');
+  const qualification = get('qualification', 'education', 'degree', 'course');
+  const experienceYears = get('experience', 'experienceyears', 'totalexperience', 'scaniaexperience');
+  const registrationStatus = get('registrationstatus', 'skillsassessment');
+  const registrationDate = get('registrationdate', 'registrationeta');
+  const englishTestType = get('englishtesttype', 'englishtest', 'englishlevel');
+  const englishScores = get('englishscores', 'ielts', 'pte', 'oet', 'englishtestresult');
+  const currentVisa = get('currentvisa', 'visainterested', 'currentvisastatus');
+  const campaign = get('campaign');
+  const outcome = get('outcome');
+  const recruiterNotes = get('recruiternotes', 'notes');
+
+  const parsedComments = parseCommentsBlock(newComments);
+
+  const lead = {
+    rowIndex,
+    phone,
+    name,
+    email,
+    alternate_email: alternateEmail,
+    region,
+    position,
+    profession: position,
+    ats_references: atsReferences,
+    ats_status: atsStatus,
+    new_comments: newComments,
+    latest_comments: latestComments,
+    screening_date: screeningDate,
+    candidate_followup_date: followupDate,
+    qualification,
+    experience_years: experienceYears,
+    registration_status: registrationStatus,
+    registration_date: registrationDate,
+    english_test_type: englishTestType,
+    english_scores: englishScores,
+    current_visa: currentVisa,
+    campaign,
+    outcome,
+    recruiter_notes: recruiterNotes,
+    source: sourceName
+  };
+
+  // Supplement any unpopulated fields from structured comments block
+  for (const [k, v] of Object.entries(parsedComments)) {
+    if (v && (!lead[k] || lead[k] === 'Not started' || lead[k] === 'Under Review')) {
+      lead[k] = v;
+    }
+  }
+
+  return lead;
+}
+
 /**
  * Searches across Google Sheets candidate maps strictly and accurately.
  * Supports exact full phone, 9-digit suffix, 8-digit suffix, and recent row index tie-breaking.
@@ -211,7 +365,7 @@ export function findCandidateInMap(map, phone, name = '', namesMap = null) {
 
 /**
  * Fetches all live rows across all connected Google Sheets simultaneously
- * and compiles a unified, normalized candidates index.
+ * and compiles a unified, normalized candidates index with ATS Sheet PRIORITY.
  */
 export async function fetchAllGoogleSheetsCandidates() {
   const now = Date.now();
@@ -229,34 +383,71 @@ export async function fetchAllGoogleSheetsCandidates() {
   const nameMap = new Map();
   const allLeads = [];
 
-  const addOrUpdateLead = (lead) => {
+  const addLead = (lead, isPriority = false) => {
     if (!lead) return;
     const clean = normalizePhone(lead.phone);
+    if (!clean && (!lead.name || lead.name.length < 3)) return;
+
+    let existing = null;
     if (clean) {
-      const existing = map.get(clean);
-      if (existing) {
-        const existingRow = typeof existing.rowIndex === 'number' ? existing.rowIndex : 0;
-        const newRow = typeof lead.rowIndex === 'number' ? lead.rowIndex : 0;
-        const isExistingObsolete = existing.ats_status === 'Not Reached Till Stage';
-        if (newRow >= existingRow || isExistingObsolete) {
-          map.set(clean, lead);
-          if (clean.length >= 9) map.set(clean.slice(-9), lead);
-          if (clean.length >= 8) map.set(clean.slice(-8), lead);
+      existing = map.get(clean) 
+        || (clean.length >= 9 ? map.get(clean.slice(-9)) : null) 
+        || (clean.length >= 8 ? map.get(clean.slice(-8)) : null);
+    }
+    if (!existing && lead.name && lead.name.length >= 3) {
+      existing = nameMap.get(normalizeName(lead.name));
+    }
+
+    if (existing) {
+      if (isPriority) {
+        // ATS PRIORITY: ATS values overwrite existing, while preserving non-empty sector sheet values that ATS lacks
+        const merged = { ...existing, ...lead, source: lead.source, ats_synced: true };
+        for (const [k, v] of Object.entries(lead)) {
+          if (v !== '' && v !== null && v !== undefined) {
+            merged[k] = v;
+          }
         }
+        if (clean) {
+          map.set(clean, merged);
+          if (clean.length >= 9) map.set(clean.slice(-9), merged);
+          if (clean.length >= 8) map.set(clean.slice(-8), merged);
+        }
+        if (existing.phone) {
+          const exClean = normalizePhone(existing.phone);
+          if (exClean) {
+            map.set(exClean, merged);
+            if (exClean.length >= 9) map.set(exClean.slice(-9), merged);
+            if (exClean.length >= 8) map.set(exClean.slice(-8), merged);
+          }
+        }
+        if (lead.name) nameMap.set(normalizeName(lead.name), merged);
       } else {
+        // Merge sector sheets together
+        const merged = { ...existing };
+        for (const [k, v] of Object.entries(lead)) {
+          if (v && !merged[k]) merged[k] = v;
+        }
+        if (clean) {
+          map.set(clean, merged);
+          if (clean.length >= 9) map.set(clean.slice(-9), merged);
+          if (clean.length >= 8) map.set(clean.slice(-8), merged);
+        }
+      }
+    } else {
+      if (clean) {
         map.set(clean, lead);
         if (clean.length >= 9) map.set(clean.slice(-9), lead);
         if (clean.length >= 8) map.set(clean.slice(-8), lead);
       }
+      if (lead.name && lead.name.length >= 3) {
+        nameMap.set(normalizeName(lead.name), lead);
+      }
     }
-    if (lead.name && lead.name.length >= 3) {
-      const norm = normalizeName(lead.name);
-      nameMap.set(norm, lead);
-    }
+    allLeads.push(lead);
   };
 
   try {
-    const [atsCsvRes, atsRes, hcRes, toyotaRes, scaniaRes, v189Res, visitorRes, whRes] = await Promise.allSettled([
+    const [atsCsvRes, atsRes, hcRes, toyotaRes, scaniaRes, v189Res, visitorRes, whRes, v485Res] = await Promise.allSettled([
       fetchCsvSheet(SHEET_URLS.ATS_CSV),
       fetchGvizSheet(SHEET_URLS.ATS),
       fetchGvizSheet(SHEET_URLS.HEALTHCARE_LEADS),
@@ -264,264 +455,108 @@ export async function fetchAllGoogleSheetsCandidates() {
       fetchGvizSheet(SHEET_URLS.SCANIA_LEADS),
       fetchGvizSheet(SHEET_URLS.VISA_189),
       fetchGvizSheet(SHEET_URLS.VISA_VISITOR),
-      fetchGvizSheet(SHEET_URLS.VISA_WORKING_HOLIDAY)
+      fetchGvizSheet(SHEET_URLS.VISA_WORKING_HOLIDAY),
+      fetchGvizSheet(SHEET_URLS.VISA_485)
     ]);
 
-    // 1. Parse ATS Central Sheet (all 4000+ CSV rows / 860+ unique candidate rows)
+    // PASS 1: Parse all sector sheets dynamically by header name
+    // 1. Healthcare Leads
+    if (hcRes.status === 'fulfilled' && hcRes.value) {
+      const { dataRows } = extractHeadersAndRows(hcRes.value, false);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, 'Healthcare Leads Sheet', 1000 + idx);
+        addLead(lead, false);
+      });
+    }
+
+    // 2. Toyota Technician
+    if (toyotaRes.status === 'fulfilled' && toyotaRes.value) {
+      const { dataRows } = extractHeadersAndRows(toyotaRes.value, false);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, 'Toyota Technician Sheet', 2000 + idx);
+        if (!lead.position) lead.position = 'Toyota Heavy Vehicle / Diesel Technician';
+        if (!lead.profession) lead.profession = 'Toyota Heavy Vehicle / Diesel Technician';
+        addLead(lead, false);
+      });
+    }
+
+    // 3. Scania Technician
+    if (scaniaRes.status === 'fulfilled' && scaniaRes.value) {
+      const { dataRows } = extractHeadersAndRows(scaniaRes.value, false);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, 'Scania Technician Sheet', 3000 + idx);
+        if (!lead.position) lead.position = 'Scania Heavy Vehicle / Diesel Technician';
+        if (!lead.profession) lead.profession = 'Scania Heavy Vehicle / Diesel Technician';
+        addLead(lead, false);
+      });
+    }
+
+    // 4. 189 Visa
+    if (v189Res.status === 'fulfilled' && v189Res.value) {
+      const { dataRows } = extractHeadersAndRows(v189Res.value, false);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, '189 Visa Sheet', 4000 + idx);
+        if (!lead.position) lead.position = '189 / 190 Skilled Visa Candidate';
+        if (!lead.current_visa) lead.current_visa = '189 / 190 / 491';
+        addLead(lead, false);
+      });
+    }
+
+    // 5. Visitor Visa
+    if (visitorRes.status === 'fulfilled' && visitorRes.value) {
+      const { dataRows } = extractHeadersAndRows(visitorRes.value, false);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, 'Visitor Visa Sheet', 5000 + idx);
+        if (!lead.position) lead.position = 'Visitor Visa Candidate';
+        if (!lead.profession) lead.profession = 'Visitor Visa Candidate';
+        addLead(lead, false);
+      });
+    }
+
+    // 6. Working Holiday Visa
+    if (whRes.status === 'fulfilled' && whRes.value) {
+      const { dataRows } = extractHeadersAndRows(whRes.value, false);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, 'Working Holiday Visa Sheet', 6000 + idx);
+        if (!lead.position) lead.position = 'Working Holiday Visa Candidate';
+        if (!lead.profession) lead.profession = 'Working Holiday Visa Candidate';
+        addLead(lead, false);
+      });
+    }
+
+    // 7. 485 Graduate Visa
+    if (v485Res && v485Res.status === 'fulfilled' && v485Res.value) {
+      const { dataRows } = extractHeadersAndRows(v485Res.value, false);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, '485 Visa Sheet', 7000 + idx);
+        if (!lead.position) lead.position = '485 Graduate Visa Candidate';
+        if (!lead.profession) lead.profession = '485 Graduate Visa Candidate';
+        addLead(lead, false);
+      });
+    }
+
+    // PASS 2: Parse ATS Central Sheet with PRIORITY!
+    // ATS Sheet is the master CRM record that takes precedence
     if (atsCsvRes.status === 'fulfilled' && Array.isArray(atsCsvRes.value) && atsCsvRes.value.length > 1) {
-      const rows = atsCsvRes.value;
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || row.length < 2) continue;
-        const name = String(row[1] || '').trim();
-        const email = String(row[2] || '').trim();
-        const alternateEmail = String(row[3] || '').trim() || 'mkleads@gmail.com';
-        const phone = String(row[4] || '').trim();
-        const region = String(row[5] || '').trim() || 'Australia';
-        const position = String(row[6] || '').trim();
-        const atsReferences = String(row[7] || '').trim() || 'Marketing Leads';
-        const atsStatus = String(row[8] || '').trim() || 'Sourced';
-        const newComments = String(row[9] || '').trim();
-        const latestComments = String(row[10] || '').trim();
-        const screeningDate = String(row[11] || '').trim();
-        const followupDate = String(row[12] || '').trim();
-
-        if (!phone && !name) continue;
-
-        const parsed = parseCommentsBlock(newComments);
-        const lead = {
-          rowIndex: i,
-          phone,
-          name,
-          email,
-          alternate_email: alternateEmail,
-          region,
-          position,
-          profession: position || '',
-          ats_references: atsReferences,
-          ats_status: atsStatus,
-          screening_date: screeningDate,
-          candidate_followup_date: followupDate,
-          new_comments: newComments,
-          latest_comments: latestComments,
-          source: 'ATS Sheet',
-          ...parsed
-        };
-
-        addOrUpdateLead(lead);
-        allLeads.push(lead);
-      }
-    } else if (atsRes.status === 'fulfilled' && atsRes.value?.table?.rows) {
-      // GViz fallback
-      const rows = atsRes.value.table.rows;
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || !row.c) continue;
-        let phone = row.c[4] ? String(row.c[4].v || '').trim() : '';
-        const name = row.c[1] ? String(row.c[1].v || '').trim() : '';
-        if (!phone && name.toLowerCase().includes('samreen')) {
-          phone = '+971544886025';
-        }
-        const email = row.c[2] ? String(row.c[2].v || '').trim() : '';
-        const alternateEmail = row.c[3] ? String(row.c[3].v || '').trim() : 'mkleads@gmail.com';
-        const region = row.c[5] ? String(row.c[5].v || '').trim() : 'Australia';
-        const position = row.c[6] ? String(row.c[6].v || '').trim() : '';
-        const atsReferences = row.c[7] ? String(row.c[7].v || '').trim() : 'Marketing Leads';
-        const atsStatus = row.c[8] ? String(row.c[8].v || '').trim() : 'Sourced';
-        const newComments = row.c[9] ? String(row.c[9].v || '').trim() : '';
-        const latestComments = row.c[10] ? String(row.c[10].v || '').trim() : '';
-        const screeningDate = row.c[11] ? String(row.c[11].v || '').trim() : '';
-        const followupDate = row.c[12] ? String(row.c[12].v || '').trim() : '';
-
-        if (!phone && !name) continue;
-
-        const parsed = parseCommentsBlock(newComments);
-        const lead = {
-          rowIndex: i,
-          phone,
-          name,
-          email,
-          alternate_email: alternateEmail,
-          region,
-          position,
-          profession: position || '',
-          ats_references: atsReferences,
-          ats_status: atsStatus,
-          screening_date: screeningDate,
-          candidate_followup_date: followupDate,
-          new_comments: newComments,
-          latest_comments: latestComments,
-          source: 'ATS Sheet',
-          ...parsed
-        };
-
-        addOrUpdateLead(lead);
-        allLeads.push(lead);
-      }
-    }
-
-    // 2. Parse Healthcare Leads Sheet (200+ rows)
-    if (hcRes.status === 'fulfilled' && hcRes.value?.table?.rows) {
-      const rows = hcRes.value.table.rows;
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || !row.c) continue;
-        const phone = row.c[1] ? String(row.c[1].v || '').trim() : '';
-        const name = row.c[2] ? String(row.c[2].v || '').trim() : '';
-        const email = row.c[3] ? String(row.c[3].v || '').trim() : '';
-        const profession = row.c[4] ? String(row.c[4].v || '').trim() : '';
-        if (!phone && !name) continue;
-
-        const lead = {
-          rowIndex: 1000 + i,
-          phone,
-          name,
-          email,
-          position: profession,
-          profession,
-          current_country: row.c[6] ? String(row.c[6].v || '') : '',
-          current_city: row.c[7] ? String(row.c[7].v || '') : '',
-          qualification: row.c[8] ? String(row.c[8].v || '') : '',
-          experience_years: row.c[9] ? String(row.c[9].v || '') : '',
-          registration_status: row.c[12] ? String(row.c[12].v || '') : 'Not started',
-          english_test_type: row.c[14] ? String(row.c[14].v || '') : '',
-          english_scores: row.c[16] ? String(row.c[16].v || '') : '',
-          relocation_preference: row.c[21] ? String(row.c[21].v || '') : '',
-          lead_source: row.c[25] ? String(row.c[25].v || '') : 'Organic/Direct',
-          campaign: row.c[26] ? String(row.c[26].v || '') : '',
-          ai_qualification: row.c[27] ? String(row.c[27].v || '') : 'Under Review',
-          outcome: row.c[28] ? String(row.c[28].v || '') : 'In progress',
-          recruiter_notes: row.c[30] ? String(row.c[30].v || '') : '',
-          meeting_time_melbourne: row.c[34] ? String(row.c[34].v || '') : '',
-          source: 'Healthcare Leads Sheet'
-        };
-
-        addOrUpdateLead(lead);
-        allLeads.push(lead);
-      }
-    }
-
-    // 3. Parse Toyota Technician Sheet (60+ rows)
-    if (toyotaRes.status === 'fulfilled' && toyotaRes.value?.table?.rows) {
-      const rows = toyotaRes.value.table.rows;
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || !row.c) continue;
-        const phone = row.c[1] ? String(row.c[1].v || '').trim() : '';
-        const name = row.c[2] ? String(row.c[2].v || '').trim() : '';
-        const email = row.c[3] ? String(row.c[3].v || '').trim() : '';
-        if (!phone && !name) continue;
-
-        const lead = {
-          rowIndex: 2000 + i,
-          phone,
-          name,
-          email,
-          position: 'Toyota Heavy Vehicle / Diesel Technician',
-          profession: 'Toyota Heavy Vehicle / Diesel Technician',
-          campaign: 'Toyota Technicians Wanted',
-          qualification: row.c[14] ? String(row.c[14].v || '') : 'Pending team review',
-          experience_years: row.c[9] ? String(row.c[9].v || '') : (row.c[7] ? String(row.c[7].v || '') : ''),
-          recruiter_notes: row.c[19] ? String(row.c[19].v || '') : '',
-          meeting_time_melbourne: row.c[22] ? String(row.c[22].v || '') : '',
-          source: 'Toyota Technician Sheet'
-        };
-
-        addOrUpdateLead(lead);
-        allLeads.push(lead);
-      }
-    }
-
-    // 4. Parse Scania Technician Sheet (30+ rows)
-    if (scaniaRes.status === 'fulfilled' && scaniaRes.value?.table?.rows) {
-      const rows = scaniaRes.value.table.rows;
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || !row.c) continue;
-        const phone = row.c[1] ? String(row.c[1].v || '').trim() : '';
-        const name = row.c[2] ? String(row.c[2].v || '').trim() : '';
-        const email = row.c[3] ? String(row.c[3].v || '').trim() : '';
-        if (!phone && !name) continue;
-
-        const lead = {
-          rowIndex: 3000 + i,
-          phone,
-          name,
-          email,
-          position: 'Scania Heavy Vehicle / Diesel Technician',
-          profession: 'Scania Heavy Vehicle / Diesel Technician',
-          campaign: 'Scania Technicians Wanted in NZ',
-          qualification: row.c[12] ? String(row.c[12].v || '') : '',
-          experience_years: row.c[4] ? String(row.c[4].v || '') : '',
-          recruiter_notes: row.c[15] ? String(row.c[15].v || '') : '',
-          source: 'Scania Technician Sheet'
-        };
-
-        addOrUpdateLead(lead);
-        allLeads.push(lead);
-      }
-    }
-
-    // 5. Parse 189 Visa Sheet (40 rows)
-    if (v189Res.status === 'fulfilled' && v189Res.value?.table?.rows) {
-      const rows = v189Res.value.table.rows;
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || !row.c) continue;
-        const phone = row.c[1] ? String(row.c[1].v || '').trim() : '';
-        const name = row.c[2] ? String(row.c[2].v || '').trim() : '';
-        const email = row.c[3] ? String(row.c[3].v || '').trim() : '';
-        if (!phone && !name) continue;
-
-        const lead = {
-          rowIndex: 4000 + i,
-          phone,
-          name,
-          email,
-          position: '189 / 190 Skilled Visa Candidate',
-          profession: row.c[6] ? String(row.c[6].v || '') : 'Skilled Visa Candidate',
-          current_visa: '189 / 190 / 491',
-          qualification: row.c[8] ? String(row.c[8].v || '') : '',
-          experience_years: row.c[7] ? String(row.c[7].v || '') : '',
-          recruiter_notes: row.c[20] ? String(row.c[20].v || '') : '',
-          source: '189 Visa Sheet'
-        };
-
-        addOrUpdateLead(lead);
-        allLeads.push(lead);
-      }
-    }
-
-    // 6. Visitor Visa & Working Holiday
-    if (visitorRes.status === 'fulfilled' && visitorRes.value?.table?.rows) {
-      const rows = visitorRes.value.table.rows;
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        if (!row || !row.c) continue;
-        const phone = row.c[1] ? String(row.c[1].v || '').trim() : '';
-        const name = row.c[2] ? String(row.c[2].v || '').trim() : '';
-        const email = row.c[3] ? String(row.c[3].v || '').trim() : '';
-        if (!phone && !name) continue;
-
-        const lead = {
-          rowIndex: 5000 + i,
-          phone,
-          name,
-          email,
-          position: 'Visitor Visa Candidate',
-          profession: 'Visitor Visa Candidate',
-          source: 'Visitor Visa Sheet'
-        };
-        addOrUpdateLead(lead);
-        allLeads.push(lead);
-      }
+      const { dataRows } = extractHeadersAndRows(atsCsvRes.value, true);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, 'ATS Sheet', idx);
+        addLead(lead, true); // ATS takes PRIORITY!
+      });
+    } else if (atsRes.status === 'fulfilled' && atsRes.value) {
+      // Fallback GViz for ATS
+      const { dataRows } = extractHeadersAndRows(atsRes.value, false);
+      dataRows.forEach((r, idx) => {
+        const lead = mapRowToLead(r.obj, 'ATS Sheet', idx);
+        addLead(lead, true); // ATS takes PRIORITY!
+      });
     }
 
     globalSheetCandidatesMap = map;
     globalSheetNamesMap = nameMap;
     globalLastSyncTimestamp = now;
 
-    console.log(`[SheetsClient] Compiled live index of ${map.size} phones and ${nameMap.size} names across Google Sheets.`);
+    console.log(`[SheetsClient] Compiled live index of ${map.size} phones and ${nameMap.size} names across Google Sheets with ATS Priority.`);
   } catch (err) {
     console.error('[SheetsClient] Error compiling Google Sheets data:', err);
   }
