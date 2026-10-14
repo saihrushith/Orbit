@@ -1,0 +1,17 @@
+# ==============================================================================
+# Orbit AU - WhatsApp Command Center & Talent Intelligence CRM
+# Robots.txt Configuration
+# ==============================================================================
+
+User-agent: *
+Allow: /
+Allow: /portal
+Allow: /index.html
+
+# Disallow private team API endpoints and internal query parameters
+Disallow: /supabase-proxy/
+Disallow: /*?token=*
+Disallow: /*?admin_key=*
+
+# Sitemap location
+Sitemap: https://saihrushith.github.io/orbit-whatsapp-command-center/sitemap.xml
