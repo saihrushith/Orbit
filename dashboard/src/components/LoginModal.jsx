@@ -18,15 +18,7 @@ export default function LoginModal({ onLoginSuccess }) {
       setError('');
       onLoginSuccess();
     } else {
-      setError(res?.error || 'Invalid passcode. Default is "orbit2026".');
-    }
-  };
-
-  const handleDemoAccess = async () => {
-    const res = await loginWithPassword('orbit2026');
-    if (res && res.success) {
-      setError('');
-      onLoginSuccess();
+      setError(res?.error || 'Invalid passcode. Please enter a valid team authorization code.');
     }
   };
 
@@ -149,44 +141,18 @@ export default function LoginModal({ onLoginSuccess }) {
           </button>
         </form>
 
-        {/* Demo Fast Access */}
-        <div style={{
-          marginTop: '22px',
-          paddingTop: '18px',
-          borderTop: '1px solid rgba(134, 150, 160, 0.15)',
-          width: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '10px',
-          alignItems: 'center'
-        }}>
-          <button
-            onClick={handleDemoAccess}
-            style={{
-              fontSize: '12.5px',
-              color: '#34d399',
-              background: 'rgba(52, 211, 153, 0.1)',
-              border: '1px solid rgba(52, 211, 153, 0.3)',
-              padding: '6px 14px',
-              borderRadius: '6px',
-              cursor: 'pointer',
-              fontWeight: 600
-            }}
-          >
-            Instant Team Login (Passcode: orbit2026)
-          </button>
-
           <div style={{
+            marginTop: '20px',
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'center',
             gap: '6px',
             fontSize: '11.5px',
             color: '#667781'
           }}>
             <ShieldCheck size={14} color="#00a884" />
-            <span>Multiple users can log in simultaneously across browsers</span>
+            <span>End-to-end encrypted team session</span>
           </div>
-        </div>
       </div>
     </div>
   );

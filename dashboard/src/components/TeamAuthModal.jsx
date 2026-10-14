@@ -115,14 +115,6 @@ export default function TeamAuthModal({
     }
   };
 
-  // Quick Demo Autofill Helpers for the User
-  const fillDemoCredentials = (targetEmail, targetPass) => {
-    setEmail(targetEmail);
-    setPassword(targetPass);
-    setError('');
-    setPendingNotice(false);
-  };
-
   return (
     <div style={{
       position: 'fixed',
@@ -375,7 +367,7 @@ export default function TeamAuthModal({
               {/* Password */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
-                  Password {isAdmin && '(Master Passcode: orbitadmin2026)'}
+                  Password
                 </label>
                 <input
                   id="team-auth-password-input"
@@ -577,123 +569,6 @@ export default function TeamAuthModal({
               </button>
             </form>
           )}
-
-          {/* Quick Demo Autofill Pills for Instant Evaluation */}
-          <div style={{
-            marginTop: '8px',
-            paddingTop: '14px',
-            borderTop: '1px solid var(--wa-border)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px'
-          }}>
-            <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--wa-text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              {isAdmin ? 'Demo Admin Passcodes:' : 'Demo Test Accounts:'}
-            </span>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {isAdmin ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => fillDemoCredentials('admin@orbit.com.au', 'orbitadmin2026')}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '12px',
-                      fontSize: '11.5px',
-                      backgroundColor: 'rgba(0, 168, 132, 0.1)',
-                      color: 'var(--wa-green)',
-                      border: '1px solid var(--wa-green)',
-                      cursor: 'pointer',
-                      fontWeight: 600
-                    }}
-                  >
-                    👑 Admin HQ (orbitadmin2026)
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => fillDemoCredentials('admin@orbit.com.au', 'orbit2026')}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '12px',
-                      fontSize: '11.5px',
-                      backgroundColor: 'var(--wa-active-bg)',
-                      color: 'var(--wa-text-primary)',
-                      border: '1px solid var(--wa-border)',
-                      cursor: 'pointer',
-                      fontWeight: 600
-                    }}
-                  >
-                    🔑 Master Key (orbit2026)
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('login');
-                      fillDemoCredentials('liam.recruitment@orbit.com.au', 'sales2026');
-                    }}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '12px',
-                      fontSize: '11.5px',
-                      backgroundColor: 'rgba(0, 168, 132, 0.1)',
-                      color: 'var(--wa-green)',
-                      border: '1px solid var(--wa-green)',
-                      cursor: 'pointer',
-                      fontWeight: 600
-                    }}
-                  >
-                    ✓ Liam (Recruitment Rep)
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('login');
-                      fillDemoCredentials('sarah.migration@orbit.com.au', 'sales2026');
-                    }}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '12px',
-                      fontSize: '11.5px',
-                      backgroundColor: 'rgba(59, 130, 246, 0.1)',
-                      color: '#3b82f6',
-                      border: '1px solid #3b82f6',
-                      cursor: 'pointer',
-                      fontWeight: 600
-                    }}
-                  >
-                    ✓ Sarah (Migration Rep)
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('login');
-                      fillDemoCredentials('marcus.recruitment@orbit.com.au', 'sales2026');
-                    }}
-                    title="Click to test what happens when an unapproved account tries to sign in!"
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '12px',
-                      fontSize: '11.5px',
-                      backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                      color: '#f59e0b',
-                      border: '1px solid #f59e0b',
-                      cursor: 'pointer',
-                      fontWeight: 600
-                    }}
-                  >
-                    ⏳ Marcus (Pending Approval)
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
         </div>
       </div>
     </div>

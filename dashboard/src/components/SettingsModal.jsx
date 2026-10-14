@@ -599,8 +599,8 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                   Update Master Team Passcode
                 </label>
                 <input
-                  type="text"
-                  placeholder="orbit2026"
+                  type="password"
+                  placeholder="Enter new master passcode"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   style={{
@@ -613,7 +613,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                   }}
                 />
                 <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-                  Default is <code>orbit2026</code>. Multiple teammates can log in concurrently with this passcode.
+                  Set a secure team master passcode for authorized personnel.
                 </span>
               </div>
             </div>
