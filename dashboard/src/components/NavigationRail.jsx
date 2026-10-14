@@ -10,7 +10,8 @@ import {
   Sun,
   Moon,
   ShieldCheck,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Zap
 } from 'lucide-react';
 
 export default function NavigationRail({ 
@@ -24,7 +25,9 @@ export default function NavigationRail({
   onToggleTheme,
   onOpenTeamManagement,
   pendingApprovalsCount = 0,
-  onSwitchPortal
+  onSwitchPortal,
+  onOpenAutoFollowup,
+  autoFollowupMetrics
 }) {
   return (
     <div style={{
@@ -204,6 +207,52 @@ export default function NavigationRail({
                 border: '2px solid var(--wa-sidebar-bg)'
               }}>
                 {pendingApprovalsCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Automated Follow-Up Engine (3h–24h) Button */}
+        {onOpenAutoFollowup && (
+          <button
+            id="nav-auto-followup-btn"
+            title="Automated Follow-Up Engine (3h Inactivity • Zero Meta Fees)"
+            onClick={onOpenAutoFollowup}
+            className="hover-scale"
+            style={{
+              width: '46px',
+              height: '46px',
+              borderRadius: '12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              position: 'relative',
+              backgroundColor: 'rgba(0, 168, 132, 0.1)',
+              color: '#00a884',
+              border: '1px solid rgba(0, 168, 132, 0.25)',
+              cursor: 'pointer'
+            }}
+          >
+            <Zap size={20} />
+            {autoFollowupMetrics?.eligibleCount > 0 && (
+              <span style={{
+                position: 'absolute',
+                top: '4px',
+                right: '4px',
+                minWidth: '16px',
+                height: '16px',
+                padding: '0 3px',
+                backgroundColor: '#00a884',
+                color: '#ffffff',
+                fontSize: '10px',
+                fontWeight: 800,
+                borderRadius: '8px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '2px solid var(--wa-sidebar-bg)'
+              }}>
+                {autoFollowupMetrics.eligibleCount}
               </span>
             )}
           </button>

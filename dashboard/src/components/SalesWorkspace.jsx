@@ -22,7 +22,8 @@ import {
   MessageSquare,
   Sparkles,
   PhoneCall,
-  BarChart3
+  BarChart3,
+  Zap
 } from 'lucide-react';
 
 export default function SalesWorkspace({
@@ -39,7 +40,9 @@ export default function SalesWorkspace({
   onToggleHandover,
   onUpdateLead,
   onLogout,
-  onSwitchPortal
+  onSwitchPortal,
+  onOpenAutoFollowup,
+  autoFollowupMetrics
 }) {
   const rep = salesSession?.user || {
     id: 'unknown',
@@ -385,6 +388,40 @@ export default function SalesWorkspace({
 
         {/* Right: Quick Switch Portal & Logout */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {onOpenAutoFollowup && (
+            <button
+              onClick={onOpenAutoFollowup}
+              title="Automated Follow-Up Engine (3h Inactivity • Zero Meta Fees)"
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                backgroundColor: 'rgba(0, 168, 132, 0.1)',
+                border: '1px solid rgba(0, 168, 132, 0.25)',
+                color: '#00a884',
+                fontSize: '12px',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer'
+              }}
+            >
+              <Zap size={13} />
+              <span>Auto-Followups</span>
+              {autoFollowupMetrics?.eligibleCount > 0 && (
+                <span style={{
+                  backgroundColor: '#00a884',
+                  color: '#fff',
+                  borderRadius: '10px',
+                  padding: '1px 6px',
+                  fontSize: '10px'
+                }}>
+                  {autoFollowupMetrics.eligibleCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             onClick={onSwitchPortal}
             title="Switch to Admin Gateway"

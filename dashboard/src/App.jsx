@@ -12,6 +12,7 @@ import PortalGateway from './components/PortalGateway';
 import TeamAuthModal from './components/TeamAuthModal';
 import SalesWorkspace from './components/SalesWorkspace';
 import AdminTeamApprovalsModal from './components/AdminTeamApprovalsModal';
+import AutoFollowupModal from './components/AutoFollowupModal';
 import CookieConsentBanner from './components/CookieConsentBanner';
 import PrivacyPolicyModal from './components/PrivacyPolicyModal';
 import TermsOfServiceModal from './components/TermsOfServiceModal';
@@ -55,6 +56,13 @@ import {
   logTeamActivity,
   BRANCHES
 } from './lib/teamAuth';
+
+// Client-Side Automated Follow-Up Engine (Runs directly in the Application)
+import {
+  runAutoFollowupCycle,
+  getAutoFollowupMetrics,
+  FOLLOWUP_CONFIG
+} from './lib/autoFollowupEngine';
 
 // Helper to deduplicate messages
 const isDuplicateMessage = (existingMsg, candidateMsg) => {
@@ -158,6 +166,7 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [isTeamApprovalsOpen, setIsTeamApprovalsOpen] = useState(false);
+  const [isAutoFollowupOpen, setIsAutoFollowupOpen] = useState(false);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [thankYouConfig, setThankYouConfig] = useState(null);
@@ -171,6 +180,11 @@ export default function App() {
   const pendingApprovalsCount = useMemo(() => {
     return teamUsers.filter(u => u.status === 'pending').length;
   }, [teamUsers]);
+
+  // Live Auto-Followup Metrics for Badges & Telemetry
+  const autoFollowupMetrics = useMemo(() => {
+    return getAutoFollowupMetrics(conversations);
+  }, [conversations]);
 
   // Synchronize dynamic document.title per page view (Item 3 from checklist)
   useEffect(() => {
@@ -405,6 +419,27 @@ export default function App() {
     }
   };
 
+  // Client-Side Automated Follow-Up Engine: Runs every 60s directly inside the Application
+  // Scans for 3h-24h stalled leads, drafts natural reminder, and dispatches via WhatsApp API
+  useEffect(() => {
+    if (!conversations || conversations.length === 0) return;
+
+    // Run once shortly after initial application boot
+    const initialTimer = setTimeout(() => {
+      runAutoFollowupCycle(conversations, handleSendMessage);
+    }, 4000);
+
+    // Recurring scan every 60 seconds
+    const interval = setInterval(() => {
+      runAutoFollowupCycle(conversations, handleSendMessage);
+    }, FOLLOWUP_CONFIG.INTERVAL_MS);
+
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
+  }, [conversations, handleSendMessage]);
+
   const handleDeleteMessage = async (messageId, conversationId) => {
     try {
       await deleteMessage(messageId, conversationId);
@@ -588,6 +623,14 @@ export default function App() {
           onUpdateLead={handleUpdateLead}
           onLogout={handleSalesLogout}
           onSwitchPortal={() => switchPortalMode('gateway')}
+          onOpenAutoFollowup={() => setIsAutoFollowupOpen(true)}
+          autoFollowupMetrics={autoFollowupMetrics}
+        />
+        <AutoFollowupModal
+          isOpen={isAutoFollowupOpen}
+          onClose={() => setIsAutoFollowupOpen(false)}
+          conversations={conversations}
+          onSendMessage={handleSendMessage}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -652,6 +695,8 @@ export default function App() {
             onOpenTeamManagement={() => setIsTeamApprovalsOpen(true)}
             pendingApprovalsCount={pendingApprovalsCount}
             onSwitchPortal={() => switchPortalMode('gateway')}
+            onOpenAutoFollowup={() => setIsAutoFollowupOpen(true)}
+            autoFollowupMetrics={autoFollowupMetrics}
           />
 
           {/* Main Content Area based on Tab */}
@@ -776,6 +821,13 @@ export default function App() {
           onClose={() => setIsTeamApprovalsOpen(false)}
           conversations={conversations}
           onUpdateConversations={(updated) => setConversations(updated)}
+        />
+
+        <AutoFollowupModal
+          isOpen={isAutoFollowupOpen}
+          onClose={() => setIsAutoFollowupOpen(false)}
+          conversations={conversations}
+          onSendMessage={handleSendMessage}
         />
 
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
