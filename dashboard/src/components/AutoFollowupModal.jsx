@@ -152,7 +152,7 @@ export default function AutoFollowupModal({
                 </span>
               </div>
               <span style={{ fontSize: '12px', color: 'var(--wa-text-secondary, #8696a0)' }}>
-                Automatically messages candidates after 3h of inactivity • Strictly capped at 24h (Zero Meta Fees)
+                Sends as many follow-ups as can fit with at least 3h gap • If inactive for 24h, leaves them alone (Zero Meta Fees)
               </span>
             </div>
           </div>
@@ -325,33 +325,57 @@ export default function AutoFollowupModal({
           }}>
             <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--wa-text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Sparkles size={15} color="#00a884" />
-              <span>Exact Natural Follow-up Wording (Free WhatsApp Session Text)</span>
+              <span>Multi-Stage Natural Follow-Ups (At least 3h gap • Left alone after 24h • No names)</span>
             </div>
             
             <div style={{
               backgroundColor: 'rgba(0, 168, 132, 0.06)',
-              padding: '12px 14px',
+              padding: '10px 14px',
               borderRadius: '8px',
               borderLeft: '3px solid #00a884',
-              fontSize: '12.5px',
+              fontSize: '12px',
               color: 'var(--wa-text-primary)',
-              lineHeight: 1.5
+              lineHeight: 1.4
             }}>
-              <strong>Reminder 1 (at 3h inactivity):</strong><br />
+              <strong>Stage 1 (after 3h inactivity):</strong><br />
               "Hi! 👋 Just checking in—it looks like you forgot to answer this question: <em>[specific missing question]</em>. Could you please let us know so we can guide you on the next steps? 🇦🇺"
             </div>
 
             <div style={{
               backgroundColor: 'rgba(59, 130, 246, 0.06)',
-              padding: '12px 14px',
+              padding: '10px 14px',
               borderRadius: '8px',
               borderLeft: '3px solid #3b82f6',
-              fontSize: '12.5px',
+              fontSize: '12px',
               color: 'var(--wa-text-primary)',
-              lineHeight: 1.5
+              lineHeight: 1.4
             }}>
-              <strong>Reminder 2 (if still stalled):</strong><br />
+              <strong>Stage 2 (after 6h inactivity):</strong><br />
               "Hi! Following up on our previous note regarding <em>[specific missing question]</em>. Whenever you have a moment, please share this detail so our team can review your file! 🙂"
+            </div>
+
+            <div style={{
+              backgroundColor: 'rgba(168, 85, 247, 0.06)',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              borderLeft: '3px solid #a855f7',
+              fontSize: '12px',
+              color: 'var(--wa-text-primary)',
+              lineHeight: 1.4
+            }}>
+              <strong>Stage 3+ (every 3h up to 24h):</strong><br />
+              "Hi! Just a quick check-in regarding <em>[specific missing question]</em>. Our consultants are reviewing candidate profiles today—happy to help if you have any questions! 📄"
+            </div>
+
+            <div style={{
+              backgroundColor: 'rgba(239, 68, 68, 0.06)',
+              padding: '8px 12px',
+              borderRadius: '6px',
+              fontSize: '11.5px',
+              color: 'var(--wa-text-secondary)',
+              border: '1px dashed rgba(239, 68, 68, 0.3)'
+            }}>
+              🛑 <strong>24h Hard Cutoff:</strong> If candidate reaches 24 hours of total inactivity, the engine leaves them alone completely. Zero template charges.
             </div>
           </div>
 
