@@ -317,9 +317,21 @@ export default function App() {
         await handleSyncPreviousChats();
       }
 
-      // Note: Full 9-sheet background candidate fetch removed per user request.
-      // Individual candidate data is now fetched on-demand in LeadDetailsDrawer,
-      // saving >80% Google Sheets burden, eliminating rate limits, and speeding up initial load.
+      // Non-blocking background sync with live Google Sheets ecosystem
+      // Enriches all 571+ conversations with verified CRM sheet data across all sectors (ATS, 189 Visa, Visitor, Healthcare, etc.)
+      fetchAllGoogleSheetsCandidates()
+        .then(({ candidatesMap }) => {
+          if (candidatesMap && candidatesMap.size > 0) {
+            setConversations(prev => {
+              const enriched = enrichConversationsWithSheetData(prev, candidatesMap);
+              try {
+                localStorage.setItem('orbit_local_conversations', JSON.stringify(enriched));
+              } catch (e) {}
+              return enriched;
+            });
+          }
+        })
+        .catch(err => console.warn('[App] Background Google Sheets enrichment error:', err));
     } catch (err) {
       console.error('Error fetching conversations:', err);
       await handleSyncPreviousChats();

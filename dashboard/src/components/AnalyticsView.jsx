@@ -44,6 +44,7 @@ import {
 import { getCandidateTagline, formatPhoneNumber, parseTimestamp, formatMelbourneDate } from '../lib/formatters';
 import { getCandidateCountryInfo, calculateMatchScore } from '../lib/aiCopilot';
 import { BRANCHES, getTeamUsers, determineLeadBranch } from '../lib/teamAuth';
+import SheetsColumnFilterPopover from './SheetsColumnFilterPopover';
 
 function getPageNumbers(current, total) {
   if (total <= 7) {
@@ -69,11 +70,36 @@ export default function AnalyticsView({
   // 'all' | 'hot' | 'warm' | 'cold' | 'handover' | 'active_hours' | 'scheduled' | 'stale_hot' | 'engaged'
   const [sectorFilter, setSectorFilter] = useState('all'); 
   // 'all' | 'toyota' | 'scania' | 'healthcare' | 'visas' | 'other'
+  const [professionFilter, setProfessionFilter] = useState('all'); // 'all' | profession string
+  const [countryFilter, setCountryFilter] = useState('all'); // 'all' | country string
+  const [atsStatusFilter, setAtsStatusFilter] = useState('all'); // 'all' | ats status string
   const [lineFilter, setLineFilter] = useState('all'); // 'all' | 'line1' | 'line2'
   const [branchFilter, setBranchFilter] = useState('all'); // 'all' | 'recruitment' | 'migration'
   const [repFilter, setRepFilter] = useState('all'); // 'all' | repId
-  const [timeRange, setTimeRange] = useState('all'); // 'all' | '7d' | '24h'
+  const [timeRange, setTimeRange] = useState('all'); // 'all' | 'today' | 'yesterday' | '7d' | '30d' | 'month_oct' | 'month_sep' | 'custom'
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
   
+  // Google Sheets Column Filtering State (Exact Google Sheets filter experience)
+  const [sheetFilters, setSheetFilters] = useState({
+    date: null,
+    candidate: null,
+    branchRep: null,
+    country: null,
+    professionSector: null,
+    aiMatch: null,
+    messages: null,
+    temperature: null,
+    atsStatus: null
+  });
+
+  const [sortConfig, setSortConfig] = useState({
+    key: 'date',
+    direction: 'desc' // Default: Newest first
+  });
+
+  const [activeFilterModal, setActiveFilterModal] = useState(null);
+
   // Table Pagination State
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50); // 25 | 50 | 100 | 'all'
@@ -81,7 +107,7 @@ export default function AnalyticsView({
   // Reset to page 1 whenever any filter or search changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, sectorFilter, lineFilter, branchFilter, repFilter, timeRange]);
+  }, [searchTerm, sheetFilters, sortConfig, statusFilter, sectorFilter, professionFilter, countryFilter, atsStatusFilter, lineFilter, branchFilter, repFilter, timeRange, customStartDate, customEndDate]);
   
   // UI & Drawer State
   const [selectedCandidateId, setSelectedCandidateId] = useState(null);
@@ -89,7 +115,7 @@ export default function AnalyticsView({
 
   const now = Date.now();
 
-  // 1. Process candidate stats with enrichments
+  // 1. Process candidate stats with enrichments & Google Sheets fields
   const processedLeads = useMemo(() => {
     return conversations.map(c => {
       const countryInfo = getCandidateCountryInfo(c.phone, c.current_country);
@@ -100,6 +126,26 @@ export default function AnalyticsView({
       
       const hasScreening = Boolean(c.screening_date || c.meeting_time_melbourne);
       
+      // Timestamp & Date Formatting for Master Pipeline Table & Sheets Filtering
+      const sortTimestamp = parseTimestamp(c.last_message_at) || parseTimestamp(c.created_at) || 0;
+      let dateStr = 'Unknown Date';
+      let timeStr = '--:--';
+      let relativeDateTag = '';
+
+      if (sortTimestamp > 0) {
+        const d = new Date(sortTimestamp);
+        dateStr = d.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' }); // "15 Oct 2026"
+        timeStr = d.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', hour12: true }); // "07:25 AM"
+        const diff = now - sortTimestamp;
+        if (diff <= 24 * 60 * 60 * 1000) {
+          relativeDateTag = 'Today';
+        } else if (diff <= 48 * 60 * 60 * 1000) {
+          relativeDateTag = 'Yesterday';
+        } else {
+          relativeDateTag = d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+        }
+      }
+
       // Check if hot lead has been silent for > 24 hours
       const lastMsgTs = parseTimestamp(c.last_message_at);
       const isStaleHot = (c.lead_status === 'hot') && lastMsgTs && (now - lastMsgTs > 24 * 60 * 60 * 1000);
@@ -107,8 +153,47 @@ export default function AnalyticsView({
       // Calculate AI match score
       const matchData = calculateMatchScore(c);
 
+      // Determine robust profession
+      const professionDisplay = (c.profession && c.profession !== 'Awaiting Sector Selection')
+        ? c.profession
+        : (c.position && c.position !== 'Awaiting Sector Selection')
+        ? c.position
+        : (c.occupation || sectorTag || 'General Inquiry');
+
+      const leadBranch = determineLeadBranch(c);
+      const branchRepKey = `${leadBranch === 'migration' ? '🦘 Migration' : '💼 Recruitment'} - ${c.assigned_to_name || 'Round-Robin Queue'}`;
+      const countryName = countryInfo?.name || c.current_country || c.region || 'International';
+      const professionKey = professionDisplay || sectorTag || 'General Inquiry';
+
+      let aiMatchTier = '<70% General Match';
+      if (matchData.score >= 90) aiMatchTier = '90%+ Exceptional Match';
+      else if (matchData.score >= 80) aiMatchTier = '80-89% High Match';
+      else if (matchData.score >= 70) aiMatchTier = '70-79% Good Match';
+
+      let msgTier = '1 msg (Cold Inbound)';
+      if (msgCount >= 10) msgTier = '10+ msgs (High Dialogue)';
+      else if (msgCount >= 5) msgTier = '5-9 msgs (Hot Qualified)';
+      else if (msgCount >= 2) msgTier = '2-4 msgs (Warm Dialogue)';
+
+      let tempLabel = '❄️ COLD (1 msg)';
+      if (c.lead_status === 'hot') tempLabel = '🔥 HOT (5+ msgs)';
+      else if (c.lead_status === 'warm') tempLabel = '☀️ WARM (2-4 msgs)';
+      if (c.human_handover_required) tempLabel += ' • ⚠️ Handover';
+
       return {
         ...c,
+        sortTimestamp,
+        dateStr,
+        timeStr,
+        relativeDateTag,
+        leadBranch,
+        branchRepKey,
+        countryName,
+        professionKey,
+        aiMatchTier,
+        msgTier,
+        tempLabel,
+        professionDisplay,
         countryInfo,
         sectorTag,
         computedMsgCount: msgCount,
@@ -119,18 +204,227 @@ export default function AnalyticsView({
     });
   }, [conversations, now]);
 
-  // 2. Time-Range Filtered Baseline
-  const timeFilteredLeads = useMemo(() => {
-    if (timeRange === 'all') return processedLeads;
-    return processedLeads.filter(c => {
+  // Dynamic Profession Counts (Extracted live from real candidate dataset with exact counts)
+  const professionCounts = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(lead => {
+      const prof = lead.professionDisplay || lead.sectorTag || 'General Inquiry';
+      map[prof] = (map[prof] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([profession, count]) => ({ profession, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  // Dynamic Date Presets Counts (Calculated live from candidate timestamps)
+  const dateCounts = useMemo(() => {
+    let today = 0, yesterday = 0, d7 = 0, d30 = 0, mOct = 0, mSep = 0;
+    processedLeads.forEach(c => {
       const ts = parseTimestamp(c.last_message_at || c.created_at);
-      if (!ts) return false;
+      if (!ts) return;
       const diff = now - ts;
-      if (timeRange === '24h') return diff <= 24 * 60 * 60 * 1000;
-      if (timeRange === '7d') return diff <= 7 * 24 * 60 * 60 * 1000;
+      if (diff <= 24 * 60 * 60 * 1000) today++;
+      if (diff > 24 * 60 * 60 * 1000 && diff <= 48 * 60 * 60 * 1000) yesterday++;
+      if (diff <= 7 * 24 * 60 * 60 * 1000) d7++;
+      if (diff <= 30 * 24 * 60 * 60 * 1000) d30++;
+      const d = new Date(ts);
+      if (d.getFullYear() === 2026 && d.getMonth() === 9) mOct++;
+      if (d.getFullYear() === 2026 && d.getMonth() === 8) mSep++;
+    });
+    return {
+      all: processedLeads.length,
+      today,
+      yesterday,
+      '7d': d7,
+      '30d': d30,
+      month_oct: mOct,
+      month_sep: mSep
+    };
+  }, [processedLeads, now]);
+
+  // Dynamic Country Options with Flags and Counts
+  const countryFilterOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(lead => {
+      const name = lead.countryInfo?.name || lead.current_country || lead.region || 'International';
+      const flag = lead.countryInfo?.flag || '🌏';
+      if (!map[name]) {
+        map[name] = { name, flag, count: 0 };
+      }
+      map[name].count += 1;
+    });
+    return Object.values(map).sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  // Dynamic ATS Pipeline Status Counts
+  const atsStatusCounts = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(lead => {
+      const st = lead.ats_status || 'Sourced';
+      map[st] = (map[st] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([status, count]) => ({ status, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  // 1b. Distinct Google Sheets Column Filter Options (Calculated live from candidate data)
+  const dateOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const d = l.dateStr || 'Unknown Date';
+      map[d] = (map[d] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([val, count]) => ({ value: val, label: val, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  const candidateOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const val = l.name || l.phone;
+      map[val] = (map[val] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([val, count]) => ({ value: val, label: val, count }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [processedLeads]);
+
+  const branchRepOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const val = l.branchRepKey;
+      map[val] = (map[val] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([val, count]) => ({ value: val, label: val, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  const countryOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const name = l.countryName;
+      const flag = l.countryInfo?.flag || '🌏';
+      if (!map[name]) {
+        map[name] = { value: name, label: name, flag, count: 0 };
+      }
+      map[name].count += 1;
+    });
+    return Object.values(map).sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  const professionSectorOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const val = l.professionKey;
+      map[val] = (map[val] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([val, count]) => ({ value: val, label: val, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  const aiMatchOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const val = l.aiMatchTier;
+      map[val] = (map[val] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([val, count]) => ({ value: val, label: val, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  const messageOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const val = l.msgTier;
+      map[val] = (map[val] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([val, count]) => ({ value: val, label: val, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  const temperatureOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const val = l.tempLabel;
+      map[val] = (map[val] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([val, count]) => ({ value: val, label: val, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  const atsOptions = useMemo(() => {
+    const map = {};
+    processedLeads.forEach(l => {
+      const val = l.ats_status || 'Sourced';
+      map[val] = (map[val] || 0) + 1;
+    });
+    return Object.entries(map)
+      .map(([val, count]) => ({ value: val, label: val, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [processedLeads]);
+
+  // 2. Comprehensive Filtered Baseline (Date + Profession + Country + ATS Status)
+  const timeFilteredLeads = useMemo(() => {
+    return processedLeads.filter(c => {
+      // Date Filter
+      if (timeRange !== 'all') {
+        const ts = parseTimestamp(c.last_message_at || c.created_at);
+        if (!ts) return false;
+        const diff = now - ts;
+        if (timeRange === 'today' || timeRange === '24h') {
+          if (diff > 24 * 60 * 60 * 1000) return false;
+        } else if (timeRange === 'yesterday') {
+          if (diff <= 24 * 60 * 60 * 1000 || diff > 48 * 60 * 60 * 1000) return false;
+        } else if (timeRange === '7d') {
+          if (diff > 7 * 24 * 60 * 60 * 1000) return false;
+        } else if (timeRange === '30d') {
+          if (diff > 30 * 24 * 60 * 60 * 1000) return false;
+        } else if (timeRange === 'month_oct') {
+          const d = new Date(ts);
+          if (d.getFullYear() !== 2026 || d.getMonth() !== 9) return false;
+        } else if (timeRange === 'month_sep') {
+          const d = new Date(ts);
+          if (d.getFullYear() !== 2026 || d.getMonth() !== 8) return false;
+        } else if (timeRange === 'custom') {
+          if (customStartDate) {
+            const startTs = new Date(customStartDate).getTime();
+            if (ts < startTs) return false;
+          }
+          if (customEndDate) {
+            const endTs = new Date(customEndDate + 'T23:59:59').getTime();
+            if (ts > endTs) return false;
+          }
+        }
+      }
+
+      // Profession Filter
+      if (professionFilter !== 'all') {
+        const p = (c.professionDisplay || c.profession || c.position || c.occupation || c.sectorTag || '').toLowerCase();
+        if (!p.includes(professionFilter.toLowerCase())) return false;
+      }
+
+      // Country Filter
+      if (countryFilter !== 'all') {
+        const country = c.countryInfo?.name || c.current_country || c.region || '';
+        if (country !== countryFilter) return false;
+      }
+
+      // ATS Status Filter
+      if (atsStatusFilter !== 'all') {
+        const st = c.ats_status || 'Sourced';
+        if (st !== atsStatusFilter) return false;
+      }
+
       return true;
     });
-  }, [processedLeads, timeRange, now]);
+  }, [processedLeads, timeRange, customStartDate, customEndDate, professionFilter, countryFilter, atsStatusFilter, now]);
 
   // 3. Core Metric Calculations
   const totalLeads = timeFilteredLeads.length;
@@ -349,66 +643,37 @@ export default function AnalyticsView({
     }).sort((a, b) => b.hot - a.hot || b.total - a.total);
   }, [teamUsers, timeFilteredLeads]);
 
-  // Filter Master Table
+  // Filter & Sort Master Table (Google Sheets Multi-Column Filtering + Multi-Field Sorting)
   const filteredLeads = useMemo(() => {
-    return timeFilteredLeads.filter(lead => {
-      // Search
+    let list = timeFilteredLeads.filter(lead => {
+      // Fast Full-Text Search across name, phone, profession, sector, country, rep, date
       const query = searchTerm.toLowerCase().trim();
       if (query) {
         const nameMatch = lead.name && lead.name.toLowerCase().includes(query);
         const phoneMatch = lead.phone && lead.phone.includes(query);
         const sectorMatch = lead.sectorTag && lead.sectorTag.toLowerCase().includes(query);
-        const countryMatch = lead.countryInfo?.name && lead.countryInfo.name.toLowerCase().includes(query);
+        const profMatch = lead.professionDisplay && lead.professionDisplay.toLowerCase().includes(query);
+        const countryMatch = lead.countryName && lead.countryName.toLowerCase().includes(query);
         const cityMatch = lead.current_city && lead.current_city.toLowerCase().includes(query);
         const repMatch = lead.assigned_to_name && lead.assigned_to_name.toLowerCase().includes(query);
-        if (!nameMatch && !phoneMatch && !sectorMatch && !countryMatch && !cityMatch && !repMatch) {
+        const dateMatch = (lead.dateStr && lead.dateStr.toLowerCase().includes(query)) || (lead.relativeDateTag && lead.relativeDateTag.toLowerCase().includes(query));
+        if (!nameMatch && !phoneMatch && !sectorMatch && !profMatch && !countryMatch && !cityMatch && !repMatch && !dateMatch) {
           return false;
         }
       }
 
-      // Branch Filter
-      if (branchFilter !== 'all') {
-        const b = determineLeadBranch(lead);
-        if (b !== branchFilter) return false;
-      }
+      // Google Sheets Column Filters
+      if (sheetFilters.date && !sheetFilters.date.has(lead.dateStr)) return false;
+      if (sheetFilters.candidate && !sheetFilters.candidate.has(lead.name || lead.phone)) return false;
+      if (sheetFilters.branchRep && !sheetFilters.branchRep.has(lead.branchRepKey)) return false;
+      if (sheetFilters.country && !sheetFilters.country.has(lead.countryName)) return false;
+      if (sheetFilters.professionSector && !sheetFilters.professionSector.has(lead.professionKey)) return false;
+      if (sheetFilters.aiMatch && !sheetFilters.aiMatch.has(lead.aiMatchTier)) return false;
+      if (sheetFilters.messages && !sheetFilters.messages.has(lead.msgTier)) return false;
+      if (sheetFilters.temperature && !sheetFilters.temperature.has(lead.tempLabel)) return false;
+      if (sheetFilters.atsStatus && !sheetFilters.atsStatus.has(lead.ats_status || 'Sourced')) return false;
 
-      // Rep Filter
-      if (repFilter !== 'all') {
-        const isRepMatch = lead.assigned_to_user_id === repFilter ||
-          (lead.assigned_to_name && lead.assigned_to_name === repFilter) ||
-          (lead.assigned_to_email && lead.assigned_to_email === repFilter);
-        if (!isRepMatch) return false;
-      }
-
-      // Status
-      if (statusFilter === 'hot' && lead.lead_status !== 'hot') return false;
-      if (statusFilter === 'warm' && lead.lead_status !== 'warm') return false;
-      if (statusFilter === 'cold' && lead.lead_status !== 'cold') return false;
-      if (statusFilter === 'handover' && !lead.human_handover_required) return false;
-      if (statusFilter === 'active_hours' && !lead.countryInfo?.isBusinessHours) return false;
-      if (statusFilter === 'scheduled' && !lead.hasScreening) return false;
-      if (statusFilter === 'engaged' && lead.computedMsgCount < 2) return false;
-      if (statusFilter === 'stale_hot' && !lead.isStaleHot) return false;
-
-      // Sector
-      if (sectorFilter !== 'all') {
-        const tag = lead.sectorTag.toLowerCase();
-        if (sectorFilter === 'toyota' && !tag.includes('toyota')) return false;
-        if (sectorFilter === 'scania' && !tag.includes('scania')) return false;
-        if (sectorFilter === 'healthcare' && !(
-          tag.includes('speech') || tag.includes('therap') || tag.includes('podiatr') || tag.includes('health')
-        )) return false;
-        if (sectorFilter === 'visas' && !(
-          tag.includes('holiday') || tag.includes('189') || tag.includes('190') || tag.includes('485') || tag.includes('visa')
-        )) return false;
-        if (sectorFilter === 'other' && (
-          tag.includes('toyota') || tag.includes('scania') || tag.includes('speech') || tag.includes('therap') || 
-          tag.includes('podiatr') || tag.includes('health') || tag.includes('holiday') || tag.includes('189') || 
-          tag.includes('190') || tag.includes('485') || tag.includes('visa')
-        )) return false;
-      }
-
-      // WhatsApp Line
+      // Top-level Line filter (if selected in line cards)
       if (lineFilter !== 'all') {
         if (lineFilter === 'line1' && lead.business_phone_number_id !== '1326541553874195') return false;
         if (lineFilter === 'line2' && lead.business_phone_number_id === '1326541553874195') return false;
@@ -416,7 +681,38 @@ export default function AnalyticsView({
 
       return true;
     });
-  }, [timeFilteredLeads, searchTerm, statusFilter, sectorFilter, lineFilter, branchFilter, repFilter]);
+
+    // Google Sheets Column Sorting
+    if (sortConfig.key) {
+      list = [...list].sort((a, b) => {
+        let cmp = 0;
+        if (sortConfig.key === 'date') {
+          cmp = (a.sortTimestamp || 0) - (b.sortTimestamp || 0);
+        } else if (sortConfig.key === 'candidate') {
+          cmp = (a.name || a.phone || '').localeCompare(b.name || b.phone || '');
+        } else if (sortConfig.key === 'branchRep') {
+          cmp = (a.branchRepKey || '').localeCompare(b.branchRepKey || '');
+        } else if (sortConfig.key === 'country') {
+          cmp = (a.countryName || '').localeCompare(b.countryName || '');
+        } else if (sortConfig.key === 'professionSector') {
+          cmp = (a.professionKey || '').localeCompare(b.professionKey || '');
+        } else if (sortConfig.key === 'aiMatch') {
+          cmp = (a.matchData?.score || 0) - (b.matchData?.score || 0);
+        } else if (sortConfig.key === 'messages') {
+          cmp = (a.computedMsgCount || 0) - (b.computedMsgCount || 0);
+        } else if (sortConfig.key === 'temperature') {
+          const order = { 'hot': 3, 'warm': 2, 'cold': 1 };
+          cmp = (order[a.lead_status] || 0) - (order[b.lead_status] || 0);
+        } else if (sortConfig.key === 'atsStatus') {
+          cmp = (a.ats_status || 'Sourced').localeCompare(b.ats_status || 'Sourced');
+        }
+
+        return sortConfig.direction === 'desc' ? -cmp : cmp;
+      });
+    }
+
+    return list;
+  }, [timeFilteredLeads, searchTerm, sheetFilters, lineFilter, sortConfig]);
 
   // Master Table Pagination Computation
   const totalLeadsCount = filteredLeads.length;
@@ -445,26 +741,73 @@ export default function AnalyticsView({
     return processedLeads.find(c => c.id === selectedCandidateId) || null;
   }, [selectedCandidateId, processedLeads]);
 
-  // Reset all filters
+  // Handle Google Sheets column filter apply
+  const handleApplyColumnFilter = (columnKey, newSelectedSet, newSortDir) => {
+    setSheetFilters(prev => ({
+      ...prev,
+      [columnKey]: newSelectedSet
+    }));
+    if (newSortDir) {
+      setSortConfig({ key: columnKey, direction: newSortDir });
+    }
+  };
+
+  // Handle clearing an individual column filter
+  const handleClearColumnFilter = (columnKey) => {
+    setSheetFilters(prev => ({
+      ...prev,
+      [columnKey]: null
+    }));
+  };
+
+  // Active sheets filter count
+  const activeSheetFilterCount = Object.values(sheetFilters).filter(v => v !== null).length;
+
+  // Reset all filters (both Google Sheets and top analytics filters)
   const resetAllFilters = () => {
+    setSheetFilters({
+      date: null,
+      candidate: null,
+      branchRep: null,
+      country: null,
+      professionSector: null,
+      aiMatch: null,
+      messages: null,
+      temperature: null,
+      atsStatus: null
+    });
+    setSortConfig({ key: 'date', direction: 'desc' });
     setStatusFilter('all');
     setSectorFilter('all');
+    setProfessionFilter('all');
+    setCountryFilter('all');
+    setAtsStatusFilter('all');
     setLineFilter('all');
     setBranchFilter('all');
     setRepFilter('all');
     setTimeRange('all');
+    setCustomStartDate('');
+    setCustomEndDate('');
     setSearchTerm('');
     setCurrentPage(1);
   };
 
   const hasActiveFilters = 
+    activeSheetFilterCount > 0 ||
+    sortConfig.key !== 'date' ||
+    sortConfig.direction !== 'desc' ||
     statusFilter !== 'all' || 
     sectorFilter !== 'all' || 
+    professionFilter !== 'all' ||
+    countryFilter !== 'all' ||
+    atsStatusFilter !== 'all' ||
     lineFilter !== 'all' || 
     branchFilter !== 'all' ||
     repFilter !== 'all' ||
     timeRange !== 'all' || 
-    searchTerm.trim() !== '';
+    searchTerm.trim() !== '' ||
+    Boolean(customStartDate) ||
+    Boolean(customEndDate);
 
   // Copy phone numbers to clipboard
   const handleCopyPhones = () => {
@@ -477,8 +820,11 @@ export default function AnalyticsView({
   // Export CSV
   const exportToCSV = () => {
     const headers = [
+      'Date',
+      'Time',
       'Candidate Name',
       'Phone Number',
+      'Profession / Position',
       'Branch',
       'Assigned Sales Rep',
       'Country',
@@ -494,11 +840,14 @@ export default function AnalyticsView({
     const rows = filteredLeads.map(c => {
       const b = determineLeadBranch(c);
       return [
+        `"${c.dateStr || ''}"`,
+        `"${c.timeStr || ''}"`,
         `"${c.name || ''}"`,
         `"${c.phone || ''}"`,
+        `"${c.professionDisplay || c.profession || c.position || c.occupation || c.sectorTag || ''}"`,
         `"${BRANCHES[b]?.shortName || b}"`,
         `"${c.assigned_to_name || 'Unassigned'}"`,
-        `"${c.countryInfo?.name || ''}"`,
+        `"${c.countryInfo?.name || c.current_country || c.region || ''}"`,
         `"${c.sectorTag || ''}"`,
         c.computedMsgCount,
         c.lead_status || 'cold',
@@ -589,7 +938,7 @@ export default function AnalyticsView({
 
         {/* Time-Range Selector & Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {/* Time Range Toggle with Visible Active Styling */}
+          {/* Quick Date Presets Selector with Real Counts */}
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -600,9 +949,11 @@ export default function AnalyticsView({
             gap: '2px'
           }}>
             {[
-              { id: 'all', label: 'All Time' },
-              { id: '7d', label: 'Past 7 Days' },
-              { id: '24h', label: 'Last 24 Hours' }
+              { id: 'all', label: `All (${dateCounts.all})` },
+              { id: 'today', label: `Today (${dateCounts.today})` },
+              { id: '7d', label: `7D (${dateCounts['7d']})` },
+              { id: '30d', label: `30D (${dateCounts['30d']})` },
+              { id: 'month_oct', label: `Oct '26 (${dateCounts.month_oct})` }
             ].map(range => {
               const isActive = timeRange === range.id;
               return (
@@ -610,9 +961,9 @@ export default function AnalyticsView({
                   key={range.id}
                   onClick={() => setTimeRange(range.id)}
                   style={{
-                    padding: '5px 12px',
+                    padding: '5px 10px',
                     borderRadius: '7px',
-                    fontSize: '12px',
+                    fontSize: '11.5px',
                     fontWeight: 600,
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
@@ -719,6 +1070,102 @@ export default function AnalyticsView({
               <Filter size={14} />
               <span>ACTIVE FILTERS APPLIED:</span>
             </span>
+
+            {/* Profession Filter Chip */}
+            {professionFilter !== 'all' && (
+              <span style={{
+                backgroundColor: 'var(--wa-sidebar-bg)',
+                color: 'var(--wa-text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+                padding: '3px 10px',
+                borderRadius: '14px',
+                border: '1px solid var(--wa-green)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <span>💼 Profession: {professionFilter}</span>
+                <button 
+                  onClick={() => setProfessionFilter('all')}
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--wa-text-muted)', fontSize: '12px', padding: 0 }}
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+
+            {/* Country Filter Chip */}
+            {countryFilter !== 'all' && (
+              <span style={{
+                backgroundColor: 'var(--wa-sidebar-bg)',
+                color: 'var(--wa-text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+                padding: '3px 10px',
+                borderRadius: '14px',
+                border: '1px solid var(--wa-green)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <span>🌏 Country: {countryFilter}</span>
+                <button 
+                  onClick={() => setCountryFilter('all')}
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--wa-text-muted)', fontSize: '12px', padding: 0 }}
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+
+            {/* ATS Status Filter Chip */}
+            {atsStatusFilter !== 'all' && (
+              <span style={{
+                backgroundColor: 'var(--wa-sidebar-bg)',
+                color: 'var(--wa-text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+                padding: '3px 10px',
+                borderRadius: '14px',
+                border: '1px solid var(--wa-green)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <span>📋 ATS: {atsStatusFilter}</span>
+                <button 
+                  onClick={() => setAtsStatusFilter('all')}
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--wa-text-muted)', fontSize: '12px', padding: 0 }}
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+
+            {/* Date Range Filter Chip */}
+            {timeRange !== 'all' && (
+              <span style={{
+                backgroundColor: 'var(--wa-sidebar-bg)',
+                color: 'var(--wa-text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+                padding: '3px 10px',
+                borderRadius: '14px',
+                border: '1px solid var(--wa-border)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}>
+                <span>📅 Date: {timeRange === 'custom' ? `${customStartDate || 'Start'} to ${customEndDate || 'Now'}` : timeRange === 'today' ? 'Today (24h)' : timeRange === 'yesterday' ? 'Yesterday' : timeRange === '7d' ? 'Past 7 Days' : timeRange === '30d' ? 'Past 30 Days' : timeRange === 'month_oct' ? 'October 2026' : 'September 2026'}</span>
+                <button 
+                  onClick={() => { setTimeRange('all'); setCustomStartDate(''); setCustomEndDate(''); }}
+                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--wa-text-muted)', fontSize: '12px', padding: 0 }}
+                >
+                  ✕
+                </button>
+              </span>
+            )}
 
             {/* Status Filter Chip */}
             {statusFilter !== 'all' && (
@@ -971,6 +1418,307 @@ export default function AnalyticsView({
           <strong style={{ color: 'var(--wa-text-primary)' }}>{teamUsers.length} Approved Reps</strong>
           <span>• 2 Dual WhatsApp Lines</span>
         </div>
+      </div>
+
+      {/* 2.8 DYNAMIC ANALYTICS INTELLIGENCE & FILTER COMMAND BAR */}
+      <div style={{
+        backgroundColor: 'var(--wa-sidebar-bg)',
+        border: '1px solid var(--wa-border)',
+        borderRadius: '12px',
+        padding: '16px 20px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+        boxShadow: 'var(--shadow-sm)'
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Filter size={17} color="var(--wa-green)" />
+            <h3 style={{ fontSize: '14.5px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
+              Live Candidate Database & Analytics Segment Controls
+            </h3>
+            <span style={{
+              fontSize: '11px',
+              backgroundColor: 'var(--wa-green-light)',
+              color: 'var(--wa-green)',
+              padding: '2px 8px',
+              borderRadius: '10px',
+              fontWeight: 700
+            }}>
+              {filteredLeads.length} Matching Leads
+            </span>
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              onClick={resetAllFilters}
+              style={{
+                fontSize: '11.5px',
+                color: '#ef4444',
+                fontWeight: 700,
+                border: 'none',
+                background: 'transparent',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+            >
+              <RotateCcw size={13} />
+              <span>Reset All Filters</span>
+            </button>
+          )}
+        </div>
+
+        {/* Filters Grid */}
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+          gap: '10px'
+        }}>
+          {/* 1. Profession / Job Title Filter */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+              💼 Profession / Trade:
+            </label>
+            <select
+              id="analytics-profession-filter"
+              value={professionFilter}
+              onChange={(e) => setProfessionFilter(e.target.value)}
+              style={{
+                backgroundColor: professionFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                border: professionFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '7px 10px',
+                fontSize: '12px',
+                color: 'var(--wa-text-primary)',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">All Professions ({processedLeads.length})</option>
+              {professionCounts.map(p => (
+                <option key={p.profession} value={p.profession}>
+                  {p.profession} ({p.count})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 2. Date Presets & Custom Range Filter */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+              📅 Date Presets:
+            </label>
+            <select
+              id="analytics-date-preset-filter"
+              value={timeRange}
+              onChange={(e) => setTimeRange(e.target.value)}
+              style={{
+                backgroundColor: timeRange !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                border: timeRange !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '7px 10px',
+                fontSize: '12px',
+                color: 'var(--wa-text-primary)',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">All Time ({dateCounts.all})</option>
+              <option value="today">⚡ Today / 24h ({dateCounts.today})</option>
+              <option value="yesterday">⏱️ Yesterday ({dateCounts.yesterday})</option>
+              <option value="7d">📅 Past 7 Days ({dateCounts['7d']})</option>
+              <option value="30d">📆 Past 30 Days ({dateCounts['30d']})</option>
+              <option value="month_oct">🗓️ October 2026 ({dateCounts.month_oct})</option>
+              <option value="month_sep">🗓️ September 2026 ({dateCounts.month_sep})</option>
+              <option value="custom">🛠️ Custom Date Range...</option>
+            </select>
+          </div>
+
+          {/* 3. Country / Origin Filter */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+              🌏 Candidate Origin:
+            </label>
+            <select
+              id="analytics-country-filter"
+              value={countryFilter}
+              onChange={(e) => setCountryFilter(e.target.value)}
+              style={{
+                backgroundColor: countryFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                border: countryFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '7px 10px',
+                fontSize: '12px',
+                color: 'var(--wa-text-primary)',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">All Countries ({processedLeads.length})</option>
+              {countryFilterOptions.map(c => (
+                <option key={c.name} value={c.name}>
+                  {c.flag} {c.name} ({c.count})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 4. ATS Pipeline Status Filter */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+              📋 ATS Pipeline Stage:
+            </label>
+            <select
+              id="analytics-ats-status-filter"
+              value={atsStatusFilter}
+              onChange={(e) => setAtsStatusFilter(e.target.value)}
+              style={{
+                backgroundColor: atsStatusFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                border: atsStatusFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '7px 10px',
+                fontSize: '12px',
+                color: 'var(--wa-text-primary)',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">All ATS Statuses ({processedLeads.length})</option>
+              {atsStatusCounts.map(s => (
+                <option key={s.status} value={s.status}>
+                  {s.status} ({s.count})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 5. Lead Temperature Filter */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+              🔥 Temperature / Qualification:
+            </label>
+            <select
+              id="analytics-temperature-filter"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              style={{
+                backgroundColor: statusFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                border: statusFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '7px 10px',
+                fontSize: '12px',
+                color: 'var(--wa-text-primary)',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">All Temperatures ({totalLeads})</option>
+              <option value="hot">🔥 Hot Leads ({hotLeads.length})</option>
+              <option value="warm">☀️ Warm Leads ({warmLeads.length})</option>
+              <option value="cold">❄️ Cold Leads ({coldLeads.length})</option>
+              <option value="handover">⚠️ Human Handover ({handoverLeads.length})</option>
+              <option value="scheduled">📅 Screening Booked ({scheduledLeads.length})</option>
+              <option value="active_hours">☀️ Awake / Business Hours ({awakeNowLeads.length})</option>
+              <option value="stale_hot">⏰ Stale Hot (&gt;24h silent) ({staleHotLeads.length})</option>
+            </select>
+          </div>
+
+          {/* 6. Sector Filter */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+              📂 Sector Pathway:
+            </label>
+            <select
+              id="analytics-sector-filter"
+              value={sectorFilter}
+              onChange={(e) => setSectorFilter(e.target.value)}
+              style={{
+                backgroundColor: sectorFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                border: sectorFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '7px 10px',
+                fontSize: '12px',
+                color: 'var(--wa-text-primary)',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <option value="all">All Sectors ({totalLeads})</option>
+              <option value="toyota">🔧 Toyota Heavy Vehicle ({sectorCategories.toyota.leads.length})</option>
+              <option value="scania">🚛 Scania Heavy Vehicle ({sectorCategories.scania.leads.length})</option>
+              <option value="healthcare">🏥 Healthcare Specialists ({sectorCategories.healthcare.leads.length})</option>
+              <option value="visas">🦘 Australian Visas & WHV ({sectorCategories.visas.leads.length})</option>
+              <option value="other">📄 General / Other ({sectorCategories.other.leads.length})</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Custom Date Range Sub-Bar if custom is selected */}
+        {timeRange === 'custom' && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            backgroundColor: 'var(--wa-header-bg)',
+            padding: '10px 14px',
+            borderRadius: '8px',
+            border: '1px solid var(--wa-green)',
+            flexWrap: 'wrap'
+          }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-green)' }}>
+              📅 Select Custom Date Range:
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '11.5px', color: 'var(--wa-text-secondary)' }}>From:</span>
+              <input
+                type="date"
+                value={customStartDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                style={{
+                  padding: '5px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--wa-border)',
+                  backgroundColor: 'var(--wa-sidebar-bg)',
+                  color: 'var(--wa-text-primary)',
+                  fontSize: '12px'
+                }}
+              />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '11.5px', color: 'var(--wa-text-secondary)' }}>To:</span>
+              <input
+                type="date"
+                value={customEndDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                style={{
+                  padding: '5px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--wa-border)',
+                  backgroundColor: 'var(--wa-sidebar-bg)',
+                  color: 'var(--wa-text-primary)',
+                  fontSize: '12px'
+                }}
+              />
+            </div>
+            {(customStartDate || customEndDate) && (
+              <button
+                onClick={() => { setCustomStartDate(''); setCustomEndDate(''); }}
+                style={{
+                  fontSize: '11px',
+                  color: '#ef4444',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontWeight: 600
+                }}
+              >
+                Clear Dates
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 3. Executive KPI Cards Grid (With ULTRA-PROMINENT Selected Highlighting) */}
@@ -2249,6 +2997,96 @@ export default function AnalyticsView({
             </div>
           </div>
         </div>
+
+        {/* Column C: Top Candidate Professions & Skill Pathways Demand Matrix */}
+        <div style={{
+          backgroundColor: 'var(--wa-sidebar-bg)',
+          borderRadius: '12px',
+          padding: '20px',
+          border: '1px solid var(--wa-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--wa-text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Briefcase size={16} color="var(--wa-green)" />
+              <span>Top Candidate Professions & Skill Pathways</span>
+            </h3>
+            {professionFilter !== 'all' && (
+              <button 
+                onClick={() => setProfessionFilter('all')}
+                style={{ fontSize: '11px', color: '#ef4444', fontWeight: 700, cursor: 'pointer', border: 'none', background: 'transparent' }}
+              >
+                ✕ Clear Profession
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {professionCounts.slice(0, 7).map(profItem => {
+              const count = profItem.count;
+              const pct = totalLeads > 0 ? Math.round((count / totalLeads) * 100) : 0;
+              const isSelected = professionFilter.toLowerCase() === profItem.profession.toLowerCase();
+              const hotInProf = timeFilteredLeads.filter(c => (c.professionDisplay || c.profession || '').toLowerCase() === profItem.profession.toLowerCase() && c.lead_status === 'hot').length;
+
+              return (
+                <div 
+                  key={profItem.profession}
+                  onClick={() => setProfessionFilter(isSelected ? 'all' : profItem.profession)}
+                  style={{
+                    backgroundColor: isSelected ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
+                    border: isSelected ? '2px solid var(--wa-green)' : '1px solid rgba(134, 150, 160, 0.1)',
+                    boxShadow: isSelected ? '0 0 0 2px var(--wa-green), 0 4px 14px rgba(0, 168, 132, 0.2)' : 'none',
+                    borderRadius: '8px',
+                    padding: '8px 12px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span style={{ fontSize: '12.5px', fontWeight: isSelected ? 800 : 600, color: 'var(--wa-text-primary)' }}>
+                        {profItem.profession}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {hotInProf > 0 && (
+                        <span style={{ fontSize: '10px', color: '#ef4444', fontWeight: 700 }}>
+                          🔥 {hotInProf} Hot
+                        </span>
+                      )}
+                      <span style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        backgroundColor: isSelected ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: isSelected ? '#fff' : 'var(--wa-text-primary)',
+                        padding: '1px 6px',
+                        borderRadius: '6px'
+                      }}>
+                        {count} ({pct}%)
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Progress bar */}
+                  <div style={{ height: '3.5px', backgroundColor: 'rgba(134, 150, 160, 0.2)', borderRadius: '2px', overflow: 'hidden' }}>
+                    <div style={{
+                      width: `${pct}%`,
+                      height: '100%',
+                      backgroundColor: 'var(--wa-green)',
+                      borderRadius: '2px'
+                    }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* 7. Master Candidate Intelligence Table */}
@@ -2281,7 +3119,7 @@ export default function AnalyticsView({
           </div>
 
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            {/* Search Input */}
+            {/* Fast Global Search Input */}
             <div style={{
               display: 'flex',
               alignItems: 'center',
@@ -2294,7 +3132,7 @@ export default function AnalyticsView({
               <Search size={14} color="var(--wa-text-secondary)" />
               <input
                 type="text"
-                placeholder="Search candidate, phone, role..."
+                placeholder="Search candidate, phone, date, role..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 style={{
@@ -2302,7 +3140,8 @@ export default function AnalyticsView({
                   border: 'none',
                   fontSize: '12.5px',
                   color: 'var(--wa-text-primary)',
-                  width: '180px'
+                  width: '210px',
+                  outline: 'none'
                 }}
               />
               {searchTerm && (
@@ -2312,115 +3151,732 @@ export default function AnalyticsView({
               )}
             </div>
 
-            {/* Status Filter Dropdown with Active Border */}
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+            {/* Copy Phones Button */}
+            <button
+              onClick={handleCopyPhones}
               style={{
-                backgroundColor: statusFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
-                border: statusFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '7px 12px',
                 borderRadius: '8px',
-                padding: '6px 10px',
+                border: '1px solid var(--wa-border)',
+                backgroundColor: 'var(--wa-header-bg)',
+                color: copiedPhones ? 'var(--wa-green)' : 'var(--wa-text-primary)',
                 fontSize: '12px',
-                color: 'var(--wa-text-primary)',
-                fontWeight: 600
+                fontWeight: 600,
+                cursor: 'pointer'
               }}
             >
-              <option value="all">Filter: All Temperatures</option>
-              <option value="hot">🔥 Hot (5+ msgs)</option>
-              <option value="warm">☀️ Warm (2-4 msgs)</option>
-              <option value="cold">❄️ Cold (1 msg)</option>
-              <option value="handover">⚠️ Urgent Handover</option>
-              <option value="scheduled">📅 Screening Booked</option>
-              <option value="active_hours">☀️ Awake / Active Hours</option>
-              <option value="stale_hot">⏰ Stale Hot (&gt;24h silent)</option>
-              <option value="engaged">💬 Engaged (2+ msgs)</option>
-            </select>
+              {copiedPhones ? <Check size={13} color="var(--wa-green)" /> : <Copy size={13} />}
+              <span>{copiedPhones ? 'Phones Copied!' : 'Copy Phones'}</span>
+            </button>
 
-            {/* Sector Filter Dropdown with Active Border */}
-            <select
-              value={sectorFilter}
-              onChange={(e) => setSectorFilter(e.target.value)}
+            {/* Export CSV Button */}
+            <button
+              onClick={exportToCSV}
               style={{
-                backgroundColor: sectorFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
-                border: sectorFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '7px 12px',
                 borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '12px',
+                border: '1px solid var(--wa-border)',
+                backgroundColor: 'var(--wa-header-bg)',
                 color: 'var(--wa-text-primary)',
-                fontWeight: 600
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer'
               }}
             >
-              <option value="all">Filter: All Sectors</option>
-              <option value="toyota">🔧 Toyota Heavy Vehicle</option>
-              <option value="scania">🚛 Scania Heavy Vehicle</option>
-              <option value="healthcare">🏥 Healthcare Specialists</option>
-              <option value="visas">🦘 Visas & WHV</option>
-              <option value="other">📄 General Applicants</option>
-            </select>
+              <Download size={13} />
+              <span>Export CSV</span>
+            </button>
 
-            {/* Branch Filter Dropdown */}
-            <select
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-              style={{
-                backgroundColor: branchFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
-                border: branchFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '12px',
-                color: 'var(--wa-text-primary)',
-                fontWeight: 600
-              }}
-            >
-              <option value="all">Branch: All</option>
-              <option value="recruitment">💼 Recruitment Branch</option>
-              <option value="migration">🦘 Migration Branch</option>
-            </select>
-
-            {/* Rep Filter Dropdown */}
-            <select
-              value={repFilter}
-              onChange={(e) => setRepFilter(e.target.value)}
-              style={{
-                backgroundColor: repFilter !== 'all' ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)',
-                border: repFilter !== 'all' ? '2px solid var(--wa-green)' : '1px solid var(--wa-border)',
-                borderRadius: '8px',
-                padding: '6px 10px',
-                fontSize: '12px',
-                color: 'var(--wa-text-primary)',
-                fontWeight: 600
-              }}
-            >
-              <option value="all">Rep: All Sales Reps</option>
-              {teamUsers.map(r => (
-                <option key={r.id} value={r.id}>{r.name} ({BRANCHES[r.branch]?.shortName})</option>
-              ))}
-            </select>
+            {/* Reset All Filters Button (shown when any filter or custom sort is active) */}
+            {hasActiveFilters && (
+              <button
+                onClick={resetAllFilters}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--wa-border)',
+                  backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                  color: '#ef4444',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <RotateCcw size={13} />
+                <span>Reset All</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Active Google Sheets Filter Chips Bar */}
+        {(activeSheetFilterCount > 0 || sortConfig.key !== 'date' || sortConfig.direction !== 'desc') && (
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '8px 12px',
+            backgroundColor: 'rgba(0, 168, 132, 0.08)',
+            border: '1px solid rgba(0, 168, 132, 0.3)',
+            borderRadius: '8px',
+            flexWrap: 'wrap',
+            gap: '8px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--wa-green)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <Filter size={12} />
+                <span>Active Sheets Filters:</span>
+              </span>
+
+              {/* Sort Chip */}
+              {(sortConfig.key !== 'date' || sortConfig.direction !== 'desc') && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'var(--wa-sidebar-bg)',
+                  border: '1px solid var(--wa-border)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>Sort: {sortConfig.key} ({sortConfig.direction === 'desc' ? 'Newest / Z-A / High' : 'Oldest / A-Z / Low'})</span>
+                  <button
+                    onClick={() => setSortConfig({ key: 'date', direction: 'desc' })}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {/* Column Filter Chips */}
+              {sheetFilters.date && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>📅 Date ({sheetFilters.date.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('date')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {sheetFilters.candidate && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>👤 Candidate ({sheetFilters.candidate.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('candidate')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {sheetFilters.branchRep && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>💼 Branch/Rep ({sheetFilters.branchRep.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('branchRep')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {sheetFilters.country && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>🌏 Country ({sheetFilters.country.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('country')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {sheetFilters.professionSector && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>🔧 Sector/Trade ({sheetFilters.professionSector.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('professionSector')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {sheetFilters.aiMatch && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>⭐ AI Match ({sheetFilters.aiMatch.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('aiMatch')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {sheetFilters.messages && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>💬 Messages ({sheetFilters.messages.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('messages')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {sheetFilters.temperature && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>🔥 Temp ({sheetFilters.temperature.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('temperature')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+
+              {sheetFilters.atsStatus && (
+                <span style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                  border: '1px solid var(--wa-green)',
+                  color: 'var(--wa-text-primary)',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  <span>📋 ATS ({sheetFilters.atsStatus.size})</span>
+                  <button
+                    onClick={() => handleClearColumnFilter('atsStatus')}
+                    style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0 }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )}
+            </div>
+
+            <button
+              onClick={() => {
+                setSheetFilters({
+                  date: null,
+                  candidate: null,
+                  branchRep: null,
+                  country: null,
+                  professionSector: null,
+                  aiMatch: null,
+                  messages: null,
+                  temperature: null,
+                  atsStatus: null
+                });
+                setSortConfig({ key: 'date', direction: 'desc' });
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--wa-green)',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+            >
+              <RotateCcw size={11} />
+              <span>Clear All Sheets Filters</span>
+            </button>
+          </div>
+        )}
 
         {/* Master Table Content */}
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12.5px' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--wa-border)', color: 'var(--wa-text-muted)' }}>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Candidate</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Branch & Sales Rep</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Origin & Local Time</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Target Sector / Role</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>AI Match</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Messages</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Temperature</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600 }}>Screening & ATS</th>
-                <th style={{ padding: '10px 12px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
+                {/* 1. Date & Time */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '150px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'date', direction: prev.key === 'date' && prev.direction === 'desc' ? 'asc' : 'desc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort by Date (Newest/Oldest)"
+                    >
+                      <Clock size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'date' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Date & Time</span>
+                      {sortConfig.key === 'date' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('date');
+                      }}
+                      title="Filter / Sort Date (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.date ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.date ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.date ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 2. Candidate */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '160px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'candidate', direction: prev.key === 'candidate' && prev.direction === 'asc' ? 'desc' : 'asc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort A-Z / Z-A"
+                    >
+                      <Users size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'candidate' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Candidate</span>
+                      {sortConfig.key === 'candidate' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('candidate');
+                      }}
+                      title="Filter / Sort Candidate (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.candidate ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.candidate ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.candidate ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 3. Branch & Sales Rep */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '150px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'branchRep', direction: prev.key === 'branchRep' && prev.direction === 'asc' ? 'desc' : 'asc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort Branch/Rep A-Z"
+                    >
+                      <ShieldCheck size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'branchRep' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Branch & Rep</span>
+                      {sortConfig.key === 'branchRep' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('branchRep');
+                      }}
+                      title="Filter / Sort Branch & Rep (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.branchRep ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.branchRep ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.branchRep ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 4. Origin & Local Time */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '150px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'country', direction: prev.key === 'country' && prev.direction === 'asc' ? 'desc' : 'asc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort Country A-Z"
+                    >
+                      <Globe size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'country' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Origin & Time</span>
+                      {sortConfig.key === 'country' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('country');
+                      }}
+                      title="Filter / Sort Origin Country (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.country ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.country ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.country ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 5. Profession & Sector */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '180px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'professionSector', direction: prev.key === 'professionSector' && prev.direction === 'asc' ? 'desc' : 'asc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort Profession A-Z"
+                    >
+                      <Briefcase size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'professionSector' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Profession & Sector</span>
+                      {sortConfig.key === 'professionSector' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('professionSector');
+                      }}
+                      title="Filter / Sort Profession & Sector (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.professionSector ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.professionSector ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.professionSector ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 6. AI Match */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '105px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'aiMatch', direction: prev.key === 'aiMatch' && prev.direction === 'desc' ? 'asc' : 'desc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort Highest/Lowest Match"
+                    >
+                      <Sparkles size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'aiMatch' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>AI Match</span>
+                      {sortConfig.key === 'aiMatch' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('aiMatch');
+                      }}
+                      title="Filter / Sort AI Match Score (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.aiMatch ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.aiMatch ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.aiMatch ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 7. Messages */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '110px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'messages', direction: prev.key === 'messages' && prev.direction === 'desc' ? 'asc' : 'desc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort Highest/Lowest Messages"
+                    >
+                      <MessageSquare size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'messages' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Messages</span>
+                      {sortConfig.key === 'messages' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('messages');
+                      }}
+                      title="Filter / Sort Messages Exchanged (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.messages ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.messages ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.messages ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 8. Temperature */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '130px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'temperature', direction: prev.key === 'temperature' && prev.direction === 'desc' ? 'asc' : 'desc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort Hot to Cold / Cold to Hot"
+                    >
+                      <Flame size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'temperature' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Temperature</span>
+                      {sortConfig.key === 'temperature' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('temperature');
+                      }}
+                      title="Filter / Sort Temperature (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.temperature ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.temperature ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.temperature ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 9. Screening & ATS */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, userSelect: 'none', minWidth: '140px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                    <div 
+                      onClick={() => setSortConfig(prev => ({ key: 'atsStatus', direction: prev.key === 'atsStatus' && prev.direction === 'asc' ? 'desc' : 'asc' }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}
+                      title="Click to sort ATS Status A-Z"
+                    >
+                      <Calendar size={13} color="var(--wa-text-secondary)" />
+                      <span style={{ color: sortConfig.key === 'atsStatus' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Screening & ATS</span>
+                      {sortConfig.key === 'atsStatus' && (
+                        <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
+                          {sortConfig.direction === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveFilterModal('atsStatus');
+                      }}
+                      title="Filter / Sort Screening & ATS (Google Sheets style)"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '5px',
+                        backgroundColor: sheetFilters.atsStatus ? 'var(--wa-green)' : 'rgba(134, 150, 160, 0.12)',
+                        color: sheetFilters.atsStatus ? '#ffffff' : 'var(--wa-text-secondary)',
+                        border: sheetFilters.atsStatus ? '1px solid var(--wa-green)' : '1px solid var(--wa-border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Filter size={11} />
+                    </button>
+                  </div>
+                </th>
+
+                {/* 10. Actions */}
+                <th style={{ padding: '10px 12px', fontWeight: 600, textAlign: 'right', minWidth: '130px' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: 'var(--wa-text-muted)' }}>
-                    No candidates matched the current filters.
+                  <td colSpan={10} style={{ padding: '36px', textAlign: 'center', color: 'var(--wa-text-muted)' }}>
+                    No candidates matched the current Google Sheets filters.
                     <div style={{ marginTop: '8px' }}>
                       <button 
                         onClick={resetAllFilters}
@@ -2435,7 +3891,7 @@ export default function AnalyticsView({
                           cursor: 'pointer'
                         }}
                       >
-                        Reset Filters
+                        Reset All Filters
                       </button>
                     </div>
                   </td>
@@ -2465,6 +3921,45 @@ export default function AnalyticsView({
                         if (!isSelectedInTable) e.currentTarget.style.backgroundColor = 'transparent';
                       }}
                     >
+                      {/* Date & Time Column */}
+                      <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ fontWeight: 700, color: 'var(--wa-text-primary)', fontSize: '12px' }}>
+                              {lead.dateStr}
+                            </span>
+                            {lead.relativeDateTag === 'Today' && (
+                              <span style={{
+                                fontSize: '9.5px',
+                                fontWeight: 800,
+                                backgroundColor: 'rgba(0, 168, 132, 0.15)',
+                                color: 'var(--wa-green)',
+                                padding: '1px 5px',
+                                borderRadius: '4px'
+                              }}>
+                                TODAY
+                              </span>
+                            )}
+                            {lead.relativeDateTag === 'Yesterday' && (
+                              <span style={{
+                                fontSize: '9.5px',
+                                fontWeight: 700,
+                                backgroundColor: 'rgba(59, 130, 246, 0.12)',
+                                color: '#3b82f6',
+                                padding: '1px 5px',
+                                borderRadius: '4px'
+                              }}>
+                                YESTERDAY
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--wa-text-secondary)', fontSize: '11px' }}>
+                            <Clock size={11} />
+                            <span>{lead.timeStr}</span>
+                          </div>
+                        </div>
+                      </td>
+
                       {/* Candidate Column */}
                       <td style={{ padding: '12px' }}>
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -2516,22 +4011,37 @@ export default function AnalyticsView({
                         </div>
                       </td>
 
-                      {/* Sector Column */}
+                      {/* Profession & Sector Column */}
                       <td style={{ padding: '12px', color: 'var(--wa-text-primary)' }}>
-                        <span style={{
-                          fontSize: '11.5px',
-                          backgroundColor: 'var(--wa-header-bg)',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          border: '1px solid rgba(134, 150, 160, 0.15)',
-                          display: 'inline-block',
-                          maxWidth: '220px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          {lead.sectorTag}
-                        </span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          <span style={{
+                            fontWeight: 700,
+                            fontSize: '12.5px',
+                            color: 'var(--wa-text-primary)',
+                            maxWidth: '220px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            {lead.professionDisplay || lead.profession || lead.position || lead.sectorTag}
+                          </span>
+                          <span style={{
+                            fontSize: '11px',
+                            backgroundColor: 'var(--wa-header-bg)',
+                            padding: '1px 6px',
+                            borderRadius: '4px',
+                            border: '1px solid rgba(134, 150, 160, 0.15)',
+                            display: 'inline-block',
+                            width: 'fit-content',
+                            maxWidth: '200px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            color: 'var(--wa-text-secondary)'
+                          }}>
+                            {lead.sectorTag}
+                          </span>
+                        </div>
                       </td>
 
                       {/* AI Match Score Gauge */}
@@ -2823,6 +4333,42 @@ export default function AnalyticsView({
             )}
           </div>
         </div>
+
+        {/* Google Sheets Column Filter Popover Modal */}
+        {activeFilterModal && (
+          <SheetsColumnFilterPopover
+            isOpen={Boolean(activeFilterModal)}
+            columnKey={activeFilterModal}
+            columnTitle={
+              activeFilterModal === 'date' ? 'Date & Time' :
+              activeFilterModal === 'candidate' ? 'Candidate' :
+              activeFilterModal === 'branchRep' ? 'Branch & Sales Rep' :
+              activeFilterModal === 'country' ? 'Origin & Country' :
+              activeFilterModal === 'professionSector' ? 'Profession & Sector' :
+              activeFilterModal === 'aiMatch' ? 'AI Match Score' :
+              activeFilterModal === 'messages' ? 'Messages Exchanged' :
+              activeFilterModal === 'temperature' ? 'Lead Temperature' :
+              activeFilterModal === 'atsStatus' ? 'Screening & ATS Status' : ''
+            }
+            isDateColumn={activeFilterModal === 'date'}
+            isNumericColumn={activeFilterModal === 'aiMatch' || activeFilterModal === 'messages'}
+            allValues={
+              activeFilterModal === 'date' ? dateOptions :
+              activeFilterModal === 'candidate' ? candidateOptions :
+              activeFilterModal === 'branchRep' ? branchRepOptions :
+              activeFilterModal === 'country' ? countryOptions :
+              activeFilterModal === 'professionSector' ? professionSectorOptions :
+              activeFilterModal === 'aiMatch' ? aiMatchOptions :
+              activeFilterModal === 'messages' ? messageOptions :
+              activeFilterModal === 'temperature' ? temperatureOptions :
+              activeFilterModal === 'atsStatus' ? atsOptions : []
+            }
+            selectedValues={sheetFilters[activeFilterModal]}
+            currentSort={sortConfig.key === activeFilterModal ? sortConfig.direction : null}
+            onApply={(newSelectedSet, newSortDir) => handleApplyColumnFilter(activeFilterModal, newSelectedSet, newSortDir)}
+            onClose={() => setActiveFilterModal(null)}
+          />
+        )}
       </div>
 
       {/* 8. NEXT-LEVEL CANDIDATE QUICK-INTELLIGENCE FLYOUT DRAWER */}

@@ -147,6 +147,29 @@ export function getCandidateTagline(conv) {
     return 'Healthcare Professional';
   }
 
+  // Skilled Trades & Logistics Occupations
+  if (fullContext.includes('forklift') || fullContext.includes('planer machine')) {
+    return 'Forklift Driver / Operator';
+  }
+  if (fullContext.includes('electrician') || fullContext.includes('electrical')) {
+    return 'Electrician';
+  }
+  if (fullContext.includes('welder') || fullContext.includes('fabricat')) {
+    return 'Welder / Fabricator';
+  }
+  if (fullContext.includes('carpenter') || fullContext.includes('joiner')) {
+    return 'Carpenter';
+  }
+  if (fullContext.includes('chef') || fullContext.includes('cook')) {
+    return 'Chef / Commercial Cook';
+  }
+  if (fullContext.includes('caregiver') || fullContext.includes('aged care') || fullContext.includes('disability support')) {
+    return 'Caregiver / Healthcare Support';
+  }
+  if (fullContext.includes('diesel') || fullContext.includes('mechanic')) {
+    return 'Heavy Vehicle Diesel Mechanic';
+  }
+
   return 'Awaiting Sector Selection';
 }
 

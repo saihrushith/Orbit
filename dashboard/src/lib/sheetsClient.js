@@ -771,6 +771,20 @@ export function getRelevantSheetConfigs(candidate = {}) {
   } else if (text.includes('occupational') || text.includes('speech') || text.includes('sonographer') || text.includes('health') || text.includes('nurse')) {
     configs.push({ key: 'healthcare', url: SHEET_URLS.HEALTHCARE_LEADS, isCsv: false, name: 'Healthcare Leads Sheet' });
   }
+
+  // If candidate has no specific sector identified (e.g. "Awaiting Sector Selection"),
+  // search across all sector sheets to resolve their true visa / trade application record!
+  if (configs.length === 1) {
+    configs.push(
+      { key: '189', url: SHEET_URLS.VISA_189, isCsv: false, name: '189 Visa Sheet' },
+      { key: 'visitor', url: SHEET_URLS.VISA_VISITOR, isCsv: false, name: 'Visitor Visa Sheet' },
+      { key: '485', url: SHEET_URLS.VISA_485, isCsv: false, name: '485 Visa Sheet' },
+      { key: 'holiday', url: SHEET_URLS.VISA_WORKING_HOLIDAY, isCsv: false, name: 'Working Holiday Visa Sheet' },
+      { key: 'toyota', url: SHEET_URLS.TOYOTA_LEADS, isCsv: false, name: 'Toyota Technician Sheet' },
+      { key: 'scania', url: SHEET_URLS.SCANIA_LEADS, isCsv: false, name: 'Scania Technician Sheet' },
+      { key: 'healthcare', url: SHEET_URLS.HEALTHCARE_LEADS, isCsv: false, name: 'Healthcare Leads Sheet' }
+    );
+  }
   
   return configs;
 }
@@ -933,21 +947,29 @@ export function enrichConversationsWithSheetData(conversations = [], sheetCandid
 
     let enriched = conv;
     if (sheet) {
+      const candidatePosition = (sheet.position && sheet.position !== 'Awaiting Sector Selection')
+        ? sheet.position
+        : (sheet.occupation || sheet.course || (conv.position && conv.position !== 'Awaiting Sector Selection' ? conv.position : ''));
+      const candidateProfession = (sheet.profession && sheet.profession !== 'Awaiting Sector Selection')
+        ? sheet.profession
+        : (sheet.occupation || candidatePosition || (conv.profession && conv.profession !== 'Awaiting Sector Selection' ? conv.profession : ''));
+
       enriched = {
         ...conv,
         name: sheet.name && sheet.name !== 'Candidate' ? sheet.name : (conv.name || sheet.name || 'Candidate'),
-        email: sheet.email !== undefined ? sheet.email : (conv.email || ''),
+        email: sheet.email ? sheet.email : (conv.email || ''),
         alternate_email: sheet.alternate_email || conv.alternate_email || 'mkleads@gmail.com',
-        position: sheet.position !== undefined ? sheet.position : (conv.position || ''),
-        profession: sheet.profession !== undefined ? sheet.profession : (conv.profession || ''),
-        region: sheet.region || conv.region || 'Australia',
+        position: candidatePosition,
+        profession: candidateProfession,
+        occupation: sheet.occupation || candidatePosition,
+        region: (sheet.region && sheet.region !== 'Australia') ? sheet.region : (conv.region || sheet.region || 'Australia'),
         ats_references: sheet.ats_references || conv.ats_references || 'Marketing Leads',
         ats_status: sheet.ats_status || conv.ats_status || 'Sourced',
-        screening_date: sheet.screening_date !== undefined ? sheet.screening_date : (conv.screening_date || sheet.meeting_time_melbourne || ''),
-        candidate_followup_date: sheet.candidate_followup_date !== undefined ? sheet.candidate_followup_date : (conv.candidate_followup_date || ''),
-        new_comments: sheet.new_comments !== undefined ? sheet.new_comments : (conv.new_comments || ''),
-        latest_comments: sheet.latest_comments !== undefined ? sheet.latest_comments : (conv.latest_comments || ''),
-        recruiter_notes: sheet.recruiter_notes !== undefined ? sheet.recruiter_notes : (conv.recruiter_notes || ''),
+        screening_date: sheet.screening_date ? sheet.screening_date : (conv.screening_date || sheet.meeting_time_melbourne || ''),
+        candidate_followup_date: sheet.candidate_followup_date ? sheet.candidate_followup_date : (conv.candidate_followup_date || ''),
+        new_comments: sheet.new_comments ? sheet.new_comments : (conv.new_comments || ''),
+        latest_comments: sheet.latest_comments ? sheet.latest_comments : (conv.latest_comments || ''),
+        recruiter_notes: sheet.recruiter_notes ? sheet.recruiter_notes : (conv.recruiter_notes || ''),
         current_country: sheet.current_country || conv.current_country || '',
         current_city: sheet.current_city || conv.current_city || '',
         qualification: sheet.qualification || conv.qualification || '',

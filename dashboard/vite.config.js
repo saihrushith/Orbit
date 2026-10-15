@@ -16,7 +16,18 @@ export default defineConfig({
         headers: {
           Host: 'xpgmplgbqxmzphawhrnv.supabase.co'
         },
-        rewrite: (path) => path.replace(/^\/supabase-proxy/, '')
+        rewrite: (path) => path.replace(/^\/supabase-proxy/, ''),
+        configure: (proxy) => {
+          proxy.on('error', (err, _req, res) => {
+            console.warn('[vite-proxy notice]:', err.message);
+            try {
+              if (res && !res.headersSent && typeof res.writeHead === 'function') {
+                res.writeHead(502, { 'Content-Type': 'text/plain' });
+                res.end('Bad gateway');
+              }
+            } catch (e) {}
+          });
+        }
       }
     }
   }

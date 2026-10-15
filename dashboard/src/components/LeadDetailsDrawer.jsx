@@ -141,25 +141,32 @@ export default function LeadDetailsDrawer({
     try {
       const match = await fetchCandidateFromSheets(conv.phone, conv.name, conv, !silent);
       if (match && match.matched && match.fields) {
-        const fields = match.fields;
+        const finalPos = (fields.position && fields.position !== 'Awaiting Sector Selection')
+          ? fields.position
+          : (fields.occupation || fields.course || (conv.position && conv.position !== 'Awaiting Sector Selection' ? conv.position : (fields.position || conv.position || '')));
+        const finalProf = (fields.profession && fields.profession !== 'Awaiting Sector Selection')
+          ? fields.profession
+          : (fields.occupation || finalPos || (conv.profession && conv.profession !== 'Awaiting Sector Selection' ? conv.profession : (fields.profession || conv.profession || '')));
+
         const updated = {
-          name: fields.name || conv.name || '',
+          name: fields.name && fields.name !== 'Candidate' ? fields.name : (conv.name || fields.name || ''),
           phone: conv.phone || fields.phone || '',
-          email: fields.email !== undefined ? fields.email : (conv.email || ''),
+          email: fields.email ? fields.email : (conv.email || ''),
           alternate_email: fields.alternate_email || conv.alternate_email || 'mkleads@gmail.com',
-          position: fields.position !== undefined ? fields.position : (conv.position || ''),
-          profession: fields.profession !== undefined ? fields.profession : (conv.profession || ''),
-          region: fields.region || conv.region || 'Australia',
+          position: finalPos,
+          profession: finalProf,
+          occupation: fields.occupation || finalPos,
+          region: (fields.region && fields.region !== 'Australia') ? fields.region : (conv.region || fields.region || 'Australia'),
           ats_references: fields.ats_references || conv.ats_references || 'Marketing Leads',
           ats_status: fields.ats_status || conv.ats_status || 'Sourced',
-          screening_date: fields.screening_date !== undefined ? fields.screening_date : (conv.screening_date || ''),
-          candidate_followup_date: fields.candidate_followup_date !== undefined ? fields.candidate_followup_date : (conv.candidate_followup_date || ''),
-          new_comments: fields.new_comments !== undefined ? fields.new_comments : (conv.new_comments || ''),
-          latest_comments: fields.latest_comments !== undefined ? fields.latest_comments : (conv.latest_comments || ''),
-          recruiter_notes: fields.recruiter_notes !== undefined ? fields.recruiter_notes : (conv.recruiter_notes || ''),
+          screening_date: fields.screening_date ? fields.screening_date : (conv.screening_date || ''),
+          candidate_followup_date: fields.candidate_followup_date ? fields.candidate_followup_date : (conv.candidate_followup_date || ''),
+          new_comments: fields.new_comments ? fields.new_comments : (conv.new_comments || ''),
+          latest_comments: fields.latest_comments ? fields.latest_comments : (conv.latest_comments || ''),
+          recruiter_notes: fields.recruiter_notes ? fields.recruiter_notes : (conv.recruiter_notes || ''),
           salesforce_id: fields.salesforce_id !== undefined ? fields.salesforce_id : (conv.salesforce_id || ''),
-          current_country: fields.current_country !== undefined ? fields.current_country : (conv.current_country || ''),
-          current_city: fields.current_city !== undefined ? fields.current_city : (conv.current_city || ''),
+          current_country: fields.current_country || conv.current_country || '',
+          current_city: fields.current_city || conv.current_city || '',
           qualification: fields.qualification !== undefined ? fields.qualification : (conv.qualification || ''),
           experience_years: fields.experience_years !== undefined ? fields.experience_years : (conv.experience_years || ''),
           registration_status: fields.registration_status !== undefined ? fields.registration_status : (conv.registration_status || 'Not started'),
@@ -309,7 +316,7 @@ export default function LeadDetailsDrawer({
   };
 
   return (
-    <div style={{
+    <div id="lead-details-drawer" style={{
       width: isMobile ? '100vw' : '400px',
       height: '100%',
       backgroundColor: 'var(--wa-sidebar-bg)',
