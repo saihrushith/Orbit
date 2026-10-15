@@ -47,11 +47,11 @@ export function isAutoFollowupEnabled() {
   try {
     if (typeof localStorage !== 'undefined') {
       const val = localStorage.getItem(FOLLOWUP_CONFIG.ENABLED_KEY);
-      return val !== 'false'; // Default to TRUE
+      return val === 'true'; // Default to FALSE to prevent unintended background dispatches
     }
-    return true;
+    return false;
   } catch (e) {
-    return true;
+    return false;
   }
 }
 
@@ -305,78 +305,102 @@ export function evaluateConversationFollowup(conv) {
   };
 }
 
+let isCycleInProgress = false;
+
 /**
  * Executes a single follow-up check & dispatch cycle across all conversations.
+ * Thread-safe: Protected by isCycleInProgress mutex and processedPhones set.
  */
 export async function runAutoFollowupCycle(conversations, onSendMessage) {
   if (!isAutoFollowupEnabled()) return { sentCount: 0, status: 'disabled' };
+  if (isCycleInProgress) {
+    console.log('[AutoFollowup] Cycle already running, skipping overlapping execution.');
+    return { sentCount: 0, status: 'locked' };
+  }
   if (!Array.isArray(conversations) || conversations.length === 0 || !onSendMessage) {
     return { sentCount: 0, status: 'idle' };
   }
 
-  const state = getFollowupState();
-  let sentThisCycle = 0;
+  isCycleInProgress = true;
+  try {
+    const state = getFollowupState();
+    let sentThisCycle = 0;
+    const processedPhones = new Set();
 
-  for (const conv of conversations) {
-    const evalResult = evaluateConversationFollowup(conv);
-    if (!evalResult.eligible) continue;
+    for (const conv of conversations) {
+      const phone = String(conv.phone || conv.sender_phone || '').replace(/\D/g, '');
+      if (!phone || processedPhones.has(phone)) continue;
 
-    const { phone, followupNumber } = evalResult;
-    const branch = determineLeadBranch(conv);
-    const branchConfig = BRANCHES[branch] || BRANCHES.recruitment;
-    const bizId = conv.business_phone_number_id || branchConfig.businessPhoneNumberId;
+      const evalResult = evaluateConversationFollowup(conv);
+      if (!evalResult.eligible) continue;
 
-    // Natural message: "you haven't answered the last question"
-    const naturalMessage = generateFollowupMessage(followupNumber);
+      // Double-check: ensure at least 3 hours since last message or follow-up
+      const now = Date.now();
+      const lastSentTime = state[phone]?.lastFollowupAt || (conv.last_message_at ? Date.parse(conv.last_message_at) : 0);
+      if (lastSentTime && !isNaN(lastSentTime) && (now - lastSentTime < FOLLOWUP_CONFIG.GAP_HOURS * 3600 * 1000)) {
+        continue;
+      }
 
-    try {
-      // 1. Dispatch through the application's unified messaging handler
-      await onSendMessage({
-        conversationId: conv.id,
-        phone,
-        body: naturalMessage,
-        senderName: 'Orbit Auto-Followup',
-        businessPhoneNumberId: bizId,
-        senderType: 'bot',
-        isInternal: false
-      });
+      processedPhones.add(phone);
+      const { followupNumber } = evalResult;
+      const branch = determineLeadBranch(conv);
+      const branchConfig = BRANCHES[branch] || BRANCHES.recruitment;
+      const bizId = conv.business_phone_number_id || branchConfig.businessPhoneNumberId;
 
-      // 2. Update local tracking state
+      // Natural message: "you haven't answered the last question"
+      const naturalMessage = generateFollowupMessage(followupNumber);
+
+      // Pre-mark local tracking state immediately to prevent duplicate sends across concurrent tabs
       state[phone] = {
         phone,
         count: followupNumber,
-        lastFollowupAt: Date.now(),
+        lastFollowupAt: now,
         lastMessage: naturalMessage
       };
       saveFollowupState(state);
 
-      // 3. Log sales/admin activity
-      logTeamActivity({
-        userId: 'system_auto_followup',
-        userName: 'Orbit Auto-Followup Engine',
-        userEmail: 'automation@orbit.com.au',
-        branch,
-        actionType: 'auto_followup_sent',
-        leadName: conv.name || phone,
-        leadPhone: phone,
-        details: `[Auto-Followup #${followupNumber}] Dispatched: you haven't answered the last question`
-      });
+      try {
+        // 1. Dispatch through the application's unified messaging handler
+        await onSendMessage({
+          conversationId: conv.id,
+          phone,
+          body: naturalMessage,
+          senderName: 'Orbit Auto-Followup',
+          businessPhoneNumberId: bizId,
+          senderType: 'bot',
+          isInternal: false
+        });
 
-      sentThisCycle++;
+        // 2. Log sales/admin activity
+        logTeamActivity({
+          userId: 'system_auto_followup',
+          userName: 'Orbit Auto-Followup Engine',
+          userEmail: 'automation@orbit.com.au',
+          branch,
+          actionType: 'auto_followup_sent',
+          leadName: conv.name || phone,
+          leadPhone: phone,
+          details: `[Auto-Followup #${followupNumber}] Dispatched: you haven't answered the last question`
+        });
 
-      // 4. Rate-limit pause (1.5 seconds between outbound WhatsApp dispatches)
-      await new Promise(r => setTimeout(r, 1500));
+        sentThisCycle++;
 
-    } catch (err) {
-      console.error(`Failed to auto-send follow-up to ${phone}:`, err);
+        // 3. Rate-limit pause (1.5 seconds between outbound WhatsApp dispatches)
+        await new Promise(r => setTimeout(r, 1500));
+
+      } catch (err) {
+        console.error(`Failed to auto-send follow-up to ${phone}:`, err);
+      }
     }
-  }
 
-  if (sentThisCycle > 0) {
-    window.dispatchEvent(new CustomEvent('orbit:auto_followup_dispatched', { detail: { sentCount: sentThisCycle } }));
-  }
+    if (sentThisCycle > 0 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('orbit:auto_followup_dispatched', { detail: { sentCount: sentThisCycle } }));
+    }
 
-  return { sentCount: sentThisCycle, status: 'active' };
+    return { sentCount: sentThisCycle, status: 'active' };
+  } finally {
+    isCycleInProgress = false;
+  }
 }
 
 /**

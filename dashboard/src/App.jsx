@@ -62,6 +62,7 @@ import {
 import {
   runAutoFollowupCycle,
   getAutoFollowupMetrics,
+  isAutoFollowupEnabled,
   FOLLOWUP_CONFIG
 } from './lib/autoFollowupEngine';
 
@@ -435,26 +436,28 @@ export default function App() {
     }
   };
 
-  // Client-Side Automated Follow-Up Engine: Runs every 60s directly inside the Application
+  // Keep conversations ref up to date to prevent timer re-creations
+  const conversationsRef = useRef(conversations);
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  // Client-Side Automated Follow-Up Engine: Only runs when explicitly enabled
   // Scans for 3h-24h stalled leads, drafts natural reminder, and dispatches via WhatsApp API
   useEffect(() => {
-    if (!conversations || conversations.length === 0) return;
-
-    // Run once shortly after initial application boot
-    const initialTimer = setTimeout(() => {
-      runAutoFollowupCycle(conversations, handleSendMessage);
-    }, 4000);
+    if (!isAutoFollowupEnabled()) return;
 
     // Recurring scan every 60 seconds
     const interval = setInterval(() => {
-      runAutoFollowupCycle(conversations, handleSendMessage);
+      if (isAutoFollowupEnabled() && conversationsRef.current && conversationsRef.current.length > 0) {
+        runAutoFollowupCycle(conversationsRef.current, handleSendMessage);
+      }
     }, FOLLOWUP_CONFIG.INTERVAL_MS);
 
     return () => {
-      clearTimeout(initialTimer);
       clearInterval(interval);
     };
-  }, [conversations, handleSendMessage]);
+  }, [handleSendMessage]);
 
   const handleDeleteMessage = async (messageId, conversationId) => {
     try {
