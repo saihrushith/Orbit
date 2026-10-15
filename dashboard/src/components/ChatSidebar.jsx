@@ -828,10 +828,18 @@ export default function ChatSidebar({
                       fontSize: '12.5px',
                       color: 'var(--wa-text-secondary)'
                     }}>
-                      <CheckCheck size={13} color="var(--wa-blue-ticks)" style={{ flexShrink: 0 }} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {conv.last_message || 'No messages yet'}
-                      </span>
+                      {conv.last_message ? (
+                        <>
+                          <CheckCheck size={13} color="var(--wa-blue-ticks)" style={{ flexShrink: 0 }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {conv.last_message}
+                          </span>
+                        </>
+                      ) : (
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--wa-text-muted)', fontStyle: 'italic', fontSize: '12px' }}>
+                          No messages yet
+                        </span>
+                      )}
                     </div>
 
                     {/* Unread badge & Lead pills */}

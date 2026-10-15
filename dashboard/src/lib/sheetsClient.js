@@ -1111,8 +1111,8 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
           recruiter_notes: lead.recruiter_notes || '',
           new_comments: lead.new_comments || '',
           latest_comments: lead.latest_comments || '',
-          last_message: lead.latest_comments || (lead.screening_date ? 'Screening scheduled' : 'Candidate synced from Google Sheets'),
-          last_message_at: new Date().toISOString(),
+          last_message: null,
+          last_message_at: lead.screening_date ? new Date().toISOString() : null,
           unread_count: 0,
           candidate_msg_count: count,
           sheet_source: lead.source || 'Google Sheets',
@@ -1140,7 +1140,7 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
         const dbConvs = mergedConvs.map(c => {
           const cleanPhone = cleanDigits(c.phone);
           if (!cleanPhone) return null;
-          return {
+          const payload = {
             phone: cleanPhone,
             name: c.name || 'Candidate',
             email: c.email || '',
@@ -1148,11 +1148,17 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
             lead_status: c.lead_status || 'warm',
             human_handover_required: Boolean(c.human_handover_required),
             recruiter_notes: c.recruiter_notes || c.new_comments || '',
+            latest_comments: c.latest_comments || '',
+            new_comments: c.new_comments || '',
             outcome: c.outcome || 'In progress',
-            last_message: c.last_message || 'Inquiry received',
-            last_message_at: c.last_message_at || new Date().toISOString(),
             unread_count: 0
           };
+          // Only sync last_message if it's a real WhatsApp message body (not sheet notes)
+          if (c.last_message && !['Inquiry received', 'Candidate synced from Google Sheets', 'Screening scheduled'].includes(c.last_message)) {
+            payload.last_message = c.last_message;
+            payload.last_message_at = c.last_message_at || new Date().toISOString();
+          }
+          return payload;
         }).filter(Boolean);
 
         const BATCH_SIZE = 50;

@@ -87,22 +87,6 @@ export default function ChatView({
       list = conversation.messages;
     }
 
-    // Fallback 2: If still empty but conversation has a last_message snippet, synthesize candidate message
-    if (list.length === 0 && conversation?.last_message && String(conversation.last_message).trim()) {
-      const rawText = String(conversation.last_message).trim();
-      const isOutbound = rawText.startsWith('Agent:') || rawText.startsWith('Orbit:');
-      list = [{
-        id: `synth-${conversation.id || cleanConvPhone || Date.now()}`,
-        conversation_id: conversation.id,
-        sender_phone: conversation.phone,
-        sender_type: isOutbound ? 'human' : 'candidate',
-        sender_name: isOutbound ? 'Orbit Agent' : (conversation.name || 'Candidate'),
-        body: rawText,
-        status: 'delivered',
-        created_at: conversation.last_message_at || conversation.created_at || new Date().toISOString()
-      }];
-    }
-
     return list;
   }, [messages, conversation]);
 

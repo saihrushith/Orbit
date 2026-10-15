@@ -356,9 +356,7 @@ export default function App() {
         const activeConv = conversations.find(c => c.id === activeConversationId);
         const msgs = await fetchMessages(activeConversationId, activeConv?.phone);
         if (!isMounted) return;
-        if (msgs && msgs.length > 0) {
-          setMessages(msgs);
-        }
+        setMessages(Array.isArray(msgs) ? msgs : []);
         setConversations(prev => prev.map(c => 
           c.id === activeConversationId ? { ...c, unread_count: 0 } : c
         ));

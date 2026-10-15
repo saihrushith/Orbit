@@ -145,10 +145,27 @@ export const getLocalConversations = () => {
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed) && parsed.length > 0) {
         const sanitized = parsed.map(c => {
+          if (!c) return c;
+          let lastMsg = c.last_message;
+          if (lastMsg && (
+            lastMsg === c.latest_comments ||
+            lastMsg === c.recruiter_notes ||
+            lastMsg === 'Inquiry received' ||
+            lastMsg === 'Inquiry received via WhatsApp' ||
+            lastMsg === 'Candidate synced from Google Sheets' ||
+            lastMsg === 'Screening scheduled' ||
+            lastMsg === 'visa query message sent' ||
+            String(lastMsg).toLowerCase() === 'not responding' ||
+            String(lastMsg).toLowerCase() === 'not interested'
+          ) && (!c.candidate_msg_count || c.candidate_msg_count <= 1)) {
+            lastMsg = null;
+          }
+
           if (c && (c.id === '86470070-64fa-4bcc-b9e0-11e494cedb10' || (c.phone && String(c.phone).includes('6025')))) {
             if (c.email === 'niazisamreen53@gmail.com' || c.position === 'Occupational Therapist') {
               return {
                 ...c,
+                last_message: lastMsg,
                 name: 'Samreen Farasat',
                 email: '',
                 position: '',
@@ -162,7 +179,7 @@ export const getLocalConversations = () => {
               };
             }
           }
-          return c;
+          return { ...c, last_message: lastMsg };
         });
         return mergeConversations([], sanitized);
       }
@@ -286,6 +303,7 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
     map.set(key, { 
       ...existing, 
       ...c, 
+      last_message: (c.last_message !== undefined) ? c.last_message : (existing.last_message || null),
       candidate_msg_count: count, 
       lead_status: resolved.status,
       lead_score: resolved.score,
@@ -351,8 +369,26 @@ export const fetchConversations = async () => {
           );
           const convMsgs = storedMsgs[conv.id] || [];
           const resolved = resolveLeadStatus(conv, count, manualOverrides, convMsgs);
+
+          // Clean up any remaining sheet comment contamination in last_message
+          let cleanLastMsg = conv.last_message || null;
+          if (cleanLastMsg && (
+            cleanLastMsg === conv.latest_comments ||
+            cleanLastMsg === conv.recruiter_notes ||
+            cleanLastMsg === 'Inquiry received' ||
+            cleanLastMsg === 'Inquiry received via WhatsApp' ||
+            cleanLastMsg === 'Candidate synced from Google Sheets' ||
+            cleanLastMsg === 'Screening scheduled' ||
+            cleanLastMsg === 'visa query message sent' ||
+            String(cleanLastMsg).toLowerCase() === 'not responding' ||
+            String(cleanLastMsg).toLowerCase() === 'not interested'
+          ) && msgCountFromDB === 0 && convMsgs.length === 0) {
+            cleanLastMsg = null;
+          }
+
           return {
             ...conv,
+            last_message: cleanLastMsg,
             candidate_msg_count: count,
             lead_status: resolved.status,
             lead_score: resolved.score,
@@ -390,7 +426,7 @@ export const fetchMessages = async (conversationId, phone) => {
 
       if (query) {
         const { data, error } = await query.order('created_at', { ascending: true });
-        if (!error && data && data.length > 0) {
+        if (!error && Array.isArray(data)) {
           const candidateCount = data.filter(m => m.sender_type === 'candidate').length;
           const localConvs = getLocalConversations();
           const targetConv = localConvs.find(c => c.id === conversationId || (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '') === cleanPhone));
