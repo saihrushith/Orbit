@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import NavigationRail from './components/NavigationRail';
 import ChatSidebar from './components/ChatSidebar';
 import ChatView from './components/ChatView';

@@ -38,9 +38,25 @@ class ErrorBoundary extends Component {
             <h2 style={{ color: '#111b21', margin: '0 0 10px 0', fontSize: '18px' }}>
               WhatsApp Command Center
             </h2>
-            <p style={{ color: '#667781', fontSize: '14px', lineHeight: '1.5', margin: '0 0 20px 0' }}>
+            <p style={{ color: '#667781', fontSize: '14px', lineHeight: '1.5', margin: '0 0 16px 0' }}>
               A temporary issue occurred while rendering. Click below to reload cleanly.
             </p>
+            {this.state.error?.message && (
+              <div style={{
+                backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                border: '1px solid rgba(239, 68, 68, 0.2)',
+                borderRadius: '6px',
+                padding: '8px 12px',
+                fontSize: '12px',
+                color: '#dc2626',
+                fontFamily: 'monospace',
+                marginBottom: '16px',
+                wordBreak: 'break-word',
+                textAlign: 'left'
+              }}>
+                {this.state.error.message}
+              </div>
+            )}
             <button
               onClick={() => {
                 localStorage.removeItem('orbit_local_conversations');
