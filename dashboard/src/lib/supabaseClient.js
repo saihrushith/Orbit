@@ -23,14 +23,18 @@ export const isUUID = (str) => Boolean(str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]
 export const getStoredCredentials = () => {
   const env = (typeof import.meta !== 'undefined' && import.meta.env) ? import.meta.env : {};
   let defaultUrl = env.VITE_SUPABASE_URL || 'https://xpgmplgbqxmzphawhrnv.supabase.co';
-  // When running locally in browser (localhost/127.0.0.1), use Vite proxy to bypass ISP DNS sinkhole
-  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  // Use /supabase-proxy in browser (both localhost and deployed on Vercel) to completely bypass ISP DNS sinkholes
+  if (typeof window !== 'undefined') {
     defaultUrl = `${window.location.origin}/supabase-proxy`;
   }
 
   let storedUrl = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SUPABASE_URL) : null;
-  if (!storedUrl || (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && storedUrl.includes('xpgmplgbqxmzphawhrnv.supabase.co'))) {
+  // Automatically migrate stored URL to proxy if empty or pointing to blocked supabase.co domain
+  if (!storedUrl || (typeof window !== 'undefined' && storedUrl.includes('xpgmplgbqxmzphawhrnv.supabase.co'))) {
     storedUrl = defaultUrl;
+    if (typeof localStorage !== 'undefined') {
+      try { localStorage.setItem(STORAGE_KEYS.SUPABASE_URL, defaultUrl); } catch (e) {}
+    }
   }
 
   return {
@@ -181,7 +185,10 @@ export const getLocalConversations = () => {
           }
           return { ...c, last_message: lastMsg };
         });
-        return mergeConversations([], sanitized);
+        const rawList = ALL_HISTORICAL_CONVERSATIONS && ALL_HISTORICAL_CONVERSATIONS.length > 0 
+          ? ALL_HISTORICAL_CONVERSATIONS 
+          : INITIAL_CONVERSATIONS;
+        return mergeConversations(sanitized, rawList);
       }
     }
   } catch (e) {
@@ -330,11 +337,13 @@ export const fetchConversations = async () => {
         supabaseInstance
           .from('conversations')
           .select('*')
-          .order('last_message_at', { ascending: false }),
+          .order('last_message_at', { ascending: false })
+          .limit(2000),
         supabaseInstance
           .from('messages')
           .select('conversation_id, sender_phone')
           .eq('sender_type', 'candidate')
+          .limit(5000)
       ]);
 
       if (!error && data && data.length > 0) {

@@ -122,7 +122,7 @@ export default function App() {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length >= 10) {
-          initialList = mergeConversations([], parsed);
+          initialList = mergeConversations(parsed, ALL_HISTORICAL_CONVERSATIONS || []);
         }
       }
     } catch (e) {}
