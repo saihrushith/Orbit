@@ -58,14 +58,14 @@ export function parseCSV(text) {
   return lines;
 }
 
-export async function fetchCsvSheet(url) {
+export async function fetchCsvSheet(url, bypassCache = false) {
   const now = Date.now();
-  if (sheetCache[url] && now - sheetCache[url].timestamp < CACHE_TTL_MS) {
+  if (!bypassCache && sheetCache[url] && now - sheetCache[url].timestamp < CACHE_TTL_MS) {
     return sheetCache[url].data;
   }
 
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { cache: bypassCache ? 'no-cache' : 'default' });
     if (!res.ok) return null;
     const text = await res.text();
     const rows = parseCSV(text);
@@ -77,14 +77,17 @@ export async function fetchCsvSheet(url) {
   }
 }
 
-export async function fetchGvizSheet(url) {
+export async function fetchGvizSheet(url, bypassCache = false) {
   const now = Date.now();
-  if (sheetCache[url] && now - sheetCache[url].timestamp < CACHE_TTL_MS) {
+  if (!bypassCache && sheetCache[url] && now - sheetCache[url].timestamp < CACHE_TTL_MS) {
     return sheetCache[url].data;
   }
 
   try {
-    const res = await fetch(url, { headers: { 'Accept': 'text/plain' } });
+    const res = await fetch(url, { 
+      headers: { 'Accept': 'text/plain' },
+      cache: bypassCache ? 'no-cache' : 'default'
+    });
     if (!res.ok) return null;
     const text = await res.text();
     // Parse Google Visualization JSON response: /*O_o*/ google.visualization.Query.setResponse({...});
@@ -840,32 +843,61 @@ export async function fetchCandidateFromSheets(phone, name, candidateHint = null
   try {
     const fetchPromises = configs.map(async cfg => {
       try {
+        const fetchUrl = forceRefresh ? `${cfg.url}&_t=${Date.now()}` : cfg.url;
         if (cfg.isCsv) {
-          const rawRows = await fetchCsvSheet(cfg.url);
+          const rawRows = await fetchCsvSheet(fetchUrl, forceRefresh);
           if (!rawRows || rawRows.length === 0) return null;
           const { dataRows } = extractHeadersAndRows(rawRows, true);
-          for (const r of dataRows) {
-            const lead = mapRowToLead(r.obj, cfg.name, r.rowIndex);
-            const lp = normalizePhone(lead.phone);
-            const ln = normalizeName(lead.name);
-            const phoneMatches = cleanPhone && lp && (lp === cleanPhone || lp.endsWith(cleanPhone) || cleanPhone.endsWith(lp));
-            const nameMatches = normName && ln && (ln === normName || ln.includes(normName) || normName.includes(ln));
-            if (phoneMatches || nameMatches) {
-              return { cfg, lead };
+          
+          // Pass 1: Match strictly by phone number from the most recent row (bottom-up)
+          if (cleanPhone) {
+            for (let i = dataRows.length - 1; i >= 0; i--) {
+              const r = dataRows[i];
+              const lead = mapRowToLead(r.obj, cfg.name, r.rowIndex);
+              const lp = normalizePhone(lead.phone);
+              if (lp && (lp === cleanPhone || lp.endsWith(cleanPhone) || cleanPhone.endsWith(lp))) {
+                return { cfg, lead };
+              }
+            }
+          }
+
+          // Pass 2: Match by exact full name only if phone didn't yield a match
+          if (normName && normName.length >= 3) {
+            for (let i = dataRows.length - 1; i >= 0; i--) {
+              const r = dataRows[i];
+              const lead = mapRowToLead(r.obj, cfg.name, r.rowIndex);
+              const ln = normalizeName(lead.name);
+              if (ln && (ln === normName || ln.includes(normName) || normName.includes(ln))) {
+                return { cfg, lead };
+              }
             }
           }
         } else {
-          const json = await fetchGvizSheet(cfg.url);
+          const json = await fetchGvizSheet(fetchUrl, forceRefresh);
           if (!json) return null;
           const { dataRows } = extractHeadersAndRows(json, false);
-          for (const r of dataRows) {
-            const lead = mapRowToLead(r.obj, cfg.name, r.rowIndex);
-            const lp = normalizePhone(lead.phone);
-            const ln = normalizeName(lead.name);
-            const phoneMatches = cleanPhone && lp && (lp === cleanPhone || lp.endsWith(cleanPhone) || cleanPhone.endsWith(lp));
-            const nameMatches = normName && ln && (ln === normName || ln.includes(normName) || normName.includes(ln));
-            if (phoneMatches || nameMatches) {
-              return { cfg, lead };
+          
+          // Pass 1: Match strictly by phone number from the most recent row (bottom-up)
+          if (cleanPhone) {
+            for (let i = dataRows.length - 1; i >= 0; i--) {
+              const r = dataRows[i];
+              const lead = mapRowToLead(r.obj, cfg.name, r.rowIndex);
+              const lp = normalizePhone(lead.phone);
+              if (lp && (lp === cleanPhone || lp.endsWith(cleanPhone) || cleanPhone.endsWith(lp))) {
+                return { cfg, lead };
+              }
+            }
+          }
+
+          // Pass 2: Match by exact full name only if phone didn't yield a match
+          if (normName && normName.length >= 3) {
+            for (let i = dataRows.length - 1; i >= 0; i--) {
+              const r = dataRows[i];
+              const lead = mapRowToLead(r.obj, cfg.name, r.rowIndex);
+              const ln = normalizeName(lead.name);
+              if (ln && (ln === normName || ln.includes(normName) || normName.includes(ln))) {
+                return { cfg, lead };
+              }
             }
           }
         }

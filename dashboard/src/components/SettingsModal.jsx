@@ -21,6 +21,7 @@ import {
   saveStoredCredentials, 
   testSupabaseConnection 
 } from '../lib/supabaseClient';
+import { GOOGLE_APPS_SCRIPT_CODE } from './SheetsSyncModal';
 
 export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
   const [supabaseUrl, setSupabaseUrl] = useState('');
@@ -33,6 +34,7 @@ export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
   const [testResult, setTestResult] = useState(null);
   const [isTesting, setIsTesting] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
   const [activeTab, setActiveTab] = useState('supabase');
 
   useEffect(() => {
@@ -394,12 +396,38 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--wa-text-primary)' }}>
-                  n8n Google Sheets Webhook URL (Optional)
-                </label>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--wa-text-primary)' }}>
+                    Google Sheets / n8n Webhook URL (Live 2-Way Sync)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
+                      setCopiedScript(true);
+                      setTimeout(() => setCopiedScript(false), 2000);
+                    }}
+                    style={{
+                      backgroundColor: 'rgba(0, 168, 132, 0.12)',
+                      border: '1px solid rgba(0, 168, 132, 0.3)',
+                      color: 'var(--wa-green)',
+                      padding: '3px 8px',
+                      borderRadius: '5px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    {copiedScript ? <Check size={12} /> : <Copy size={12} />}
+                    <span>{copiedScript ? 'Copied Script!' : 'Copy Apps Script Code'}</span>
+                  </button>
+                </div>
                 <input
                   type="text"
-                  placeholder="https://your-n8n-instance.com/webhook/update-sheets-lead"
+                  placeholder="https://script.google.com/macros/s/.../exec or https://your-n8n.../webhook/..."
                   value={n8nSheetsWebhook}
                   onChange={(e) => setN8nSheetsWebhook(e.target.value)}
                   style={{
@@ -412,7 +440,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                   }}
                 />
                 <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-                  When set, clicking <strong>Save & Sync to Sheets</strong> in the drawer dispatches a POST request with the changed fields and candidate phone number.
+                  Paste either a <strong>Google Apps Script Web App URL</strong> (click "Copy Apps Script Code" above) or an <strong>n8n Webhook URL</strong>. When saved, updates in candidate profiles automatically sync live to Google Sheets!
                 </span>
               </div>
 

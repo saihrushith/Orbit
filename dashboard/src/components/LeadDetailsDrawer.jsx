@@ -29,11 +29,14 @@ import {
   RotateCw,
   Lock,
   Unlock,
-  RotateCcw
+  RotateCcw,
+  Link
 } from 'lucide-react';
 import { fetchCandidateFromSheets } from '../lib/sheetsClient';
 import { computeLeadIntelligenceScore } from '../lib/formatters';
+import { getStoredCredentials } from '../lib/supabaseClient';
 import CvParserModal from './CvParserModal';
+import SheetsSyncModal from './SheetsSyncModal';
 
 export default function LeadDetailsDrawer({
   conversation,
@@ -55,6 +58,8 @@ export default function LeadDetailsDrawer({
   const [sheetStatus, setSheetStatus] = useState(null);
   const [activeSection, setActiveSection] = useState('ats'); // 'ats' | 'qualification' | 'visa' | 'notes'
   const [showCvParserModal, setShowCvParserModal] = useState(false);
+  const [showSheetsSyncModal, setShowSheetsSyncModal] = useState(false);
+  const [configuredWebhook, setConfiguredWebhook] = useState(() => getStoredCredentials()?.n8nSheetsWebhook || '');
   const currentConvIdRef = useRef(null);
 
   const handleApplyExtractedData = (extractedData) => {
@@ -141,6 +146,7 @@ export default function LeadDetailsDrawer({
     try {
       const match = await fetchCandidateFromSheets(conv.phone, conv.name, conv, !silent);
       if (match && match.matched && match.fields) {
+        const fields = match.fields;
         const finalPos = (fields.position && fields.position !== 'Awaiting Sector Selection')
           ? fields.position
           : (fields.occupation || fields.course || (conv.position && conv.position !== 'Awaiting Sector Selection' ? conv.position : (fields.position || conv.position || '')));
@@ -205,9 +211,9 @@ export default function LeadDetailsDrawer({
         setFormData(prev => ({ ...prev, ...updated }));
         setInitialData(prev => ({ ...prev, ...updated }));
 
-        // Persist fetched fields into Supabase
+        // Persist fetched fields into Supabase (skip outbound webhook loop)
         if (onUpdateLead) {
-          onUpdateLead(conv.id, conv.phone, updated, updated);
+          onUpdateLead(conv.id, conv.phone, updated, updated, true);
         }
 
         setSheetStatus({
@@ -300,16 +306,44 @@ export default function LeadDetailsDrawer({
     setSaveSuccess(false);
 
     try {
+      let result = null;
       if (onUpdateLead) {
-        await onUpdateLead(conversation.id, conversation.phone, formData, changedFields);
+        result = await onUpdateLead(conversation.id, conversation.phone, formData, changedFields, false);
       } else if (onUpdateNotes) {
         await onUpdateNotes(conversation.id, formData.recruiter_notes || formData.new_comments);
       }
       setInitialData({ ...formData });
       setSaveSuccess(true);
+
+      if (result && result.sheetsSynced) {
+        setSheetStatus({
+          message: '✓ Saved to Database & Google Sheets updated successfully!',
+          type: 'success'
+        });
+      } else if (result && result.webhookMissing) {
+        setSheetStatus({
+          message: '✓ Saved to DB! (Google Sheets Webhook not configured — click "Connect Webhook" to enable live sheet updates)',
+          type: 'info'
+        });
+      } else if (result && result.webhookError) {
+        setSheetStatus({
+          message: `Saved to DB (Sheets Webhook note: ${result.webhookError})`,
+          type: 'info'
+        });
+      } else {
+        setSheetStatus({
+          message: '✓ Candidate details saved successfully!',
+          type: 'success'
+        });
+      }
+
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err) {
       console.error('Error saving lead details:', err);
+      setSheetStatus({
+        message: 'Error saving lead details',
+        type: 'error'
+      });
     } finally {
       setIsSaving(false);
     }
@@ -415,7 +449,7 @@ export default function LeadDetailsDrawer({
               {saveSuccess ? (
                 <>
                   <Check size={16} />
-                  <span>Synced to Sheets!</span>
+                  <span>{configuredWebhook ? 'Synced to Sheets & DB!' : 'Saved to Database!'}</span>
                 </>
               ) : isSaving ? (
                 <span>Saving {changedCount > 0 ? `${changedCount} fields` : ''}...</span>
@@ -425,7 +459,7 @@ export default function LeadDetailsDrawer({
                   <span>
                     {changedCount > 0 
                       ? `Save & Sync (${changedCount} modified)` 
-                      : 'Save to Sheets'}
+                      : 'Save & Sync'}
                   </span>
                 </>
               )}
@@ -521,6 +555,26 @@ export default function LeadDetailsDrawer({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                onClick={() => setShowSheetsSyncModal(true)}
+                title="Configure 2-way Google Sheets Sync Webhook (Apps Script or n8n)"
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: configuredWebhook ? 'var(--wa-green)' : '#f59e0b',
+                  fontWeight: 600,
+                  fontSize: '11px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  padding: 0
+                }}
+              >
+                <Link size={12} />
+                <span>{configuredWebhook ? 'Sheets Sync: Active ✓' : 'Connect Sheets Webhook'}</span>
+              </button>
+
               <button
                 onClick={handleCopySheetRowTsv}
                 title="Copy entire candidate row formatted for Google Sheets paste"
@@ -1700,6 +1754,15 @@ export default function LeadDetailsDrawer({
           onClose={() => setShowCvParserModal(false)}
           conversation={conversation}
           onApplyExtractedData={handleApplyExtractedData}
+        />
+      )}
+
+      {/* 5. Google Sheets 2-Way Sync Webhook Modal */}
+      {showSheetsSyncModal && (
+        <SheetsSyncModal
+          isOpen={showSheetsSyncModal}
+          onClose={() => setShowSheetsSyncModal(false)}
+          onWebhookUpdated={(url) => setConfiguredWebhook(url)}
         />
       )}
     </div>

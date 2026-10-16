@@ -739,8 +739,8 @@ export const toggleHumanHandover = async (conversationId, isRequired, phone) => 
 };
 
 // Comprehensive lead details update that syncs to Supabase and Google Sheets / ATS
-export const updateLeadDetails = async (conversationId, phone, updatedFields, changedOnlyFields = null) => {
-  if (!conversationId) return false;
+export const updateLeadDetails = async (conversationId, phone, updatedFields, changedOnlyFields = null, skipSheetsSync = false) => {
+  if (!conversationId) return { success: false, error: 'No conversation ID' };
 
   const now = new Date().toISOString();
   const delta = (changedOnlyFields && Object.keys(changedOnlyFields).length > 0)
@@ -753,6 +753,8 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
   };
 
   // 1. Update Supabase
+  let dbSuccess = false;
+  let dbError = null;
   if (isSupabaseConfigured() && supabaseInstance) {
     try {
       const validUUID = isUUID(conversationId);
@@ -767,10 +769,16 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
       }
       if (query) {
         const { error } = await query;
-        if (error) console.warn('Supabase updateLeadDetails notice:', error);
+        if (error) {
+          console.warn('Supabase updateLeadDetails notice:', error);
+          dbError = error.message;
+        } else {
+          dbSuccess = true;
+        }
       }
     } catch (err) {
       console.error('Supabase updateLeadDetails error:', err);
+      dbError = err.message;
     }
   }
 
@@ -780,56 +788,83 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
   );
   saveLocalConversations(allConvs);
 
-  // 3. Auto-sync changed fields to Google Sheets & ATS via n8n webhook if configured
-  const { n8nSheetsWebhook } = getStoredCredentials();
-  if (n8nSheetsWebhook) {
-    try {
-      const cleanPhone = String(phone || '').replace(/\D/g, '');
-      await fetch(n8nSheetsWebhook, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+  // 3. Auto-sync changed fields to Google Sheets & ATS via Webhook (Apps Script Web App or n8n)
+  let sheetsSynced = false;
+  let webhookMissing = false;
+  let webhookError = null;
+
+  if (!skipSheetsSync) {
+    const { n8nSheetsWebhook } = getStoredCredentials();
+    if (n8nSheetsWebhook && n8nSheetsWebhook.trim()) {
+      try {
+        const cleanPhone = String(phone || '').replace(/\D/g, '');
+        const webhookUrl = n8nSheetsWebhook.trim();
+
+        const sheetRowData = {
+          'Full Name': updatedFields.name || '',
+          'Email': updatedFields.email || '',
+          'AlternateEmail': updatedFields.alternate_email || 'mkleads@gmail.com',
+          'PhoneNumber': cleanPhone ? ('+' + cleanPhone) : '',
+          'Region': updatedFields.region || 'Australia',
+          'Position': updatedFields.position || updatedFields.profession || '',
+          'References': updatedFields.ats_references || 'Marketing Leads',
+          'Status': updatedFields.ats_status || 'Sourced',
+          'Screening Date': updatedFields.screening_date || '',
+          'Candidate Follow-up Date': updatedFields.candidate_followup_date || '',
+          'New Comments': updatedFields.new_comments || updatedFields.recruiter_notes || '',
+          'Latest Comments': updatedFields.latest_comments || '',
+          'Current_Country': updatedFields.current_country || '',
+          'Current_City': updatedFields.current_city || '',
+          'Qualification': updatedFields.qualification || '',
+          'Registration_Status': updatedFields.registration_status || '',
+          'Skills_Assessment': updatedFields.skills_assessment || '',
+          'English_Test_Type': updatedFields.english_test_type || '',
+          'Current_Visa': updatedFields.current_visa || '',
+          'Relocation_Preference': updatedFields.relocation_preference || '',
+          'Lead_Source': updatedFields.lead_source || '',
+          'Campaign': updatedFields.campaign || '',
+          'AI_Qualification': updatedFields.ai_qualification || '',
+          'Outcome': updatedFields.outcome || '',
+          'Meeting_Time_Melbourne': updatedFields.meeting_time_melbourne || ''
+        };
+
+        const postBody = JSON.stringify({
           phone: cleanPhone,
           timestamp: now,
           action: 'update_lead_fields',
           changed_fields: delta,
           all_fields: updatedFields,
-          // Exact ATS & Google Sheets columns mapped
-          sheet_row_data: {
-            'Full Name': updatedFields.name,
-            'Email': updatedFields.email,
-            'AlternateEmail': updatedFields.alternate_email || 'mkleads@gmail.com',
-            'PhoneNumber': '+' + cleanPhone,
-            'Region': updatedFields.region || 'Australia',
-            'Position': updatedFields.position || updatedFields.profession,
-            'References': updatedFields.ats_references || 'Marketing Leads',
-            'Status': updatedFields.ats_status || 'Sourced',
-            'Screening Date': updatedFields.screening_date,
-            'Candidate Follow-up Date': updatedFields.candidate_followup_date,
-            'New Comments': updatedFields.new_comments || updatedFields.recruiter_notes,
-            'Latest Comments': updatedFields.latest_comments,
-            'Current_Country': updatedFields.current_country,
-            'Current_City': updatedFields.current_city,
-            'Qualification': updatedFields.qualification,
-            'Registration_Status': updatedFields.registration_status,
-            'Skills_Assessment': updatedFields.skills_assessment,
-            'English_Test_Type': updatedFields.english_test_type,
-            'Current_Visa': updatedFields.current_visa,
-            'Relocation_Preference': updatedFields.relocation_preference,
-            'Lead_Source': updatedFields.lead_source,
-            'Campaign': updatedFields.campaign,
-            'AI_Qualification': updatedFields.ai_qualification,
-            'Outcome': updatedFields.outcome,
-            'Meeting_Time_Melbourne': updatedFields.meeting_time_melbourne
-          }
-        })
-      });
-    } catch (webhookErr) {
-      console.warn('n8n Google Sheets sync webhook notice:', webhookErr);
+          sheet_row_data: sheetRowData
+        });
+
+        // Use standard POST. For Google Apps Script Web Apps, redirect: 'follow' handles redirect
+        const res = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: postBody
+        });
+
+        if (res.ok || res.type === 'opaque') {
+          sheetsSynced = true;
+        } else {
+          webhookError = `HTTP ${res.status}`;
+        }
+      } catch (webhookErr) {
+        console.warn('Google Sheets sync webhook notice:', webhookErr);
+        webhookError = webhookErr.message || 'Network request failed';
+      }
+    } else {
+      webhookMissing = true;
     }
   }
 
-  return true;
+  return {
+    success: true,
+    dbSuccess,
+    sheetsSynced,
+    webhookMissing,
+    webhookError
+  };
 };
 
 export const markConversationAsRead = async (conversationId, phone) => {

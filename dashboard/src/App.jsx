@@ -523,14 +523,29 @@ export default function App() {
     }
   };
 
-  const handleUpdateLead = async (conversationId, phone, updatedFields, changedFields) => {
+  const handleUpdateLead = async (conversationId, phoneOrFields, updatedFields, changedFields, skipSheetsSync = false) => {
     try {
-      await updateLeadDetails(conversationId, phone, updatedFields, changedFields);
+      let effPhone = phoneOrFields;
+      let effUpdated = updatedFields;
+      let effChanged = changedFields;
+      let effSkip = skipSheetsSync;
+
+      // Handle (conversationId, fields) signature from ChatView
+      if (phoneOrFields && typeof phoneOrFields === 'object' && !updatedFields) {
+        effUpdated = phoneOrFields;
+        effChanged = phoneOrFields;
+        const target = conversations.find(c => c.id === conversationId);
+        effPhone = target?.phone || '';
+      }
+
+      const res = await updateLeadDetails(conversationId, effPhone, effUpdated, effChanged, effSkip);
       setConversations(prev => prev.map(c => 
-        c.id === conversationId ? { ...c, ...updatedFields } : c
+        c.id === conversationId ? { ...c, ...effUpdated } : c
       ));
+      return res;
     } catch (err) {
       console.error('Failed to update lead details:', err);
+      return { success: false, error: err.message };
     }
   };
 
