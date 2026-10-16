@@ -4,7 +4,7 @@
 
 import { ALL_HISTORICAL_CONVERSATIONS, ALL_HISTORICAL_MESSAGES } from './allHistoricalLeads.js';
 import { mergeConversations, getLocalConversations, getLocalMessages } from './supabaseClient.js';
-import { resolveLeadStatus, getManualStatusOverrides, countCandidateAnswers } from './formatters.js';
+import { resolveLeadStatus, getManualStatusOverrides, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
 
 export const SHEET_URLS = {
   ATS: 'https://docs.google.com/spreadsheets/d/15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y/gviz/tq?tqx=out:json&sheet=ATS',
@@ -307,14 +307,15 @@ export function mapRowToLead(rowObj, sourceName, rowIndex = 0) {
     return '';
   };
 
-  // Pass 2: fuzzy / alias match
+  // Pass 2: fuzzy / alias match (only match if property contains the distinct search key)
   const get = (...keys) => {
     const val = exact(...keys);
     if (val) return val;
     for (const k of keys) {
       const norm = normalizeHeader(k);
+      if (norm.length < 4) continue;
       for (const [prop, v] of Object.entries(rowObj)) {
-        if (v && (prop === norm || prop.includes(norm) || norm.includes(prop))) {
+        if (v && (prop === norm || prop.includes(norm))) {
           return v;
         }
       }
@@ -350,16 +351,19 @@ export function mapRowToLead(rowObj, sourceName, rowIndex = 0) {
   const newComments = exact('newcomments', 'comments', 'recruiternotes', 'notes') || get('newcomments');
   const latestComments = exact('latestcomments', 'lastmessage') || get('latestcomments');
 
-  // Screening & Follow-up Dates
-  const screeningDate = exact('screeningdate', 'meetingtimemelbourne', 'meetingtime', 'interviewdate') || get('screeningdate');
-  const followupDate = exact('candidatefollowupdate', 'followupdate') || get('candidatefollowupdate');
+  // Lead Entry / Sourced Date (Column 0 in ATS Sheet: 'Date', or 'Timestamp' in other sheets)
+  const sheetDate = exact('date', 'timestamp', 'createdat', 'sourceddate', 'entrydate');
+
+  // Screening & Follow-up Dates (STRICT - MUST NEVER MATCH generic 'date' column!)
+  const screeningDate = exact('screeningdate', 'meetingtimemelbourne', 'meetingtime', 'interviewdate');
+  const followupDate = exact('candidatefollowupdate', 'followupdate');
 
   // Qualifications & Experience
   const qualification = exact('qualification', 'course', 'qualificationlevel', 'education', 'degree') || get('qualification');
   const experienceYears = exact('experience', 'experienceyears', 'totalexperience', 'scaniaexperience', 'toyotaoverseasexperience') || get('experience');
 
-  // Registration & English
-  const registrationStatus = exact('registrationstatus', 'skillsassessment') || get('registrationstatus');
+  // Registration & English (STRICT - MUST NEVER MATCH generic 'status' column!)
+  const registrationStatus = exact('registrationstatus', 'skillsassessment', 'ahprastatus', 'registration');
   const registrationDate = exact('registrationdate', 'registrationeta');
   const englishTestType = exact('englishtesttype', 'englishtest', 'englishlevel', 'englishtestresult') || get('englishtesttype');
   const englishScores = exact('englishscores', 'pointsscore', 'ielts', 'pte', 'oet') || get('englishscores');
@@ -422,6 +426,7 @@ export function mapRowToLead(rowObj, sourceName, rowIndex = 0) {
     ats_status: atsStatus,
     new_comments: newComments,
     latest_comments: latestComments,
+    sheet_date: sheetDate,
     screening_date: screeningDate,
     candidate_followup_date: followupDate,
     qualification,
@@ -965,7 +970,9 @@ export function enrichConversationsWithSheetData(conversations = [], sheetCandid
         region: (sheet.region && sheet.region !== 'Australia') ? sheet.region : (conv.region || sheet.region || 'Australia'),
         ats_references: sheet.ats_references || conv.ats_references || 'Marketing Leads',
         ats_status: sheet.ats_status || conv.ats_status || 'Sourced',
-        screening_date: sheet.screening_date ? sheet.screening_date : (conv.screening_date || sheet.meeting_time_melbourne || ''),
+        screening_date: isRealScreeningDate(sheet.screening_date, sheet.sheet_date || conv.sheet_date || conv.created_at)
+          ? sheet.screening_date
+          : (isRealScreeningDate(conv.screening_date, conv.sheet_date || conv.created_at) ? conv.screening_date : (isRealScreeningDate(sheet.meeting_time_melbourne) ? sheet.meeting_time_melbourne : '')),
         candidate_followup_date: sheet.candidate_followup_date ? sheet.candidate_followup_date : (conv.candidate_followup_date || ''),
         new_comments: sheet.new_comments ? sheet.new_comments : (conv.new_comments || ''),
         latest_comments: sheet.latest_comments ? sheet.latest_comments : (conv.latest_comments || ''),
@@ -1035,8 +1042,7 @@ export function enrichConversationsWithSheetData(conversations = [], sheetCandid
     const count = Math.max(
       typeof enriched.candidate_msg_count === 'number' && enriched.candidate_msg_count > 1 ? enriched.candidate_msg_count : 0,
       histCandidateCount,
-      ansCount,
-      enriched.screening_date ? 2 : 1
+      ansCount
     );
     
     const resolved = resolveLeadStatus(enriched, count, manualOverrides, histMsgs);
@@ -1092,7 +1098,7 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
         existingPhoneKeys.add(key);
         const cleanDigitsPhone = cleanDigits(lead.phone);
         const ansCount = countCandidateAnswers(lead);
-        const count = Math.max(ansCount, lead.screening_date ? 5 : 1);
+        const count = Math.max(ansCount, 1);
         const resolved = resolveLeadStatus(lead, count, manualOverrides);
 
         sheetOnlyLeads.push({

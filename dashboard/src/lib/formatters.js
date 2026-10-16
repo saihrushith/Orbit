@@ -47,6 +47,11 @@ export function getCandidateTagline(conv) {
     lastMsg.startsWith('hi!') || 
     lastMsg.startsWith('hi,') || 
     lastMsg.startsWith('hello') || 
+    lastMsg.includes('shelly here') ||
+    lastMsg.includes('shelly ai') ||
+    lastMsg.includes('orbit au') ||
+    lastMsg.includes('thanks for reaching out') ||
+    lastMsg.includes('are you looking at healthcare roles') ||
     lastMsg.includes('which australian visa are you planning') ||
     lastMsg.includes('which visa')
   ) {
@@ -355,8 +360,33 @@ export function setManualStatusOverride(convIdOrPhone, status) {
 }
 
 /**
+ * Validates whether a date string represents a genuine recruiter screening appointment.
+ * Prevents sheet row creation dates (e.g. 16/10/2026) from being mistaken as booked interviews.
+ */
+export function isRealScreeningDate(dateVal, createdOrSheetDate = null) {
+  if (!dateVal) return false;
+  const s = String(dateVal).trim();
+  if (!s || s === 'Updated' || s.toLowerCase() === 'not scheduled' || s.toLowerCase() === 'sourced' || s.toLowerCase() === 'under review') {
+    return false;
+  }
+  
+  // If identical to the sheet creation date (e.g. '16/10/2026'), it's just the row date, not a screening call
+  if (createdOrSheetDate && String(createdOrSheetDate).trim() === s) return false;
+
+  // Genuine screening dates in ATS and Healthcare have a time (e.g. '15:30', 'am', 'pm'),
+  // a future scheduled month (e.g. 'Feb 2027', 'March 2027'), an ISO timestamp with time, or comma separated
+  const hasTime = /[:\s](?:am|pm|\d{1,2}:\d{2})/i.test(s);
+  const hasMonthName = /(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(s);
+  const isIsoTime = /T\d{2}:\d{2}/.test(s);
+  const hasMultipleParts = s.includes(',') || s.includes('at');
+
+  return Boolean(hasTime || hasMonthName || isIsoTime || hasMultipleParts);
+}
+
+/**
  * Counts how many qualification questions / requirement answers a candidate provided.
  * Analyzes new_comments, recruiter_notes, custom_fields, and candidate profile fields.
+ * Strictly ignores system statuses ('Sourced', 'Under Review', 'Not started', etc.).
  */
 export function countCandidateAnswers(conv) {
   if (!conv) return 0;
@@ -374,6 +404,10 @@ export function countCandidateAnswers(conv) {
   });
   count = lines.length;
 
+  const systemPlaceholders = new Set([
+    'not provided', 'sourced', 'under review', 'not started', 'none', 'n/a', 'na', 'null', 'undefined', 'in progress'
+  ]);
+
   const fields = [
     conv?.qualification,
     conv?.experience_years,
@@ -382,7 +416,11 @@ export function countCandidateAnswers(conv) {
     conv?.english_test_type,
     conv?.current_visa,
     conv?.relocation_preference
-  ].filter(f => Boolean(f && String(f).trim() !== '' && String(f).trim() !== 'Not provided'));
+  ].filter(f => {
+    if (!f) return false;
+    const s = String(f).trim().toLowerCase();
+    return s !== '' && !systemPlaceholders.has(s);
+  });
 
   return Math.max(count, fields.length);
 }
@@ -392,9 +430,9 @@ export function countCandidateAnswers(conv) {
  * Core Rules:
  * 1. Leads are classified based on INTEREST, NOT penalized for missing specific qualifications.
  * 2. Candidates who send multiple messages answering requirements -> HOT LEADS (5+ msgs) or WARM (2-4 msgs).
- * 3. 1 message / inquiry only -> STRICTLY COLD LEADS.
+ * 3. 1 message / inquiry only -> STRICTLY COLD LEADS (New Inquiry / Awaiting Reply).
  * 4. Anti-spam filter: Candidates sending repeated trivial greetings without answering requirements are filtered out as COLD.
- * 5. Scheduled screening in Melbourne -> HOT LEADS immediately.
+ * 5. Verified screening in Melbourne (with actual appointment time) -> HOT LEADS immediately.
  */
 export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv = {}) {
   let candidateTexts = [];
@@ -406,7 +444,20 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
   }
 
   if (candidateTexts.length === 0 && conv?.last_message) {
-    candidateTexts = [String(conv.last_message).trim()];
+    const raw = String(conv.last_message).trim();
+    // Exclude bot welcome/qualification prompts so bot text is never treated as candidate replies
+    const isBotPrompt = 
+      raw.startsWith('Hi 👋') || 
+      raw.startsWith('Hi!') || 
+      raw.startsWith('Sorry') || 
+      raw.includes('Shelly here') || 
+      raw.includes('Shelly AI') || 
+      raw.includes('Orbit AU') || 
+      raw.includes('thanks for reaching out') ||
+      raw.includes('are you looking at healthcare roles');
+    if (!isBotPrompt) {
+      candidateTexts = [raw];
+    }
   }
 
   const answersCount = countCandidateAnswers(conv);
@@ -418,9 +469,14 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
     candidateTexts.length,
     explicitCount,
     answersCount
-  ) || 1;
+  ) || (candidateTexts.length > 0 ? candidateTexts.length : 1);
 
-  const trivialGreetings = new Set(['hi', 'hello', 'hey', 'hii', 'hiii', 'helo', 'hola', 'hy', 'ok', 'okay', 'k', '?', '??', '???', 'test', 'yo', 'halo']);
+  const trivialGreetings = new Set([
+    'hi', 'hello', 'hey', 'hii', 'hiii', 'helo', 'hola', 'hy', 'ok', 'okay', 'k', '?', '??', '???', 'test', 'yo', 'halo'
+  ]);
+
+  const initialInquiryRegex = /^(?:hello|hi|hey|good\s*(?:morning|afternoon|evening)|halo|hola)?\s*(?:po)?\s*(?:how\s*(?:can\s*i|to)\s*apply|i\s*want\s*to\s*apply|interested\s*(?:to\s*apply|in\s*job)?|inquiry|details\s*please|info\s*please|is\s*this\s*(?:still\s*)?available|job\s*openings?|hiring)?\??$/i;
+
   let meaningfulReplies = 0;
   let spamCount = 0;
   const seenTexts = new Map();
@@ -442,9 +498,10 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
     { regex: /\b(?:ielts|pte|toefl|oet)\b/i, label: 'English test / scores' },
     { regex: /\b(?:india|philippines|uae|dubai|uk|nepal|pakistan|nigeria|kenya|australia|melbourne|sydney|perth|brisbane|nz)\b/i, label: 'Country / Location provided' },
     { regex: /\b(?:yes|interested|ready|relocate|call me|available|when can i|start|share details|sent|attached|cv|resume|passport)\b/i, label: 'Affirmative intent / Document sent' },
-    { regex: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, label: 'Provided email address' },
-    { regex: /^(?:\S+\s+){3,}\S+$/, label: 'Substantive response to questions' }
+    { regex: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, label: 'Provided email address' }
   ];
+
+  let hasInitialInquiry = false;
 
   for (const text of candidateTexts) {
     const cleanLower = text.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
@@ -452,6 +509,12 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
     seenTexts.set(cleanLower, count);
 
     const isTrivial = trivialGreetings.has(cleanLower) || /^[^\w\s]+$/.test(text);
+    const isInquiry = initialInquiryRegex.test(cleanLower);
+
+    if (isInquiry) {
+      hasInitialInquiry = true;
+    }
+
     let matchesRequirement = false;
     for (const pat of requirementPatterns) {
       if (pat.regex.test(text)) {
@@ -465,27 +528,24 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
       answeredRequirements = true;
     } else if (isTrivial) {
       spamCount++;
+    } else if (isInquiry) {
+      // An initial greeting or "how to apply" is a new inquiry, not a qualification answer
     } else {
-      if (text.length > 5) meaningfulReplies++;
+      if (text.length > 12) meaningfulReplies++;
     }
   }
 
-  if (
-    conv?.qualification || 
-    conv?.experience_years || 
-    conv?.current_country || 
-    conv?.screening_date || 
-    conv?.meeting_time_melbourne
-  ) {
+  const realScreening = isRealScreeningDate(conv?.screening_date, conv?.sheet_date || conv?.created_at) || 
+                        isRealScreeningDate(conv?.meeting_time_melbourne);
+
+  if (realScreening) {
     answeredRequirements = true;
-    if (conv?.screening_date || conv?.meeting_time_melbourne) {
-      answeredDetails.push('Screening call booked');
-    }
+    answeredDetails.push('Screening call booked');
   }
 
   // Pure spam: candidate sent multiple messages, but ALL are trivial repeated greetings with zero answers
   const isPureSpam = rawCount >= 2 && meaningfulReplies === 0 && !answeredRequirements;
-  const hasScreening = Boolean(conv?.screening_date || conv?.meeting_time_melbourne);
+  const isInitialContact = rawCount <= 1 && (meaningfulReplies === 0 || hasInitialInquiry) && !realScreening && answersCount === 0;
 
   let finalStatus = 'cold';
   let interestReason = '';
@@ -494,28 +554,28 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
     // Pure spam or repeated trivial greetings -> STRICTLY COLD
     finalStatus = 'cold';
     interestReason = 'Filtered as spam (repeated greetings without answering requirements)';
-  } else if (hasScreening) {
+  } else if (realScreening) {
     // Verified interview/screening call booked in Melbourne -> STRICTLY HOT
     finalStatus = 'hot';
     interestReason = 'Screening scheduled in Melbourne';
-  } else if (rawCount >= 5 && (meaningfulReplies >= 2 || answersCount >= 5)) {
+  } else if (rawCount >= 5 && (meaningfulReplies >= 2 || answersCount >= 3)) {
     // STRICT HOT: Must have at least 5 candidate messages/answers and sustained dialogue
     finalStatus = 'hot';
     interestReason = `High interest dialogue (${rawCount} msgs answering requirements)`;
-  } else if (rawCount >= 2 && (meaningfulReplies >= 1 || answeredRequirements || answersCount >= 2)) {
+  } else if (rawCount >= 2 && (meaningfulReplies >= 1 || answeredRequirements || answersCount >= 1)) {
     // STRICT WARM: 2 to 4 candidate messages answering requirements
     finalStatus = 'warm';
     interestReason = `Warm lead: ${rawCount} msgs engaged in qualification dialogue`;
   } else {
     // STRICT COLD: 1 single message or only answered 1 question / initial greeting
     finalStatus = 'cold';
-    interestReason = rawCount <= 1 
-      ? 'Cold lead: single inquiry message (awaiting candidate response)' 
+    interestReason = isInitialContact 
+      ? 'Cold lead: new inquiry (awaiting candidate reply to qualification questions)' 
       : 'Cold lead: insufficient responses to qualify as warm';
   }
 
   let score = 15;
-  if (hasScreening) score += 40;
+  if (realScreening) score += 40;
   if (rawCount >= 5) score += 35;
   else if (rawCount >= 3) score += 20;
   else if (rawCount >= 2) score += 10;
@@ -524,6 +584,7 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
   if (answeredRequirements) score += 20;
   if (meaningfulReplies >= 3) score += 15;
   if (isPureSpam) score = Math.max(5, score - 35);
+  if (isInitialContact) score = Math.min(22, score);
 
   const finalScore = Math.min(100, Math.max(5, score));
 
@@ -531,6 +592,8 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
     status: finalStatus,
     score: finalScore,
     isPureSpam,
+    isInitialContact,
+    hasScreening: realScreening,
     answeredRequirements,
     answeredDetails,
     meaningfulReplies,
@@ -549,16 +612,20 @@ export function computeLeadIntelligenceScore(conv, candidateMsgCount, messages =
   const breakdown = [];
   if (analysis.rawCount >= 5) {
     breakdown.push({ label: `Dialogue Depth (${analysis.rawCount} msgs)`, points: '+30' });
-  } else if (analysis.rawCount >= 2) {
+  } else if (analysis.rawCount >= 2 && !analysis.isInitialContact) {
     breakdown.push({ label: `Inquiry Engagement (${analysis.rawCount} msgs)`, points: '+15' });
   }
 
-  if (analysis.answeredRequirements) {
+  if (analysis.answeredRequirements && analysis.answeredDetails.length > 0) {
     breakdown.push({ label: `Answering Requirements: ${analysis.answeredDetails.slice(0, 2).join(', ')}`, points: '+25' });
   }
 
-  if (conv?.screening_date || conv?.meeting_time_melbourne) {
+  if (analysis.hasScreening) {
     breakdown.push({ label: 'Screening Call Scheduled', points: '+35' });
+  }
+
+  if (analysis.isInitialContact) {
+    breakdown.push({ label: 'New Inquiry: Awaiting candidate reply to bot questions', points: '+0' });
   }
 
   if (analysis.isPureSpam) {

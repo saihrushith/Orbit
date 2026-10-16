@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { INITIAL_CONVERSATIONS, INITIAL_MESSAGES } from './mockData.js';
 import { ALL_HISTORICAL_CONVERSATIONS, ALL_HISTORICAL_MESSAGES } from './allHistoricalLeads.js';
 import { checkSecureAuth, loginWithSecurePasscode, logoutSecure } from './security.js';
-import { parseTimestamp, getConversationSortTime, computeAutoLeadStatus, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers } from './formatters.js';
+import { parseTimestamp, getConversationSortTime, computeAutoLeadStatus, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
 
 // LocalStorage Keys for credentials and settings
 const STORAGE_KEYS = {
@@ -272,12 +272,13 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
       const count = Math.max(
         typeof c.candidate_msg_count === 'number' && c.candidate_msg_count > 1 ? c.candidate_msg_count : 0,
         histCandidateCount, 
-        ansCount, 
-        c.screening_date ? 2 : 1
+        ansCount
       );
-      const resolved = resolveLeadStatus(c, count, manualOverrides, histMsgs);
+      const validScreening = isRealScreeningDate(c.screening_date, c.sheet_date || c.created_at) ? c.screening_date : null;
+      const cleanLead = { ...c, screening_date: validScreening };
+      const resolved = resolveLeadStatus(cleanLead, count, manualOverrides, histMsgs);
       map.set(key, { 
-        ...c, 
+        ...cleanLead, 
         candidate_msg_count: count, 
         lead_status: resolved.status,
         lead_score: resolved.score,
@@ -303,13 +304,14 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
       typeof c.candidate_msg_count === 'number' && c.candidate_msg_count > 1 ? c.candidate_msg_count : 0,
       typeof existing.candidate_msg_count === 'number' && existing.candidate_msg_count > 1 ? existing.candidate_msg_count : 0,
       histCandidateCount,
-      ansCount,
-      (c.screening_date || existing.screening_date) ? 2 : 1
+      ansCount
     );
-    const resolved = resolveLeadStatus({ ...existing, ...c }, count, manualOverrides, msgs);
+    const rawScreening = (c.screening_date !== undefined) ? c.screening_date : existing.screening_date;
+    const validScreening = isRealScreeningDate(rawScreening, c.sheet_date || existing.sheet_date || c.created_at) ? rawScreening : null;
+    const cleanLead = { ...existing, ...c, screening_date: validScreening };
+    const resolved = resolveLeadStatus(cleanLead, count, manualOverrides, msgs);
     map.set(key, { 
-      ...existing, 
-      ...c, 
+      ...cleanLead, 
       last_message: (c.last_message !== undefined) ? c.last_message : (existing.last_message || null),
       candidate_msg_count: count, 
       lead_status: resolved.status,
@@ -373,8 +375,7 @@ export const fetchConversations = async () => {
           const count = Math.max(
             typeof conv.candidate_msg_count === 'number' && conv.candidate_msg_count > 1 ? conv.candidate_msg_count : 0,
             msgCountFromDB,
-            ansCount,
-            conv.screening_date ? 2 : 1
+            ansCount
           );
           const convMsgs = storedMsgs[conv.id] || [];
           const resolved = resolveLeadStatus(conv, count, manualOverrides, convMsgs);
@@ -440,7 +441,7 @@ export const fetchMessages = async (conversationId, phone) => {
           const localConvs = getLocalConversations();
           const targetConv = localConvs.find(c => c.id === conversationId || (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '') === cleanPhone));
           const ansCount = countCandidateAnswers(targetConv);
-          const totalCount = Math.max(candidateCount, ansCount, targetConv?.screening_date ? 2 : 1);
+          const totalCount = Math.max(candidateCount, ansCount);
           const manualOverrides = getManualStatusOverrides();
           const resolved = resolveLeadStatus(targetConv || { id: conversationId }, totalCount, manualOverrides, data);
 
