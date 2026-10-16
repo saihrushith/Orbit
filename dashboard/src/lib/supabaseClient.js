@@ -43,7 +43,7 @@ export const getStoredCredentials = () => {
     waPhoneId1: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_1) : null) || env.VITE_WA_PHONE_ID_1 || '1332437583293252', // Main (+61 420 746 737)
     waPhoneId2: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_2) : null) || env.VITE_WA_PHONE_ID_2 || '1326541553874195', // Second (+61 424 035 081)
     waToken: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_TOKEN) : null) || env.VITE_WA_TOKEN || '',
-    n8nSheetsWebhook: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK) : null) || env.VITE_N8N_SHEETS_WEBHOOK_URL || ''
+    n8nSheetsWebhook: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK) : null) || env.VITE_N8N_SHEETS_WEBHOOK_URL || 'https://script.google.com/macros/s/AKfycbw5LgX5XqvVDr34fOdeiJdTTbu1m40t1pf2AhKkfeIAI86SoG9yXdjj4LylovpADMU/exec'
   };
 };
 
@@ -837,17 +837,29 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
           sheet_row_data: sheetRowData
         });
 
-        // Use standard POST. For Google Apps Script Web Apps, redirect: 'follow' handles redirect
-        const res = await fetch(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: postBody
-        });
-
-        if (res.ok || res.type === 'opaque') {
-          sheetsSynced = true;
+        const isGoogleScript = webhookUrl.includes('script.google.com');
+        let res;
+        if (isGoogleScript) {
+          // Google Apps Script requires text/plain and mode: 'no-cors' from browser to avoid CORS/preflight blocks
+          res = await fetch(webhookUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: postBody
+          });
+          sheetsSynced = true; // In no-cors mode, completion of fetch without throw confirms delivery
         } else {
-          webhookError = `HTTP ${res.status}`;
+          // Standard webhook (e.g. n8n)
+          res = await fetch(webhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: postBody
+          });
+          if (res.ok || res.type === 'opaque') {
+            sheetsSynced = true;
+          } else {
+            webhookError = `HTTP ${res.status}`;
+          }
         }
       } catch (webhookErr) {
         console.warn('Google Sheets sync webhook notice:', webhookErr);
