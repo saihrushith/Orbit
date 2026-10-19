@@ -380,28 +380,55 @@ export default function OutlookEmailWorkspace({
     });
   }, [leads, contactsSearch, contactsFilter]);
 
-  // Aggregate Analytics Metrics
+  // Dynamic Telemetry: Computed directly from Live Application State & Supabase (Zero reliance on Google Sheets)
   const analyticsKpis = useMemo(() => {
-    let totalSent = 0;
-    let totalBounced = 0;
-    let totalAutoReply = 0;
-    let totalHot = 0;
-    let totalWarm = 0;
-    let totalCold = 0;
+    // 1. Direct counts from live messages in application/Supabase
+    const sentFromMsgs = messages.filter(m => m.direction === 'outbound' || m.folder === 'sent').length;
+    const bouncedFromMsgs = messages.filter(m => m.folder === 'bounced' || m.lead_class === 'Bounced').length;
+    const autoReplyFromMsgs = messages.filter(m => m.folder === 'auto_reply' || m.lead_class === 'Auto Reply').length;
+    const hotFromMsgs = messages.filter(m => m.lead_class === 'Hot').length;
+    const warmFromMsgs = messages.filter(m => m.lead_class === 'Warm').length;
+    const coldFromMsgs = messages.filter(m => m.lead_class === 'Cold').length;
+    const inboundReplies = messages.filter(m => m.direction === 'inbound' && m.folder === 'inbox').length;
+
+    // 2. Direct counts from live leads in application/Supabase
+    const sentFromLeads = leads.filter(l => l.status === 'Main Sent' || l.status === 'Follow Up Sent' || l.main_sent_date).length;
+    const bouncedFromLeads = leads.filter(l => l.status === 'Bounced' || l.bounce_date).length;
+    const autoReplyFromLeads = leads.filter(l => l.status === 'Auto Reply' || l.auto_reply_date).length;
+    const hotFromLeads = leads.filter(l => l.lead_class === 'Hot').length;
+    const warmFromLeads = leads.filter(l => l.lead_class === 'Warm').length;
+    const coldFromLeads = leads.filter(l => l.lead_class === 'Cold').length;
+    const respondedFromLeads = leads.filter(l => l.status === 'Responded' || l.responded_date).length;
+
+    // 3. Direct counts from daily summaries in Supabase
+    let sumSent = 0;
+    let sumBounced = 0;
+    let sumAutoReply = 0;
+    let sumHot = 0;
+    let sumWarm = 0;
+    let sumCold = 0;
 
     summaries.forEach(s => {
-      totalSent += s.total_sent || 0;
-      totalBounced += s.bounced || 0;
-      totalAutoReply += s.automated_reply || 0;
-      totalHot += s.hot || 0;
-      totalWarm += s.warm || 0;
-      totalCold += s.cold || 0;
+      sumSent += Number(s.total_sent || 0);
+      sumBounced += Number(s.bounced || 0);
+      sumAutoReply += Number(s.automated_reply || 0);
+      sumHot += Number(s.hot || 0);
+      sumWarm += Number(s.warm || 0);
+      sumCold += Number(s.cold || 0);
     });
+
+    // Dynamically resolve true counts across all database entities
+    const totalSent = Math.max(sentFromMsgs, sentFromLeads, sumSent);
+    const totalBounced = Math.max(bouncedFromMsgs, bouncedFromLeads, sumBounced);
+    const totalAutoReply = Math.max(autoReplyFromMsgs, autoReplyFromLeads, sumAutoReply);
+    const totalHot = Math.max(hotFromMsgs, hotFromLeads, sumHot);
+    const totalWarm = Math.max(warmFromMsgs, warmFromLeads, sumWarm);
+    const totalCold = Math.max(coldFromMsgs, coldFromLeads, sumCold);
+    const totalResponses = Math.max(inboundReplies, respondedFromLeads, totalHot + totalWarm + totalCold);
 
     const totalDelivered = Math.max(0, totalSent - totalBounced);
     const deliveryRate = totalSent > 0 ? ((totalDelivered / totalSent) * 100).toFixed(1) : '0.0';
     const bounceRate = totalSent > 0 ? ((totalBounced / totalSent) * 100).toFixed(1) : '0.0';
-    const totalResponses = totalHot + totalWarm + totalCold;
     const responseRate = totalSent > 0 ? ((totalResponses / totalSent) * 100).toFixed(1) : '0.0';
 
     return {
@@ -417,7 +444,71 @@ export default function OutlookEmailWorkspace({
       totalWarm,
       totalCold
     };
-  }, [summaries]);
+  }, [messages, leads, summaries]);
+
+  // Dynamic Batch Aggregation: Merges Supabase summaries with any active application batches (Shows ALL, not just 5!)
+  const allDailyBatches = useMemo(() => {
+    const batchMap = new Map();
+
+    summaries.forEach(s => {
+      if (s.summary_date) {
+        batchMap.set(s.summary_date, {
+          summary_date: s.summary_date,
+          total_sent: Number(s.total_sent || 0),
+          bounced: Number(s.bounced || 0),
+          automated_reply: Number(s.automated_reply || 0),
+          hot: Number(s.hot || 0),
+          warm: Number(s.warm || 0),
+          cold: Number(s.cold || 0),
+          delivery_rate: s.delivery_rate != null ? Number(s.delivery_rate) : null,
+          response_rate: s.response_rate != null ? Number(s.response_rate) : null,
+          notes: s.notes || 'Automated Outreach Batch'
+        });
+      }
+    });
+
+    messages.forEach(m => {
+      if (m.date) {
+        const d = new Date(m.date);
+        if (!isNaN(d.getTime())) {
+          const dateKey = d.toISOString().slice(0, 10);
+          const existing = batchMap.get(dateKey) || {
+            summary_date: dateKey,
+            total_sent: 0,
+            bounced: 0,
+            automated_reply: 0,
+            hot: 0,
+            warm: 0,
+            cold: 0,
+            delivery_rate: null,
+            response_rate: null,
+            notes: 'Live Application Outbox'
+          };
+          if (m.direction === 'outbound' || m.folder === 'sent') existing.total_sent++;
+          if (m.folder === 'bounced') existing.bounced++;
+          if (m.folder === 'auto_reply') existing.automated_reply++;
+          if (m.lead_class === 'Hot') existing.hot++;
+          if (m.lead_class === 'Warm') existing.warm++;
+          if (m.lead_class === 'Cold') existing.cold++;
+          batchMap.set(dateKey, existing);
+        }
+      }
+    });
+
+    const list = Array.from(batchMap.values()).map(b => {
+      const sent = Number(b.total_sent || 0);
+      const bounced = Number(b.bounced || 0);
+      const delivered = Math.max(0, sent - bounced);
+      const responses = Number(b.hot || 0) + Number(b.warm || 0) + Number(b.cold || 0);
+      return {
+        ...b,
+        delivery_rate: b.delivery_rate != null ? b.delivery_rate : (sent > 0 ? Number(((delivered / sent) * 100).toFixed(1)) : 100),
+        response_rate: b.response_rate != null ? b.response_rate : (sent > 0 ? Number(((responses / sent) * 100).toFixed(1)) : 0)
+      };
+    });
+
+    return list.sort((a, b) => new Date(b.summary_date) - new Date(a.summary_date));
+  }, [summaries, messages]);
 
   return (
     <div style={{
@@ -1867,7 +1958,7 @@ export default function OutlookEmailWorkspace({
                   Email Marketing Telemetry & Performance Dashboard
                 </h2>
                 <div style={{ fontSize: '13px', color: '#605e5c' }}>
-                  Live metrics synchronized with Google Sheets <strong>Summary</strong> tab and Hostinger SMTP delivery logs.
+                  Live metrics computed dynamically from Supabase database tables and Hostinger SMTP delivery logs.
                 </div>
               </div>
 
@@ -1969,44 +2060,77 @@ export default function OutlookEmailWorkspace({
             {/* Performance Rollup History Table */}
             <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '24px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <h3 style={{ fontSize: '15px', fontWeight: 800, color: '#1e293b', margin: 0 }}>
-                  Daily Outreach Summary History (n8n "Summary" Sheet)
-                </h3>
-                <span style={{ fontSize: '12px', color: '#64748b' }}>Past 5 Daily Batches</span>
+                <div>
+                  <h3 style={{ fontSize: '15px', fontWeight: 800, color: '#1e293b', margin: '0 0 2px 0' }}>
+                    Daily Outreach Summary History (Supabase & Live Application Engine)
+                  </h3>
+                  <div style={{ fontSize: '12px', color: '#64748b' }}>
+                    Every batch computed dynamically directly from database records • Zero reliance on external sheets
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: '12px',
+                  color: '#0078d4',
+                  backgroundColor: '#f0f6ff',
+                  border: '1px solid #c7e0f4',
+                  padding: '3px 10px',
+                  borderRadius: '12px',
+                  fontWeight: 700
+                }}>
+                  Showing All {allDailyBatches.length} Batches
+                </span>
               </div>
 
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                <thead>
-                  <tr style={{ borderBottom: '2px solid #e2e8f0', textAlign: 'left', color: '#64748b', fontSize: '11.5px', textTransform: 'uppercase' }}>
-                    <th style={{ padding: '8px 12px' }}>Date</th>
-                    <th style={{ padding: '8px 12px' }}>Total Sent</th>
-                    <th style={{ padding: '8px 12px' }}>Bounced</th>
-                    <th style={{ padding: '8px 12px' }}>Auto Reply</th>
-                    <th style={{ padding: '8px 12px' }}>Hot Leads 🔥</th>
-                    <th style={{ padding: '8px 12px' }}>Warm ⚡</th>
-                    <th style={{ padding: '8px 12px' }}>Cold ❄️</th>
-                    <th style={{ padding: '8px 12px' }}>Delivery Rate</th>
-                    <th style={{ padding: '8px 12px' }}>Notes / Campaign Focus</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summaries.map((s, idx) => (
-                    <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '10px 12px', fontWeight: 700, color: '#0078d4' }}>
-                        {s.summary_date}
-                      </td>
-                      <td style={{ padding: '10px 12px', fontWeight: 700 }}>{s.total_sent}</td>
-                      <td style={{ padding: '10px 12px', color: '#dc2626' }}>{s.bounced}</td>
-                      <td style={{ padding: '10px 12px', color: '#64748b' }}>{s.automated_reply}</td>
-                      <td style={{ padding: '10px 12px', fontWeight: 800, color: '#ef4444' }}>{s.hot}</td>
-                      <td style={{ padding: '10px 12px', fontWeight: 700, color: '#f59e0b' }}>{s.warm}</td>
-                      <td style={{ padding: '10px 12px', color: '#64748b' }}>{s.cold}</td>
-                      <td style={{ padding: '10px 12px', fontWeight: 700, color: '#16a34a' }}>{s.delivery_rate}%</td>
-                      <td style={{ padding: '10px 12px', color: '#475569', fontSize: '12px' }}>{s.notes}</td>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #e2e8f0', textAlign: 'left', color: '#64748b', fontSize: '11.5px', textTransform: 'uppercase' }}>
+                      <th style={{ padding: '10px 12px' }}>Date</th>
+                      <th style={{ padding: '10px 12px' }}>Total Sent</th>
+                      <th style={{ padding: '10px 12px' }}>Bounced</th>
+                      <th style={{ padding: '10px 12px' }}>Auto Reply</th>
+                      <th style={{ padding: '10px 12px' }}>Hot Leads 🔥</th>
+                      <th style={{ padding: '10px 12px' }}>Warm ⚡</th>
+                      <th style={{ padding: '10px 12px' }}>Cold ❄️</th>
+                      <th style={{ padding: '10px 12px' }}>Delivery Rate</th>
+                      <th style={{ padding: '10px 12px' }}>Response Rate</th>
+                      <th style={{ padding: '10px 12px' }}>Notes / Campaign Focus</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {allDailyBatches.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                          No outreach batches recorded yet. Batches will appear here dynamically as campaigns run.
+                        </td>
+                      </tr>
+                    ) : (
+                      allDailyBatches.map((s, idx) => (
+                        <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#0078d4' }}>
+                            {s.summary_date}
+                          </td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700 }}>{s.total_sent}</td>
+                          <td style={{ padding: '10px 12px', color: '#dc2626' }}>{s.bounced}</td>
+                          <td style={{ padding: '10px 12px', color: '#64748b' }}>{s.automated_reply}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 800, color: '#ef4444' }}>{s.hot}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#f59e0b' }}>{s.warm}</td>
+                          <td style={{ padding: '10px 12px', color: '#64748b' }}>{s.cold}</td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#16a34a' }}>
+                            {s.delivery_rate != null ? `${s.delivery_rate}%` : '100.0%'}
+                          </td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#9333ea' }}>
+                            {s.response_rate != null ? `${s.response_rate}%` : '0.0%'}
+                          </td>
+                          <td style={{ padding: '10px 12px', color: '#475569', fontSize: '12px' }}>
+                            {s.notes}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             {/* n8n Automation Engine Telemetry Blueprint Card */}
@@ -2039,7 +2163,7 @@ export default function OutlookEmailWorkspace({
 
                 <div style={{ backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: '6px', padding: '12px 14px' }}>
                   <div style={{ color: '#38bdf8', fontWeight: 700, marginBottom: '4px' }}>🧠 3. AI Intent Classifier</div>
-                  <div>Model: <code>gpt-4o-mini</code> intent evaluation</div>
+                  <div>Model: <code>gpt-6-luna</code> intent qualification</div>
                   <div>Classes: Hot (immediate hiring) / Warm (brochure) / Cold</div>
                 </div>
 
