@@ -55,6 +55,7 @@ import {
   composeNewEmail,
   updateMessageClassification,
   markEmailReadStatus,
+  getLocalEmailMessages,
   deleteEmailMessage,
   buildMainEmailHtml,
   buildMainEmailText,
@@ -77,8 +78,8 @@ export default function OutlookEmailWorkspace({
   // Filter within folder: 'all' | 'unread' | 'hot'
   const [listFilter, setListFilter] = useState('all');
 
-  // Data states
-  const [messages, setMessages] = useState(INITIAL_EMAIL_MESSAGES);
+  // Data states (hydrates immediately from localStorage so read status never flashes or resets on refresh)
+  const [messages, setMessages] = useState(() => getLocalEmailMessages());
   const [leads, setLeads] = useState(INITIAL_EMAIL_LEADS);
   const [summaries, setSummaries] = useState(INITIAL_EMAIL_SUMMARIES);
   const [isLoading, setIsLoading] = useState(false);
@@ -293,6 +294,25 @@ export default function OutlookEmailWorkspace({
       markEmailReadStatus(msg.id, true);
       setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, is_read: true } : m));
     }
+  };
+
+  // Automatically mark currently active reading pane message as read when opened/viewed
+  useEffect(() => {
+    if (selectedMessage && !selectedMessage.is_read) {
+      markEmailReadStatus(selectedMessage.id, true);
+      setMessages(prev => prev.map(m => m.id === selectedMessage.id ? { ...m, is_read: true } : m));
+    }
+  }, [selectedMessage?.id]);
+
+  // Toggle Read / Unread status manually
+  const handleToggleRead = (e, targetMsg = null) => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    const msg = targetMsg || selectedMessage;
+    if (!msg) return;
+    const newStatus = !msg.is_read;
+    markEmailReadStatus(msg.id, newStatus);
+    setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, is_read: newStatus } : m));
+    showToast(newStatus ? 'Email marked as read' : 'Email marked as unread');
   };
 
   // Open manual reply composer (Reply or Reply All)
@@ -1671,7 +1691,7 @@ export default function OutlookEmailWorkspace({
                         )}
 
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          {/* Row 1: Sender & Date */}
+                          {/* Row 1: Sender, Quick Read Toggle & Date */}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
                             <span style={{
                               fontSize: '13px',
@@ -1684,9 +1704,34 @@ export default function OutlookEmailWorkspace({
                             }}>
                               {displayName}
                             </span>
-                            <span style={{ fontSize: '11px', color: '#605e5c', flexShrink: 0 }}>
-                              {timeStr}
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <button
+                                type="button"
+                                onClick={(e) => handleToggleRead(e, msg)}
+                                title={msg.is_read ? "Mark as unread" : "Mark as read"}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: '2px 4px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  borderRadius: '3px'
+                                }}
+                                onMouseEnter={e => e.currentTarget.style.backgroundColor = '#edebe9'}
+                                onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
+                              >
+                                {!msg.is_read ? (
+                                  <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#0078d4' }} title="Unread (click to mark as read)" />
+                                ) : (
+                                  <Mail size={12} color="#8a8886" style={{ opacity: 0.65 }} title="Read (click to mark as unread)" />
+                                )}
+                              </button>
+                              <span style={{ fontSize: '11px', color: '#605e5c', flexShrink: 0 }}>
+                                {timeStr}
+                              </span>
+                            </div>
                           </div>
 
                           {/* Row 2: Subject */}
@@ -1878,6 +1923,29 @@ export default function OutlookEmailWorkspace({
                       >
                         <Forward size={15} />
                         <span>Forward</span>
+                      </button>
+
+                      <button
+                        onClick={(e) => handleToggleRead(e)}
+                        title={selectedMessage.is_read ? "Mark as unread" : "Mark as read"}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          backgroundColor: 'transparent',
+                          color: '#201f1e',
+                          border: '1px solid #e1dfdd',
+                          borderRadius: '4px',
+                          padding: '5px 10px',
+                          fontSize: '12px',
+                          fontWeight: 500,
+                          cursor: 'pointer'
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.backgroundColor = '#f3f2f1'}
+                        onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
+                      >
+                        <Mail size={15} color="#0078d4" />
+                        <span>{selectedMessage.is_read ? 'Mark unread' : 'Mark read'}</span>
                       </button>
 
                       <div style={{ width: '1px', height: '18px', backgroundColor: '#e1dfdd', margin: '0 4px' }} />

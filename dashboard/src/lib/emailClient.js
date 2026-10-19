@@ -17,7 +17,9 @@ const STORAGE_KEYS = {
   EMAIL_MESSAGES: 'orbit_email_messages_v5',
   EMAIL_LEADS: 'orbit_email_leads_v5',
   EMAIL_SUMMARIES: 'orbit_email_summaries_v5',
-  EMAIL_CONFIG: 'orbit_email_config_v5'
+  EMAIL_CONFIG: 'orbit_email_config_v5',
+  READ_IDS: 'orbit_email_read_ids_v1',
+  UNREAD_IDS: 'orbit_email_unread_ids_v1'
 };
 
 
@@ -291,18 +293,80 @@ export function enrichEmailMessage(msg) {
   return copy;
 }
 
-// --- Local Storage Helpers ---
+// --- Local Storage Helpers & Read Tracking ---
+export function getStoredReadEmailIds() {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(STORAGE_KEYS.READ_IDS);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return new Set(arr);
+    }
+  } catch (e) {
+    console.warn('Error reading read email IDs:', e);
+  }
+  return new Set();
+}
+
+export function getStoredUnreadEmailIds() {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(STORAGE_KEYS.UNREAD_IDS);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return new Set(arr);
+    }
+  } catch (e) {
+    console.warn('Error reading unread email IDs:', e);
+  }
+  return new Set();
+}
+
+export function saveStoredReadEmailIds(readSet, unreadSet = null) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(STORAGE_KEYS.READ_IDS, JSON.stringify(Array.from(readSet)));
+    if (unreadSet) {
+      localStorage.setItem(STORAGE_KEYS.UNREAD_IDS, JSON.stringify(Array.from(unreadSet)));
+    }
+  } catch (e) {
+    console.warn('Error saving read email IDs:', e);
+  }
+}
+
+export function applyReadStatus(msg) {
+  if (!msg) return msg;
+  const readIds = getStoredReadEmailIds();
+  const unreadIds = getStoredUnreadEmailIds();
+
+  if (unreadIds.has(msg.id)) {
+    return { ...msg, is_read: false };
+  }
+  if (readIds.has(msg.id)) {
+    return { ...msg, is_read: true };
+  }
+  const isOutbound = msg.direction === 'outbound' || msg.folder === 'sent';
+  return {
+    ...msg,
+    is_read: msg.is_read !== undefined ? msg.is_read : isOutbound
+  };
+}
+
 export function getLocalEmailMessages() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_MESSAGES);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(enrichEmailMessage);
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_MESSAGES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map(enrichEmailMessage).map(applyReadStatus);
+        }
+      }
     }
   } catch (e) {
     console.warn('Error reading local email messages:', e);
   }
-  return INITIAL_EMAIL_MESSAGES;
+  return INITIAL_EMAIL_MESSAGES.map(enrichEmailMessage).map(applyReadStatus);
 }
 
 export function saveLocalEmailMessages(messages) {
@@ -619,24 +683,24 @@ export async function fetchEmailMessages(folder = 'inbox') {
   const combinedMap = new Map();
 
   // First add derived sent emails
-  derivedSent.forEach(m => combinedMap.set(m.id, m));
+  derivedSent.forEach(m => combinedMap.set(m.id, applyReadStatus(m)));
 
   // Then merge existing messages (replies, inbox items, custom drafts)
   existingPool.forEach(m => {
     if (combinedMap.has(m.id) && m.id.startsWith('msg_main_')) return;
-    const enriched = enrichEmailMessage(m);
+    const enriched = applyReadStatus(enrichEmailMessage(m));
     combinedMap.set(enriched.id, enriched);
   });
 
   // Always ensure seed inbound prospect replies (INITIAL_EMAIL_MESSAGES) are in the pool
   INITIAL_EMAIL_MESSAGES.forEach(seed => {
     if (!combinedMap.has(seed.id)) {
-      const enriched = enrichEmailMessage(seed);
+      const enriched = applyReadStatus(enrichEmailMessage(seed));
       combinedMap.set(enriched.id, enriched);
     }
   });
 
-  const merged = Array.from(combinedMap.values());
+  const merged = Array.from(combinedMap.values()).map(applyReadStatus);
   saveLocalEmailMessages(merged);
 
   if (folder === 'all') return merged;
@@ -975,13 +1039,29 @@ export async function updateMessageClassification(messageId, newClass, reason = 
 }
 
 /**
- * Mark an email as read
+ * Mark an email as read or unread (100% persistent across reloads and refreshes)
  */
 export async function markEmailReadStatus(messageId, isRead = true) {
+  if (!messageId) return [];
+
+  // Update dedicated persistent Sets first
+  const readIds = getStoredReadEmailIds();
+  const unreadIds = getStoredUnreadEmailIds();
+  if (isRead) {
+    readIds.add(messageId);
+    unreadIds.delete(messageId);
+  } else {
+    unreadIds.add(messageId);
+    readIds.delete(messageId);
+  }
+  saveStoredReadEmailIds(readIds, unreadIds);
+
+  // Update full message array in localStorage
   const currentMessages = getLocalEmailMessages();
   const updated = currentMessages.map(m => m.id === messageId ? { ...m, is_read: isRead } : m);
   saveLocalEmailMessages(updated);
 
+  // Sync to Supabase in background
   const supabase = getSupabaseInstance();
   if (supabase) {
     try {
@@ -989,7 +1069,9 @@ export async function markEmailReadStatus(messageId, isRead = true) {
         .from('email_messages')
         .update({ is_read: isRead })
         .eq('id', messageId);
-    } catch (e) {}
+    } catch (e) {
+      console.warn('Error syncing read status to Supabase:', e);
+    }
   }
   return updated;
 }
