@@ -431,7 +431,7 @@ export default function PortalGateway({
               alignItems: 'center',
               gap: '4px'
             }}>
-              <span>🔒 2FA Verified (Maria)</span>
+              <span>Active Session (Maria)</span>
             </div>
           )}
 
@@ -519,7 +519,7 @@ export default function PortalGateway({
               boxShadow: '0 4px 14px rgba(0, 120, 212, 0.35)'
             }}
           >
-            <span>{emailSession ? 'Resume Email Session' : '🔒 Secure 2FA Login • Outlook'}</span>
+            <span>{emailSession ? 'Resume Email Session' : 'Sign In • Outlook Workspace'}</span>
             <ArrowRight size={17} />
           </button>
         </div>

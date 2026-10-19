@@ -84,6 +84,75 @@ export function saveLocalEmailSummaries(summaries) {
   }
 }
 
+// --- Google Sheets Live Synchronizer (Matches n8n Google Sheet) ---
+const GOOGLE_SHEET_ID = '1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0';
+
+export async function fetchGoogleSheetSummaries() {
+  try {
+    const url = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:json&sheet=Summary`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const text = await res.text();
+    const json = JSON.parse(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1));
+    const rows = json.table.rows.map(r => {
+      const c = r.c;
+      if (!c || !c[0]) return null;
+      return {
+        summary_date: c[0] ? (c[0].f || c[0].v) : '',
+        total_sent: Number(c[1] ? (c[1].f || c[1].v) : 0),
+        bounced: Number(c[2] ? (c[2].f || c[2].v) : 0),
+        automated_reply: Number(c[3] ? (c[3].f || c[3].v) : 0),
+        hot: Number(c[4] ? (c[4].f || c[4].v) : 0),
+        warm: Number(c[5] ? (c[5].f || c[5].v) : 0),
+        cold: Number(c[6] ? (c[6].f || c[6].v) : 0),
+        notes: c[7] ? (c[7].f || c[7].v) : ''
+      };
+    }).filter(Boolean).filter(s => s.summary_date);
+    return rows;
+  } catch (e) {
+    console.warn('Error fetching Google Sheet summaries:', e);
+    return [];
+  }
+}
+
+export async function fetchGoogleSheetLeads() {
+  try {
+    const url = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:json&sheet=Raw%20Data`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const text = await res.text();
+    const json = JSON.parse(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1));
+    const leads = json.table.rows.map((r, idx) => {
+      const c = r.c;
+      const getVal = (index) => (c && c[index] ? (c[index].f || c[index].v) : '');
+      const email = String(getVal(6) || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) return null;
+      return {
+        id: 'lead_' + idx,
+        row_number: idx + 2,
+        email: email,
+        contact_name: getVal(1) || (getVal(2) + ' ' + getVal(3)).trim(),
+        role: getVal(4) || getVal(13) || 'Director Of Operations',
+        company: getVal(7) || 'Beyond Care',
+        industry: getVal(10) || 'Hospitals and Health Care',
+        state: getVal(20) || 'NSW',
+        status: getVal(23) || 'Not Responded',
+        main_sent_date: getVal(24) || null,
+        followup_sent_date: getVal(25) || null,
+        responded_date: getVal(29) || null,
+        reply_type: getVal(32) || null,
+        reply_snippet: getVal(33) || '',
+        lead_class: getVal(36) || 'Neutral',
+        lead_reason: getVal(37) || 'Outreach sent'
+      };
+    }).filter(Boolean);
+    return leads;
+  } catch (e) {
+    console.warn('Error fetching Google Sheet leads:', e);
+    return [];
+  }
+}
+
 // --- Supabase / Live Fetching ---
 
 /**
@@ -111,15 +180,48 @@ export async function fetchEmailMessages(folder = 'inbox') {
       }
 
       const { data, error } = await query;
-      if (!error && Array.isArray(data)) {
+      if (!error && Array.isArray(data) && data.length > 0) {
         saveLocalEmailMessages(data);
         return data;
       }
     } catch (e) {
-      console.warn('Supabase email_messages fetch error, using local fallback:', e);
+      console.warn('Supabase email_messages fetch error, using fallback:', e);
     }
   }
-  return getLocalEmailMessages();
+
+  const local = getLocalEmailMessages();
+  if (local && local.length > 0) return local;
+
+  // Derive sent messages from sheet leads where main_sent_date exists
+  const sheetLeads = await fetchGoogleSheetLeads();
+  const derivedSent = sheetLeads
+    .filter(l => l.main_sent_date)
+    .map(l => ({
+      id: 'msg_sent_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+      thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+      direction: 'outbound',
+      folder: 'sent',
+      sender_email: 'maria@orbitmigrationadvisory.com',
+      sender_name: 'Maria | Business Development Executive',
+      recipient_email: l.email,
+      recipient_name: l.contact_name || l.email,
+      subject: `Employer Sponsorship Support | ${l.company}`,
+      body_text: `Hi ${l.contact_name || 'there'},\n\nI’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers managing international recruitment and employer-sponsored visa pathways.\n\nKind regards,\nMaria | Business Development Executive,\nOrbit Migration Advisory Pty Ltd - Australia.`,
+      lead_class: l.lead_class || 'Neutral',
+      lead_reason: 'Main outreach email sent via n8n batch',
+      company: l.company,
+      contact_name: l.contact_name,
+      is_read: true,
+      date: l.main_sent_date
+    }));
+
+  if (derivedSent.length > 0) {
+    saveLocalEmailMessages(derivedSent);
+    if (folder === 'sent' || folder === 'all') return derivedSent;
+    return [];
+  }
+
+  return [];
 }
 
 /**
@@ -134,14 +236,22 @@ export async function fetchEmailLeads() {
         .select('*')
         .order('row_number', { ascending: true });
 
-      if (!error && Array.isArray(data)) {
+      if (!error && Array.isArray(data) && data.length > 0) {
         saveLocalEmailLeads(data);
         return data;
       }
     } catch (e) {
-      console.warn('Supabase email_campaign_leads fetch error, using local fallback:', e);
+      console.warn('Supabase email_campaign_leads fetch error, using fallback:', e);
     }
   }
+
+  // Fallback: Synchronize with Live Google Sheet "Raw Data" tab
+  const sheetLeads = await fetchGoogleSheetLeads();
+  if (sheetLeads && sheetLeads.length > 0) {
+    saveLocalEmailLeads(sheetLeads);
+    return sheetLeads;
+  }
+
   return getLocalEmailLeads();
 }
 
@@ -157,14 +267,22 @@ export async function fetchEmailSummaries() {
         .select('*')
         .order('summary_date', { ascending: false });
 
-      if (!error && Array.isArray(data)) {
+      if (!error && Array.isArray(data) && data.length > 0) {
         saveLocalEmailSummaries(data);
         return data;
       }
     } catch (e) {
-      console.warn('Supabase email_daily_summaries fetch error, using local fallback:', e);
+      console.warn('Supabase email_daily_summaries fetch error, using fallback:', e);
     }
   }
+
+  // Fallback: Synchronize with Live Google Sheet "Summary" tab
+  const sheetSummaries = await fetchGoogleSheetSummaries();
+  if (sheetSummaries && sheetSummaries.length > 0) {
+    saveLocalEmailSummaries(sheetSummaries);
+    return sheetSummaries;
+  }
+
   return getLocalEmailSummaries();
 }
 

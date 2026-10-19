@@ -399,10 +399,10 @@ export default function OutlookEmailWorkspace({
     });
 
     const totalDelivered = Math.max(0, totalSent - totalBounced);
-    const deliveryRate = totalSent > 0 ? ((totalDelivered / totalSent) * 100).toFixed(1) : '97.2';
-    const bounceRate = totalSent > 0 ? ((totalBounced / totalSent) * 100).toFixed(1) : '2.8';
+    const deliveryRate = totalSent > 0 ? ((totalDelivered / totalSent) * 100).toFixed(1) : '0.0';
+    const bounceRate = totalSent > 0 ? ((totalBounced / totalSent) * 100).toFixed(1) : '0.0';
     const totalResponses = totalHot + totalWarm + totalCold;
-    const responseRate = totalSent > 0 ? ((totalResponses / totalSent) * 100).toFixed(1) : '26.8';
+    const responseRate = totalSent > 0 ? ((totalResponses / totalSent) * 100).toFixed(1) : '0.0';
 
     return {
       totalSent,
@@ -429,7 +429,7 @@ export default function OutlookEmailWorkspace({
       fontFamily: "'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, sans-serif",
       color: '#201f1e',
       overflow: 'hidden',
-      userSelect: 'none'
+      userSelect: 'text'
     }}>
       {/* Toast Notification */}
       {toastMessage && (

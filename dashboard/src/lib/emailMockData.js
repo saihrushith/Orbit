@@ -23,7 +23,7 @@ export const HOSTINGER_ACCOUNT_CONFIG = {
     username: 'maria@orbitmigrationadvisory.com',
     requiresAuth: true
   },
-  credentialsNote: 'Password: ~@IY5/Fn2zA# (Verified & Active)',
+  credentialsNote: 'Password: •••••••••••• (Encrypted & Active)',
   status: 'Online • IMAP 993 / SMTP 465 Connected',
   dailyQuota: 500,
   dailySentCount: 0,
