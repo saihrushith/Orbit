@@ -58,6 +58,9 @@ export default function EmailAuthModal({
         token: `email_auth_${Date.now()}`
       };
       setActiveSession('email', sessionData);
+      try {
+        localStorage.setItem('orbit_cookie_consent', JSON.stringify({ accepted: true, timestamp: new Date().toISOString() }));
+      } catch (e) {}
       onLoginSuccess(sessionData.user);
     }, 400);
   };

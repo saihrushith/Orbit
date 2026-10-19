@@ -84,7 +84,15 @@ export default function OutlookEmailWorkspace({
   const [summaries, setSummaries] = useState(INITIAL_EMAIL_SUMMARIES);
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [selectedMessageId, setSelectedMessageId] = useState(null);
+  const [selectedMessageId, setSelectedMessageId] = useState(() => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const saved = localStorage.getItem('orbit_selected_email_id');
+        if (saved) return saved;
+      }
+    } catch (e) {}
+    return null;
+  });
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modals & Panels
@@ -287,26 +295,40 @@ export default function OutlookEmailWorkspace({
 
   // Handle selecting a message and marking as read
   const handleSelectMessage = (msg) => {
+    if (!msg) return;
     setSelectedMessageId(msg.id);
+    try {
+      localStorage.setItem('orbit_selected_email_id', msg.id);
+    } catch (e) {}
     setIsReplying(false);
     setReplyBody('');
-    markEmailReadStatus(msg.id, true, msg.thread_id);
-    setMessages(prev => prev.map(m => 
-      (m.id === msg.id || (msg.thread_id && m.thread_id === msg.thread_id)) 
-        ? { ...m, is_read: true } 
-        : m
-    ));
+    markEmailReadStatus(msg.id, true, msg.thread_id, {
+      sender_email: msg.sender_email,
+      recipient_email: msg.recipient_email,
+      subject: msg.subject
+    });
+    setMessages(prev => prev.map(m => {
+      const isMatch = m.id === msg.id || 
+        (msg.thread_id && m.thread_id === msg.thread_id) ||
+        (msg.sender_email && m.sender_email === msg.sender_email);
+      return isMatch ? { ...m, is_read: true } : m;
+    }));
   };
 
   // Automatically mark currently active reading pane message as read when opened/viewed
   useEffect(() => {
     if (selectedMessage && !selectedMessage.is_read) {
-      markEmailReadStatus(selectedMessage.id, true, selectedMessage.thread_id);
-      setMessages(prev => prev.map(m => 
-        (m.id === selectedMessage.id || (selectedMessage.thread_id && m.thread_id === selectedMessage.thread_id))
-          ? { ...m, is_read: true } 
-          : m
-      ));
+      markEmailReadStatus(selectedMessage.id, true, selectedMessage.thread_id, {
+        sender_email: selectedMessage.sender_email,
+        recipient_email: selectedMessage.recipient_email,
+        subject: selectedMessage.subject
+      });
+      setMessages(prev => prev.map(m => {
+        const isMatch = m.id === selectedMessage.id || 
+          (selectedMessage.thread_id && m.thread_id === selectedMessage.thread_id) ||
+          (selectedMessage.sender_email && m.sender_email === selectedMessage.sender_email);
+        return isMatch ? { ...m, is_read: true } : m;
+      }));
     }
   }, [selectedMessage?.id]);
 
@@ -316,12 +338,17 @@ export default function OutlookEmailWorkspace({
     const msg = targetMsg || selectedMessage;
     if (!msg) return;
     const newStatus = !msg.is_read;
-    markEmailReadStatus(msg.id, newStatus, msg.thread_id);
-    setMessages(prev => prev.map(m => 
-      (m.id === msg.id || (msg.thread_id && m.thread_id === msg.thread_id))
-        ? { ...m, is_read: newStatus } 
-        : m
-    ));
+    markEmailReadStatus(msg.id, newStatus, msg.thread_id, {
+      sender_email: msg.sender_email,
+      recipient_email: msg.recipient_email,
+      subject: msg.subject
+    });
+    setMessages(prev => prev.map(m => {
+      const isMatch = m.id === msg.id || 
+        (msg.thread_id && m.thread_id === msg.thread_id) ||
+        (msg.sender_email && m.sender_email === msg.sender_email);
+      return isMatch ? { ...m, is_read: newStatus } : m;
+    }));
     showToast(newStatus ? 'Email marked as read' : 'Email marked as unread');
   };
 

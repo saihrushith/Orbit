@@ -20,6 +20,7 @@ const STORAGE_KEYS = {
   EMAIL_CONFIG: 'orbit_email_config_v5',
   READ_IDS: 'orbit_email_read_ids_v1',
   READ_THREAD_IDS: 'orbit_email_read_thread_ids_v1',
+  READ_EMAILS: 'orbit_email_read_senders_v1',
   UNREAD_IDS: 'orbit_email_unread_ids_v1'
 };
 
@@ -323,6 +324,20 @@ export function getStoredReadThreadIds() {
   return new Set();
 }
 
+export function getStoredReadEmails() {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(STORAGE_KEYS.READ_EMAILS);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return new Set(arr);
+    }
+  } catch (e) {
+    console.warn('Error reading read emails:', e);
+  }
+  return new Set();
+}
+
 export function getStoredUnreadEmailIds() {
   try {
     if (typeof localStorage === 'undefined') return new Set();
@@ -337,7 +352,7 @@ export function getStoredUnreadEmailIds() {
   return new Set();
 }
 
-export function saveStoredReadEmailIds(readSet, unreadSet = null, readThreadSet = null) {
+export function saveStoredReadEmailIds(readSet, unreadSet = null, readThreadSet = null, readEmailsSet = null) {
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(STORAGE_KEYS.READ_IDS, JSON.stringify(Array.from(readSet)));
@@ -346,6 +361,9 @@ export function saveStoredReadEmailIds(readSet, unreadSet = null, readThreadSet 
     }
     if (readThreadSet) {
       localStorage.setItem(STORAGE_KEYS.READ_THREAD_IDS, JSON.stringify(Array.from(readThreadSet)));
+    }
+    if (readEmailsSet) {
+      localStorage.setItem(STORAGE_KEYS.READ_EMAILS, JSON.stringify(Array.from(readEmailsSet)));
     }
   } catch (e) {
     console.warn('Error saving read email IDs:', e);
@@ -356,12 +374,21 @@ export function applyReadStatus(msg) {
   if (!msg) return msg;
   const readIds = getStoredReadEmailIds();
   const readThreadIds = getStoredReadThreadIds();
+  const readEmails = getStoredReadEmails();
   const unreadIds = getStoredUnreadEmailIds();
 
-  if (unreadIds.has(msg.id)) {
+  const sender = String(msg.sender_email || '').trim().toLowerCase();
+  const recipient = String(msg.recipient_email || '').trim().toLowerCase();
+
+  if (unreadIds.has(msg.id) || (sender && unreadIds.has(sender))) {
     return { ...msg, is_read: false };
   }
-  if (readIds.has(msg.id) || (msg.thread_id && readThreadIds.has(msg.thread_id))) {
+  if (
+    readIds.has(msg.id) ||
+    (msg.thread_id && readThreadIds.has(msg.thread_id)) ||
+    (sender && readEmails.has(sender)) ||
+    (recipient && readEmails.has(recipient))
+  ) {
     return { ...msg, is_read: true };
   }
   const isOutbound = msg.direction === 'outbound' || msg.folder === 'sent';
@@ -697,25 +724,38 @@ export async function fetchEmailMessages(folder = 'inbox') {
     }
   });
 
-  // Combine live Supabase or local cache with derivedSent (deduplicating by ID)
-  const existingPool = fetchedFromSupabase || getLocalEmailMessages() || [];
+  // Combine live Supabase, local cache, and derivedSent without dropping local read state
+  const localMessages = getLocalEmailMessages() || [];
   const combinedMap = new Map();
 
-  // First add derived sent emails
+  // 1. First add derived sent emails from Google Sheets
   derivedSent.forEach(m => combinedMap.set(m.id, applyReadStatus(m)));
 
-  // Then merge existing messages (replies, inbox items, custom drafts)
-  existingPool.forEach(m => {
+  // 2. Add live Supabase messages
+  if (Array.isArray(fetchedFromSupabase)) {
+    fetchedFromSupabase.forEach(m => {
+      combinedMap.set(m.id, applyReadStatus(m));
+    });
+  }
+
+  // 3. Merge local cached messages (preserves read status, manual replies, custom drafts)
+  localMessages.forEach(m => {
     if (combinedMap.has(m.id) && m.id.startsWith('msg_main_')) return;
-    const enriched = applyReadStatus(enrichEmailMessage(m));
+    const existing = combinedMap.get(m.id);
+    const isRead = m.is_read || (existing && existing.is_read);
+    const mergedMsg = existing ? { ...existing, ...m, is_read: isRead } : m;
+    const enriched = applyReadStatus(enrichEmailMessage(mergedMsg));
     combinedMap.set(enriched.id, enriched);
   });
 
-  // Always ensure seed inbound prospect replies (INITIAL_EMAIL_MESSAGES) are in the pool
+  // 4. Always ensure seed inbound prospect replies (INITIAL_EMAIL_MESSAGES) are in the pool
   INITIAL_EMAIL_MESSAGES.forEach(seed => {
     if (!combinedMap.has(seed.id)) {
       const enriched = applyReadStatus(enrichEmailMessage(seed));
       combinedMap.set(enriched.id, enriched);
+    } else {
+      const existing = combinedMap.get(seed.id);
+      combinedMap.set(seed.id, applyReadStatus(existing));
     }
   });
 
@@ -1060,42 +1100,62 @@ export async function updateMessageClassification(messageId, newClass, reason = 
 /**
  * Mark an email as read or unread (100% persistent across reloads and refreshes)
  */
-export async function markEmailReadStatus(messageId, isRead = true, threadId = null) {
+export async function markEmailReadStatus(messageId, isRead = true, threadId = null, extraIdentifiers = {}) {
   if (!messageId) return [];
 
   // Update dedicated persistent Sets first
   const readIds = getStoredReadEmailIds();
   const readThreadIds = getStoredReadThreadIds();
+  const readEmails = getStoredReadEmails();
   const unreadIds = getStoredUnreadEmailIds();
+
+  const senderEmail = String(extraIdentifiers?.sender_email || '').trim().toLowerCase();
+
   if (isRead) {
     readIds.add(messageId);
     unreadIds.delete(messageId);
     if (threadId) readThreadIds.add(threadId);
+    if (senderEmail) {
+      readEmails.add(senderEmail);
+      unreadIds.delete(senderEmail);
+    }
   } else {
     unreadIds.add(messageId);
     readIds.delete(messageId);
     if (threadId) readThreadIds.delete(threadId);
+    if (senderEmail) {
+      readEmails.delete(senderEmail);
+      unreadIds.add(senderEmail);
+    }
   }
-  saveStoredReadEmailIds(readIds, unreadIds, readThreadIds);
+  saveStoredReadEmailIds(readIds, unreadIds, readThreadIds, readEmails);
 
   // Update full message array in localStorage
   const currentMessages = getLocalEmailMessages();
   const updated = currentMessages.map(m => {
-    if (m.id === messageId || (threadId && m.thread_id === threadId)) {
+    const isMatch = m.id === messageId || 
+      (threadId && m.thread_id === threadId) ||
+      (senderEmail && String(m.sender_email || '').toLowerCase() === senderEmail);
+    if (isMatch) {
       return { ...m, is_read: isRead };
     }
     return m;
   });
   saveLocalEmailMessages(updated);
 
-  // Sync to Supabase in background
+  // Sync to Supabase in background across multiple matching keys
   const supabase = getSupabaseInstance();
   if (supabase) {
     try {
-      await supabase
-        .from('email_messages')
-        .update({ is_read: isRead })
-        .eq('id', messageId);
+      if (isUUID(messageId)) {
+        await supabase.from('email_messages').update({ is_read: isRead }).eq('id', messageId);
+      }
+      if (threadId) {
+        await supabase.from('email_messages').update({ is_read: isRead }).eq('thread_id', threadId);
+      }
+      if (senderEmail) {
+        await supabase.from('email_messages').update({ is_read: isRead }).eq('sender_email', senderEmail);
+      }
     } catch (e) {
       console.warn('Error syncing read status to Supabase:', e);
     }
