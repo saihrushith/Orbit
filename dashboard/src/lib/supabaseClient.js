@@ -281,6 +281,19 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
   const allStoredMsgs = getLocalMessages() || {};
   const readConvIds = getStoredReadConversationIds();
 
+  // Helper to verify if a conversation has been marked as read in persistent storage
+  const isConvMarkedRead = (c, key) => {
+    if (!c) return false;
+    const cleanPhone = c.phone ? String(c.phone).replace(/\D/g, '') : '';
+    const key9 = cleanPhone.length >= 8 ? cleanPhone.slice(-9) : cleanPhone;
+    return (
+      (c.id && readConvIds.has(String(c.id))) ||
+      (key && readConvIds.has(String(key))) ||
+      (cleanPhone && readConvIds.has(cleanPhone)) ||
+      (key9 && readConvIds.has(key9))
+    );
+  };
+
   // 1. Populate baseline historical candidates (preserves all 305+ leads)
   (localRows || []).forEach(c => {
     if (!c) return;
@@ -299,7 +312,7 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
       const validScreening = isRealScreeningDate(c.screening_date, c.sheet_date || c.created_at) ? c.screening_date : null;
       const cleanLead = { ...c, screening_date: validScreening };
       const resolved = resolveLeadStatus(cleanLead, count, manualOverrides, histMsgs);
-      const isRead = readConvIds.has(c.id) || (key && readConvIds.has(key));
+      const isRead = isConvMarkedRead(c, key);
       const unreadCount = isRead ? 0 : (c.unread_count || 0);
 
       map.set(key, { 
@@ -315,7 +328,7 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
     }
   });
 
-  // 2. Overlay live updates from Supabase
+  // 2. Overlay live updates from Supabase / cached local rows
   (supabaseRows || []).forEach(c => {
     if (!c) return;
     const key = getKey(c);
@@ -336,8 +349,12 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
     const validScreening = isRealScreeningDate(rawScreening, c.sheet_date || existing.sheet_date || c.created_at) ? rawScreening : null;
     const cleanLead = { ...existing, ...c, screening_date: validScreening };
     const resolved = resolveLeadStatus(cleanLead, count, manualOverrides, msgs);
-    const isRead = readConvIds.has(c.id) || (key && readConvIds.has(key)) || (existing.id && readConvIds.has(existing.id));
-    const unreadCount = isRead ? 0 : (c.unread_count !== undefined ? c.unread_count : (existing.unread_count || 0));
+    const isRead = isConvMarkedRead(c, key) || isConvMarkedRead(existing, key);
+    const unreadCount = isRead 
+      ? 0 
+      : (c.unread_count === 0 || existing.unread_count === 0 
+          ? 0 
+          : (c.unread_count !== undefined ? c.unread_count : (existing.unread_count || 0)));
 
     map.set(key, { 
       ...cleanLead, 
@@ -910,24 +927,52 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
 };
 
 export const markConversationAsRead = async (conversationId, phone) => {
-  if (!conversationId) return true;
+  if (!conversationId && !phone) return true;
 
-  // 1. Immediately record in persistent read set so it survives refreshes
+  // 1. Immediately record in persistent read set so it survives refreshes across all keys
   const readConvIds = getStoredReadConversationIds();
-  readConvIds.add(conversationId);
+  if (conversationId) {
+    readConvIds.add(String(conversationId));
+  }
   const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
   if (cleanPhone) {
     readConvIds.add(cleanPhone);
+    const key9 = cleanPhone.length >= 8 ? cleanPhone.slice(-9) : cleanPhone;
+    readConvIds.add(key9);
+  }
+
+  // Also match existing conversation from local storage to register its alternate IDs
+  const allConvs = getLocalConversations();
+  const existing = allConvs.find(c => 
+    (conversationId && c.id === conversationId) || 
+    (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '') === cleanPhone) ||
+    (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '').endsWith(cleanPhone)) ||
+    (cleanPhone && c.phone && cleanPhone.endsWith(String(c.phone).replace(/\D/g, '')))
+  );
+
+  if (existing) {
+    if (existing.id) readConvIds.add(String(existing.id));
+    if (existing.phone) {
+      const pClean = String(existing.phone).replace(/\D/g, '');
+      if (pClean) {
+        readConvIds.add(pClean);
+        if (pClean.length >= 8) readConvIds.add(pClean.slice(-9));
+      }
+    }
   }
   saveStoredReadConversationIds(readConvIds);
 
-  // Check local cache first - if already 0, avoid redundant DB writes & Realtime events
-  const allConvs = getLocalConversations();
-  const existing = allConvs.find(c => c.id === conversationId || (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '') === cleanPhone));
-  if (existing && (!existing.unread_count || existing.unread_count === 0)) {
-    return true;
-  }
+  // 2. Always persist unread_count: 0 directly to localStorage
+  const updatedConvs = allConvs.map(c => {
+    const isTarget = (conversationId && c.id === conversationId) || 
+      (existing && c.id === existing.id) ||
+      (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '') === cleanPhone) ||
+      (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '').endsWith(cleanPhone));
+    return isTarget ? { ...c, unread_count: 0 } : c;
+  });
+  saveLocalConversations(updatedConvs);
 
+  // 3. Sync to Supabase in background
   if (isSupabaseConfigured() && supabaseInstance) {
     try {
       const validUUID = isUUID(conversationId);
@@ -947,11 +992,6 @@ export const markConversationAsRead = async (conversationId, phone) => {
     }
   }
 
-  const updatedConvs = allConvs.map(c => {
-    const isTarget = c.id === conversationId || (cleanPhone && c.phone && String(c.phone).replace(/\D/g, '') === cleanPhone);
-    return isTarget ? { ...c, unread_count: 0 } : c;
-  });
-  saveLocalConversations(updatedConvs);
   return true;
 };
 

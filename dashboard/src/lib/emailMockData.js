@@ -62,7 +62,7 @@ Director of Operations | Beyond Care Disability Service Provider`,
     lead_reason: 'Prospect requested urgent call regarding 482 and 186 visa sponsorship for clinical staff.',
     company: 'Beyond Care Disability Service Provider',
     contact_name: 'Raj Singh',
-    is_read: false,
+    is_read: true,
     date: '2026-10-17T03:42:00.000Z'
   },
   {
@@ -95,7 +95,7 @@ Talent Acquisition | Plena Healthcare`,
     lead_reason: 'Requested employer migration brochure and schedule of fees for HR leadership review.',
     company: 'Plena Healthcare',
     contact_name: 'Gemma Whale',
-    is_read: false,
+    is_read: true,
     date: '2026-10-17T04:15:00.000Z'
   },
   {

@@ -272,12 +272,14 @@ export default function App() {
 
     setConversations(prev => {
       const activeConv = prev.find(c => c.id === convId);
-      if (activeConv?.phone) {
-        markConversationAsRead(convId, activeConv.phone);
-      }
-      return prev.map(c => 
+      markConversationAsRead(convId, activeConv?.phone);
+      const updated = prev.map(c => 
         c.id === convId ? { ...c, unread_count: 0 } : c
       );
+      try {
+        localStorage.setItem('orbit_local_conversations', JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
     });
   }, []);
 
@@ -361,9 +363,15 @@ export default function App() {
         const msgs = await fetchMessages(activeConversationId, activeConv?.phone);
         if (!isMounted) return;
         setMessages(Array.isArray(msgs) ? msgs : []);
-        setConversations(prev => prev.map(c => 
-          c.id === activeConversationId ? { ...c, unread_count: 0 } : c
-        ));
+        setConversations(prev => {
+          const updated = prev.map(c => 
+            c.id === activeConversationId ? { ...c, unread_count: 0 } : c
+          );
+          try {
+            localStorage.setItem('orbit_local_conversations', JSON.stringify(updated));
+          } catch (e) {}
+          return updated;
+        });
         markConversationAsRead(activeConversationId, activeConv?.phone);
       } catch (err) {
         console.error('Error loading messages:', err);
