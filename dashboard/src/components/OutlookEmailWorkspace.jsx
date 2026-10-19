@@ -19,6 +19,7 @@ import {
   Tag,
   CheckCircle2,
   Clock,
+  Calendar,
   ExternalLink,
   ShieldCheck,
   Building2,
@@ -106,6 +107,8 @@ export default function OutlookEmailWorkspace({
   const [replySubject, setReplySubject] = useState('');
   const [replyBody, setReplyBody] = useState('');
   const [emailViewMode, setEmailViewMode] = useState('rich'); // 'rich' | 'plain' | 'audit'
+  const [analyticsReportTab, setAnalyticsReportTab] = useState('both'); // 'both' | 'month' | 'day'
+  const [selectedMonthFilter, setSelectedMonthFilter] = useState('all');
 
   // Helper to format email body safely with zero collapsing and automatic rich layout self-healing
   const formatEmailContent = (html, text, msg = null) => {
@@ -858,6 +861,145 @@ export default function OutlookEmailWorkspace({
       cold: 0
     });
   }, [allDailyBatches]);
+
+  // Dynamic Month-Wise Aggregation: Groups daily batches by Month (YYYY-MM)
+  const allMonthlyBatches = useMemo(() => {
+    const monthMap = new Map();
+
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+
+    allDailyBatches.forEach(b => {
+      if (!b.summary_date) return;
+      const mKey = b.summary_date.slice(0, 7); // e.g. '2026-10'
+      const parts = mKey.split('-');
+      const year = parts[0];
+      const monthIdx = parseInt(parts[1], 10) - 1;
+      const monthName = `${monthNames[monthIdx] || parts[1]} ${year}`;
+
+      const existing = monthMap.get(mKey) || {
+        month_key: mKey,
+        month_name: monthName,
+        year: year,
+        active_days: 0,
+        fresh_sent: 0,
+        fu1_sent: 0,
+        fu2_sent: 0,
+        fu3_sent: 0,
+        fu4_sent: 0,
+        total_followups: 0,
+        total_sent: 0,
+        bounced: 0,
+        automated_reply: 0,
+        hot: 0,
+        warm: 0,
+        cold: 0,
+        notes: `Outreach campaign rollup for ${monthName}`
+      };
+
+      existing.active_days += 1;
+      existing.fresh_sent += b.fresh_sent || 0;
+      existing.fu1_sent += b.fu1_sent || 0;
+      existing.fu2_sent += b.fu2_sent || 0;
+      existing.fu3_sent += b.fu3_sent || 0;
+      existing.fu4_sent += b.fu4_sent || 0;
+      existing.total_followups += b.total_followups || 0;
+      existing.total_sent += b.total_sent || 0;
+      existing.bounced += b.bounced || 0;
+      existing.automated_reply += b.automated_reply || 0;
+      existing.hot += b.hot || 0;
+      existing.warm += b.warm || 0;
+      existing.cold += b.cold || 0;
+
+      monthMap.set(mKey, existing);
+    });
+
+    const list = Array.from(monthMap.values()).map(m => {
+      const delivered = Math.max(0, m.total_sent - m.bounced);
+      const responses = m.hot + m.warm + m.cold;
+      return {
+        ...m,
+        delivery_rate: m.total_sent > 0 ? Number(((delivered / m.total_sent) * 100).toFixed(1)) : 100,
+        response_rate: m.total_sent > 0 ? Number(((responses / m.total_sent) * 100).toFixed(1)) : 0
+      };
+    });
+
+    return list.sort((a, b) => b.month_key.localeCompare(a.month_key));
+  }, [allDailyBatches]);
+
+  // Overall Totals for Month-Wise Batches Footer
+  const monthlyTotals = useMemo(() => {
+    return allMonthlyBatches.reduce((acc, m) => {
+      acc.active_days += m.active_days || 0;
+      acc.fresh += m.fresh_sent || 0;
+      acc.fu1 += m.fu1_sent || 0;
+      acc.fu2 += m.fu2_sent || 0;
+      acc.fu3 += m.fu3_sent || 0;
+      acc.fu4 += m.fu4_sent || 0;
+      acc.followups += m.total_followups || 0;
+      acc.totalSent += m.total_sent || 0;
+      acc.bounced += m.bounced || 0;
+      acc.autoReply += m.automated_reply || 0;
+      acc.hot += m.hot || 0;
+      acc.warm += m.warm || 0;
+      acc.cold += m.cold || 0;
+      return acc;
+    }, {
+      active_days: 0,
+      fresh: 0,
+      fu1: 0,
+      fu2: 0,
+      fu3: 0,
+      fu4: 0,
+      followups: 0,
+      totalSent: 0,
+      bounced: 0,
+      autoReply: 0,
+      hot: 0,
+      warm: 0,
+      cold: 0
+    });
+  }, [allMonthlyBatches]);
+
+  // Filtered Daily Batches based on selectedMonthFilter
+  const filteredDailyBatches = useMemo(() => {
+    if (selectedMonthFilter === 'all') return allDailyBatches;
+    return allDailyBatches.filter(b => b.summary_date?.startsWith(selectedMonthFilter));
+  }, [allDailyBatches, selectedMonthFilter]);
+
+  // Totals for the currently filtered daily batches
+  const currentFilteredTotals = useMemo(() => {
+    return filteredDailyBatches.reduce((acc, b) => {
+      acc.fresh += b.fresh_sent || 0;
+      acc.fu1 += b.fu1_sent || 0;
+      acc.fu2 += b.fu2_sent || 0;
+      acc.fu3 += b.fu3_sent || 0;
+      acc.fu4 += b.fu4_sent || 0;
+      acc.followups += b.total_followups || 0;
+      acc.totalSent += b.total_sent || 0;
+      acc.bounced += b.bounced || 0;
+      acc.autoReply += b.automated_reply || 0;
+      acc.hot += b.hot || 0;
+      acc.warm += b.warm || 0;
+      acc.cold += b.cold || 0;
+      return acc;
+    }, {
+      fresh: 0,
+      fu1: 0,
+      fu2: 0,
+      fu3: 0,
+      fu4: 0,
+      followups: 0,
+      totalSent: 0,
+      bounced: 0,
+      autoReply: 0,
+      hot: 0,
+      warm: 0,
+      cold: 0
+    });
+  }, [filteredDailyBatches]);
 
   return (
     <div style={{
@@ -2882,193 +3024,549 @@ export default function OutlookEmailWorkspace({
               </div>
             </div>
 
-            {/* DAY-WISE OUTREACH & FOLLOW-UP PERFORMANCE ANALYTICS TABLE */}
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '22px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <BarChart3 size={18} color="#0078d4" />
-                    <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b', margin: 0 }}>
-                      Day-Wise Outreach &amp; Follow-Up Analytics
-                    </h3>
-                  </div>
-                  <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
-                    Comprehensive daily breakdown of Fresh Outreach vs Follow-Up 1, 2, 3, 4 sent via maria@orbitmigrationadvisory.com &amp; n8n
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{
-                    fontSize: '12px',
-                    color: '#0078d4',
-                    backgroundColor: '#f0f6ff',
-                    border: '1px solid #c7e0f4',
-                    padding: '4px 12px',
-                    borderRadius: '12px',
-                    fontWeight: 700
-                  }}>
-                    {allDailyBatches.length} Campaign Days Recorded
-                  </span>
+            {/* VIEW SELECTOR & REPORT NAVIGATION TABS */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: '20px',
+              backgroundColor: '#ffffff',
+              borderRadius: '8px',
+              border: '1px solid #e2e8f0',
+              padding: '12px 20px',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+              flexWrap: 'wrap',
+              gap: '12px'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Report View:
+                </span>
+                <div style={{ display: 'flex', backgroundColor: '#f1f5f9', padding: '3px', borderRadius: '6px', gap: '2px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setAnalyticsReportTab('both')}
+                    style={{
+                      backgroundColor: analyticsReportTab === 'both' ? '#0078d4' : 'transparent',
+                      color: analyticsReportTab === 'both' ? '#ffffff' : '#475569',
+                      border: 'none',
+                      padding: '6px 14px',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <BarChart3 size={13} />
+                    <span>All Reports (Combined)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAnalyticsReportTab('month')}
+                    style={{
+                      backgroundColor: analyticsReportTab === 'month' ? '#0078d4' : 'transparent',
+                      color: analyticsReportTab === 'month' ? '#ffffff' : '#475569',
+                      border: 'none',
+                      padding: '6px 14px',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <Calendar size={13} />
+                    <span>Month-Wise Reports ({allMonthlyBatches.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAnalyticsReportTab('day')}
+                    style={{
+                      backgroundColor: analyticsReportTab === 'day' ? '#0078d4' : 'transparent',
+                      color: analyticsReportTab === 'day' ? '#ffffff' : '#475569',
+                      border: 'none',
+                      padding: '6px 14px',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <Clock size={13} />
+                    <span>Day-Wise Breakdown ({filteredDailyBatches.length})</span>
+                  </button>
                 </div>
               </div>
 
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', whiteSpace: 'nowrap' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left', color: '#475569', fontSize: '11px', textTransform: 'uppercase', backgroundColor: '#f8fafc' }}>
-                      <th style={{ padding: '12px 14px', fontWeight: 800 }}>Date</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#1d4ed8' }}>Fresh Outreach</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0369a1' }}>Follow-Up 1</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0f766e' }}>Follow-Up 2</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#b45309' }}>Follow-Up 3</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#6d28d9' }}>Follow-Up 4</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#4338ca' }}>Total Follow-Ups</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0f172a' }}>Total Sent (Day)</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#dc2626' }}>Bounced</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#64748b' }}>Auto Reply</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#ef4444' }}>Hot Leads 🔥</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#f59e0b' }}>Warm ⚡</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#16a34a' }}>Delivery Rate</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#9333ea' }}>Response Rate</th>
-                      <th style={{ padding: '12px 14px', fontWeight: 700 }}>Activity Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {allDailyBatches.length === 0 ? (
-                      <tr>
-                        <td colSpan={15} style={{ padding: '28px', textAlign: 'center', color: '#64748b' }}>
-                          No outreach batches recorded yet. Batches will appear here dynamically as campaigns run.
-                        </td>
-                      </tr>
-                    ) : (
-                      allDailyBatches.map((s, idx) => (
-                        <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
-                          <td style={{ padding: '12px 14px', fontWeight: 800, color: '#0078d4' }}>
-                            {s.summary_date}
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <span style={{ backgroundColor: s.fresh_sent > 0 ? '#eff6ff' : '#f1f5f9', color: s.fresh_sent > 0 ? '#1d4ed8' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
-                              {s.fresh_sent}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <span style={{ backgroundColor: s.fu1_sent > 0 ? '#e0f2fe' : '#f1f5f9', color: s.fu1_sent > 0 ? '#0369a1' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
-                              {s.fu1_sent}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <span style={{ backgroundColor: s.fu2_sent > 0 ? '#ccfbf1' : '#f1f5f9', color: s.fu2_sent > 0 ? '#0f766e' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
-                              {s.fu2_sent}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <span style={{ backgroundColor: s.fu3_sent > 0 ? '#fef3c7' : '#f1f5f9', color: s.fu3_sent > 0 ? '#b45309' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
-                              {s.fu3_sent}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <span style={{ backgroundColor: s.fu4_sent > 0 ? '#ede9fe' : '#f1f5f9', color: s.fu4_sent > 0 ? '#6d28d9' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
-                              {s.fu4_sent}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <span style={{ backgroundColor: s.total_followups > 0 ? '#e0e7ff' : '#f1f5f9', color: s.total_followups > 0 ? '#4338ca' : '#94a3b8', padding: '3px 10px', borderRadius: '12px', fontWeight: 800, fontSize: '12px' }}>
-                              {s.total_followups}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 14px', fontWeight: 800, color: '#0f172a', fontSize: '13px' }}>
-                            {s.total_sent}
-                          </td>
-                          <td style={{ padding: '12px 14px', color: s.bounced > 0 ? '#dc2626' : '#94a3b8', fontWeight: s.bounced > 0 ? 700 : 400 }}>
-                            {s.bounced}
-                          </td>
-                          <td style={{ padding: '12px 14px', color: s.automated_reply > 0 ? '#475569' : '#94a3b8' }}>
-                            {s.automated_reply}
-                          </td>
-                          <td style={{ padding: '12px 14px', fontWeight: 800, color: s.hot > 0 ? '#ef4444' : '#94a3b8' }}>
-                            {s.hot > 0 ? `${s.hot} 🔥` : '0'}
-                          </td>
-                          <td style={{ padding: '12px 14px', fontWeight: 700, color: s.warm > 0 ? '#f59e0b' : '#94a3b8' }}>
-                            {s.warm > 0 ? `${s.warm} ⚡` : '0'}
-                          </td>
-                          <td style={{ padding: '12px 14px', fontWeight: 700, color: '#16a34a' }}>
-                            {s.delivery_rate != null ? `${s.delivery_rate}%` : '100.0%'}
-                          </td>
-                          <td style={{ padding: '12px 14px', fontWeight: 700, color: '#9333ea' }}>
-                            {s.response_rate != null ? `${s.response_rate}%` : '0.0%'}
-                          </td>
-                          <td style={{ padding: '12px 14px', color: '#475569', fontSize: '11.5px', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {s.notes}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                  {allDailyBatches.length > 0 && (
-                    <tfoot>
-                      <tr style={{ borderTop: '2px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 800, color: '#1e293b' }}>
-                        <td style={{ padding: '12px 14px', color: '#0078d4', fontSize: '12px', textTransform: 'uppercase' }}>
-                          Totals ({allDailyBatches.length} Days)
-                        </td>
-                        <td style={{ padding: '12px 14px' }}>
-                          <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
-                            {batchTotals.fresh}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px 14px' }}>
-                          <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
-                            {batchTotals.fu1}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px 14px' }}>
-                          <span style={{ backgroundColor: '#ccfbf1', color: '#0f766e', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
-                            {batchTotals.fu2}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px 14px' }}>
-                          <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
-                            {batchTotals.fu3}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px 14px' }}>
-                          <span style={{ backgroundColor: '#ede9fe', color: '#6d28d9', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
-                            {batchTotals.fu4}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px 14px' }}>
-                          <span style={{ backgroundColor: '#e0e7ff', color: '#4338ca', padding: '3px 10px', borderRadius: '12px', fontWeight: 800 }}>
-                            {batchTotals.followups}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px 14px', fontWeight: 800, fontSize: '13px' }}>
-                          {batchTotals.totalSent}
-                        </td>
-                        <td style={{ padding: '12px 14px', color: '#dc2626' }}>
-                          {batchTotals.bounced}
-                        </td>
-                        <td style={{ padding: '12px 14px', color: '#64748b' }}>
-                          {batchTotals.autoReply}
-                        </td>
-                        <td style={{ padding: '12px 14px', color: '#ef4444' }}>
-                          {batchTotals.hot} 🔥
-                        </td>
-                        <td style={{ padding: '12px 14px', color: '#f59e0b' }}>
-                          {batchTotals.warm} ⚡
-                        </td>
-                        <td style={{ padding: '12px 14px', color: '#16a34a' }}>
-                          {analyticsKpis.deliveryRate}%
-                        </td>
-                        <td style={{ padding: '12px 14px', color: '#9333ea' }}>
-                          {analyticsKpis.responseRate}%
-                        </td>
-                        <td style={{ padding: '12px 14px', color: '#0078d4', fontSize: '11px', fontWeight: 700 }}>
-                          Live Database Synced
-                        </td>
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
+              {/* Month Quick Filter Filter Pill */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Filter Month:</span>
+                <select
+                  value={selectedMonthFilter}
+                  onChange={e => setSelectedMonthFilter(e.target.value)}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: selectedMonthFilter === 'all' ? '#334155' : '#0078d4',
+                    backgroundColor: selectedMonthFilter === 'all' ? '#ffffff' : '#f0f6ff',
+                    outline: 'none',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="all">All Months ({allDailyBatches.length} Days)</option>
+                  {allMonthlyBatches.map(m => (
+                    <option key={m.month_key} value={m.month_key}>
+                      {m.month_name} ({m.active_days} {m.active_days === 1 ? 'Day' : 'Days'})
+                    </option>
+                  ))}
+                </select>
+
+                {selectedMonthFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonthFilter('all')}
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '4px',
+                      padding: '4px 10px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: '#475569',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Reset Filter
+                  </button>
+                )}
               </div>
             </div>
+
+            {/* --- REPORT 1: MONTH-WISE OUTREACH & FOLLOW-UP PERFORMANCE REPORTS --- */}
+            {(analyticsReportTab === 'both' || analyticsReportTab === 'month') && (
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '22px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '24px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Calendar size={18} color="#0078d4" />
+                      <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b', margin: 0 }}>
+                        Month-Wise Outreach &amp; Follow-Up Reports
+                      </h3>
+                    </div>
+                    <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
+                      Aggregated monthly performance rollup of Fresh Outreach and Follow-Up stages (FU 1–4) with delivery and response rates
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{
+                      fontSize: '12px',
+                      color: '#0078d4',
+                      backgroundColor: '#f0f6ff',
+                      border: '1px solid #c7e0f4',
+                      padding: '4px 12px',
+                      borderRadius: '12px',
+                      fontWeight: 700
+                    }}>
+                      {allMonthlyBatches.length} Monthly Rollup Cycles
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', whiteSpace: 'nowrap' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left', color: '#475569', fontSize: '11px', textTransform: 'uppercase', backgroundColor: '#f8fafc' }}>
+                        <th style={{ padding: '12px 14px', fontWeight: 800 }}>Month</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#64748b' }}>Active Days</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#1d4ed8' }}>Fresh Outreach</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0369a1' }}>Follow-Up 1</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0f766e' }}>Follow-Up 2</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#b45309' }}>Follow-Up 3</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#6d28d9' }}>Follow-Up 4</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#4338ca' }}>Total Follow-Ups</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0f172a' }}>Total Sent (Month)</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#dc2626' }}>Bounced</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#64748b' }}>Auto Reply</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#ef4444' }}>Hot Leads 🔥</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#f59e0b' }}>Warm ⚡</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#16a34a' }}>Delivery Rate</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#9333ea' }}>Response Rate</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700 }}>Drill Down</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {allMonthlyBatches.length === 0 ? (
+                        <tr>
+                          <td colSpan={16} style={{ padding: '28px', textAlign: 'center', color: '#64748b' }}>
+                            No monthly outreach data recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        allMonthlyBatches.map((m, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
+                            <td style={{ padding: '12px 14px', fontWeight: 800, color: '#0078d4' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <Calendar size={14} color="#0078d4" />
+                                <span>{m.month_name}</span>
+                              </div>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>
+                                {m.active_days} {m.active_days === 1 ? 'Day' : 'Days'}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: m.fresh_sent > 0 ? '#eff6ff' : '#f1f5f9', color: m.fresh_sent > 0 ? '#1d4ed8' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {m.fresh_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: m.fu1_sent > 0 ? '#e0f2fe' : '#f1f5f9', color: m.fu1_sent > 0 ? '#0369a1' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {m.fu1_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: m.fu2_sent > 0 ? '#ccfbf1' : '#f1f5f9', color: m.fu2_sent > 0 ? '#0f766e' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {m.fu2_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: m.fu3_sent > 0 ? '#fef3c7' : '#f1f5f9', color: m.fu3_sent > 0 ? '#b45309' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {m.fu3_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: m.fu4_sent > 0 ? '#ede9fe' : '#f1f5f9', color: m.fu4_sent > 0 ? '#6d28d9' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {m.fu4_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: m.total_followups > 0 ? '#e0e7ff' : '#f1f5f9', color: m.total_followups > 0 ? '#4338ca' : '#94a3b8', padding: '3px 10px', borderRadius: '12px', fontWeight: 800, fontSize: '12px' }}>
+                                {m.total_followups}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 800, color: '#0f172a', fontSize: '13px' }}>
+                              {m.total_sent}
+                            </td>
+                            <td style={{ padding: '12px 14px', color: m.bounced > 0 ? '#dc2626' : '#94a3b8', fontWeight: m.bounced > 0 ? 700 : 400 }}>
+                              {m.bounced}
+                            </td>
+                            <td style={{ padding: '12px 14px', color: m.automated_reply > 0 ? '#475569' : '#94a3b8' }}>
+                              {m.automated_reply}
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 800, color: m.hot > 0 ? '#ef4444' : '#94a3b8' }}>
+                              {m.hot > 0 ? `${m.hot} 🔥` : '0'}
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 700, color: m.warm > 0 ? '#f59e0b' : '#94a3b8' }}>
+                              {m.warm > 0 ? `${m.warm} ⚡` : '0'}
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 700, color: '#16a34a' }}>
+                              {m.delivery_rate != null ? `${m.delivery_rate}%` : '100.0%'}
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 700, color: '#9333ea' }}>
+                              {m.response_rate != null ? `${m.response_rate}%` : '0.0%'}
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedMonthFilter(m.month_key);
+                                  setAnalyticsReportTab('day');
+                                }}
+                                style={{
+                                  backgroundColor: selectedMonthFilter === m.month_key ? '#0078d4' : '#f8fafc',
+                                  color: selectedMonthFilter === m.month_key ? '#ffffff' : '#0078d4',
+                                  border: '1px solid #c7e0f4',
+                                  borderRadius: '4px',
+                                  padding: '4px 10px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {selectedMonthFilter === m.month_key ? '✓ Filtered' : 'View Days →'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    {allMonthlyBatches.length > 0 && (
+                      <tfoot>
+                        <tr style={{ borderTop: '2px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 800, color: '#1e293b' }}>
+                          <td style={{ padding: '12px 14px', color: '#0078d4', fontSize: '12px', textTransform: 'uppercase' }}>
+                            Totals ({allMonthlyBatches.length} Months)
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#475569' }}>
+                            {monthlyTotals.active_days} Days
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {monthlyTotals.fresh}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {monthlyTotals.fu1}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#ccfbf1', color: '#0f766e', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {monthlyTotals.fu2}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {monthlyTotals.fu3}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#ede9fe', color: '#6d28d9', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {monthlyTotals.fu4}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#e0e7ff', color: '#4338ca', padding: '3px 10px', borderRadius: '12px', fontWeight: 800 }}>
+                              {monthlyTotals.followups}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px', fontWeight: 800, fontSize: '13px' }}>
+                            {monthlyTotals.totalSent}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#dc2626' }}>
+                            {monthlyTotals.bounced}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#64748b' }}>
+                            {monthlyTotals.autoReply}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#ef4444' }}>
+                            {monthlyTotals.hot} 🔥
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#f59e0b' }}>
+                            {monthlyTotals.warm} ⚡
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#16a34a' }}>
+                            {analyticsKpis.deliveryRate}%
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#9333ea' }}>
+                            {analyticsKpis.responseRate}%
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#0078d4', fontSize: '11px', fontWeight: 700 }}>
+                            Live Monthly Synced
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* --- REPORT 2: DAY-WISE OUTREACH & FOLLOW-UP PERFORMANCE ANALYTICS TABLE --- */}
+            {(analyticsReportTab === 'both' || analyticsReportTab === 'day') && (
+              <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '22px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '24px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <BarChart3 size={18} color="#0078d4" />
+                      <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b', margin: 0 }}>
+                        Day-Wise Outreach &amp; Follow-Up Analytics
+                      </h3>
+                    </div>
+                    <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
+                      Comprehensive daily breakdown of Fresh Outreach vs Follow-Up 1, 2, 3, 4 sent via maria@orbitmigrationadvisory.com &amp; n8n
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span style={{
+                      fontSize: '12px',
+                      color: '#0078d4',
+                      backgroundColor: '#f0f6ff',
+                      border: '1px solid #c7e0f4',
+                      padding: '4px 12px',
+                      borderRadius: '12px',
+                      fontWeight: 700
+                    }}>
+                      Showing {filteredDailyBatches.length} {selectedMonthFilter !== 'all' ? `Days in ${allMonthlyBatches.find(m => m.month_key === selectedMonthFilter)?.month_name || selectedMonthFilter}` : 'Campaign Days'}
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', whiteSpace: 'nowrap' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left', color: '#475569', fontSize: '11px', textTransform: 'uppercase', backgroundColor: '#f8fafc' }}>
+                        <th style={{ padding: '12px 14px', fontWeight: 800 }}>Date</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#1d4ed8' }}>Fresh Outreach</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0369a1' }}>Follow-Up 1</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0f766e' }}>Follow-Up 2</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#b45309' }}>Follow-Up 3</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#6d28d9' }}>Follow-Up 4</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#4338ca' }}>Total Follow-Ups</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0f172a' }}>Total Sent (Day)</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#dc2626' }}>Bounced</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#64748b' }}>Auto Reply</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 800, color: '#ef4444' }}>Hot Leads 🔥</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#f59e0b' }}>Warm ⚡</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#16a34a' }}>Delivery Rate</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700, color: '#9333ea' }}>Response Rate</th>
+                        <th style={{ padding: '12px 14px', fontWeight: 700 }}>Activity Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredDailyBatches.length === 0 ? (
+                        <tr>
+                          <td colSpan={15} style={{ padding: '28px', textAlign: 'center', color: '#64748b' }}>
+                            No outreach batches recorded for this period.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredDailyBatches.map((s, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
+                            <td style={{ padding: '12px 14px', fontWeight: 800, color: '#0078d4' }}>
+                              {s.summary_date}
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: s.fresh_sent > 0 ? '#eff6ff' : '#f1f5f9', color: s.fresh_sent > 0 ? '#1d4ed8' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {s.fresh_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: s.fu1_sent > 0 ? '#e0f2fe' : '#f1f5f9', color: s.fu1_sent > 0 ? '#0369a1' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {s.fu1_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: s.fu2_sent > 0 ? '#ccfbf1' : '#f1f5f9', color: s.fu2_sent > 0 ? '#0f766e' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {s.fu2_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: s.fu3_sent > 0 ? '#fef3c7' : '#f1f5f9', color: s.fu3_sent > 0 ? '#b45309' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {s.fu3_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: s.fu4_sent > 0 ? '#ede9fe' : '#f1f5f9', color: s.fu4_sent > 0 ? '#6d28d9' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                                {s.fu4_sent}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px' }}>
+                              <span style={{ backgroundColor: s.total_followups > 0 ? '#e0e7ff' : '#f1f5f9', color: s.total_followups > 0 ? '#4338ca' : '#94a3b8', padding: '3px 10px', borderRadius: '12px', fontWeight: 800, fontSize: '12px' }}>
+                                {s.total_followups}
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 800, color: '#0f172a', fontSize: '13px' }}>
+                              {s.total_sent}
+                            </td>
+                            <td style={{ padding: '12px 14px', color: s.bounced > 0 ? '#dc2626' : '#94a3b8', fontWeight: s.bounced > 0 ? 700 : 400 }}>
+                              {s.bounced}
+                            </td>
+                            <td style={{ padding: '12px 14px', color: s.automated_reply > 0 ? '#475569' : '#94a3b8' }}>
+                              {s.automated_reply}
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 800, color: s.hot > 0 ? '#ef4444' : '#94a3b8' }}>
+                              {s.hot > 0 ? `${s.hot} 🔥` : '0'}
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 700, color: s.warm > 0 ? '#f59e0b' : '#94a3b8' }}>
+                              {s.warm > 0 ? `${s.warm} ⚡` : '0'}
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 700, color: '#16a34a' }}>
+                              {s.delivery_rate != null ? `${s.delivery_rate}%` : '100.0%'}
+                            </td>
+                            <td style={{ padding: '12px 14px', fontWeight: 700, color: '#9333ea' }}>
+                              {s.response_rate != null ? `${s.response_rate}%` : '0.0%'}
+                            </td>
+                            <td style={{ padding: '12px 14px', color: '#475569', fontSize: '11.5px', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {s.notes}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    {filteredDailyBatches.length > 0 && (
+                      <tfoot>
+                        <tr style={{ borderTop: '2px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 800, color: '#1e293b' }}>
+                          <td style={{ padding: '12px 14px', color: '#0078d4', fontSize: '12px', textTransform: 'uppercase' }}>
+                            Totals ({filteredDailyBatches.length} Days)
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {currentFilteredTotals.fresh}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {currentFilteredTotals.fu1}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#ccfbf1', color: '#0f766e', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {currentFilteredTotals.fu2}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {currentFilteredTotals.fu3}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#ede9fe', color: '#6d28d9', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                              {currentFilteredTotals.fu4}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: '#e0e7ff', color: '#4338ca', padding: '3px 10px', borderRadius: '12px', fontWeight: 800 }}>
+                              {currentFilteredTotals.followups}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px', fontWeight: 800, fontSize: '13px' }}>
+                            {currentFilteredTotals.totalSent}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#dc2626' }}>
+                            {currentFilteredTotals.bounced}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#64748b' }}>
+                            {currentFilteredTotals.autoReply}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#ef4444' }}>
+                            {currentFilteredTotals.hot} 🔥
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#f59e0b' }}>
+                            {currentFilteredTotals.warm} ⚡
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#16a34a' }}>
+                            {currentFilteredTotals.totalSent > 0 ? `${(((currentFilteredTotals.totalSent - currentFilteredTotals.bounced) / currentFilteredTotals.totalSent) * 100).toFixed(1)}%` : '100%'}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#9333ea' }}>
+                            {currentFilteredTotals.totalSent > 0 ? `${(((currentFilteredTotals.hot + currentFilteredTotals.warm + currentFilteredTotals.cold) / currentFilteredTotals.totalSent) * 100).toFixed(1)}%` : '0%'}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: '#0078d4', fontSize: '11px', fontWeight: 700 }}>
+                            Live Database Synced
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+              </div>
+            )}
 
             {/* n8n Automation Engine Telemetry Blueprint Card */}
             <div style={{
