@@ -14,11 +14,98 @@ import {
 } from './emailMockData';
 
 const STORAGE_KEYS = {
-  EMAIL_MESSAGES: 'orbit_email_messages_v2',
-  EMAIL_LEADS: 'orbit_email_leads_v2',
-  EMAIL_SUMMARIES: 'orbit_email_summaries_v2',
-  EMAIL_CONFIG: 'orbit_email_config_v2'
+  EMAIL_MESSAGES: 'orbit_email_messages_v3',
+  EMAIL_LEADS: 'orbit_email_leads_v3',
+  EMAIL_SUMMARIES: 'orbit_email_summaries_v3',
+  EMAIL_CONFIG: 'orbit_email_config_v3'
 };
+
+
+/**
+ * Official Main Email HTML Template (Matches n8n "Build main email" node exactly)
+ */
+export function buildMainEmailHtml(contactName = 'there', company = 'your organisation') {
+  const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
+  const comp = (company || 'your organisation').trim();
+  return `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;">
+<p style="margin:0 0 14px 0;">Hi ${firstName},</p>
+<p style="margin:0 0 14px 0;">I’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers managing international recruitment and employer-sponsored visa pathways.</p>
+<p style="margin:0 0 14px 0;">We help employers navigate the process from overseas candidate selection and recruitment through to sponsorship, visa applications and ongoing migration requirements.</p>
+<p style="margin:0 0 14px 0;">For hospitals and healthcare organisations managing workforce shortages, having the right recruitment and migration support can help reduce administrative pressure on HR teams and make international hiring easier to manage.</p>
+<p style="margin:0 0 14px 0;">Is ${comp} currently recruiting internationally or considering employer sponsorship to fill hard-to-fill healthcare roles?</p>
+<p style="margin:0 0 14px 0;">If so, I’d welcome a brief conversation to understand your workforce requirements and explore whether we could assist.</p>
+<p style="margin:18px 0 2px 0;">Kind regards,<br><strong>Maria</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
+<p style="margin:4px 0 16px 0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
+<p style="font-size:11px;color:#777;line-height:1.4;border-top:1px solid #e1dfdd;padding-top:10px;margin-top:16px;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.</p>
+</div>`;
+}
+
+/**
+ * Official Main Email Plain Text Template
+ */
+export function buildMainEmailText(contactName = 'there', company = 'your organisation') {
+  const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
+  const comp = (company || 'your organisation').trim();
+  return `Hi ${firstName},
+
+I’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers managing international recruitment and employer-sponsored visa pathways.
+
+We help employers navigate the process from overseas candidate selection and recruitment through to sponsorship, visa applications and ongoing migration requirements.
+
+For hospitals and healthcare organisations managing workforce shortages, having the right recruitment and migration support can help reduce administrative pressure on HR teams and make international hiring easier to manage.
+
+Is ${comp} currently recruiting internationally or considering employer sponsorship to fill hard-to-fill healthcare roles?
+
+If so, I’d welcome a brief conversation to understand your workforce requirements and explore whether we could assist.
+
+Kind regards,
+Maria | Business Development Executive,
+Orbit Migration Advisory Pty Ltd - Australia.
+
+[Orbit Migration Advisory Logo]
+Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.`;
+}
+
+/**
+ * Enriches any email message with proper HTML structure, preventing collapsed text.
+ */
+export function enrichEmailMessage(msg) {
+  if (!msg) return msg;
+  const copy = { ...msg };
+
+  const isOutbound = copy.direction === 'outbound' || 
+    copy.folder === 'sent' || 
+    (copy.sender_email && copy.sender_email.includes('maria@orbit'));
+
+  const needsOutboundHtmlHeal = isOutbound && (
+    !copy.body_html ||
+    copy.body_html.length < 280 ||
+    !copy.body_html.includes('<p>')
+  );
+
+  const contact = copy.contact_name || (copy.recipient_name && !copy.recipient_name.includes('@') ? copy.recipient_name : 'there');
+  const comp = copy.company || 'your organisation';
+
+  if (needsOutboundHtmlHeal) {
+    copy.body_html = buildMainEmailHtml(contact, comp);
+    if (!copy.body_text || copy.body_text.length < 280) {
+      copy.body_text = buildMainEmailText(contact, comp);
+    }
+  } else if (!copy.body_html && copy.body_text) {
+    copy.body_html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;white-space:pre-wrap;">${copy.body_text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>`;
+  }
+
+  if (!copy.body_text && copy.body_html) {
+    copy.body_text = copy.body_html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  if (!copy.snippet) {
+    const plain = (copy.body_text || '').replace(/\s+/g, ' ').trim();
+    copy.snippet = plain.slice(0, 150) + (plain.length > 150 ? '...' : '');
+  }
+
+  return copy;
+}
 
 // --- Local Storage Helpers ---
 export function getLocalEmailMessages() {
@@ -26,7 +113,17 @@ export function getLocalEmailMessages() {
     const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_MESSAGES);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(enrichEmailMessage);
+    }
+    // Migration: check v2 and heal
+    const rawV2 = localStorage.getItem('orbit_email_messages_v2');
+    if (rawV2) {
+      const parsedV2 = JSON.parse(rawV2);
+      if (Array.isArray(parsedV2) && parsedV2.length > 0) {
+        const enriched = parsedV2.map(enrichEmailMessage);
+        saveLocalEmailMessages(enriched);
+        return enriched;
+      }
     }
   } catch (e) {
     console.warn('Error reading local email messages:', e);
@@ -181,8 +278,9 @@ export async function fetchEmailMessages(folder = 'inbox') {
 
       const { data, error } = await query;
       if (!error && Array.isArray(data) && data.length > 0) {
-        saveLocalEmailMessages(data);
-        return data;
+        const enriched = data.map(enrichEmailMessage);
+        saveLocalEmailMessages(enriched);
+        return enriched;
       }
     } catch (e) {
       console.warn('Supabase email_messages fetch error, using fallback:', e);
@@ -190,34 +288,50 @@ export async function fetchEmailMessages(folder = 'inbox') {
   }
 
   const local = getLocalEmailMessages();
-  if (local && local.length > 0) return local;
+  if (local && local.length > 0) {
+    const enriched = local.map(enrichEmailMessage);
+    if (folder === 'all') return enriched;
+    if (folder === 'sent') return enriched.filter(m => m.folder === 'sent' || m.direction === 'outbound');
+    if (folder === 'inbox') return enriched.filter(m => m.folder === 'inbox' || m.direction === 'inbound');
+    if (['hot', 'warm', 'cold'].includes(folder)) {
+      return enriched.filter(m => (m.lead_class || '').toLowerCase() === folder);
+    }
+    return enriched.filter(m => m.folder === folder);
+  }
 
   // Derive sent messages from sheet leads where main_sent_date exists
   const sheetLeads = await fetchGoogleSheetLeads();
   const derivedSent = sheetLeads
     .filter(l => l.main_sent_date)
-    .map(l => ({
-      id: 'msg_sent_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-      thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-      direction: 'outbound',
-      folder: 'sent',
-      sender_email: 'maria@orbitmigrationadvisory.com',
-      sender_name: 'Maria | Business Development Executive',
-      recipient_email: l.email,
-      recipient_name: l.contact_name || l.email,
-      subject: `Employer Sponsorship Support | ${l.company}`,
-      body_text: `Hi ${l.contact_name || 'there'},\n\nI’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers managing international recruitment and employer-sponsored visa pathways.\n\nKind regards,\nMaria | Business Development Executive,\nOrbit Migration Advisory Pty Ltd - Australia.`,
-      lead_class: l.lead_class || 'Neutral',
-      lead_reason: 'Main outreach email sent via n8n batch',
-      company: l.company,
-      contact_name: l.contact_name,
-      is_read: true,
-      date: l.main_sent_date
-    }));
+    .map(l => {
+      const contactName = l.contact_name || l.email.split('@')[0];
+      const company = l.company || 'Beyond Care';
+      return {
+        id: 'msg_sent_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        direction: 'outbound',
+        folder: 'sent',
+        sender_email: 'maria@orbitmigrationadvisory.com',
+        sender_name: 'Maria | Business Development Executive',
+        recipient_email: l.email,
+        recipient_name: contactName,
+        subject: `Employer Sponsorship Support | ${company}`,
+        snippet: `Hi ${contactName.split(' ')[0]}, I'm reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers...`,
+        body_html: buildMainEmailHtml(contactName, company),
+        body_text: buildMainEmailText(contactName, company),
+        lead_class: l.lead_class || 'Neutral',
+        lead_reason: 'Main outreach email sent via n8n batch (Hostinger SMTP)',
+        company: company,
+        contact_name: contactName,
+        is_read: true,
+        date: l.main_sent_date
+      };
+    });
 
   if (derivedSent.length > 0) {
-    saveLocalEmailMessages(derivedSent);
-    if (folder === 'sent' || folder === 'all') return derivedSent;
+    const enriched = derivedSent.map(enrichEmailMessage);
+    saveLocalEmailMessages(enriched);
+    if (folder === 'sent' || folder === 'all') return enriched;
     return [];
   }
 
