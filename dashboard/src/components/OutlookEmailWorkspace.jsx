@@ -290,17 +290,23 @@ export default function OutlookEmailWorkspace({
     setSelectedMessageId(msg.id);
     setIsReplying(false);
     setReplyBody('');
-    if (!msg.is_read) {
-      markEmailReadStatus(msg.id, true);
-      setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, is_read: true } : m));
-    }
+    markEmailReadStatus(msg.id, true, msg.thread_id);
+    setMessages(prev => prev.map(m => 
+      (m.id === msg.id || (msg.thread_id && m.thread_id === msg.thread_id)) 
+        ? { ...m, is_read: true } 
+        : m
+    ));
   };
 
   // Automatically mark currently active reading pane message as read when opened/viewed
   useEffect(() => {
     if (selectedMessage && !selectedMessage.is_read) {
-      markEmailReadStatus(selectedMessage.id, true);
-      setMessages(prev => prev.map(m => m.id === selectedMessage.id ? { ...m, is_read: true } : m));
+      markEmailReadStatus(selectedMessage.id, true, selectedMessage.thread_id);
+      setMessages(prev => prev.map(m => 
+        (m.id === selectedMessage.id || (selectedMessage.thread_id && m.thread_id === selectedMessage.thread_id))
+          ? { ...m, is_read: true } 
+          : m
+      ));
     }
   }, [selectedMessage?.id]);
 
@@ -310,8 +316,12 @@ export default function OutlookEmailWorkspace({
     const msg = targetMsg || selectedMessage;
     if (!msg) return;
     const newStatus = !msg.is_read;
-    markEmailReadStatus(msg.id, newStatus);
-    setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, is_read: newStatus } : m));
+    markEmailReadStatus(msg.id, newStatus, msg.thread_id);
+    setMessages(prev => prev.map(m => 
+      (m.id === msg.id || (msg.thread_id && m.thread_id === msg.thread_id))
+        ? { ...m, is_read: newStatus } 
+        : m
+    ));
     showToast(newStatus ? 'Email marked as read' : 'Email marked as unread');
   };
 
