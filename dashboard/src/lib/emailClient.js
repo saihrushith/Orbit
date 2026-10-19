@@ -851,10 +851,60 @@ export async function fetchEmailSummaries() {
   return getLocalEmailSummaries();
 }
 
+export async function saveHostingerSmtpPassword(password) {
+  const clean = String(password || '').trim();
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('orbit_hostinger_smtp_password', clean);
+  }
+  const supabase = getSupabaseInstance();
+  if (supabase && clean) {
+    try {
+      await supabase.from('app_settings').upsert([
+        {
+          key: 'hostinger_smtp_password',
+          value: clean,
+          description: 'Hostinger SMTP Password for maria@orbitmigrationadvisory.com'
+        }
+      ], { onConflict: 'key' });
+    } catch (e) {
+      console.warn('Could not save hostinger_smtp_password to Supabase:', e);
+    }
+  }
+}
+
+export function getLocalHostingerSmtpPassword() {
+  if (typeof localStorage !== 'undefined') {
+    return localStorage.getItem('orbit_hostinger_smtp_password') || '';
+  }
+  return '';
+}
+
+export async function fetchRemoteHostingerSmtpPassword() {
+  const supabase = getSupabaseInstance();
+  if (supabase) {
+    try {
+      const { data } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('key', 'hostinger_smtp_password')
+        .maybeSingle();
+      if (data && data.value) {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('orbit_hostinger_smtp_password', data.value.trim());
+        }
+        return data.value.trim();
+      }
+    } catch (e) {
+      console.warn('Could not fetch hostinger_smtp_password from Supabase:', e);
+    }
+  }
+  return getLocalHostingerSmtpPassword();
+}
+
 /**
  * Send an email reply from Outlook interface:
  * Saves to Sent Items folder, persists to Supabase if connected,
- * and updates local cache.
+ * dispatches via Hostinger SMTP, and updates local cache.
  */
 export async function sendEmailReply({
   threadId,
@@ -905,11 +955,45 @@ export async function sendEmailReply({
     date: now
   };
 
-  // 1. Save message to local storage
+  // 1. Dispatch real email via Vercel Serverless Hostinger SMTP endpoint
+  let smtpDeliveryResult = null;
+  try {
+    const localPwd = getLocalHostingerSmtpPassword();
+    const reqHeaders = { 'Content-Type': 'application/json' };
+    if (localPwd) reqHeaders['x-smtp-password'] = localPwd;
+
+    const res = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: reqHeaders,
+      body: JSON.stringify({
+        to: recipientEmail,
+        subject: newMsg.subject,
+        html: newMsg.body_html,
+        text: newMsg.body_text,
+        inReplyTo: inReplyTo,
+        cc: cc || undefined,
+        senderName: HOSTINGER_ACCOUNT_CONFIG.displayName
+      })
+    });
+    if (res.ok) {
+      smtpDeliveryResult = await res.json();
+      if (smtpDeliveryResult?.messageId) {
+        newMsg.message_id = smtpDeliveryResult.messageId;
+      }
+    } else {
+      const errJson = await res.json().catch(() => ({}));
+      console.warn('Hostinger SMTP delivery notice:', errJson);
+      smtpDeliveryResult = errJson;
+    }
+  } catch (netErr) {
+    console.warn('Network error dispatching to /api/send-email:', netErr);
+  }
+
+  // 2. Save message to local storage
   const updated = [newMsg, ...currentMessages];
   saveLocalEmailMessages(updated);
 
-  // 2. Only if this is an automated follow-up sequence, update follow-up metrics on the lead
+  // 3. Only if this is an automated follow-up sequence, update follow-up metrics on the lead
   if (isFollowup) {
     const currentLeads = getLocalEmailLeads();
     const updatedLeads = currentLeads.map(l => {
@@ -926,7 +1010,7 @@ export async function sendEmailReply({
     saveLocalEmailLeads(updatedLeads);
   }
 
-  // 3. Persist to Supabase database so sent emails appear on all devices/refreshes
+  // 4. Persist to Supabase database so sent emails appear on all devices/refreshes
   const supabase = getSupabaseInstance();
   if (supabase) {
     try {
@@ -1031,6 +1115,38 @@ export async function composeNewEmail({
     is_flagged: false,
     date: now
   };
+
+  // 1. Dispatch real email via Vercel Serverless Hostinger SMTP endpoint
+  let smtpDeliveryResult = null;
+  try {
+    const localPwd = getLocalHostingerSmtpPassword();
+    const reqHeaders = { 'Content-Type': 'application/json' };
+    if (localPwd) reqHeaders['x-smtp-password'] = localPwd;
+
+    const res = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: reqHeaders,
+      body: JSON.stringify({
+        to: recipientEmail,
+        subject: newMsg.subject,
+        html: newMsg.body_html,
+        text: newMsg.body_text,
+        senderName: HOSTINGER_ACCOUNT_CONFIG.displayName
+      })
+    });
+    if (res.ok) {
+      smtpDeliveryResult = await res.json();
+      if (smtpDeliveryResult?.messageId) {
+        newMsg.message_id = smtpDeliveryResult.messageId;
+      }
+    } else {
+      const errJson = await res.json().catch(() => ({}));
+      console.warn('Hostinger SMTP delivery notice:', errJson);
+      smtpDeliveryResult = errJson;
+    }
+  } catch (netErr) {
+    console.warn('Network error dispatching to /api/send-email:', netErr);
+  }
 
   const updated = [newMsg, ...currentMessages];
   saveLocalEmailMessages(updated);

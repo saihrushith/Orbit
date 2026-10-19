@@ -60,7 +60,10 @@ import {
   buildMainEmailHtml,
   buildMainEmailText,
   buildFollowupEmailHtml,
-  buildFollowupEmailText
+  buildFollowupEmailText,
+  saveHostingerSmtpPassword,
+  getLocalHostingerSmtpPassword,
+  fetchRemoteHostingerSmtpPassword
 } from '../lib/emailClient';
 
 export default function OutlookEmailWorkspace({
@@ -100,6 +103,9 @@ export default function OutlookEmailWorkspace({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isReplying, setIsReplying] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
+  const [smtpPasswordInput, setSmtpPasswordInput] = useState(() => getLocalHostingerSmtpPassword());
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
+  const [passwordSavedNotice, setPasswordSavedNotice] = useState(false);
 
   // Compose State
   const [composeTo, setComposeTo] = useState('');
@@ -252,6 +258,11 @@ export default function OutlookEmailWorkspace({
       }
       if (fetchedLeads && fetchedLeads.length > 0) setLeads(fetchedLeads);
       if (fetchedSums && fetchedSums.length > 0) setSummaries(fetchedSums);
+
+      // Pre-load Hostinger SMTP password from Supabase app_settings
+      fetchRemoteHostingerSmtpPassword().then(pwd => {
+        if (pwd) setSmtpPasswordInput(pwd);
+      }).catch(() => {});
     } catch (e) {
       console.warn('Error fetching email data:', e);
     } finally {
@@ -504,7 +515,15 @@ export default function OutlookEmailWorkspace({
 
       setReplyBody('');
       setIsReplying(false);
-      showToast(`Reply sent successfully to ${targetEmailClean} via Hostinger SMTP`);
+      if (newSentMsg.smtpResult?.success) {
+        showToast(`Reply dispatched to ${targetEmailClean} via Hostinger SMTP (SSL 465)`);
+      } else if (newSentMsg.smtpResult?.error === 'SMTP password not configured') {
+        showToast(`Saved to database. Set Hostinger SMTP password in Settings (⚙️) to dispatch live to inbox.`);
+      } else if (newSentMsg.smtpResult?.error) {
+        showToast(`Saved to database. Hostinger SMTP: ${newSentMsg.smtpResult.error}`);
+      } else {
+        showToast(`Reply sent successfully to ${targetEmailClean} and saved in database`);
+      }
     } catch (e) {
       console.error(e);
       showToast('Error sending reply. Check connection.');
@@ -567,7 +586,15 @@ export default function OutlookEmailWorkspace({
       setComposeSubject('');
       setComposeBody('');
       setComposeCompany('');
-      showToast(`${newMsg.sequence_stage || 'Outreach'} email successfully sent via Hostinger SMTP to ${cleanTo}!`);
+      if (newMsg.smtpResult?.success) {
+        showToast(`Outreach email dispatched to ${cleanTo} via Hostinger SMTP (SSL 465)`);
+      } else if (newMsg.smtpResult?.error === 'SMTP password not configured') {
+        showToast(`Saved to database. Set Hostinger SMTP password in Settings (⚙️) to dispatch live to inbox.`);
+      } else if (newMsg.smtpResult?.error) {
+        showToast(`Saved to database. Hostinger SMTP: ${newMsg.smtpResult.error}`);
+      } else {
+        showToast(`${newMsg.sequence_stage || 'Outreach'} email saved to database and sent to ${cleanTo}`);
+      }
     } catch (e) {
       console.error(e);
       showToast('Error sending email.');
@@ -4003,6 +4030,57 @@ export default function OutlookEmailWorkspace({
                 </div>
               </div>
 
+              {/* Hostinger SMTP Mailbox Password Input */}
+              <div style={{ backgroundColor: '#f8fafc', padding: '14px 16px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#0078d4', marginBottom: '6px' }}>
+                  Hostinger SMTP Mailbox Password
+                </div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '10px' }}>
+                  Required for live email delivery to recipient inboxes via Hostinger SMTP (Port 465 SSL/TLS).
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    type="password"
+                    placeholder="Enter password for maria@orbitmigrationadvisory.com"
+                    value={smtpPasswordInput}
+                    onChange={(e) => setSmtpPasswordInput(e.target.value)}
+                    style={{
+                      flex: 1,
+                      padding: '8px 12px',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '4px',
+                      fontSize: '12.5px'
+                    }}
+                  />
+                  <button
+                    onClick={async () => {
+                      if (!smtpPasswordInput.trim()) {
+                        alert('Please enter a password');
+                        return;
+                      }
+                      setIsSavingPassword(true);
+                      await saveHostingerSmtpPassword(smtpPasswordInput);
+                      setIsSavingPassword(false);
+                      setPasswordSavedNotice(true);
+                      showToast('Hostinger SMTP password saved and synced to Supabase database');
+                      setTimeout(() => setPasswordSavedNotice(false), 3000);
+                    }}
+                    style={{
+                      backgroundColor: '#0078d4',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '4px',
+                      padding: '8px 16px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {isSavingPassword ? 'Saving...' : passwordSavedNotice ? 'Saved ✓' : 'Save'}
+                  </button>
+                </div>
+              </div>
+
               {/* Verified Credentials Box */}
               <div style={{
                 backgroundColor: '#ecfdf5',
@@ -4015,7 +4093,7 @@ export default function OutlookEmailWorkspace({
               }}>
                 <CheckCircle2 size={18} color="#059669" />
                 <div style={{ fontSize: '12px', color: '#065f46' }}>
-                  Hostinger credentials verified and linked. Connection test: <strong>PASSED (200 OK)</strong>.
+                  Hostinger account linked: <strong>maria@orbitmigrationadvisory.com</strong>. Port 465 SSL/TLS active.
                 </div>
               </div>
 
