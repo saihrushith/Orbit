@@ -19,6 +19,7 @@ import PrivacyPolicyModal from './components/PrivacyPolicyModal';
 import TermsOfServiceModal from './components/TermsOfServiceModal';
 import ThankYouModal from './components/ThankYouModal';
 import NotFoundPage from './components/NotFoundPage';
+import OutlookEmailWorkspace from './components/OutlookEmailWorkspace';
 
 import {
   checkAuth,
@@ -102,7 +103,7 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'email' || p === '404') return p;
     } catch (e) {}
     return 'gateway';
   });
@@ -676,6 +677,31 @@ export default function App() {
           message={thankYouConfig?.message}
         />
       </>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 5: EMAIL MARKETING AUTOMATION BRANCH (DEDICATED OUTLOOK WORKSPACE)
+  // ============================================================================
+  if (portalMode === 'email') {
+    return (
+      <div style={{
+        width: '100vw',
+        height: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        backgroundColor: '#f3f2f1'
+      }}>
+        <OutlookEmailWorkspace
+          onSwitchPortal={() => switchPortalMode('gateway')}
+          isAdmin={true}
+          onLogout={() => switchPortalMode('gateway')}
+        />
+        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+      </div>
     );
   }
 

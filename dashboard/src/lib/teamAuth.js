@@ -27,10 +27,23 @@ export const BRANCHES = {
     color: '#3b82f6',
     badgeBg: 'rgba(59, 130, 246, 0.15)',
     icon: '🦘'
+  },
+  email_marketing: {
+    id: 'email_marketing',
+    name: 'Email Marketing & Outreach Branch (Maria • Orbit Advisory)',
+    shortName: 'Email Automation',
+    email: 'maria@orbitmigrationadvisory.com',
+    incomingServer: 'imap.hostinger.com:993 (SSL)',
+    outgoingServer: 'smtp.hostinger.com:465 (SSL)',
+    focus: 'Employer Sponsorship, Direct Corporate Outreach & Lead Qualification',
+    subsectors: ['Employer Sponsorship', 'Direct Executive Outreach', 'Follow-Up Sequences'],
+    color: '#0078d4', // Outlook Signature Blue
+    badgeBg: 'rgba(0, 120, 212, 0.15)',
+    icon: '📧'
   }
 };
 
-// Default seed users: ONLY Admin. All dummy sales profiles removed so team integrates their own accounts.
+// Default seed users: Admin & Maria (Email Outreach Lead)
 const DEFAULT_SEED_USERS = [
   {
     id: 'user_admin_01',
@@ -39,6 +52,20 @@ const DEFAULT_SEED_USERS = [
     password: 'orbitadmin2026',
     role: 'admin',
     branch: 'recruitment',
+    status: 'approved',
+    created_at: '2026-09-01T08:00:00.000Z',
+    approved_at: '2026-09-01T08:00:00.000Z',
+    approved_by: 'System',
+    last_active_at: new Date().toISOString(),
+    is_active: true
+  },
+  {
+    id: 'user_sales_maria',
+    name: 'Maria (Email Outreach Lead)',
+    email: 'maria@orbitmigrationadvisory.com',
+    password: '~@IY5/Fn2zA#',
+    role: 'sales',
+    branch: 'email_marketing',
     status: 'approved',
     created_at: '2026-09-01T08:00:00.000Z',
     approved_at: '2026-09-01T08:00:00.000Z',
@@ -73,7 +100,12 @@ export function getTeamUsers() {
       const parsed = JSON.parse(raw);
       // Filter out any stale dummy sales users if present
       const cleaned = parsed.filter(u => !u.id.startsWith('user_sales_rec_') && !u.id.startsWith('user_sales_mig_'));
-      if (Array.isArray(cleaned) && cleaned.length > 0) return cleaned;
+      if (Array.isArray(cleaned) && cleaned.length > 0) {
+        if (!cleaned.some(u => u.email === 'maria@orbitmigrationadvisory.com')) {
+          cleaned.push(DEFAULT_SEED_USERS[1]);
+        }
+        return cleaned;
+      }
     }
   } catch (e) {
     console.warn('Error reading team users:', e);

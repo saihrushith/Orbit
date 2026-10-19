@@ -1,17 +1,17 @@
-import React from 'react';
 import { 
   MessageSquare, 
   BarChart3, 
   Flame, 
   Settings, 
   LogOut, 
-  Sparkles,
-  Database,
-  Sun,
-  Moon,
-  ShieldCheck,
-  ArrowLeftRight,
-  Zap
+  Sparkles, 
+  Database, 
+  Sun, 
+  Moon, 
+  ShieldCheck, 
+  ArrowLeftRight, 
+  Zap,
+  Mail
 } from 'lucide-react';
 
 export default function NavigationRail({ 

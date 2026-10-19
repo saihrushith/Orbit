@@ -1,0 +1,3401 @@
+{
+  "name": "Email Marketing automation",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Summary",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Date"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total Mails Sent",
+              "displayName": "Total Mails Sent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Bounced",
+              "displayName": "Bounced",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Automated Reply",
+              "displayName": "Automated Reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Hot",
+              "displayName": "Hot",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Warm",
+              "displayName": "Warm",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cold",
+              "displayName": "Cold",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Updated",
+              "displayName": "Last Updated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4944,
+        5632
+      ],
+      "id": "4ea39a76-ba6a-42b2-a22e-ab426103f012",
+      "name": "Write Summary tab",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One summary row per day (IST). Counts are recalculated from the full Raw Data sheet every time.\nconst rows = $input.all().map(i => i.json);\nconst has = (v) => String(v == null ? '' : v).trim() !== '';\nconst lc = (v) => String(v == null ? '' : v).trim().toLowerCase();\nconst today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());\nreturn [{ json: {\n  'Date': today,\n  'Total Mails Sent': rows.filter(r => has(r['Main Sent Date'])).length,\n  'Bounced': rows.filter(r => lc(r.Status) === 'bounced').length,\n  'Automated Reply': rows.filter(r => has(r['Auto Reply Date'])).length,\n  'Hot': rows.filter(r => lc(r['Lead Class']) === 'hot').length,\n  'Warm': rows.filter(r => lc(r['Lead Class']) === 'warm').length,\n  'Cold': rows.filter(r => lc(r['Lead Class']) === 'cold').length,\n  'Last Updated': new Date().toISOString()\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4720,
+        5632
+      ],
+      "id": "fec2ec83-8b5a-480b-aebc-b022a7f6677c",
+      "name": "Build summary counts"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1859492261,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit#gid=1859492261"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4496,
+        5632
+      ],
+      "id": "ec32fec9-0bbd-489c-8b1b-babdad6f8aac",
+      "name": "Read rows for summary",
+      "executeOnce": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Keep only the sheet columns (drops helper fields like kind / replyText).\nconst j = $json;\nconst keep = ['row_number','Email','Status','Responded Date','Reply Type','Reply Snippet','Auto Reply Date','Bounce Date','Lead Class','Lead Reason'];\nconst out = {};\nfor (const k of keep) if (j[k] !== undefined && j[k] !== '') out[k] = j[k];\nreturn { json: out };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4048,
+        5632
+      ],
+      "id": "33f80c04-2501-48ca-9749-35e01168bb52",
+      "name": "Prepare sheet update"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Merge the AI answer back onto the row update. Falls back to Warm (flagged) if the AI call or JSON parse fails.\nconst orig = $('Needs AI classification?').item.json;\nconst j = $json || {};\nlet txt = j?.output?.[0]?.content?.[0]?.text ?? j?.text ?? j?.message?.content ?? j?.choices?.[0]?.message?.content ?? '';\nif (typeof txt !== 'string') txt = JSON.stringify(txt);\nlet cls = 'Warm', reason = 'AI classification failed - review manually';\ntry {\n  const p = JSON.parse(txt.match(/\\{[\\s\\S]*\\}/)[0]);\n  const c = String(p.class || p.classification || '').trim().toLowerCase();\n  if (['hot', 'warm', 'cold'].includes(c)) { cls = c[0].toUpperCase() + c.slice(1); reason = String(p.reason || '').slice(0, 300); }\n} catch (e) {}\nreturn { json: { ...orig, 'Lead Class': cls, 'Lead Reason': reason } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3824,
+        5600
+      ],
+      "id": "9b859359-b0bc-414f-a24f-b55c99ca5675",
+      "name": "Parse lead class"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-6-luna",
+          "mode": "list",
+          "cachedResultName": "GPT-6-LUNA"
+        },
+        "messages": {
+          "values": [
+            {},
+            {
+              "content": "You classify replies to cold outreach emails sent by Orbit Migration Advisory Pty Ltd (Australia). Orbit offers employer sponsorship, nomination, visa and PR support to Australian healthcare and aged-care employers and their overseas employees/candidates.\n\nClassify the prospect's reply as exactly one of:\n- Hot: clear buying interest. Asks for a call/meeting/quote/pricing/proposal, says they have candidates or staff needing sponsorship/visa/PR, asks how to proceed, or shares a phone number or availability.\n- Warm: some interest but not ready. Asks general questions or for more information/brochure, says maybe later / not right now but keep in touch, or redirects you to the right colleague.\n- Cold: not interested, no need, already has a provider, wrong company, rude, or a neutral/empty reply with no buying signal.\n\nRespond with ONLY a JSON object, no markdown: {\"class\":\"Hot|Warm|Cold\",\"reason\":\"max 20 words\"}",
+              "role": "system"
+            },
+            {
+              "content": "=Subject: {{ $json.replySubject }}\nFrom: {{ $json.Email }}\n\nReply:\n{{ $json.replyText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        3472,
+        5600
+      ],
+      "id": "7355acbd-a7d8-4eff-be6d-c3f796be2908",
+      "name": "Classify lead (OpenAI)",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "openAiApi": {
+          "id": "S6TsaKGcmP4qOT52",
+          "name": "OpenAI account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "526ef6ba-bb1f-4d1d-8a06-18fb36daa7e2",
+              "leftValue": "={{ $json.kind }}",
+              "rightValue": "reply",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3248,
+        5632
+      ],
+      "id": "c3eca0eb-daac-4102-9ccf-b403373f9d04",
+      "name": "Needs AI classification?"
+    },
+    {
+      "parameters": {
+        "mailbox": "inbox",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        2352,
+        5632
+      ],
+      "id": "c5f890cf-5aa6-4744-aae3-2b0c03dc6029",
+      "name": "Email Trigger (IMAP)",
+      "credentials": {
+        "imap": {
+          "id": "ejP1YThel0logZOi",
+          "name": "IMAP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1859492261,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit#gid=1859492261"
+        },
+        "options": {}
+      },
+      "id": "b91f4d6c-52e7-44c3-a6d6-52a7b1c50049",
+      "name": "Read all rows1",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2800,
+        5632
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1859492261,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit#gid=1859492261"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Full name ",
+              "displayName": "Full name ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "First Name",
+              "displayName": "First Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Name",
+              "displayName": "Last Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Role",
+              "displayName": "Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Linkdln Link",
+              "displayName": "Linkdln Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company Name",
+              "displayName": "Company Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Website",
+              "displayName": "Website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Employee Size",
+              "displayName": "Employee Size",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Industry",
+              "displayName": "Industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Link",
+              "displayName": "Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Job Title",
+              "displayName": "Job Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Target Priority",
+              "displayName": "Target Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Likely Overseas Hiring",
+              "displayName": "Likely Overseas Hiring",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Number of Facilities",
+              "displayName": "Number of Facilities",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Sponsorship",
+              "displayName": "Sponsorship",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Prospecting Hypothesis",
+              "displayName": "Prospecting Hypothesis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Region",
+              "displayName": "Region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "State",
+              "displayName": "State",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Country",
+              "displayName": "Country",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Valid/Invalid",
+              "displayName": "Valid/Invalid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Main Sent Date",
+              "displayName": "Main Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 1 Sent Date",
+              "displayName": "Follow-up 1 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 2 Sent Date",
+              "displayName": "Follow-up 2 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 3 Sent Date",
+              "displayName": "Follow-up 3 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 4 Sent Date",
+              "displayName": "Follow-up 4 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Responded Date",
+              "displayName": "Responded Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Original Message ID",
+              "displayName": "Original Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Message ID",
+              "displayName": "Last Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reply Type",
+              "displayName": "Reply Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reply Snippet",
+              "displayName": "Reply Snippet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Auto Reply Date",
+              "displayName": "Auto Reply Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Bounce Date",
+              "displayName": "Bounce Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Class",
+              "displayName": "Lead Class",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Reason",
+              "displayName": "Lead Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Input Hash",
+              "displayName": "Input Hash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email Validation Date",
+              "displayName": "Email Validation Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Validation Detail",
+              "displayName": "Validation Detail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reoon Status",
+              "displayName": "Reoon Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reoon Score",
+              "displayName": "Reoon Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "5b233206-f452-43ef-934f-2aa9cb184dd6",
+      "name": "Mark row as responded",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4272,
+        5632
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs once for ALL mails of this poll. Only touches the columns this workflow owns.\n// Priority per row: bounce > opt-out > human reply > auto-reply\nconst mails = $('Extract sender email').all().map(i => i.json);\nconst norm = (v) => String(v == null ? '' : v).trim().toLowerCase();\nconst has = (v) => String(v == null ? '' : v).trim() !== '';\nconst cleanId = (v) => norm(v).replace(/[<>]/g, '');\nconst rows = []; const seen = new Set();\nfor (const i of $input.all()) {            // de-dupe rows (sheet may be read once per incoming mail)\n  const r = i.json;\n  if (r.row_number == null || !has(r.Email) || seen.has(String(r.row_number))) continue;\n  seen.add(String(r.row_number)); rows.push(r);\n}\nconst sentTime = (r) => { const t = new Date(r['Main Sent Date']).getTime(); return isNaN(t) ? 0 : t; };\nconst contacted = rows.filter(r => has(r['Main Sent Date']));\nconst updates = new Map();   // row_number -> update (one write per row)\nconst RANK = { auto: 1, reply: 2, optout: 3, bounce: 4 };\nconst nowIso = new Date().toISOString();\nconst put = (row, u) => {\n  const prev = updates.get(row.row_number);\n  if (prev && RANK[prev.kind] >= RANK[u.kind]) return;\n  updates.set(row.row_number, { row_number: row.row_number, Email: row.Email, ...u });\n};\nconst OPTOUT_SUBJ = /\\b(remove|unsubscribe)\\b/i;\nconst OPTOUT_BODY = /^\\s*(please\\s+)?(remove|unsubscribe|stop)\\b/i;\n// keep only the new text of a reply (drop the quoted thread underneath)\nconst freshText = (t) => String(t || '').split(/\\s(?:On .{5,120}? wrote:|From:\\s|-{3,}\\s*Original Message|_{10,})/i)[0].trim().slice(0, 1500);\n\nfor (const m of mails) {\n  // 1) Bounce (delivery failure) -> stop emailing that address\n  if (m.isBounce) {\n    const hay = norm(m.subject + ' ' + m.bodyText);\n    for (const r of contacted) {\n      if (norm(r.Status) !== 'not responded') continue;\n      if (!hay.includes(norm(r.Email))) continue;\n      put(r, { kind: 'bounce', Status: 'Bounced', 'Reply Type': 'Bounced', 'Bounce Date': nowIso,\n               'Reply Snippet': 'Bounced - delivery failure notice received' });\n    }\n    continue;\n  }\n  const received = new Date(m.receivedAt).getTime();\n  const fresh = freshText(m.bodyText);\n  const ids = new Set(m.refIds || []);\n  const byThread = (r) => (cleanId(r['Original Message ID']) || cleanId(r['Last Message ID']))\n      && (ids.has(cleanId(r['Original Message ID'])) || ids.has(cleanId(r['Last Message ID'])));\n  const newest = (arr) => arr.sort((a, b) => sentTime(b) - sentTime(a))[0];\n\n  // 2) Automatic reply (out-of-office etc.) -> record it, but DO NOT change Status (sequence keeps going)\n  if (m.isAutoReply) {\n    const okAuto = (r) => norm(r.Status) === 'not responded' && (isNaN(received) || received >= sentTime(r) - 5 * 60000);\n    let row = newest(contacted.filter(r => okAuto(r) && byThread(r)));\n    if (!row) row = newest(contacted.filter(r => okAuto(r) && norm(r.Email) === m.senderEmail));\n    if (row) put(row, { kind: 'auto', 'Reply Type': 'Auto Reply', 'Auto Reply Date': nowIso, 'Reply Snippet': fresh.slice(0, 300) });\n    continue;\n  }\n\n  // 3) Real reply (or opt-out)\n  const optOut = OPTOUT_SUBJ.test(m.subject) || OPTOUT_BODY.test(m.bodyText);\n  const eligible = (r) => {\n    const st = norm(r.Status);\n    if (!(st === 'not responded' || (st === 'responded' && optOut))) return false;   // already handled (a later REMOVE can still upgrade to Do Not Contact)\n    return isNaN(received) || received >= sentTime(r) - 5 * 60000;\n  };\n  let row = newest(contacted.filter(r => eligible(r) && byThread(r)));\n  if (!row) row = newest(contacted.filter(r => norm(r.Email) === m.senderEmail && eligible(r)));\n  if (!row) continue;\n  if (optOut) {\n    put(row, { kind: 'optout', Status: 'Do Not Contact', 'Reply Type': 'Opt-out', 'Responded Date': nowIso,\n               'Reply Snippet': fresh.slice(0, 300), 'Lead Class': 'Cold', 'Lead Reason': 'Asked to be removed / unsubscribe' });\n  } else {\n    put(row, { kind: 'reply', Status: 'Responded', 'Reply Type': 'Human Reply', 'Responded Date': nowIso,\n               'Reply Snippet': fresh.slice(0, 300), replySubject: m.subject, replyText: fresh });\n  }\n}\nreturn [...updates.values()].map(u => ({ json: u }));\n"
+      },
+      "id": "b5f41a57-13b7-4c66-9250-bc1cfee87807",
+      "name": "Match reply to outreach row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3024,
+        5632
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs once for ALL incoming mails (a poll can return several). Handles IMAP \"simple\" format and Microsoft Graph format.\nconst OWN = 'maria@orbitmigrationadvisory.com';\nconst EMAIL_RE = /<([^>]+)>|([A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,})/i;\nconst asText = (v) => {\n  if (v == null) return '';\n  if (typeof v === 'string') return v;\n  if (Array.isArray(v)) return v.map(asText).join(' ');\n  return typeof v.text === 'string' ? v.text : '';\n};\nconst pickAddress = (m) => {\n  const f = m.from;\n  let a = '';\n  if (f && f.emailAddress && f.emailAddress.address) a = f.emailAddress.address;                    // Graph\n  else if (f && Array.isArray(f.value) && f.value[0] && f.value[0].address) a = f.value[0].address;  // IMAP simple\n  else if (f && typeof f === 'object' && typeof f.address === 'string') a = f.address;\n  else {\n    const mt = asText(f).match(EMAIL_RE);                                                            // \"Name <a@b.com>\"\n    if (mt) a = mt[1] || mt[2];\n    else if (m.sender && m.sender.emailAddress) a = m.sender.emailAddress.address || '';\n  }\n  return String(a || '').trim().toLowerCase();\n};\nconst stripHtml = (h) => String(h || '').replace(/<style[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');\nconst msgIds = (v) => (asText(v).match(/<[^>]+>/g) || []).map(s => s.replace(/[<>]/g, '').trim().toLowerCase());\nconst out = [];\nfor (const item of $input.all()) {\n  const m = item.json || {};\n  const senderEmail = pickAddress(m);\n  if (!senderEmail || senderEmail === OWN) continue;\n  const subject = String(m.subject || '');\n  const bodyText = String(m.text || m.textPlain || m.bodyPreview || (m.body && m.body.content) || stripHtml(m.html || m.textHtml)).replace(/\\s+/g, ' ').trim().slice(0, 5000);\n  const hdr = (k) => { const h = m.headers || {}; return String(h[k] || h[k.toLowerCase()] || ''); };\n  const local = senderEmail.split('@')[0];\n  const hasBounceSubject = /(undeliverable|undelivered|not delivered|delivery status notification|delivery has failed|delivery failure|mail delivery failed|mail delivery subsystem|returned mail|failure notice|message blocked|couldn.t be delivered)/i.test(subject);\n  const isBounce = /^(mailer-daemon|postmaster|microsoftexchange[0-9a-f]*)$/.test(local)\n    || hasBounceSubject\n    || (/multipart\\/report/i.test(hdr('content-type')) && /delivery-status/i.test(hdr('content-type')))\n    || (/^(no-?reply|mail-?delivery)/.test(local) && /(550 5\\.\\d\\.\\d|address not found|recipient address rejected|user unknown|mailbox (unavailable|not found)|wasn.t delivered)/i.test(bodyText));\n  const isAutoReply = !isBounce && (\n    /\\b(automatic reply|auto[- ]?reply|autoreply|out of office|out-of-office|ooo|away from (the )?office|on (annual )?leave)\\b/i.test(subject)\n    || /auto-(replied|generated|notified)/i.test(hdr('auto-submitted'))\n    || hdr('x-autoreply') !== '' || hdr('x-autorespond') !== ''\n    || /auto_reply/i.test(hdr('precedence'))\n    || /^(i am|i.m|we are|we.re) (currently )?(out of (the )?office|away|on (annual )?leave)/i.test(bodyText));\n  let received = new Date(m.date || m.receivedDateTime || Date.now());\n  if (isNaN(received.getTime())) received = new Date();\n  out.push({ json: {\n    senderEmail, subject, bodyText,\n    receivedAt: received.toISOString(),\n    refIds: [...new Set([...msgIds(m.inReplyTo), ...msgIds(m.references)])],\n    isBounce, isAutoReply\n  } });\n}\nreturn out;\n"
+      },
+      "id": "1834c939-9c71-48e0-8586-4ca3768a0c5d",
+      "name": "Extract sender email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2576,
+        5632
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "maria@orbitmigrationadvisory.com",
+        "toEmail": "={{ $('Build follow-up email').first().json.Email }}",
+        "subject": "={{ $('Build follow-up email').first().json.followSubject }}",
+        "html": "={{ $('Build follow-up email').first().json.followHtml }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "9237142c-e6a8-4aab-ac39-9060ffaed234",
+      "name": "Send follow-up",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        6064,
+        6208
+      ],
+      "webhookId": "564ae070-8739-4764-ac85-852fa0d8de85",
+      "credentials": {
+        "smtp": {
+          "id": "Mt96BtqNCcuBXfi5",
+          "name": "SMTP account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "maria@orbitmigrationadvisory.com",
+        "toEmail": "={{ $('Build main email').first().json.Email }}",
+        "subject": "={{ $('Build main email').first().json.mainSubject }}",
+        "html": "={{ $('Build main email').first().json.mainHtml }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "3d2586a1-13e1-4ea9-9fc3-e0df5ff948fe",
+      "name": "Send main email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        5840,
+        6016
+      ],
+      "webhookId": "ca22ff61-afec-4b90-8346-957cd0492d23",
+      "credentials": {
+        "smtp": {
+          "id": "Mt96BtqNCcuBXfi5",
+          "name": "SMTP account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1859492261,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit#gid=1859492261"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Full name ",
+              "displayName": "Full name ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "First Name",
+              "displayName": "First Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Name",
+              "displayName": "Last Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Role",
+              "displayName": "Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Linkdln Link",
+              "displayName": "Linkdln Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company Name",
+              "displayName": "Company Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Website",
+              "displayName": "Website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Employee Size",
+              "displayName": "Employee Size",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Industry",
+              "displayName": "Industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Link",
+              "displayName": "Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Job Title",
+              "displayName": "Job Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Target Priority",
+              "displayName": "Target Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Likely Overseas Hiring",
+              "displayName": "Likely Overseas Hiring",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Number of Facilities",
+              "displayName": "Number of Facilities",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Sponsorship",
+              "displayName": "Sponsorship",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Prospecting Hypothesis",
+              "displayName": "Prospecting Hypothesis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Region",
+              "displayName": "Region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "State",
+              "displayName": "State",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Country",
+              "displayName": "Country",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Valid/Invalid",
+              "displayName": "Valid/Invalid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Main Sent Date",
+              "displayName": "Main Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 1 Sent Date",
+              "displayName": "Follow-up 1 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 2 Sent Date",
+              "displayName": "Follow-up 2 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 3 Sent Date",
+              "displayName": "Follow-up 3 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 4 Sent Date",
+              "displayName": "Follow-up 4 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Responded Date",
+              "displayName": "Responded Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Original Message ID",
+              "displayName": "Original Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Message ID",
+              "displayName": "Last Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reply Type",
+              "displayName": "Reply Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reply Snippet",
+              "displayName": "Reply Snippet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Auto Reply Date",
+              "displayName": "Auto Reply Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Bounce Date",
+              "displayName": "Bounce Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Class",
+              "displayName": "Lead Class",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Reason",
+              "displayName": "Lead Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Input Hash",
+              "displayName": "Input Hash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email Validation Date",
+              "displayName": "Email Validation Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Validation Detail",
+              "displayName": "Validation Detail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reoon Status",
+              "displayName": "Reoon Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reoon Score",
+              "displayName": "Reoon Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "0ad9828b-fe19-4f5c-96fd-12a5562732d0",
+      "name": "Update follow-up sent date",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        6736,
+        6304
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst r = $('Build follow-up email').first().json;\nconst sent = $('Send follow-up').first().json;\nconst out = { row_number: r.row_number, Email: r.Email, 'Last Message ID': sent.messageId || r['Last Message ID'] || '' };\nfor (let n = 1; n <= 4; n++) if (r[`Follow-up ${n} Sent Date`]) out[`Follow-up ${n} Sent Date`] = r[`Follow-up ${n} Sent Date`];\nout[`Follow-up ${r.followup} Sent Date`] = new Date().toISOString();\nreturn { json: out };\n"
+      },
+      "id": "fb2d9a91-45d7-40a3-b2b9-3bef86c84555",
+      "name": "Build follow-up sent fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6512,
+        6208
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Invisible per-send suffix (20 zero-width characters, changes every second) so the subject is never\n// identical to an earlier mail to the same address -> mail clients do not group it into the old thread.\nconst uniq = () => { let n = Math.floor(Date.now() / 1000) % 1048576, s = ''; for (let i = 19; i >= 0; i--) s += ((n >> i) & 1) ? '‌' : '​'; return s; };\n\n// Each follow-up is a brand-new email (own subject, no threading headers) whose body ends with a\n// fake \"From / Sent / To / Subject\" history of the earlier emails, so it LOOKS like a thread.\nconst r = $json;\nconst pick = (o, names) => { for (const k of Object.keys(o)) if (names.includes(k.trim().toLowerCase())) return String(o[k] == null ? '' : o[k]).trim(); return ''; };\nconst esc = (v) => String(v == null ? '' : v).replace(/[&<>\"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '\"':'&quot;' }[c]));\nconst fullName = pick(r, ['first name']) || 'there';  // first name only (column: First Name)\nconst coPlain = String(r['Company Name'] || '').trim().replace(/\\s+/g, ' ') || 'your organisation';\nconst F1 = esc(fullName), CO = esc(coPlain);\nconst toEmail = esc(String(r.Email || '').trim());\nconst TZ = 'Asia/Kolkata';\nconst fmt = (v) => {\n  const d = new Date(v); if (isNaN(d.getTime())) return '';\n  const day = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(d);\n  const time = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/[  ]/g, ' ');\n  return `${day}, ${time}`;\n};\nconst sig = '<p>Kind regards,<br>Maria | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>';\nconst LOGO = '<p style=\"margin-top:0;\"><img src=\"https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7\" alt=\"Orbit Migration Advisory\" width=\"200\" style=\"display:block;border:0;width:200px;max-width:100%;height:auto;\"></p>';\nconst DISC = '<p style=\"font-size:11px;color:#777;\">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.</p>';\nconst FOOT = LOGO + DISC;\nconst sigMain = sig.replace('<p>', '<p style=\"margin-bottom:2px;\">');   // tighter gap before the logo (main email only)\nconst sig3 = '<p>Kind regards,<br>Maria | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd – Australia</p>';\n\n// bodies: index 0 = main email, 1..4 = follow-ups\nconst BODY0 = [\n`<p>Hi ${F1},</p>\n<p>I’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers managing international recruitment and employer-sponsored visa pathways.</p>\n<p>We help employers navigate the process from overseas candidate selection and recruitment through to sponsorship, visa applications and ongoing migration requirements.</p>\n<p>For hospitals and healthcare organisations managing workforce shortages, having the right recruitment and migration support can help reduce administrative pressure on HR teams and make international hiring easier to manage.</p>\n<p>Is ${CO} currently recruiting internationally or considering employer sponsorship to fill hard-to-fill healthcare roles?</p>\n<p>If so, I’d welcome a brief conversation to understand your workforce requirements and explore whether we could assist.</p>\n${sigMain}`,\n`<p>Hi ${F1},</p>\n<p>I wanted to follow up on my earlier email.</p>\n<p>When an Australian healthcare employer considers sponsoring an overseas professional, understanding the applicable sponsorship, nomination and visa requirements is an important part of the process.</p>\n<p>I was curious whether ${CO} currently manages these matters internally or works with an external migration specialist when required.</p>\n<p>Would you be the right person to speak with about employer-sponsored migration at ${CO}?</p>\n${sig}`,\n`<p>Hi ${F1},</p>\n<p>I wanted to touch base on another aspect of employer-sponsored migration.</p>\n<p>For healthcare organisations with overseas employees, questions can arise around visa extensions, changing circumstances, sponsorship requirements and potential permanent residency pathways.</p>\n<p>Having access to appropriate migration advice can help employers and employees understand their options and the requirements that may apply to their individual circumstances.</p>\n<p>Does your HR team currently have an external migration adviser to assist with these matters when needed?</p>\n${sig}`,\n`<p>Hi ${F1},</p>\n<p>I appreciate that employer-sponsored migration involves more than the initial visa application. Keeping track of documentation, sponsorship obligations and relevant changes can also require ongoing attention from HR teams.</p>\n<p>I wanted to understand how ${CO} currently manages these responsibilities.</p>\n<p>Does your team handle sponsorship and migration matters entirely in-house, or do you bring in external expertise for specific cases?</p>\n<p>A brief reply would be appreciated.</p>\n${sig}`,\n`<p>Hi ${F1},</p>\n<p>I haven't been able to connect with you, so I'll make this my final follow-up.</p>\n<p>If ${CO} ever needs support with:</p>\n<ul>\n<li>Employer sponsorship</li>\n<li>Nomination applications</li>\n<li>Australian visa applications</li>\n<li>Visa lodgement and processing</li>\n<li>Permanent Residency (PR) applications</li>\n<li>Visa pathway assessments</li>\n<li>Migration assistance for overseas employees or candidates</li>\n</ul>\n<p>—we'd be happy to assist.</p>\n<p>You don't need to have a large number of applications for us to be useful. Even if you have one employee or candidate with a migration question, we're happy to discuss the situation and explain the possible options.</p>\n<p>If this could be useful for your team, just reply “Interested” and I'll get back to you.</p>\n<p>Otherwise, I'll close the loop for now.</p>\n<p>Thanks, ${F1}.</p>\n${sig3}`\n];\nconst BODY = BODY0.map((b, i) => i === 0 ? b + FOOT : b);   // logo + disclaimer ONLY on the main email (and its quoted copy), never on follow-ups\nconst SUBJ = [\n  `Employer Sponsorship Support | ${coPlain}`,\n  `Re: Employer Sponsorship Support | ${coPlain}`,\n  `Re: Visa pathways for your overseas employees`,\n  `Re: Managing migration requirements at ${coPlain}`,\n  `RE: Should I close the loop, ${fullName}?`\n];\nconst SENT = [r['Main Sent Date'], r['Follow-up 1 Sent Date'], r['Follow-up 2 Sent Date'], r['Follow-up 3 Sent Date']];\n\nconst n = Number(r.followup);\nif (!(n >= 1 && n <= 4)) throw new Error('No follow-up template defined for follow-up ' + r.followup);\n\nconst rule = '<div style=\"border-top:1px solid #999;margin:18px 0 10px 0;\"></div>';\nlet inner = BODY[n];\nfor (let k = n - 1; k >= 0; k--) {\n  inner += rule\n    + `<p style=\"margin:0 0 10px 0;\"><b>From:</b> Maria<br><b>Sent:</b> ${esc(fmt(SENT[k]))}<br><b>To:</b> ${toEmail}<br><b>Subject:</b> ${esc(SUBJ[k])}</p>`\n    + BODY[k];\n}\nconst followHtml = `<div style=\"font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;\">${inner}</div>`;\nreturn { json: { ...r, followSubject: SUBJ[n] + uniq(), followHtml } };\n"
+      },
+      "id": "28efdb3d-ffb2-4b67-8460-0fed0e139c32",
+      "name": "Build follow-up email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5392,
+        6208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "6ec6aa7c-e085-4036-9855-da55b1e348aa",
+              "leftValue": "={{ $json.stillActive }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "572a5181-f6ee-4aa3-a469-cfa51d3bc848",
+      "name": "Still pending?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5168,
+        6208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Re-read the row right before sending so a reply that arrived after 5:30 AM is respected.\nconst orig = $('Route by action').first().json;\nconst latest = $input.all().map(i => i.json).find(r => String(r.row_number) === String(orig.row_number));\nconst n = orig.followup;\nconst row = latest ? { ...orig, ...latest } : orig;\nconst stillActive = !!latest\n  && String(latest.Status || '').trim().toLowerCase() === 'not responded'\n  && !!String(latest['Main Sent Date'] || '').trim()\n  && !!String(latest.Email || '').trim()\n  && !String(latest[`Follow-up ${n} Sent Date`] || '').trim();\nreturn [{ json: { ...row, followup: n, stillActive } }];\n"
+      },
+      "id": "65a0bcd5-6ec1-4f27-822c-1f2b8bb4f602",
+      "name": "Confirm still pending",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4944,
+        6208
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1859492261,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit#gid=1859492261"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Email",
+              "lookupValue": "={{ $json.Email }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0354ec07-d1f1-4f88-82f2-344432e4a95a",
+      "name": "Re-read row (latest status)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4720,
+        6208
+      ],
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1859492261,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit#gid=1859492261"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Full name ",
+              "displayName": "Full name ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "First Name",
+              "displayName": "First Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Name",
+              "displayName": "Last Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Role",
+              "displayName": "Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Linkdln Link",
+              "displayName": "Linkdln Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company Name",
+              "displayName": "Company Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Website",
+              "displayName": "Website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Employee Size",
+              "displayName": "Employee Size",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Industry",
+              "displayName": "Industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Link",
+              "displayName": "Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Job Title",
+              "displayName": "Job Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Target Priority",
+              "displayName": "Target Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Likely Overseas Hiring",
+              "displayName": "Likely Overseas Hiring",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Number of Facilities",
+              "displayName": "Number of Facilities",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Sponsorship",
+              "displayName": "Sponsorship",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Prospecting Hypothesis",
+              "displayName": "Prospecting Hypothesis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Region",
+              "displayName": "Region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "State",
+              "displayName": "State",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Country",
+              "displayName": "Country",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Valid/Invalid",
+              "displayName": "Valid/Invalid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Main Sent Date",
+              "displayName": "Main Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 1 Sent Date",
+              "displayName": "Follow-up 1 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 2 Sent Date",
+              "displayName": "Follow-up 2 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 3 Sent Date",
+              "displayName": "Follow-up 3 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 4 Sent Date",
+              "displayName": "Follow-up 4 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Responded Date",
+              "displayName": "Responded Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Original Message ID",
+              "displayName": "Original Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Message ID",
+              "displayName": "Last Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reply Type",
+              "displayName": "Reply Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reply Snippet",
+              "displayName": "Reply Snippet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Auto Reply Date",
+              "displayName": "Auto Reply Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Bounce Date",
+              "displayName": "Bounce Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Class",
+              "displayName": "Lead Class",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Reason",
+              "displayName": "Lead Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Input Hash",
+              "displayName": "Input Hash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email Validation Date",
+              "displayName": "Email Validation Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Validation Detail",
+              "displayName": "Validation Detail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reoon Status",
+              "displayName": "Reoon Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reoon Score",
+              "displayName": "Reoon Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "83a40bbf-a925-490a-9ea2-962f9bd0f7dc",
+      "name": "Update main sent status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        6512,
+        6016
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst o = $('Build main email').first().json;\nconst sent = $('Send main email').first().json;   // SMTP node returns the RFC Message-ID\nreturn { json: {\n  row_number: o.row_number, Email: o.Email,\n  Status: 'Not Responded',\n  'Input Hash': o['Input Hash'],\n  'Main Sent Date': new Date().toISOString(),\n  'Original Message ID': sent.messageId || '',\n  'Last Message ID': sent.messageId || ''\n} };\n"
+      },
+      "id": "8178a820-86eb-4f24-92c3-9d6cc76ae1e1",
+      "name": "Build main-sent fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6288,
+        6016
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "343bbcd9-ab24-4a8f-9103-2464c53ab2ae",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "new_lead",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "New lead - send main email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "bf357b4d-6ff0-4428-9dae-8f322dc006b6",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "follow_up",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Follow-up due"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5767f098-5d7b-4187-a9eb-718752628d33",
+      "name": "Route by action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        4496,
+        5920
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs once over ALL sheet rows and passes on ONLY the rows that need an email now.\n//   SKIP  : Main, Follow-up 1, 2, 3 and 4 are all filled (sequence finished)\n//   main  : no Main Sent Date yet\n//   follow-up n : main sent, still \"Not Responded\", and the gap since the previous send has passed\n//                 (n = first follow-up that is still empty)\nconst TZ = 'Asia/Kolkata';      // calendar used for \"day\" comparisons\nconst GAP_DAYS = 2;             // same gap for every follow-up (whole calendar days)\nconst dayNumber = (v) => {\n  const d = new Date(v);\n  if (isNaN(d.getTime())) return null;\n  const parts = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);\n  const get = (t) => Number(parts.find(p => p.type === t).value);\n  return Date.UTC(get('year'), get('month') - 1, get('day')) / 86400000;\n};\nconst todayNum = dayNumber(new Date());\nconst norm = (v) => String(v == null ? '' : v).trim().toLowerCase();\nconst has = (v) => String(v == null ? '' : v).trim() !== '';\nconst all = $input.all().map(i => i.json);\nconst out = [];\nfor (const r of all) {\n  if (!has(r.Email)) continue;\n  const m = has(r['Main Sent Date']), f1 = has(r['Follow-up 1 Sent Date']), f2 = has(r['Follow-up 2 Sent Date']), f3 = has(r['Follow-up 3 Sent Date']), f4 = has(r['Follow-up 4 Sent Date']);\n  if (m && f1 && f2 && f3 && f4) continue;                 // SKIP: all 5 already filled\n  if (!m) {\n    if (['responded', 'bounced', 'do not contact'].includes(norm(r.Status))) continue;\n    const email = norm(r.Email);\n    // never email the same address twice: first row for an address wins\n    const dup = all.find(o => o !== r && norm(o.Email) === email && (has(o['Main Sent Date']) || Number(o.row_number) < Number(r.row_number)));\n    if (dup) continue;\n    out.push({ json: { ...r, action: 'new_lead', followup: 0 } });\n  } else {\n    if (norm(r.Status) !== 'not responded') continue;       // replied / bounced / opted out -> stop\n    const next = !f1 ? 1 : (!f2 ? 2 : (!f3 ? 3 : 4));\n    const prev = next === 1 ? r['Main Sent Date'] : r[`Follow-up ${next - 1} Sent Date`];\n    const prevDay = dayNumber(has(prev) ? prev : r['Main Sent Date']);\n    if (prevDay === null || (todayNum - prevDay) < GAP_DAYS) continue;\n    out.push({ json: { ...r, action: 'follow_up', followup: next } });\n  }\n}\nreturn out;\n"
+      },
+      "id": "50d75065-83c3-41b1-9b59-f6cc1f8d16a4",
+      "name": "Find rows to send",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4048,
+        6416
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "d93a08d4-ceb2-48b6-bf08-ca7e2ea0f6b8",
+      "name": "Process each row",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        4272,
+        6416
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1859492261,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit#gid=1859492261"
+        },
+        "options": {}
+      },
+      "id": "b65ef9a7-e112-429c-a191-5aefe95f6e75",
+      "name": "Read all rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3824,
+        6416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Invisible per-send suffix (20 zero-width characters, changes every second) so the subject is never\n// identical to an earlier mail to the same address -> mail clients do not group it into the old thread.\nconst uniq = () => { let n = Math.floor(Date.now() / 1000) % 1048576, s = ''; for (let i = 19; i >= 0; i--) s += ((n >> i) & 1) ? '‌' : '​'; return s; };\nconst pick = (o, names) => { for (const k of Object.keys(o)) if (names.includes(k.trim().toLowerCase())) return String(o[k] == null ? '' : o[k]).trim(); return ''; };\n\nconst esc = (v) => String(v == null ? '' : v).replace(/[&<>\"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '\"':'&quot;' }[c]));\nconst email = String($json.Email || '').trim().toLowerCase();\nconst fullName = pick($json, ['full name']);\nconst role = String($json.Role || '').trim();\nconst company = String($json['Company Name'] || '').trim().replace(/\\s+/g, ' ');\nconst inputHash = [email, fullName, role, company].map(v => v.toLowerCase()).join('|');\nconst firstName = pick($json, ['first name']);\nconst F1 = esc(firstName || 'there');\nconst CO = esc(company || 'your organisation');\nconst mainSubject = `Employer Sponsorship Support | ${company || 'your organisation'}` + uniq();\nconst mainHtml = `<div style=\"font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;\">\n<p>Hi ${F1},</p>\n<p>I’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers managing international recruitment and employer-sponsored visa pathways.</p>\n<p>We help employers navigate the process from overseas candidate selection and recruitment through to sponsorship, visa applications and ongoing migration requirements.</p>\n<p>For hospitals and healthcare organisations managing workforce shortages, having the right recruitment and migration support can help reduce administrative pressure on HR teams and make international hiring easier to manage.</p>\n<p>Is ${CO} currently recruiting internationally or considering employer sponsorship to fill hard-to-fill healthcare roles?</p>\n<p>If so, I’d welcome a brief conversation to understand your workforce requirements and explore whether we could assist.</p>\n<p style=\"margin-bottom:2px;\">Kind regards,<br>Maria | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>\n<p style=\"margin-top:0;\"><img src=\"https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7\" alt=\"Orbit Migration Advisory\" width=\"200\" style=\"display:block;border:0;width:200px;max-width:100%;height:auto;\"></p>\n<p style=\"font-size:11px;color:#777;\">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.</p>\n</div>`;\n\nreturn { json: { ...$json, Email: email, 'Input Hash': inputHash, mainSubject, mainHtml } };\n"
+      },
+      "id": "d8f0a5b4-828b-43f4-9699-7ddb1cf0442d",
+      "name": "Build main email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5168,
+        6016
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the full raw email (RFC822) BEFORE sending, and saves it as a draft in the Sent folder.\nconst o = $('Build main email').first().json;\nconst FROM = 'Maria <maria@orbitmigrationadvisory.com>';\nconst subject = String(o.mainSubject || '');\nconst html = String(o.mainHtml || '');\nconst to = String(o.Email || '').trim();\nconst encSubject = (s) => { const words = []; let cur = '';\n  for (const ch of s) { if (Buffer.byteLength(cur + ch) > 42) { words.push(cur); cur = ''; } cur += ch; }\n  if (cur) words.push(cur);\n  return words.map(w => '=?UTF-8?B?' + Buffer.from(w).toString('base64') + '?=').join('\\r\\n '); };\nconst mid = '<' + Date.now() + '.' + Math.random().toString(36).slice(2) + '@orbitmigrationadvisory.com>';\nconst body = Buffer.from(html, 'utf8').toString('base64').replace(/.{1,76}/g, '$&\\r\\n').trimEnd();\nconst rfc822 = [\n  'From: ' + FROM,\n  'To: ' + to,\n  'Subject: ' + encSubject(subject),\n  'Date: ' + new Date().toUTCString(),\n  'Message-ID: ' + mid,\n  'MIME-Version: 1.0',\n  'Content-Type: text/html; charset=utf-8',\n  'Content-Transfer-Encoding: base64',\n  '', body, ''\n].join('\\r\\n');\nreturn [{ json: { rfc822, subject, to } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5392,
+        6016
+      ],
+      "id": "b3258920-dbe7-4654-99f6-c4390223ce11",
+      "name": "Build main draft"
+    },
+    {
+      "parameters": {
+        "authentication": "coreImapAccount",
+        "resource": "email",
+        "operation": "createDraft",
+        "destinationMailbox": {
+          "__rl": true,
+          "mode": "path",
+          "value": "INBOX.Sent.automation"
+        },
+        "inputFormat": "rfc822",
+        "rfc822": "={{ $json.rfc822 }}"
+      },
+      "type": "n8n-nodes-imap.imap",
+      "typeVersion": 1,
+      "position": [
+        5616,
+        6016
+      ],
+      "id": "9994ba9f-a34f-481f-abe4-372de05d4ab5",
+      "name": "Create main draft",
+      "alwaysOutputData": true,
+      "credentials": {
+        "imap": {
+          "id": "ejP1YThel0logZOi",
+          "name": "IMAP account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "coreImapAccount",
+        "resource": "email",
+        "operation": "setEmailFlags",
+        "mailboxPath": {
+          "__rl": true,
+          "mode": "list",
+          "value": "INBOX.Sent.automation"
+        },
+        "emailUid": "={{ $('Create main draft').first().json.uid }}",
+        "flags": {}
+      },
+      "type": "n8n-nodes-imap.imap",
+      "typeVersion": 1,
+      "position": [
+        6064,
+        6016
+      ],
+      "id": "5c056624-b76c-4e5b-a5df-c35a2bb94959",
+      "name": "Mark main email as sent",
+      "alwaysOutputData": true,
+      "credentials": {
+        "imap": {
+          "id": "ejP1YThel0logZOi",
+          "name": "IMAP account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the full raw email (RFC822) BEFORE sending, and saves it as a draft in the Sent folder.\nconst o = $('Build follow-up email').first().json;\nconst FROM = 'Maria <maria@orbitmigrationadvisory.com>';\nconst subject = String(o.followSubject || '');\nconst html = String(o.followHtml || '');\nconst to = String(o.Email || '').trim();\nconst encSubject = (s) => { const words = []; let cur = '';\n  for (const ch of s) { if (Buffer.byteLength(cur + ch) > 42) { words.push(cur); cur = ''; } cur += ch; }\n  if (cur) words.push(cur);\n  return words.map(w => '=?UTF-8?B?' + Buffer.from(w).toString('base64') + '?=').join('\\r\\n '); };\nconst mid = '<' + Date.now() + '.' + Math.random().toString(36).slice(2) + '@orbitmigrationadvisory.com>';\nconst body = Buffer.from(html, 'utf8').toString('base64').replace(/.{1,76}/g, '$&\\r\\n').trimEnd();\nconst rfc822 = [\n  'From: ' + FROM,\n  'To: ' + to,\n  'Subject: ' + encSubject(subject),\n  'Date: ' + new Date().toUTCString(),\n  'Message-ID: ' + mid,\n  'MIME-Version: 1.0',\n  'Content-Type: text/html; charset=utf-8',\n  'Content-Transfer-Encoding: base64',\n  '', body, ''\n].join('\\r\\n');\nreturn [{ json: { rfc822, subject, to } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5616,
+        6208
+      ],
+      "id": "73a6e38f-33c7-4f90-bf64-7c8704bf0865",
+      "name": "Build follow-up draft"
+    },
+    {
+      "parameters": {
+        "authentication": "coreImapAccount",
+        "resource": "email",
+        "operation": "createDraft",
+        "destinationMailbox": {
+          "__rl": true,
+          "mode": "path",
+          "value": "INBOX.Sent.automation"
+        },
+        "inputFormat": "rfc822",
+        "rfc822": "={{ $json.rfc822 }}"
+      },
+      "type": "n8n-nodes-imap.imap",
+      "typeVersion": 1,
+      "position": [
+        5840,
+        6208
+      ],
+      "id": "d16c0d8a-df8a-4b5a-802c-72ca6901b924",
+      "name": "Create follow-up draft",
+      "alwaysOutputData": true,
+      "credentials": {
+        "imap": {
+          "id": "ejP1YThel0logZOi",
+          "name": "IMAP account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "coreImapAccount",
+        "resource": "email",
+        "operation": "setEmailFlags",
+        "mailboxPath": {
+          "__rl": true,
+          "mode": "path",
+          "value": "INBOX.Sent.automation"
+        },
+        "emailUid": "={{ $('Create follow-up draft').first().json.uid }}",
+        "flags": {}
+      },
+      "type": "n8n-nodes-imap.imap",
+      "typeVersion": 1,
+      "position": [
+        6288,
+        6208
+      ],
+      "id": "9f645879-5abe-4707-a1c5-49c7a6dba0e8",
+      "name": "Mark follow-up as sent",
+      "alwaysOutputData": true,
+      "credentials": {
+        "imap": {
+          "id": "ejP1YThel0logZOi",
+          "name": "IMAP account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 5 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "8eeef8dc-1b10-44cd-922d-5ab83f094b20",
+      "name": "Every weekday 5:30 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        3536,
+        6416
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ Number((60 + Math.random() * 4).toFixed(1)) }}"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        6736,
+        6112
+      ],
+      "id": "9d72c505-a0e6-46f5-b330-cab3c211aeba",
+      "name": "Wait 60-64s after main email",
+      "webhookId": "c88ab0ef-e6cd-4819-ab92-a872249e3c31"
+    },
+    {
+      "parameters": {
+        "amount": "={{ Number((60 + Math.random() * 4).toFixed(1)) }}"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        6960,
+        6512
+      ],
+      "id": "50397453-9668-476a-980e-804ee8c6aa5f",
+      "name": "Wait 60-64s after follow-up",
+      "webhookId": "c3d7f048-5d83-48c7-9cae-086c167f699f"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Pre-send SMTP check (RCPT TO handshake). Runs once per lead, inside the send loop,\n// so the existing 60-64s wait between sends also paces the checks.\n// Needs: NODE_FUNCTION_ALLOW_BUILTIN=net,dns on the n8n container, outbound port 25 open.\nconst dns = require('dns').promises;\nconst net = require('net');\n\nconst HELO = 'orbitmigrationadvisory.com';            // a domain you own\nconst FROM = 'maria@orbitmigrationadvisory.com';      // a real sender on that domain\nconst STRICT = false;   // false = only block addresses that are clearly invalid (recommended)\n                        // true  = send ONLY to addresses confirmed \"valid\"\n\nconst INVALID_TEXT = /5\\.1\\.[1-6]|user unknown|unknown user|no such (user|recipient|mailbox)|does not exist|doesn.t exist|not exist|mailbox (unavailable|not found|does not exist)|invalid (recipient|address|mailbox)|recipient (not found|rejected|unknown)|address (not found|rejected|unknown)|undeliverable/i;\n\nfunction smtpCheck(host, rcpts) {\n  return new Promise((resolve) => {\n    const cmds = ['HELO ' + HELO, 'MAIL FROM:<' + FROM + '>', ...rcpts.map(r => 'RCPT TO:<' + r + '>')];\n    const results = [];\n    let buf = '', stage = 0, greeted = false, finished = false;\n    const s = net.connect(25, host);\n    s.setTimeout(12000);\n    const done = (v) => {\n      if (finished) return; finished = true;\n      try { s.write('QUIT\\r\\n'); } catch (e) {}\n      s.destroy(); resolve(v);\n    };\n    s.on('data', (d) => {\n      buf += d.toString();\n      if (!/\\r?\\n$/.test(buf)) return;\n      const lines = buf.trim().split(/\\r?\\n/);\n      const last = lines[lines.length - 1];\n      if (/^\\d{3}-/.test(last)) return;               // multi-line reply, wait for the rest\n      const code = parseInt(last.slice(0, 3), 10);\n      const text = lines.join(' ').slice(0, 300);\n      buf = '';\n      if (!greeted) {\n        greeted = true;\n        if (code !== 220) return done({ err: 'greeting ' + code });\n      } else {\n        const answered = stage - 1;                   // index of the command this reply belongs to\n        if (answered < 2) { if (code >= 400) return done({ err: 'cmd ' + code + ' ' + text }); }\n        else results.push({ code, text });\n      }\n      if (stage < cmds.length) s.write(cmds[stage++] + '\\r\\n');\n      else done({ results });\n    });\n    s.on('timeout', () => done({ err: 'timeout' }));\n    s.on('error', (e) => done({ err: 'conn ' + (e.code || e.message) }));\n  });\n}\n\nconst email = String($json.Email || '').trim().toLowerCase();\nlet verify = 'unknown', detail = '';\n\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {\n  verify = 'invalid'; detail = 'bad email syntax';\n} else {\n  const domain = email.split('@')[1];\n  let mxs = [];\n  try {\n    mxs = (await dns.resolveMx(domain)).sort((a, b) => a.priority - b.priority).map(m => m.exchange);\n  } catch (e) {\n    if (e.code === 'ENOTFOUND' || e.code === 'ENODATA') { verify = 'invalid'; detail = 'domain has no mail server (no MX)'; }\n    else { verify = 'unknown'; detail = 'DNS lookup failed: ' + (e.code || e.message); }\n  }\n  if (mxs.length) {\n    const probe = 'zz' + Math.random().toString(36).slice(2, 10) + 'q@' + domain;   // catch-all probe\n    let res = null;\n    for (const host of mxs.slice(0, 2)) {\n      res = await smtpCheck(host, [email, probe]);\n      if (!res.err) break;\n    }\n    if (res.err) { verify = 'unknown'; detail = res.err; }\n    else {\n      const t = res.results[0], p = res.results[1];\n      detail = t.code + ' ' + t.text.slice(0, 150);\n      if (t.code === 250 || t.code === 251) {\n        if (p && (p.code === 250 || p.code === 251)) { verify = 'catch_all'; detail = 'server accepts any address'; }\n        else verify = 'valid';\n      } else if (t.code >= 500 && INVALID_TEXT.test(t.text)) verify = 'invalid';\n      else if (t.code >= 500) { verify = 'blocked'; detail = 'rejected for policy reasons: ' + detail; }\n      else verify = 'unknown';   // 4xx greylisting / temporary failure\n    }\n  }\n}\n\nconst sendOk = STRICT ? verify === 'valid' : verify !== 'invalid';\nreturn { json: { ...$json, verify, verifyDetail: detail, sendOk } };\n"
+      },
+      "id": "186a65fd-2912-4ada-97ff-2259511e5659",
+      "name": "Verify email (SMTP)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4720,
+        5920
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "a99c778b-d818-47fc-8bd5-0dff4dff3bd7",
+              "leftValue": "={{ $json.sendOk }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "78adbb35-a5bd-4bd2-aabf-d93999993a6b",
+      "name": "Email OK to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4944,
+        5920
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Lead failed the pre-send check: record it so it is never retried and the summary counts it as Bounced.\nconst r = $json;\nreturn { json: {\n  row_number: r.row_number,\n  Email: r.Email,\n  Status: 'Bounced',\n  'Reply Type': 'Invalid Email',\n  'Bounce Date': new Date().toISOString(),\n  'Reply Snippet': ('Pre-send SMTP check failed: ' + (r.verifyDetail || r.verify || '')).slice(0, 300)\n} };\n"
+      },
+      "id": "31376ebc-df9b-4aa6-be6e-12e526b22acc",
+      "name": "Build invalid-email fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5168,
+        5824
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0",
+          "mode": "list",
+          "cachedResultName": "Raw Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1859492261,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0/edit#gid=1859492261"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Full name ",
+              "displayName": "Full name ",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "First Name",
+              "displayName": "First Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Name",
+              "displayName": "Last Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Role",
+              "displayName": "Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Linkdln Link",
+              "displayName": "Linkdln Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company Name",
+              "displayName": "Company Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Website",
+              "displayName": "Website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Employee Size",
+              "displayName": "Employee Size",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Industry",
+              "displayName": "Industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Link",
+              "displayName": "Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Job Title",
+              "displayName": "Job Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Target Priority",
+              "displayName": "Target Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Likely Overseas Hiring",
+              "displayName": "Likely Overseas Hiring",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Number of Facilities",
+              "displayName": "Number of Facilities",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Sponsorship",
+              "displayName": "Sponsorship",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Prospecting Hypothesis",
+              "displayName": "Prospecting Hypothesis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Region",
+              "displayName": "Region",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "State",
+              "displayName": "State",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Country",
+              "displayName": "Country",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Valid/Invalid",
+              "displayName": "Valid/Invalid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Main Sent Date",
+              "displayName": "Main Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 1 Sent Date",
+              "displayName": "Follow-up 1 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 2 Sent Date",
+              "displayName": "Follow-up 2 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 3 Sent Date",
+              "displayName": "Follow-up 3 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Follow-up 4 Sent Date",
+              "displayName": "Follow-up 4 Sent Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Responded Date",
+              "displayName": "Responded Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Original Message ID",
+              "displayName": "Original Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Message ID",
+              "displayName": "Last Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reply Type",
+              "displayName": "Reply Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reply Snippet",
+              "displayName": "Reply Snippet",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Auto Reply Date",
+              "displayName": "Auto Reply Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Bounce Date",
+              "displayName": "Bounce Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Class",
+              "displayName": "Lead Class",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Reason",
+              "displayName": "Lead Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Input Hash",
+              "displayName": "Input Hash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email Validation Date",
+              "displayName": "Email Validation Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Validation Detail",
+              "displayName": "Validation Detail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reoon Status",
+              "displayName": "Reoon Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Reoon Score",
+              "displayName": "Reoon Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ec7dea6b-fb85-4167-aff0-08fe7167560f",
+      "name": "Mark invalid email in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        5392,
+        5824
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Build summary counts": {
+      "main": [
+        [
+          {
+            "node": "Write Summary tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read rows for summary": {
+      "main": [
+        [
+          {
+            "node": "Build summary counts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare sheet update": {
+      "main": [
+        [
+          {
+            "node": "Mark row as responded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse lead class": {
+      "main": [
+        [
+          {
+            "node": "Prepare sheet update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify lead (OpenAI)": {
+      "main": [
+        [
+          {
+            "node": "Parse lead class",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs AI classification?": {
+      "main": [
+        [
+          {
+            "node": "Classify lead (OpenAI)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare sheet update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Trigger (IMAP)": {
+      "main": [
+        [
+          {
+            "node": "Extract sender email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read all rows1": {
+      "main": [
+        [
+          {
+            "node": "Match reply to outreach row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark row as responded": {
+      "main": [
+        [
+          {
+            "node": "Read rows for summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match reply to outreach row": {
+      "main": [
+        [
+          {
+            "node": "Needs AI classification?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract sender email": {
+      "main": [
+        [
+          {
+            "node": "Read all rows1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send follow-up": {
+      "main": [
+        [
+          {
+            "node": "Mark follow-up as sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process each row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send main email": {
+      "main": [
+        [
+          {
+            "node": "Mark main email as sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process each row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update follow-up sent date": {
+      "main": [
+        [
+          {
+            "node": "Wait 60-64s after follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build follow-up sent fields": {
+      "main": [
+        [
+          {
+            "node": "Update follow-up sent date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build follow-up email": {
+      "main": [
+        [
+          {
+            "node": "Build follow-up draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still pending?": {
+      "main": [
+        [
+          {
+            "node": "Build follow-up email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process each row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm still pending": {
+      "main": [
+        [
+          {
+            "node": "Still pending?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-read row (latest status)": {
+      "main": [
+        [
+          {
+            "node": "Confirm still pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update main sent status": {
+      "main": [
+        [
+          {
+            "node": "Wait 60-64s after main email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build main-sent fields": {
+      "main": [
+        [
+          {
+            "node": "Update main sent status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by action": {
+      "main": [
+        [
+          {
+            "node": "Verify email (SMTP)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Re-read row (latest status)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process each row": {
+      "main": [
+        [
+          {
+            "node": "Read rows for summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Route by action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read all rows": {
+      "main": [
+        [
+          {
+            "node": "Find rows to send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build main email": {
+      "main": [
+        [
+          {
+            "node": "Build main draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find rows to send": {
+      "main": [
+        [
+          {
+            "node": "Process each row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build main draft": {
+      "main": [
+        [
+          {
+            "node": "Create main draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create main draft": {
+      "main": [
+        [
+          {
+            "node": "Send main email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark main email as sent": {
+      "main": [
+        [
+          {
+            "node": "Build main-sent fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build follow-up draft": {
+      "main": [
+        [
+          {
+            "node": "Create follow-up draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create follow-up draft": {
+      "main": [
+        [
+          {
+            "node": "Send follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark follow-up as sent": {
+      "main": [
+        [
+          {
+            "node": "Build follow-up sent fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every weekday 5:30 AM": {
+      "main": [
+        [
+          {
+            "node": "Read all rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 60-64s after main email": {
+      "main": [
+        [
+          {
+            "node": "Process each row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 60-64s after follow-up": {
+      "main": [
+        [
+          {
+            "node": "Process each row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify email (SMTP)": {
+      "main": [
+        [
+          {
+            "node": "Email OK to send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email OK to send?": {
+      "main": [
+        [
+          {
+            "node": "Build main email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build invalid-email fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build invalid-email fields": {
+      "main": [
+        [
+          {
+            "node": "Mark invalid email in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark invalid email in sheet": {
+      "main": [
+        [
+          {
+            "node": "Process each row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Kolkata",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "b54487b8-dd4b-4854-89b6-9047747c3445",
+  "meta": {
+    "instanceId": "cd58433f38d1eefe6b0393b4c4b42287191c04f5d537fbdf008d5f7f8f8d7408"
+  },
+  "nodeGroups": [],
+  "id": "JszcI6NXAt4FYRb5",
+  "tags": []
+}

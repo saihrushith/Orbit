@@ -24,8 +24,10 @@ import {
   Sparkles,
   PhoneCall,
   BarChart3,
-  Zap
+  Zap,
+  Mail
 } from 'lucide-react';
+import OutlookEmailWorkspace from './OutlookEmailWorkspace';
 
 export default function SalesWorkspace({
   salesSession,

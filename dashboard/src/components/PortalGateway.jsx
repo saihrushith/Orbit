@@ -11,7 +11,8 @@ import {
   Lock, 
   Zap, 
   MapPin, 
-  PhoneCall 
+  PhoneCall,
+  Mail
 } from 'lucide-react';
 import { BRANCHES } from '../lib/teamAuth';
 
@@ -108,13 +109,14 @@ export default function PortalGateway({
         </p>
       </div>
 
-      {/* Dual Portal Selection Cards (Grid) */}
+      {/* 3 Dedicated Branch Selection Cards (Grid) */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 440px))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 390px))',
         gap: '24px',
         width: '100%',
-        maxWidth: '920px',
+        maxWidth: '1260px',
+        justifyContent: 'center',
         zIndex: 2
       }}>
         {/* CARD 1: ADMIN COMMAND CENTER */}
@@ -383,6 +385,123 @@ export default function PortalGateway({
             <ArrowRight size={17} />
           </button>
         </div>
+
+        {/* CARD 3: EMAIL MARKETING AUTOMATION (OUTLOOK REPLICA) */}
+        <div 
+          onClick={() => onSelectPortal('email')}
+          style={{
+            backgroundColor: 'var(--wa-sidebar-bg)',
+            border: '1.5px solid var(--wa-border)',
+            borderRadius: '20px',
+            padding: '32px 28px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            boxShadow: 'var(--shadow-lg)',
+            cursor: 'pointer',
+            transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+            position: 'relative',
+            overflow: 'hidden'
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.borderColor = '#0078d4';
+            e.currentTarget.style.transform = 'translateY(-4px)';
+            e.currentTarget.style.boxShadow = '0 16px 40px rgba(0, 120, 212, 0.25)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.borderColor = 'var(--wa-border)';
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = 'var(--shadow-lg)';
+          }}
+        >
+          <div>
+            <div style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '16px',
+              backgroundColor: 'rgba(0, 120, 212, 0.12)',
+              color: '#0078d4',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: '20px',
+              border: '1px solid rgba(0, 120, 212, 0.25)'
+            }}>
+              <Mail size={30} />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: '#0078d4', letterSpacing: '0.6px' }}>
+                Dedicated Branch 3
+              </span>
+              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>•</span>
+              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>Hostinger IMAP/SMTP</span>
+            </div>
+
+            <h2 style={{
+              fontSize: '22px',
+              fontWeight: 800,
+              color: 'var(--wa-text-primary)',
+              margin: '0 0 10px 0'
+            }}>
+              Email Automation (Outlook)
+            </h2>
+
+            <p style={{
+              fontSize: '13.5px',
+              color: 'var(--wa-text-secondary)',
+              lineHeight: '1.6',
+              marginBottom: '20px'
+            }}>
+              Dedicated email marketing branch replicating Microsoft Outlook desktop & web. Direct Maria account integration (IMAP 993 / SMTP 465), AI intent qualification, and live campaign analytics.
+            </p>
+
+            {/* Feature Highlights */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '24px' }}>
+              {[
+                '📧 Exact Microsoft Outlook 3-Pane Client UI',
+                '📥 Inbox, Sent Items, Drafts & Bounces',
+                '🧠 OpenAI Intent Classification (Hot, Warm, Cold)',
+                '⚡ Direct Reply & Outreach via Hostinger SMTP',
+                '📊 n8n Summary Telemetry & Campaign Analytics'
+              ].map((feat, idx) => (
+                <div key={idx} style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '12px',
+                  color: 'var(--wa-text-primary)'
+                }}>
+                  <span style={{ color: '#0078d4' }}>✓</span>
+                  <span>{feat}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            id="portal-select-email-btn"
+            style={{
+              width: '100%',
+              backgroundColor: '#0078d4',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '12px',
+              padding: '13px 18px',
+              fontSize: '14.5px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              cursor: 'pointer',
+              boxShadow: '0 4px 14px rgba(0, 120, 212, 0.35)'
+            }}
+          >
+            <span>Enter Email Automation (Outlook)</span>
+            <ArrowRight size={17} />
+          </button>
+        </div>
       </div>
 
       {/* Branch Architecture Information Footer */}
@@ -400,13 +519,19 @@ export default function PortalGateway({
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <span>💼</span>
           <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 1 (Recruitment):</strong>
-          <span>Line +61 420 746 737 • Toyota, Scania & Healthcare</span>
+          <span>Line +61 420 746 737 • Toyota & Healthcare</span>
         </div>
         <span>•</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <span>🦘</span>
           <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 2 (Migration):</strong>
-          <span>Line +61 424 035 081 • Australian Visas (189, 190, 485)</span>
+          <span>Line +61 424 035 081 • Visas (189, 190, 485)</span>
+        </div>
+        <span>•</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span>📧</span>
+          <strong style={{ color: 'var(--wa-text-secondary)' }}>Branch 3 (Email Outreach):</strong>
+          <span>maria@orbitmigrationadvisory.com • Hostinger IMAP & Outlook</span>
         </div>
       </div>
     </div>

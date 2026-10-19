@@ -494,7 +494,7 @@ export default function TeamAuthModal({
                 <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
                   Assign to Branch (Round-Robin Queue)
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
                   <button
                     type="button"
                     onClick={() => setRegBranch('recruitment')}
@@ -504,7 +504,7 @@ export default function TeamAuthModal({
                       border: `1.5px solid ${regBranch === 'recruitment' ? 'var(--wa-green)' : 'var(--wa-border)'}`,
                       backgroundColor: regBranch === 'recruitment' ? 'rgba(0, 168, 132, 0.12)' : 'var(--input-bg)',
                       color: regBranch === 'recruitment' ? 'var(--wa-green)' : 'var(--wa-text-secondary)',
-                      fontSize: '12px',
+                      fontSize: '11.5px',
                       fontWeight: 700,
                       cursor: 'pointer',
                       display: 'flex',
@@ -513,8 +513,8 @@ export default function TeamAuthModal({
                       gap: '4px'
                     }}
                   >
-                    <span>💼 Recruitment Branch</span>
-                    <span style={{ fontSize: '10px', opacity: 0.8 }}>Toyota, Scania & Healthcare</span>
+                    <span>💼 Recruitment</span>
+                    <span style={{ fontSize: '9.5px', opacity: 0.8 }}>Toyota & Healthcare</span>
                   </button>
 
                   <button
@@ -526,7 +526,7 @@ export default function TeamAuthModal({
                       border: `1.5px solid ${regBranch === 'migration' ? '#3b82f6' : 'var(--wa-border)'}`,
                       backgroundColor: regBranch === 'migration' ? 'rgba(59, 130, 246, 0.12)' : 'var(--input-bg)',
                       color: regBranch === 'migration' ? '#3b82f6' : 'var(--wa-text-secondary)',
-                      fontSize: '12px',
+                      fontSize: '11.5px',
                       fontWeight: 700,
                       cursor: 'pointer',
                       display: 'flex',
@@ -535,8 +535,30 @@ export default function TeamAuthModal({
                       gap: '4px'
                     }}
                   >
-                    <span>🦘 Migration Branch</span>
-                    <span style={{ fontSize: '10px', opacity: 0.8 }}>Visas (189, 190, 485, WHV)</span>
+                    <span>🦘 Migration</span>
+                    <span style={{ fontSize: '9.5px', opacity: 0.8 }}>Visas (189, 190, 485)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRegBranch('email_marketing')}
+                    style={{
+                      padding: '10px',
+                      borderRadius: '8px',
+                      border: `1.5px solid ${regBranch === 'email_marketing' ? '#0078d4' : 'var(--wa-border)'}`,
+                      backgroundColor: regBranch === 'email_marketing' ? 'rgba(0, 120, 212, 0.12)' : 'var(--input-bg)',
+                      color: regBranch === 'email_marketing' ? '#0078d4' : 'var(--wa-text-secondary)',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    <span>📧 Email Outreach</span>
+                    <span style={{ fontSize: '9.5px', opacity: 0.8 }}>Maria • Hostinger IMAP</span>
                   </button>
                 </div>
               </div>
