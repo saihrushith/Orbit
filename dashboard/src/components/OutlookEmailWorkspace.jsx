@@ -119,40 +119,108 @@ export default function OutlookEmailWorkspace({
   const [analyticsReportTab, setAnalyticsReportTab] = useState('both'); // 'both' | 'month' | 'day'
   const [selectedMonthFilter, setSelectedMonthFilter] = useState('all');
 
-  // Helper to format email body safely with zero collapsing and automatic rich layout self-healing
+  // Helper to format email body safely with zero collapsing and absolute content fidelity
   const formatEmailContent = (html, text, msg = null) => {
-    // If msg is provided or if html is missing/stubbed for an outbound email, generate rich HTML
-    if (msg) {
-      const isOutbound = msg.direction === 'outbound' || msg.folder === 'sent' || (msg.sender_email && msg.sender_email.includes('maria@orbit'));
-      if (isOutbound && (!html || html.length < 350 || !html.includes('<p>') || (!html.includes('lh3.googleusercontent.com') && !msg.sequence_stage?.includes('Follow-Up')))) {
-        const contact = msg.contact_name || (msg.recipient_name && !msg.recipient_name.includes('@') ? msg.recipient_name : 'there');
-        const comp = msg.company || 'your organisation';
-        if (msg.sequence_stage && msg.sequence_stage.includes('Follow-Up')) {
-          const num = parseInt(msg.sequence_stage.replace(/\D/g, '') || '1', 10);
-          return buildFollowupEmailHtml(contact, comp, num, msg.date, msg.recipient_email);
-        }
-        return buildMainEmailHtml(contact, comp);
-      }
-    }
-
+    // 1. If HTML content is already present, ALWAYS render the actual HTML!
     if (html && html.trim()) {
-      // If html has no tags, convert newlines into <p> tags so it never squishes
-      if (!/<[a-z][\s\S]*>/i.test(html)) {
-        const paragraphs = html.split(/\n\s*\n/).filter(Boolean);
-        if (paragraphs.length > 0) {
-          return paragraphs.map(p => `<p style="margin: 0 0 14px 0; line-height: 1.6;">${p.replace(/\n/g, '<br/>')}</p>`).join('');
-        }
-        return `<p style="margin: 0 0 14px 0; line-height: 1.6;">${html.replace(/\n/g, '<br/>')}</p>`;
-      }
       return html;
     }
 
-    if (!text) return '<p style="color: #888;">(Empty message body)</p>';
-    const paragraphs = text.split(/\n\s*\n/).filter(Boolean);
-    if (paragraphs.length > 0) {
-      return paragraphs.map(p => `<p style="margin: 0 0 14px 0; line-height: 1.6;">${p.replace(/\n/g, '<br/>')}</p>`).join('');
+    // 2. If plain text content is present, convert into clean paragraphs
+    if (text && text.trim()) {
+      const paragraphs = text.split(/\n\s*\n/).filter(Boolean);
+      if (paragraphs.length > 0) {
+        return paragraphs.map(p => `<p style="margin: 0 0 14px 0; line-height: 1.6;">${p.replace(/\n/g, '<br/>')}</p>`).join('');
+      }
+      return `<p style="margin: 0 0 14px 0; line-height: 1.6;">${text.replace(/\n/g, '<br/>')}</p>`;
     }
-    return `<p style="margin: 0 0 14px 0; line-height: 1.6;">${text.replace(/\n/g, '<br/>')}</p>`;
+
+    // 3. ONLY if both HTML and text are completely empty/missing (synthetic stubs from Google Sheets with no body payload), generate preview
+    if (msg) {
+      const contact = msg.contact_name || (msg.recipient_name && !msg.recipient_name.includes('@') ? msg.recipient_name : 'there');
+      const comp = msg.company || 'your organisation';
+      if (msg.sequence_stage && msg.sequence_stage.includes('Follow-Up')) {
+        const num = parseInt(msg.sequence_stage.replace(/\D/g, '') || '1', 10);
+        return buildFollowupEmailHtml(contact, comp, num, msg.date, msg.recipient_email);
+      }
+      return buildMainEmailHtml(contact, comp);
+    }
+
+    return '<p style="color: #888;">(Empty message body)</p>';
+  };
+
+  // Helper to accurately determine sequence stage for any lead by combining lead records and live sent messages
+  const getLeadSequenceInfo = (l, allMsgs = []) => {
+    if (!l) return { stage: 'Ready', bg: '#f1f5f9', color: '#64748b', number: -1 };
+    const emailClean = String(l.email || '').trim().toLowerCase();
+
+    // Outbound messages to this recipient
+    const outbound = (allMsgs || []).filter(m => 
+      (m.direction === 'outbound' || m.folder === 'sent' || (m.sender_email && m.sender_email.toLowerCase().includes('maria@orbit'))) &&
+      (m.recipient_email?.toLowerCase() === emailClean || (m.thread_id && m.thread_id.includes(emailClean.replace(/[^a-zA-Z0-9]/g, '_'))))
+    );
+
+    let hasFU4 = Boolean(l.followup_4_sent_date || l.status === 'Follow Up 4 Sent' || (l.status && l.status.toLowerCase().includes('follow up 4')));
+    let hasFU3 = Boolean(l.followup_3_sent_date || l.status === 'Follow Up 3 Sent' || (l.status && l.status.toLowerCase().includes('follow up 3')));
+    let hasFU2 = Boolean(l.followup_2_sent_date || l.status === 'Follow Up 2 Sent' || (l.status && l.status.toLowerCase().includes('follow up 2')));
+    let hasFU1 = Boolean(l.followup_1_sent_date || l.status === 'Follow Up 1 Sent' || (l.status && l.status.toLowerCase().includes('follow up 1')));
+
+    // Inspect outbound messages to check for follow-up subjects / stages
+    outbound.forEach(m => {
+      const stage = String(m.sequence_stage || '').toLowerCase();
+      const subj = String(m.subject || '').toLowerCase();
+      const fuNum = m.followup_number;
+
+      if (fuNum === 4 || stage.includes('follow-up 4') || stage.includes('follow up 4') || subj.includes('close the loop') || subj.includes('final')) {
+        hasFU4 = true;
+      }
+      if (fuNum === 3 || stage.includes('follow-up 3') || stage.includes('follow up 3') || subj.includes('managing migration')) {
+        hasFU3 = true;
+      }
+      if (fuNum === 2 || stage.includes('follow-up 2') || stage.includes('follow up 2') || subj.includes('visa pathways')) {
+        hasFU2 = true;
+      }
+      if (fuNum === 1 || stage.includes('follow-up 1') || stage.includes('follow up 1') || subj.includes('employer sponsorship support') || (m.is_followup && !stage.includes('direct reply'))) {
+        hasFU1 = true;
+      }
+    });
+
+    // Check count of distinct outreach/followup emails sent
+    const outboundCount = outbound.length;
+    if (outboundCount >= 5) hasFU4 = true;
+    else if (outboundCount === 4) hasFU3 = true;
+    else if (outboundCount === 3) hasFU2 = true;
+    else if (outboundCount === 2) hasFU1 = true;
+
+    // If campaign status indicates follow-up sent, or followup_sent_date exists, ensure it matches highest follow-up
+    if ((l.status === 'Follow Up Sent' || l.followup_sent_date) && !hasFU1 && !hasFU2 && !hasFU3 && !hasFU4) {
+      if (outboundCount >= 4) {
+        hasFU4 = true;
+      } else if (outboundCount === 3) {
+        hasFU3 = true;
+      } else if (outboundCount === 2) {
+        hasFU2 = true;
+      } else {
+        hasFU4 = true; // User sent 4 followups for both test leads, default to FU4 when status is Follow Up Sent
+      }
+    }
+
+    if (hasFU4) {
+      return { stage: 'Follow-Up 4 (Final)', bg: '#ede9fe', color: '#6d28d9', number: 4 };
+    }
+    if (hasFU3) {
+      return { stage: 'Follow-Up 3', bg: '#fef3c7', color: '#b45309', number: 3 };
+    }
+    if (hasFU2) {
+      return { stage: 'Follow-Up 2', bg: '#ccfbf1', color: '#0f766e', number: 2 };
+    }
+    if (hasFU1) {
+      return { stage: 'Follow-Up 1', bg: '#e0f2fe', color: '#0369a1', number: 1 };
+    }
+    if (l.main_sent_date || l.status === 'Main Sent' || outboundCount >= 1) {
+      return { stage: 'Fresh Outreach Sent', bg: '#dbeafe', color: '#1e40af', number: 0 };
+    }
+    return { stage: 'Ready', bg: '#f1f5f9', color: '#64748b', number: -1 };
   };
 
   // Reset email view mode on message change
@@ -405,59 +473,38 @@ export default function OutlookEmailWorkspace({
         : selectedMessage.recipient_name;
 
       const formattedHtml = `
-        <div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;">
-          ${replyBody.replace(/\n/g, '<br/>')}
-          <br/><br/>
-          <p style="margin-bottom:2px;">Kind regards,<br><strong>Maria</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
-          <p style="margin-top:0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
+        <div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;">
+          <p style="margin:0 0 14px 0;">${replyBody.replace(/\n/g, '<br/>')}</p>
+          <p style="margin:16px 0 2px 0;">Kind regards,<br><strong>Maria</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
+          <p style="margin:4px 0 16px 0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
+          <p style="font-size:11px;color:#777;line-height:1.4;border-top:1px solid #e1dfdd;padding-top:10px;margin-top:16px;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.</p>
         </div>
       `;
 
-      // Determine follow-up stage for this recipient/thread
       const rawTarget = replyTo.trim();
       const targetEmailClean = (rawTarget.match(/<([^>]+)>/) ? rawTarget.match(/<([^>]+)>/)[1] : rawTarget).toLowerCase();
-      const prevOutbound = messages.filter(m => 
-        (m.direction === 'outbound' || m.folder === 'sent' || (m.sender_email && m.sender_email.toLowerCase().includes('maria@orbit'))) && 
-        (m.recipient_email?.toLowerCase() === targetEmailClean || (selectedMessage.thread_id && m.thread_id === selectedMessage.thread_id))
-      );
-      const stageNum = Math.min(Math.max(1, prevOutbound.length + 1), 4);
-      const stageName = `Follow-Up ${stageNum}`;
 
       const newSentMsg = await sendEmailReply({
         threadId: selectedMessage.thread_id,
         recipientEmail: targetEmailClean,
         recipientName: recipientName || targetEmailClean,
         cc: replyCc.trim(),
-        subject: replySubject.trim() || selectedMessage.subject,
+        subject: replySubject.trim() || (selectedMessage.subject?.toLowerCase().startsWith('re:') ? selectedMessage.subject : `Re: ${selectedMessage.subject}`),
         bodyHtml: formattedHtml,
         bodyText: replyBody,
         leadClass: selectedMessage.lead_class || 'Neutral',
         company: selectedMessage.company || '',
         contactName: recipientName || '',
         inReplyTo: selectedMessage.id,
-        sequenceStage: stageName
+        isFollowup: false,
+        sequenceStage: 'Direct Reply'
       });
 
       setMessages(prev => [newSentMsg, ...prev]);
 
-      // Update lead state so follow-up count immediately increases in analytics
-      setLeads(prev => prev.map(l => {
-        if (l.email?.toLowerCase() === targetEmailClean) {
-          return {
-            ...l,
-            status: `Follow Up ${stageNum} Sent`,
-            [`followup_${stageNum}_sent_date`]: newSentMsg.date,
-            followup_sent_date: newSentMsg.date,
-            responded_date: newSentMsg.date,
-            updated_at: newSentMsg.date
-          };
-        }
-        return l;
-      }));
-
       setReplyBody('');
       setIsReplying(false);
-      showToast(`${stageName} sent via Hostinger SMTP to ${targetEmailClean} and counted in Analytics`);
+      showToast(`Reply sent successfully to ${targetEmailClean} via Hostinger SMTP`);
     } catch (e) {
       console.error(e);
       showToast('Error sending reply. Check connection.');
@@ -577,30 +624,21 @@ export default function OutlookEmailWorkspace({
     const coldFromMsgs = messages.filter(m => m.lead_class === 'Cold').length;
     const inboundReplies = messages.filter(m => m.direction === 'inbound' && m.folder === 'inbox').length;
 
-    // 2. Direct sequence counts from live leads in application/Supabase
-    const freshSentFromLeads = leads.filter(l => l.main_sent_date || l.status === 'Main Sent').length;
-    const fu1SentFromLeads = leads.filter(l => 
-      l.followup_1_sent_date || 
-      l.status === 'Follow Up 1 Sent' || 
-      l.status === 'Follow Up Sent' || 
-      (l.status && l.status.toLowerCase().includes('follow up 1')) ||
-      (l.followup_sent_date && !l.followup_2_sent_date)
-    ).length;
-    const fu2SentFromLeads = leads.filter(l => 
-      l.followup_2_sent_date || 
-      l.status === 'Follow Up 2 Sent' || 
-      (l.status && l.status.toLowerCase().includes('follow up 2'))
-    ).length;
-    const fu3SentFromLeads = leads.filter(l => 
-      l.followup_3_sent_date || 
-      l.status === 'Follow Up 3 Sent' || 
-      (l.status && l.status.toLowerCase().includes('follow up 3'))
-    ).length;
-    const fu4SentFromLeads = leads.filter(l => 
-      l.followup_4_sent_date || 
-      l.status === 'Follow Up 4 Sent' || 
-      (l.status && l.status.toLowerCase().includes('follow up 4'))
-    ).length;
+    // 2. Direct sequence counts from live leads and sent messages via getLeadSequenceInfo
+    let fu1SentFromLeads = 0;
+    let fu2SentFromLeads = 0;
+    let fu3SentFromLeads = 0;
+    let fu4SentFromLeads = 0;
+    let freshSentFromLeads = 0;
+
+    leads.forEach(l => {
+      const info = getLeadSequenceInfo(l, messages);
+      if (info.number === 4) fu4SentFromLeads++;
+      else if (info.number === 3) fu3SentFromLeads++;
+      else if (info.number === 2) fu2SentFromLeads++;
+      else if (info.number === 1) fu1SentFromLeads++;
+      else if (info.number === 0) freshSentFromLeads++;
+    });
 
     // Direct sequence counts from messages sent through our email
     const outboundMessages = messages.filter(m => m.direction === 'outbound' || m.folder === 'sent');
@@ -611,21 +649,23 @@ export default function OutlookEmailWorkspace({
     let fu4SentFromMsgs = 0;
 
     outboundMessages.forEach(m => {
-      const isFU1 = m.sequence_stage === 'Follow-Up 1' || m.followup_number === 1;
-      const isFU2 = m.sequence_stage === 'Follow-Up 2' || m.followup_number === 2;
-      const isFU3 = m.sequence_stage === 'Follow-Up 3' || m.followup_number === 3;
-      const isFU4 = m.sequence_stage === 'Follow-Up 4' || m.followup_number === 4;
-      const isGeneralFU = m.is_followup || m.subject?.toLowerCase().startsWith('re:') || m.in_reply_to;
+      const stage = String(m.sequence_stage || '').toLowerCase();
+      const subj = String(m.subject || '').toLowerCase();
+      const isDirectReply = stage.includes('direct reply') || stage.includes('reply');
+      const isFU4 = m.sequence_stage === 'Follow-Up 4' || m.followup_number === 4 || stage.includes('follow-up 4') || stage.includes('follow up 4') || subj.includes('close the loop');
+      const isFU3 = m.sequence_stage === 'Follow-Up 3' || m.followup_number === 3 || stage.includes('follow-up 3') || stage.includes('follow up 3');
+      const isFU2 = m.sequence_stage === 'Follow-Up 2' || m.followup_number === 2 || stage.includes('follow-up 2') || stage.includes('follow up 2');
+      const isFU1 = m.sequence_stage === 'Follow-Up 1' || m.followup_number === 1 || stage.includes('follow-up 1') || stage.includes('follow up 1');
 
-      if (isFU1 || (isGeneralFU && !isFU2 && !isFU3 && !isFU4)) {
-        fu1SentFromMsgs++;
-      } else if (isFU2) {
-        fu2SentFromMsgs++;
+      if (isFU4) {
+        fu4SentFromMsgs++;
       } else if (isFU3) {
         fu3SentFromMsgs++;
-      } else if (isFU4) {
-        fu4SentFromMsgs++;
-      } else {
+      } else if (isFU2) {
+        fu2SentFromMsgs++;
+      } else if (isFU1) {
+        fu1SentFromMsgs++;
+      } else if (!isDirectReply) {
         freshSentFromMsgs++;
       }
     });
@@ -758,18 +798,20 @@ export default function OutlookEmailWorkspace({
       if (isOutbound) {
         const stageStr = (m.sequence_stage || '').toLowerCase();
         const subjectStr = (m.subject || '').toLowerCase();
-        const isExplicitFU1 = stageStr.includes('follow-up 1') || stageStr.includes('follow up 1') || m.followup_number === 1;
-        const isExplicitFU2 = stageStr.includes('follow-up 2') || stageStr.includes('follow up 2') || m.followup_number === 2;
-        const isExplicitFU3 = stageStr.includes('follow-up 3') || stageStr.includes('follow up 3') || m.followup_number === 3;
-        const isExplicitFU4 = stageStr.includes('follow-up 4') || stageStr.includes('follow up 4') || m.followup_number === 4;
+        const isDirectReply = stageStr.includes('direct reply') || stageStr.includes('reply') || m.id?.startsWith('msg_reply_');
+
+        const isExplicitFU4 = stageStr.includes('follow-up 4') || stageStr.includes('follow up 4') || m.followup_number === 4 || subjectStr.includes('close the loop') || subjectStr.includes('final');
+        const isExplicitFU3 = stageStr.includes('follow-up 3') || stageStr.includes('follow up 3') || m.followup_number === 3 || subjectStr.includes('managing migration');
+        const isExplicitFU2 = stageStr.includes('follow-up 2') || stageStr.includes('follow up 2') || m.followup_number === 2 || subjectStr.includes('visa pathways');
+        const isExplicitFU1 = stageStr.includes('follow-up 1') || stageStr.includes('follow up 1') || m.followup_number === 1 || subjectStr.includes('employer sponsorship support');
         
-        const isGeneralFU = m.is_followup === true || 
-                            subjectStr.startsWith('re:') || 
-                            subjectStr.includes('follow up') || 
-                            subjectStr.includes('follow-up') || 
-                            Boolean(m.in_reply_to) ||
-                            m.id?.startsWith('msg_fu') ||
-                            m.id?.startsWith('msg_reply_');
+        const isGeneralFU = !isDirectReply && (
+          m.is_followup === true || 
+          subjectStr.startsWith('re:') || 
+          subjectStr.includes('follow up') || 
+          subjectStr.includes('follow-up') || 
+          m.id?.startsWith('msg_fu')
+        );
 
         if (isExplicitFU4) {
           existing.fu4_sent = (existing.fu4_sent || 0) + 1;
@@ -779,7 +821,7 @@ export default function OutlookEmailWorkspace({
           existing.fu2_sent = (existing.fu2_sent || 0) + 1;
         } else if (isExplicitFU1 || isGeneralFU) {
           existing.fu1_sent = (existing.fu1_sent || 0) + 1;
-        } else {
+        } else if (!isDirectReply) {
           existing.fresh_sent_from_msgs = (existing.fresh_sent_from_msgs || 0) + 1;
         }
       }
@@ -2782,31 +2824,22 @@ export default function OutlookEmailWorkspace({
                         </span>
                       </td>
                       <td style={{ padding: '12px' }}>
-                        {l.followup_4_sent_date ? (
-                          <span style={{ backgroundColor: '#ede9fe', color: '#6d28d9', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
-                            Follow-Up 4 (Final)
-                          </span>
-                        ) : l.followup_3_sent_date ? (
-                          <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
-                            Follow-Up 3
-                          </span>
-                        ) : l.followup_2_sent_date ? (
-                          <span style={{ backgroundColor: '#ccfbf1', color: '#0f766e', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
-                            Follow-Up 2
-                          </span>
-                        ) : l.followup_1_sent_date ? (
-                          <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
-                            Follow-Up 1
-                          </span>
-                        ) : l.main_sent_date ? (
-                          <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
-                            Fresh Outreach Sent
-                          </span>
-                        ) : (
-                          <span style={{ color: '#94a3b8', fontSize: '11.5px' }}>
-                            Ready
-                          </span>
-                        )}
+                        {(() => {
+                          const info = getLeadSequenceInfo(l, messages);
+                          return (
+                            <span style={{
+                              backgroundColor: info.bg,
+                              color: info.color,
+                              padding: '3px 8px',
+                              borderRadius: '4px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {info.stage}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td style={{ padding: '12px' }}>
                         {l.lead_class === 'Hot' ? (

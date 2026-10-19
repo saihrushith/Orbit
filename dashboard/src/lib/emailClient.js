@@ -254,25 +254,43 @@ export function enrichEmailMessage(msg) {
   const contact = copy.contact_name || (copy.recipient_name && !copy.recipient_name.includes('@') ? copy.recipient_name : 'there');
   const comp = copy.company || 'your organisation';
 
-  const isManualUserMessage = copy.id?.startsWith('msg_reply_') || copy.id?.startsWith('msg_compose_');
+  // Smart sequence stage detection from subject if not explicitly populated
+  const subj = String(copy.subject || '').toLowerCase();
+  if (!copy.sequence_stage || copy.sequence_stage === 'Fresh Outreach' || copy.sequence_stage === 'Outreach') {
+    if (subj.includes('close the loop') || subj.includes('final follow-up') || subj.includes('final follow up')) {
+      copy.sequence_stage = 'Follow-Up 4';
+      copy.followup_number = 4;
+      copy.is_followup = true;
+    } else if (subj.includes('managing migration')) {
+      copy.sequence_stage = 'Follow-Up 3';
+      copy.followup_number = 3;
+      copy.is_followup = true;
+    } else if (subj.includes('visa pathways')) {
+      copy.sequence_stage = 'Follow-Up 2';
+      copy.followup_number = 2;
+      copy.is_followup = true;
+    } else if (subj.includes('employer sponsorship support') && (subj.startsWith('re:') || copy.is_followup)) {
+      copy.sequence_stage = 'Follow-Up 1';
+      copy.followup_number = 1;
+      copy.is_followup = true;
+    } else if (isOutbound && !copy.sequence_stage) {
+      copy.sequence_stage = 'Fresh Outreach';
+      copy.followup_number = 0;
+      copy.is_followup = false;
+    }
+  }
 
-  const needsOutboundHtmlHeal = isOutbound && !isManualUserMessage && (
-    !copy.body_html ||
-    copy.body_html.length < 400 ||
-    !copy.body_html.includes('<p>') ||
-    (!copy.body_html.includes('lh3.googleusercontent.com') && !copy.sequence_stage?.includes('Follow-Up'))
-  );
+  // Only heal synthetic stub entries (e.g. from Google Sheets) where both body_html and body_text are completely missing
+  const hasExistingBody = Boolean((copy.body_html && copy.body_html.trim().length > 0) || (copy.body_text && copy.body_text.trim().length > 0));
 
-  if (needsOutboundHtmlHeal) {
+  if (!hasExistingBody && isOutbound) {
     if (copy.sequence_stage && copy.sequence_stage.includes('Follow-Up')) {
       const num = parseInt(copy.sequence_stage.replace(/\D/g, '') || '1', 10);
       copy.body_html = buildFollowupEmailHtml(contact, comp, num, copy.date, copy.recipient_email);
       copy.body_text = buildFollowupEmailText(contact, comp, num);
     } else {
       copy.body_html = buildMainEmailHtml(contact, comp);
-      if (!copy.body_text || copy.body_text.length < 280) {
-        copy.body_text = buildMainEmailText(contact, comp);
-      }
+      copy.body_text = buildMainEmailText(contact, comp);
     }
   } else if (!copy.body_html && copy.body_text) {
     const paras = copy.body_text.split(/\n\s*\n/).filter(Boolean);
@@ -850,18 +868,14 @@ export async function sendEmailReply({
   company = '',
   contactName = '',
   inReplyTo = null,
-  sequenceStage = null
+  isFollowup = false,
+  sequenceStage = 'Direct Reply'
 }) {
   const now = new Date().toISOString();
   const currentMessages = getLocalEmailMessages();
 
-  // Determine if this is a follow-up and which stage
-  const prevOutbound = currentMessages.filter(m => 
-    (m.direction === 'outbound' || m.folder === 'sent') && 
-    (m.recipient_email?.toLowerCase() === recipientEmail.toLowerCase() || (threadId && m.thread_id === threadId))
-  );
-  const fuNum = Math.min(Math.max(1, prevOutbound.length + 1), 4);
-  const effectiveStage = sequenceStage || `Follow-Up ${fuNum}`;
+  // Determine stage
+  const effectiveStage = sequenceStage || (isFollowup ? 'Follow-Up' : 'Direct Reply');
 
   const newMsg = {
     id: `msg_reply_${Date.now()}`,
@@ -869,8 +883,7 @@ export async function sendEmailReply({
     direction: 'outbound',
     folder: 'sent',
     sequence_stage: effectiveStage,
-    is_followup: true,
-    followup_number: fuNum,
+    is_followup: Boolean(isFollowup),
     sender_email: HOSTINGER_ACCOUNT_CONFIG.email,
     sender_name: HOSTINGER_ACCOUNT_CONFIG.displayName,
     recipient_email: recipientEmail,
@@ -881,7 +894,9 @@ export async function sendEmailReply({
     body_html: bodyHtml,
     body_text: bodyText || bodyHtml.replace(/<[^>]+>/g, ''),
     lead_class: leadClass,
-    lead_reason: `Follow-up (${effectiveStage}) sent through Maria's email via Hostinger SMTP.`,
+    lead_reason: isFollowup 
+      ? `Follow-up (${effectiveStage}) sent through Maria's email via Hostinger SMTP.`
+      : `Direct email reply sent through Maria's email via Hostinger SMTP.`,
     company: company,
     contact_name: contactName || recipientName,
     is_read: true,
@@ -894,22 +909,22 @@ export async function sendEmailReply({
   const updated = [newMsg, ...currentMessages];
   saveLocalEmailMessages(updated);
 
-  // 2. Update lead in local storage to track follow-up count immediately
-  const currentLeads = getLocalEmailLeads();
-  const updatedLeads = currentLeads.map(l => {
-    if (l.email?.toLowerCase() === recipientEmail.toLowerCase()) {
-      return {
-        ...l,
-        status: `Follow Up ${fuNum} Sent`,
-        [`followup_${fuNum}_sent_date`]: now,
-        followup_sent_date: now,
-        responded_date: now,
-        updated_at: now
-      };
-    }
-    return l;
-  });
-  saveLocalEmailLeads(updatedLeads);
+  // 2. Only if this is an automated follow-up sequence, update follow-up metrics on the lead
+  if (isFollowup) {
+    const currentLeads = getLocalEmailLeads();
+    const updatedLeads = currentLeads.map(l => {
+      if (l.email?.toLowerCase() === recipientEmail.toLowerCase()) {
+        return {
+          ...l,
+          status: effectiveStage.includes('Follow-Up') ? `${effectiveStage} Sent` : l.status,
+          followup_sent_date: now,
+          updated_at: now
+        };
+      }
+      return l;
+    });
+    saveLocalEmailLeads(updatedLeads);
+  }
 
   // 3. Try Supabase insert
   const supabase = getSupabaseInstance();
@@ -920,7 +935,7 @@ export async function sendEmailReply({
         direction: 'outbound',
         folder: 'sent',
         sequence_stage: newMsg.sequence_stage,
-        is_followup: true,
+        is_followup: Boolean(isFollowup),
         sender_email: newMsg.sender_email,
         sender_name: newMsg.sender_name,
         recipient_email: newMsg.recipient_email,
@@ -936,17 +951,16 @@ export async function sendEmailReply({
         date: now
       }]);
 
-      // Update lead in Supabase with followup sent date and status
-      await supabase
-        .from('email_campaign_leads')
-        .update({
-          status: `Follow Up ${fuNum} Sent`,
-          [`followup_${fuNum}_sent_date`]: now,
-          followup_sent_date: now,
-          responded_date: now,
-          updated_at: now
-        })
-        .eq('email', recipientEmail);
+      if (isFollowup) {
+        await supabase
+          .from('email_campaign_leads')
+          .update({
+            status: effectiveStage.includes('Follow-Up') ? `${effectiveStage} Sent` : 'Follow Up Sent',
+            followup_sent_date: now,
+            updated_at: now
+          })
+          .eq('email', recipientEmail);
+      }
     } catch (e) {
       console.warn('Error saving sent reply to Supabase:', e);
     }
