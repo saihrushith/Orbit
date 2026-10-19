@@ -14,10 +14,10 @@ import {
 } from './emailMockData';
 
 const STORAGE_KEYS = {
-  EMAIL_MESSAGES: 'orbit_email_messages_v1',
-  EMAIL_LEADS: 'orbit_email_leads_v1',
-  EMAIL_SUMMARIES: 'orbit_email_summaries_v1',
-  EMAIL_CONFIG: 'orbit_email_config_v1'
+  EMAIL_MESSAGES: 'orbit_email_messages_v2',
+  EMAIL_LEADS: 'orbit_email_leads_v2',
+  EMAIL_SUMMARIES: 'orbit_email_summaries_v2',
+  EMAIL_CONFIG: 'orbit_email_config_v2'
 };
 
 // --- Local Storage Helpers ---
@@ -26,12 +26,11 @@ export function getLocalEmailMessages() {
     const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_MESSAGES);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch (e) {
     console.warn('Error reading local email messages:', e);
   }
-  saveLocalEmailMessages(INITIAL_EMAIL_MESSAGES);
   return INITIAL_EMAIL_MESSAGES;
 }
 
@@ -48,12 +47,11 @@ export function getLocalEmailLeads() {
     const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_LEADS);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch (e) {
     console.warn('Error reading local email leads:', e);
   }
-  saveLocalEmailLeads(INITIAL_EMAIL_LEADS);
   return INITIAL_EMAIL_LEADS;
 }
 
@@ -70,12 +68,20 @@ export function getLocalEmailSummaries() {
     const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_SUMMARIES);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch (e) {
     console.warn('Error reading local email summaries:', e);
   }
   return INITIAL_EMAIL_SUMMARIES;
+}
+
+export function saveLocalEmailSummaries(summaries) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.EMAIL_SUMMARIES, JSON.stringify(summaries));
+  } catch (e) {
+    console.warn('Error saving local email summaries:', e);
+  }
 }
 
 // --- Supabase / Live Fetching ---
@@ -105,15 +111,9 @@ export async function fetchEmailMessages(folder = 'inbox') {
       }
 
       const { data, error } = await query;
-      if (!error && Array.isArray(data) && data.length > 0) {
-        // Merge with local storage
-        const local = getLocalEmailMessages();
-        const mergedMap = new Map();
-        local.forEach(m => mergedMap.set(m.id, m));
-        data.forEach(m => mergedMap.set(m.id, m));
-        const merged = Array.from(mergedMap.values()).sort((a,b) => new Date(b.date) - new Date(a.date));
-        saveLocalEmailMessages(merged);
-        return merged;
+      if (!error && Array.isArray(data)) {
+        saveLocalEmailMessages(data);
+        return data;
       }
     } catch (e) {
       console.warn('Supabase email_messages fetch error, using local fallback:', e);
@@ -134,7 +134,7 @@ export async function fetchEmailLeads() {
         .select('*')
         .order('row_number', { ascending: true });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         saveLocalEmailLeads(data);
         return data;
       }
@@ -157,7 +157,8 @@ export async function fetchEmailSummaries() {
         .select('*')
         .order('summary_date', { ascending: false });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
+        saveLocalEmailSummaries(data);
         return data;
       }
     } catch (e) {

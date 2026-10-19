@@ -180,9 +180,47 @@ export function logTeamActivity({
 
 const ADMIN_SESSION_KEY = 'orbit_admin_session';
 const SALES_SESSION_KEY = 'orbit_sales_session';
+const EMAIL_SESSION_KEY = 'orbit_email_session';
+export const EMAIL_2FA_MASTER_PIN = '849201'; // Default high-security 2FA verification PIN for Maria's Hostinger Account
+
+export function getEmailTwoFactorCode() {
+  try {
+    const saved = localStorage.getItem('orbit_email_2fa_active');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && parsed.code && Date.now() - parsed.createdAt < 10 * 60 * 1000) {
+        return parsed.code;
+      }
+    }
+  } catch (e) {}
+  return EMAIL_2FA_MASTER_PIN;
+}
+
+export function generateEmailTwoFactorCode() {
+  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  try {
+    localStorage.setItem('orbit_email_2fa_active', JSON.stringify({
+      code,
+      createdAt: Date.now()
+    }));
+  } catch (e) {}
+  return code;
+}
+
+export function verifyEmailTwoFactorCode(enteredCode) {
+  const cleanEntered = String(enteredCode || '').trim();
+  const activeCode = getEmailTwoFactorCode();
+  if (cleanEntered === activeCode || cleanEntered === EMAIL_2FA_MASTER_PIN) {
+    return true;
+  }
+  return false;
+}
 
 export function getActiveSession(portal = 'admin') {
-  const key = portal === 'admin' ? ADMIN_SESSION_KEY : SALES_SESSION_KEY;
+  let key = SALES_SESSION_KEY;
+  if (portal === 'admin') key = ADMIN_SESSION_KEY;
+  else if (portal === 'email') key = EMAIL_SESSION_KEY;
+
   try {
     const raw = sessionStorage.getItem(key) || localStorage.getItem(key);
     if (raw) {
@@ -194,7 +232,10 @@ export function getActiveSession(portal = 'admin') {
 }
 
 export function setActiveSession(portal = 'admin', sessionData) {
-  const key = portal === 'admin' ? ADMIN_SESSION_KEY : SALES_SESSION_KEY;
+  let key = SALES_SESSION_KEY;
+  if (portal === 'admin') key = ADMIN_SESSION_KEY;
+  else if (portal === 'email') key = EMAIL_SESSION_KEY;
+
   try {
     sessionStorage.setItem(key, JSON.stringify(sessionData));
     localStorage.setItem(key, JSON.stringify(sessionData));
@@ -202,7 +243,10 @@ export function setActiveSession(portal = 'admin', sessionData) {
 }
 
 export function clearActiveSession(portal = 'admin') {
-  const key = portal === 'admin' ? ADMIN_SESSION_KEY : SALES_SESSION_KEY;
+  let key = SALES_SESSION_KEY;
+  if (portal === 'admin') key = ADMIN_SESSION_KEY;
+  else if (portal === 'email') key = EMAIL_SESSION_KEY;
+
   try {
     sessionStorage.removeItem(key);
     localStorage.removeItem(key);

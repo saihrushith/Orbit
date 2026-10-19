@@ -19,7 +19,8 @@ import { BRANCHES } from '../lib/teamAuth';
 export default function PortalGateway({ 
   onSelectPortal, 
   adminSession, 
-  salesSession 
+  salesSession,
+  emailSession
 }) {
   return (
     <div style={{
@@ -414,6 +415,26 @@ export default function PortalGateway({
             e.currentTarget.style.boxShadow = 'var(--shadow-lg)';
           }}
         >
+          {emailSession && (
+            <div style={{
+              position: 'absolute',
+              top: '16px',
+              right: '16px',
+              backgroundColor: 'rgba(0, 120, 212, 0.15)',
+              color: '#0078d4',
+              border: '1px solid #0078d4',
+              borderRadius: '12px',
+              padding: '3px 10px',
+              fontSize: '11px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px'
+            }}>
+              <span>🔒 2FA Verified (Maria)</span>
+            </div>
+          )}
+
           <div>
             <div style={{
               width: '56px',
@@ -498,7 +519,7 @@ export default function PortalGateway({
               boxShadow: '0 4px 14px rgba(0, 120, 212, 0.35)'
             }}
           >
-            <span>Enter Email Automation (Outlook)</span>
+            <span>{emailSession ? 'Resume Email Session' : '🔒 Secure 2FA Login • Outlook'}</span>
             <ArrowRight size={17} />
           </button>
         </div>

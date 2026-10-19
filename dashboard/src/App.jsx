@@ -20,6 +20,7 @@ import TermsOfServiceModal from './components/TermsOfServiceModal';
 import ThankYouModal from './components/ThankYouModal';
 import NotFoundPage from './components/NotFoundPage';
 import OutlookEmailWorkspace from './components/OutlookEmailWorkspace';
+import EmailAuthModal from './components/EmailAuthModal';
 
 import {
   checkAuth,
@@ -111,6 +112,7 @@ export default function App() {
   // Isolated Role Sessions (Zero Collision between Admin and Sales Rep!)
   const [adminSession, setAdminSession] = useState(() => getActiveSession('admin'));
   const [salesSession, setSalesSession] = useState(() => getActiveSession('sales'));
+  const [emailSession, setEmailSession] = useState(() => getActiveSession('email'));
 
   // Admin Dashboard View Tabs ('chats' | 'analytics' | 'hot')
   const [currentTab, setCurrentTab] = useState('chats');
@@ -593,6 +595,16 @@ export default function App() {
     setSalesSession(null);
   };
 
+  const handleEmailLoginSuccess = (user) => {
+    setEmailSession(getActiveSession('email'));
+  };
+
+  const handleEmailLogout = () => {
+    clearActiveSession('email');
+    setEmailSession(null);
+    switchPortalMode('gateway');
+  };
+
   // Active Chat Object & Unread
   const activeConversation = conversations.find(c => c.id === activeConversationId);
   const totalUnread = conversations.reduce((acc, c) => acc + (c.unread_count || 0), 0);
@@ -614,6 +626,7 @@ export default function App() {
           onSelectPortal={(chosen) => switchPortalMode(chosen)}
           adminSession={adminSession}
           salesSession={salesSession}
+          emailSession={emailSession}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -684,6 +697,20 @@ export default function App() {
   // RENDER 5: EMAIL MARKETING AUTOMATION BRANCH (DEDICATED OUTLOOK WORKSPACE)
   // ============================================================================
   if (portalMode === 'email') {
+    if (!emailSession) {
+      return (
+        <>
+          <EmailAuthModal
+            onLoginSuccess={handleEmailLoginSuccess}
+            onBackToGateway={() => switchPortalMode('gateway')}
+          />
+          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+          <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+        </>
+      );
+    }
+
     return (
       <div style={{
         width: '100vw',
@@ -696,7 +723,7 @@ export default function App() {
         <OutlookEmailWorkspace
           onSwitchPortal={() => switchPortalMode('gateway')}
           isAdmin={true}
-          onLogout={() => switchPortalMode('gateway')}
+          onLogout={handleEmailLogout}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />

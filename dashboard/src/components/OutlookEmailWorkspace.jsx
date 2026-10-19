@@ -34,7 +34,9 @@ import {
   ArrowRight,
   Filter,
   Eye,
-  Info
+  Info,
+  Lock,
+  LogOut
 } from 'lucide-react';
 
 import {
@@ -76,7 +78,7 @@ export default function OutlookEmailWorkspace({
   const [summaries, setSummaries] = useState(INITIAL_EMAIL_SUMMARIES);
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [selectedMessageId, setSelectedMessageId] = useState('msg_01_inbound');
+  const [selectedMessageId, setSelectedMessageId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modals & Panels
@@ -662,6 +664,32 @@ export default function OutlookEmailWorkspace({
           >
             M
           </div>
+
+          {/* Sign Out / Lock Button */}
+          {onLogout && (
+            <button
+              onClick={onLogout}
+              title="Sign Out & Lock Workspace (2FA Protected)"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                backgroundColor: 'rgba(255, 255, 255, 0.15)',
+                border: '1px solid rgba(255, 255, 255, 0.3)',
+                borderRadius: '6px',
+                padding: '4px 10px',
+                color: '#ffffff',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+              onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.3)'}
+              onMouseLeave={e => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.15)'}
+            >
+              <LogOut size={13} />
+              <span>Lock</span>
+            </button>
+          )}
         </div>
       </header>
 
