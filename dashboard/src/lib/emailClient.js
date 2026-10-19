@@ -926,16 +926,14 @@ export async function sendEmailReply({
     saveLocalEmailLeads(updatedLeads);
   }
 
-  // 3. Try Supabase insert
+  // 3. Persist to Supabase database so sent emails appear on all devices/refreshes
   const supabase = getSupabaseInstance();
   if (supabase) {
     try {
-      await supabase.from('email_messages').insert([{
+      const payload = {
         thread_id: newMsg.thread_id,
         direction: 'outbound',
         folder: 'sent',
-        sequence_stage: newMsg.sequence_stage,
-        is_followup: Boolean(isFollowup),
         sender_email: newMsg.sender_email,
         sender_name: newMsg.sender_name,
         recipient_email: newMsg.recipient_email,
@@ -948,8 +946,23 @@ export async function sendEmailReply({
         company: newMsg.company,
         contact_name: newMsg.contact_name,
         is_read: true,
+        headers: {
+          sequence_stage: newMsg.sequence_stage,
+          is_followup: Boolean(isFollowup)
+        },
         date: now
-      }]);
+      };
+
+      const { data: inserted, error: insertErr } = await supabase.from('email_messages').insert([payload]).select();
+      if (insertErr) {
+        console.error('Supabase email_messages insert error:', insertErr);
+      } else if (inserted && inserted[0]) {
+        newMsg.id = inserted[0].id;
+        // Update local cache with real database ID
+        const cached = getLocalEmailMessages();
+        const updatedWithId = cached.map(m => m.id === newMsg.id || m.date === now ? { ...m, id: inserted[0].id } : m);
+        saveLocalEmailMessages(updatedWithId);
+      }
 
       if (isFollowup) {
         await supabase
@@ -962,7 +975,7 @@ export async function sendEmailReply({
           .eq('email', recipientEmail);
       }
     } catch (e) {
-      console.warn('Error saving sent reply to Supabase:', e);
+      console.error('Error saving sent reply to Supabase:', e);
     }
   }
 
@@ -1043,12 +1056,10 @@ export async function composeNewEmail({
   const supabase = getSupabaseInstance();
   if (supabase) {
     try {
-      await supabase.from('email_messages').insert([{
+      const payload = {
         thread_id: newMsg.thread_id,
         direction: 'outbound',
         folder: 'sent',
-        sequence_stage: newMsg.sequence_stage,
-        is_followup: isFollowup,
         sender_email: newMsg.sender_email,
         sender_name: newMsg.sender_name,
         recipient_email: newMsg.recipient_email,
@@ -1057,11 +1068,26 @@ export async function composeNewEmail({
         body_html: newMsg.body_html,
         body_text: newMsg.body_text,
         lead_class: 'Neutral',
+        lead_reason: newMsg.lead_reason,
         company: company,
         contact_name: recipientName,
         is_read: true,
+        headers: {
+          sequence_stage: newMsg.sequence_stage,
+          is_followup: Boolean(isFollowup)
+        },
         date: now
-      }]);
+      };
+
+      const { data: inserted, error: insertErr } = await supabase.from('email_messages').insert([payload]).select();
+      if (insertErr) {
+        console.error('Supabase compose insert error:', insertErr);
+      } else if (inserted && inserted[0]) {
+        newMsg.id = inserted[0].id;
+        const cached = getLocalEmailMessages();
+        const updatedWithId = cached.map(m => m.id === newMsg.id || m.date === now ? { ...m, id: inserted[0].id } : m);
+        saveLocalEmailMessages(updatedWithId);
+      }
 
       if (isFollowup) {
         const stageNum = fuNum >= 1 && fuNum <= 4 ? fuNum : 1;
@@ -1076,7 +1102,7 @@ export async function composeNewEmail({
           .eq('email', recipientEmail);
       }
     } catch (e) {
-      console.warn('Error saving composed email to Supabase:', e);
+      console.error('Error saving composed email to Supabase:', e);
     }
   }
 
