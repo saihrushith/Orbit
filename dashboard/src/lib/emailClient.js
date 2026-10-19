@@ -14,10 +14,10 @@ import {
 } from './emailMockData';
 
 const STORAGE_KEYS = {
-  EMAIL_MESSAGES: 'orbit_email_messages_v3',
-  EMAIL_LEADS: 'orbit_email_leads_v3',
-  EMAIL_SUMMARIES: 'orbit_email_summaries_v3',
-  EMAIL_CONFIG: 'orbit_email_config_v3'
+  EMAIL_MESSAGES: 'orbit_email_messages_v4',
+  EMAIL_LEADS: 'orbit_email_leads_v4',
+  EMAIL_SUMMARIES: 'orbit_email_summaries_v4',
+  EMAIL_CONFIG: 'orbit_email_config_v4'
 };
 
 
@@ -38,6 +38,98 @@ export function buildMainEmailHtml(contactName = 'there', company = 'your organi
 <p style="margin:4px 0 16px 0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
 <p style="font-size:11px;color:#777;line-height:1.4;border-top:1px solid #e1dfdd;padding-top:10px;margin-top:16px;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.</p>
 </div>`;
+}
+
+/**
+ * Official Follow-Up Email HTML Templates (Matches n8n "Build follow-up email" node exactly)
+ */
+export function buildFollowupEmailHtml(contactName = 'there', company = 'your organisation', n = 1, mainSentDate = null, toEmail = '') {
+  const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
+  const comp = (company || 'your organisation').trim();
+  const F1 = firstName;
+  const CO = comp;
+
+  const sig = '<p style="margin:16px 0 2px 0;">Kind regards,<br>Maria | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>';
+  const sigMain = '<p style="margin:16px 0 2px 0;">Kind regards,<br>Maria | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>';
+  const sigFinal = '<p style="margin:16px 0 2px 0;">Kind regards,<br>Maria | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd – Australia</p>';
+  const LOGO = '<p style="margin:4px 0 16px 0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>';
+  const DISC = '<p style="font-size:11px;color:#777;line-height:1.4;border-top:1px solid #e1dfdd;padding-top:10px;margin-top:16px;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.</p>';
+
+  const BODY = [
+    // 0: Main
+    `<p style="margin:0 0 14px 0;">Hi ${F1},</p>
+<p style="margin:0 0 14px 0;">I’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers managing international recruitment and employer-sponsored visa pathways.</p>
+<p style="margin:0 0 14px 0;">We help employers navigate the process from overseas candidate selection and recruitment through to sponsorship, visa applications and ongoing migration requirements.</p>
+<p style="margin:0 0 14px 0;">For hospitals and healthcare organisations managing workforce shortages, having the right recruitment and migration support can help reduce administrative pressure on HR teams and make international hiring easier to manage.</p>
+<p style="margin:0 0 14px 0;">Is ${CO} currently recruiting internationally or considering employer sponsorship to fill hard-to-fill healthcare roles?</p>
+<p style="margin:0 0 14px 0;">If so, I’d welcome a brief conversation to understand your workforce requirements and explore whether we could assist.</p>
+${sigMain}${LOGO}${DISC}`,
+
+    // 1: Follow-up 1 (Day 4)
+    `<p style="margin:0 0 14px 0;">Hi ${F1},</p>
+<p style="margin:0 0 14px 0;">I wanted to follow up on my earlier email.</p>
+<p style="margin:0 0 14px 0;">When an Australian healthcare employer considers sponsoring an overseas professional, understanding the applicable sponsorship, nomination and visa requirements is an important part of the process.</p>
+<p style="margin:0 0 14px 0;">I was curious whether ${CO} currently manages these matters internally or works with an external migration specialist when required.</p>
+<p style="margin:0 0 14px 0;">Would you be the right person to speak with about employer-sponsored migration at ${CO}?</p>
+${sig}`,
+
+    // 2: Follow-up 2 (Day 8)
+    `<p style="margin:0 0 14px 0;">Hi ${F1},</p>
+<p style="margin:0 0 14px 0;">I wanted to touch base on another aspect of employer-sponsored migration.</p>
+<p style="margin:0 0 14px 0;">For healthcare organisations with overseas employees, questions can arise around visa extensions, changing circumstances, sponsorship requirements and potential permanent residency pathways.</p>
+<p style="margin:0 0 14px 0;">Having access to appropriate migration advice can help employers and employees understand their options and the requirements that may apply to their individual circumstances.</p>
+<p style="margin:0 0 14px 0;">Does your HR team currently have an external migration adviser to assist with these matters when needed?</p>
+${sig}`,
+
+    // 3: Follow-up 3 (Day 13)
+    `<p style="margin:0 0 14px 0;">Hi ${F1},</p>
+<p style="margin:0 0 14px 0;">I appreciate that employer-sponsored migration involves more than the initial visa application. Keeping track of documentation, sponsorship obligations and relevant changes can also require ongoing attention from HR teams.</p>
+<p style="margin:0 0 14px 0;">I wanted to understand how ${CO} currently manages these responsibilities.</p>
+<p style="margin:0 0 14px 0;">Does your team handle sponsorship and migration matters entirely in-house, or do you bring in external expertise for specific cases?</p>
+<p style="margin:0 0 14px 0;">A brief reply would be appreciated.</p>
+${sig}`,
+
+    // 4: Follow-up 4 (Day 18 - Final)
+    `<p style="margin:0 0 14px 0;">Hi ${F1},</p>
+<p style="margin:0 0 14px 0;">I haven't been able to connect with you, so I'll make this my final follow-up.</p>
+<p style="margin:0 0 14px 0;">If ${CO} ever needs support with:</p>
+<ul style="margin:8px 0 14px 20px;line-height:1.6;">
+<li>Employer sponsorship</li>
+<li>Nomination applications</li>
+<li>Australian visa applications</li>
+<li>Visa lodgement and processing</li>
+<li>Permanent Residency (PR) applications</li>
+<li>Visa pathway assessments</li>
+<li>Migration assistance for overseas employees or candidates</li>
+</ul>
+<p style="margin:0 0 14px 0;">—we'd be happy to assist.</p>
+<p style="margin:0 0 14px 0;">You don't need to have a large number of applications for us to be useful. Even if you have one employee or candidate with a migration question, we're happy to discuss the situation and explain the possible options.</p>
+<p style="margin:0 0 14px 0;">If this could be useful for your team, just reply “Interested” and I'll get back to you.</p>
+<p style="margin:0 0 14px 0;">Otherwise, I'll close the loop for now.</p>
+<p style="margin:0 0 14px 0;">Thanks, ${F1}.</p>
+${sigFinal}`
+  ];
+
+  const SUBJ = [
+    `Employer Sponsorship Support | ${CO}`,
+    `Re: Employer Sponsorship Support | ${CO}`,
+    `Re: Visa pathways for your overseas employees`,
+    `Re: Managing migration requirements at ${CO}`,
+    `RE: Should I close the loop, ${F1}?`
+  ];
+
+  const stage = Math.min(Math.max(1, Number(n) || 1), 4);
+  let inner = BODY[stage];
+
+  // Include quoted thread history
+  const rule = '<div style="border-top:1px solid #cbd5e1;margin:22px 0 14px 0;"></div>';
+  const formattedSent = mainSentDate ? new Date(mainSentDate).toLocaleDateString('en-AU', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Earlier this week';
+
+  inner += rule
+    + `<p style="margin:0 0 12px 0;font-size:12px;color:#475569;background:#f8fafc;padding:8px 12px;border-left:3px solid #94a3b8;border-radius:2px;"><b>From:</b> Maria &lt;maria@orbitmigrationadvisory.com&gt;<br><b>Sent:</b> ${formattedSent}<br><b>To:</b> ${toEmail || contactName}<br><b>Subject:</b> ${SUBJ[0]}</p>`
+    + BODY[0];
+
+  return `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;">${inner}</div>`;
 }
 
 /**
@@ -67,6 +159,84 @@ Disclaimer: The contents of this message are confidential and proprietary to Orb
 }
 
 /**
+ * Official Follow-Up Plain Text Templates
+ */
+export function buildFollowupEmailText(contactName = 'there', company = 'your organisation', n = 1) {
+  const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
+  const comp = (company || 'your organisation').trim();
+  if (n === 1) {
+    return `Hi ${firstName},
+
+I wanted to follow up on my earlier email.
+
+When an Australian healthcare employer considers sponsoring an overseas professional, understanding the applicable sponsorship, nomination and visa requirements is an important part of the process.
+
+I was curious whether ${comp} currently manages these matters internally or works with an external migration specialist when required.
+
+Would you be the right person to speak with about employer-sponsored migration at ${comp}?
+
+Kind regards,
+Maria | Business Development Executive,
+Orbit Migration Advisory Pty Ltd - Australia.`;
+  } else if (n === 2) {
+    return `Hi ${firstName},
+
+I wanted to touch base on another aspect of employer-sponsored migration.
+
+For healthcare organisations with overseas employees, questions can arise around visa extensions, changing circumstances, sponsorship requirements and potential permanent residency pathways.
+
+Having access to appropriate migration advice can help employers and employees understand their options and the requirements that may apply to their individual circumstances.
+
+Does your HR team currently have an external migration adviser to assist with these matters when needed?
+
+Kind regards,
+Maria | Business Development Executive,
+Orbit Migration Advisory Pty Ltd - Australia.`;
+  } else if (n === 3) {
+    return `Hi ${firstName},
+
+I appreciate that employer-sponsored migration involves more than the initial visa application. Keeping track of documentation, sponsorship obligations and relevant changes can also require ongoing attention from HR teams.
+
+I wanted to understand how ${comp} currently manages these responsibilities.
+
+Does your team handle sponsorship and migration matters entirely in-house, or do you bring in external expertise for specific cases?
+
+A brief reply would be appreciated.
+
+Kind regards,
+Maria | Business Development Executive,
+Orbit Migration Advisory Pty Ltd - Australia.`;
+  } else {
+    return `Hi ${firstName},
+
+I haven't been able to connect with you, so I'll make this my final follow-up.
+
+If ${comp} ever needs support with:
+- Employer sponsorship
+- Nomination applications
+- Australian visa applications
+- Visa lodgement and processing
+- Permanent Residency (PR) applications
+- Visa pathway assessments
+- Migration assistance for overseas employees or candidates
+
+—we'd be happy to assist.
+
+You don't need to have a large number of applications for us to be useful. Even if you have one employee or candidate with a migration question, we're happy to discuss the situation and explain the possible options.
+
+If this could be useful for your team, just reply “Interested” and I'll get back to you.
+
+Otherwise, I'll close the loop for now.
+
+Thanks, ${firstName}.
+
+Kind regards,
+Maria | Business Development Executive,
+Orbit Migration Advisory Pty Ltd – Australia`;
+  }
+}
+
+/**
  * Enriches any email message with proper HTML structure, preventing collapsed text.
  */
 export function enrichEmailMessage(msg) {
@@ -77,22 +247,34 @@ export function enrichEmailMessage(msg) {
     copy.folder === 'sent' || 
     (copy.sender_email && copy.sender_email.includes('maria@orbit'));
 
-  const needsOutboundHtmlHeal = isOutbound && (
-    !copy.body_html ||
-    copy.body_html.length < 280 ||
-    !copy.body_html.includes('<p>')
-  );
-
   const contact = copy.contact_name || (copy.recipient_name && !copy.recipient_name.includes('@') ? copy.recipient_name : 'there');
   const comp = copy.company || 'your organisation';
 
+  const needsOutboundHtmlHeal = isOutbound && (
+    !copy.body_html ||
+    copy.body_html.length < 400 ||
+    !copy.body_html.includes('<p>') ||
+    (!copy.body_html.includes('lh3.googleusercontent.com') && !copy.sequence_stage?.includes('Follow-Up'))
+  );
+
   if (needsOutboundHtmlHeal) {
-    copy.body_html = buildMainEmailHtml(contact, comp);
-    if (!copy.body_text || copy.body_text.length < 280) {
-      copy.body_text = buildMainEmailText(contact, comp);
+    if (copy.sequence_stage && copy.sequence_stage.includes('Follow-Up')) {
+      const num = parseInt(copy.sequence_stage.replace(/\D/g, '') || '1', 10);
+      copy.body_html = buildFollowupEmailHtml(contact, comp, num, copy.date, copy.recipient_email);
+      copy.body_text = buildFollowupEmailText(contact, comp, num);
+    } else {
+      copy.body_html = buildMainEmailHtml(contact, comp);
+      if (!copy.body_text || copy.body_text.length < 280) {
+        copy.body_text = buildMainEmailText(contact, comp);
+      }
     }
   } else if (!copy.body_html && copy.body_text) {
-    copy.body_html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;white-space:pre-wrap;">${copy.body_text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>`;
+    const paras = copy.body_text.split(/\n\s*\n/).filter(Boolean);
+    if (paras.length > 0) {
+      copy.body_html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;">${paras.map(p => `<p style="margin:0 0 14px 0;">${p.replace(/\n/g, '<br/>')}</p>`).join('')}</div>`;
+    } else {
+      copy.body_html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;"><p>${copy.body_text}</p></div>`;
+    }
   }
 
   if (!copy.body_text && copy.body_html) {
@@ -115,12 +297,12 @@ export function getLocalEmailMessages() {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(enrichEmailMessage);
     }
-    // Migration: check v2 and heal
-    const rawV2 = localStorage.getItem('orbit_email_messages_v2');
-    if (rawV2) {
-      const parsedV2 = JSON.parse(rawV2);
-      if (Array.isArray(parsedV2) && parsedV2.length > 0) {
-        const enriched = parsedV2.map(enrichEmailMessage);
+    // Migration: check v3 and v2 and heal
+    const rawV3 = localStorage.getItem('orbit_email_messages_v3') || localStorage.getItem('orbit_email_messages_v2');
+    if (rawV3) {
+      const parsedV3 = JSON.parse(rawV3);
+      if (Array.isArray(parsedV3) && parsedV3.length > 0) {
+        const enriched = parsedV3.map(enrichEmailMessage);
         saveLocalEmailMessages(enriched);
         return enriched;
       }
@@ -235,10 +417,18 @@ export async function fetchGoogleSheetLeads() {
         state: getVal(20) || 'NSW',
         status: getVal(23) || 'Not Responded',
         main_sent_date: getVal(24) || null,
-        followup_sent_date: getVal(25) || null,
+        followup_1_sent_date: getVal(25) || null,
+        followup_2_sent_date: getVal(26) || null,
+        followup_3_sent_date: getVal(27) || null,
+        followup_4_sent_date: getVal(28) || null,
+        followup_sent_date: getVal(25) || getVal(26) || getVal(27) || getVal(28) || null,
         responded_date: getVal(29) || null,
+        original_message_id: getVal(30) || '',
+        last_message_id: getVal(31) || '',
         reply_type: getVal(32) || null,
         reply_snippet: getVal(33) || '',
+        auto_reply_date: getVal(34) || null,
+        bounce_date: getVal(35) || null,
         lead_class: getVal(36) || 'Neutral',
         lead_reason: getVal(37) || 'Outreach sent'
       };
@@ -256,6 +446,7 @@ export async function fetchGoogleSheetLeads() {
  * Fetch all email messages with folder filtering
  */
 export async function fetchEmailMessages(folder = 'inbox') {
+  let fetchedFromSupabase = null;
   const supabase = getSupabaseInstance();
   if (supabase) {
     try {
@@ -278,45 +469,35 @@ export async function fetchEmailMessages(folder = 'inbox') {
 
       const { data, error } = await query;
       if (!error && Array.isArray(data) && data.length > 0) {
-        const enriched = data.map(enrichEmailMessage);
-        saveLocalEmailMessages(enriched);
-        return enriched;
+        fetchedFromSupabase = data.map(enrichEmailMessage);
       }
     } catch (e) {
       console.warn('Supabase email_messages fetch error, using fallback:', e);
     }
   }
 
-  const local = getLocalEmailMessages();
-  if (local && local.length > 0) {
-    const enriched = local.map(enrichEmailMessage);
-    if (folder === 'all') return enriched;
-    if (folder === 'sent') return enriched.filter(m => m.folder === 'sent' || m.direction === 'outbound');
-    if (folder === 'inbox') return enriched.filter(m => m.folder === 'inbox' || m.direction === 'inbound');
-    if (['hot', 'warm', 'cold'].includes(folder)) {
-      return enriched.filter(m => (m.lead_class || '').toLowerCase() === folder);
-    }
-    return enriched.filter(m => m.folder === folder);
-  }
-
-  // Derive sent messages from sheet leads where main_sent_date exists
+  // Derive sent messages directly from sheet leads where main_sent_date or followups exist
   const sheetLeads = await fetchGoogleSheetLeads();
-  const derivedSent = sheetLeads
-    .filter(l => l.main_sent_date)
-    .map(l => {
-      const contactName = l.contact_name || l.email.split('@')[0];
-      const company = l.company || 'Beyond Care';
-      return {
-        id: 'msg_sent_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+  const derivedSent = [];
+  
+  sheetLeads.forEach(l => {
+    const contactName = l.contact_name || l.email.split('@')[0];
+    const company = l.company || 'Beyond Care';
+
+    // 1. Fresh Main Email
+    if (l.main_sent_date) {
+      derivedSent.push(enrichEmailMessage({
+        id: 'msg_main_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
         thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
         direction: 'outbound',
         folder: 'sent',
+        sequence_stage: 'Fresh Outreach',
         sender_email: 'maria@orbitmigrationadvisory.com',
         sender_name: 'Maria | Business Development Executive',
         recipient_email: l.email,
         recipient_name: contactName,
         subject: `Employer Sponsorship Support | ${company}`,
-        snippet: `Hi ${contactName.split(' ')[0]}, I'm reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers...`,
+        snippet: `Hi ${contactName.split(' ')[0]}, I’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers...`,
         body_html: buildMainEmailHtml(contactName, company),
         body_text: buildMainEmailText(contactName, company),
         lead_class: l.lead_class || 'Neutral',
@@ -325,17 +506,133 @@ export async function fetchEmailMessages(folder = 'inbox') {
         contact_name: contactName,
         is_read: true,
         date: l.main_sent_date
-      };
-    });
+      }));
+    }
 
-  if (derivedSent.length > 0) {
-    const enriched = derivedSent.map(enrichEmailMessage);
-    saveLocalEmailMessages(enriched);
-    if (folder === 'sent' || folder === 'all') return enriched;
-    return [];
+    // 2. Follow-Up 1
+    if (l.followup_1_sent_date) {
+      derivedSent.push(enrichEmailMessage({
+        id: 'msg_fu1_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        direction: 'outbound',
+        folder: 'sent',
+        sequence_stage: 'Follow-Up 1',
+        sender_email: 'maria@orbitmigrationadvisory.com',
+        sender_name: 'Maria | Business Development Executive',
+        recipient_email: l.email,
+        recipient_name: contactName,
+        subject: `Re: Employer Sponsorship Support | ${company}`,
+        snippet: `Hi ${contactName.split(' ')[0]}, I wanted to follow up on my earlier email...`,
+        body_html: buildFollowupEmailHtml(contactName, company, 1, l.main_sent_date, l.email),
+        body_text: buildFollowupEmailText(contactName, company, 1),
+        lead_class: l.lead_class || 'Neutral',
+        lead_reason: 'Follow-up 1 (Day 4) sent via n8n (Hostinger SMTP)',
+        company: company,
+        contact_name: contactName,
+        is_read: true,
+        date: l.followup_1_sent_date
+      }));
+    }
+
+    // 3. Follow-Up 2
+    if (l.followup_2_sent_date) {
+      derivedSent.push(enrichEmailMessage({
+        id: 'msg_fu2_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        direction: 'outbound',
+        folder: 'sent',
+        sequence_stage: 'Follow-Up 2',
+        sender_email: 'maria@orbitmigrationadvisory.com',
+        sender_name: 'Maria | Business Development Executive',
+        recipient_email: l.email,
+        recipient_name: contactName,
+        subject: `Re: Visa pathways for your overseas employees`,
+        snippet: `Hi ${contactName.split(' ')[0]}, I wanted to touch base on another aspect of employer-sponsored migration...`,
+        body_html: buildFollowupEmailHtml(contactName, company, 2, l.main_sent_date, l.email),
+        body_text: buildFollowupEmailText(contactName, company, 2),
+        lead_class: l.lead_class || 'Neutral',
+        lead_reason: 'Follow-up 2 (Day 8) sent via n8n (Hostinger SMTP)',
+        company: company,
+        contact_name: contactName,
+        is_read: true,
+        date: l.followup_2_sent_date
+      }));
+    }
+
+    // 4. Follow-Up 3
+    if (l.followup_3_sent_date) {
+      derivedSent.push(enrichEmailMessage({
+        id: 'msg_fu3_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        direction: 'outbound',
+        folder: 'sent',
+        sequence_stage: 'Follow-Up 3',
+        sender_email: 'maria@orbitmigrationadvisory.com',
+        sender_name: 'Maria | Business Development Executive',
+        recipient_email: l.email,
+        recipient_name: contactName,
+        subject: `Re: Managing migration requirements at ${company}`,
+        snippet: `Hi ${contactName.split(' ')[0]}, I appreciate that employer-sponsored migration involves more than the initial visa application...`,
+        body_html: buildFollowupEmailHtml(contactName, company, 3, l.main_sent_date, l.email),
+        body_text: buildFollowupEmailText(contactName, company, 3),
+        lead_class: l.lead_class || 'Neutral',
+        lead_reason: 'Follow-up 3 (Day 13) sent via n8n (Hostinger SMTP)',
+        company: company,
+        contact_name: contactName,
+        is_read: true,
+        date: l.followup_3_sent_date
+      }));
+    }
+
+    // 5. Follow-Up 4
+    if (l.followup_4_sent_date) {
+      derivedSent.push(enrichEmailMessage({
+        id: 'msg_fu4_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
+        direction: 'outbound',
+        folder: 'sent',
+        sequence_stage: 'Follow-Up 4',
+        sender_email: 'maria@orbitmigrationadvisory.com',
+        sender_name: 'Maria | Business Development Executive',
+        recipient_email: l.email,
+        recipient_name: contactName,
+        subject: `RE: Should I close the loop, ${contactName}?`,
+        snippet: `Hi ${contactName.split(' ')[0]}, I haven't been able to connect with you, so I'll make this my final follow-up...`,
+        body_html: buildFollowupEmailHtml(contactName, company, 4, l.main_sent_date, l.email),
+        body_text: buildFollowupEmailText(contactName, company, 4),
+        lead_class: l.lead_class || 'Neutral',
+        lead_reason: 'Follow-up 4 (Day 18 - Final) sent via n8n (Hostinger SMTP)',
+        company: company,
+        contact_name: contactName,
+        is_read: true,
+        date: l.followup_4_sent_date
+      }));
+    }
+  });
+
+  // Combine live Supabase or local cache with derivedSent (deduplicating by ID)
+  const existingPool = fetchedFromSupabase || getLocalEmailMessages() || [];
+  const combinedMap = new Map();
+
+  // First add derived sent emails
+  derivedSent.forEach(m => combinedMap.set(m.id, m));
+
+  // Then merge existing messages (replies, inbox items, custom drafts)
+  existingPool.forEach(m => {
+    const enriched = enrichEmailMessage(m);
+    combinedMap.set(enriched.id, enriched);
+  });
+
+  const merged = Array.from(combinedMap.values());
+  saveLocalEmailMessages(merged);
+
+  if (folder === 'all') return merged;
+  if (folder === 'sent') return merged.filter(m => m.folder === 'sent' || m.direction === 'outbound');
+  if (folder === 'inbox') return merged.filter(m => m.folder === 'inbox' || m.direction === 'inbound');
+  if (['hot', 'warm', 'cold'].includes(folder)) {
+    return merged.filter(m => (m.lead_class || '').toLowerCase() === folder);
   }
-
-  return [];
+  return merged.filter(m => m.folder === folder);
 }
 
 /**
