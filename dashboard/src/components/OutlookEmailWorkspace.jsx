@@ -353,10 +353,20 @@ export default function OutlookEmailWorkspace({
         </div>
       `;
 
+      // Determine follow-up stage for this recipient/thread
+      const rawTarget = replyTo.trim();
+      const targetEmailClean = (rawTarget.match(/<([^>]+)>/) ? rawTarget.match(/<([^>]+)>/)[1] : rawTarget).toLowerCase();
+      const prevOutbound = messages.filter(m => 
+        (m.direction === 'outbound' || m.folder === 'sent' || (m.sender_email && m.sender_email.toLowerCase().includes('maria@orbit'))) && 
+        (m.recipient_email?.toLowerCase() === targetEmailClean || (selectedMessage.thread_id && m.thread_id === selectedMessage.thread_id))
+      );
+      const stageNum = Math.min(Math.max(1, prevOutbound.length + 1), 4);
+      const stageName = `Follow-Up ${stageNum}`;
+
       const newSentMsg = await sendEmailReply({
         threadId: selectedMessage.thread_id,
-        recipientEmail: replyTo.trim(),
-        recipientName: recipientName || replyTo.trim(),
+        recipientEmail: targetEmailClean,
+        recipientName: recipientName || targetEmailClean,
         cc: replyCc.trim(),
         subject: replySubject.trim() || selectedMessage.subject,
         bodyHtml: formattedHtml,
@@ -364,13 +374,30 @@ export default function OutlookEmailWorkspace({
         leadClass: selectedMessage.lead_class || 'Neutral',
         company: selectedMessage.company || '',
         contactName: recipientName || '',
-        inReplyTo: selectedMessage.id
+        inReplyTo: selectedMessage.id,
+        sequenceStage: stageName
       });
 
       setMessages(prev => [newSentMsg, ...prev]);
+
+      // Update lead state so follow-up count immediately increases in analytics
+      setLeads(prev => prev.map(l => {
+        if (l.email?.toLowerCase() === targetEmailClean) {
+          return {
+            ...l,
+            status: `Follow Up ${stageNum} Sent`,
+            [`followup_${stageNum}_sent_date`]: newSentMsg.date,
+            followup_sent_date: newSentMsg.date,
+            responded_date: newSentMsg.date,
+            updated_at: newSentMsg.date
+          };
+        }
+        return l;
+      }));
+
       setReplyBody('');
       setIsReplying(false);
-      showToast(`Reply sent via Hostinger SMTP to ${replyTo.trim()}`);
+      showToast(`${stageName} sent via Hostinger SMTP to ${targetEmailClean} and counted in Analytics`);
     } catch (e) {
       console.error(e);
       showToast('Error sending reply. Check connection.');
@@ -399,9 +426,11 @@ export default function OutlookEmailWorkspace({
         </div>
       `;
 
+      const cleanTo = (composeTo.match(/<([^>]+)>/) ? composeTo.match(/<([^>]+)>/)[1] : composeTo).trim();
+
       const newMsg = await composeNewEmail({
-        recipientEmail: composeTo.trim(),
-        recipientName: composeTo.split('@')[0],
+        recipientEmail: cleanTo,
+        recipientName: cleanTo.split('@')[0],
         subject: composeSubject.trim(),
         bodyHtml: formattedHtml,
         bodyText: composeBody,
@@ -409,12 +438,29 @@ export default function OutlookEmailWorkspace({
       });
 
       setMessages(prev => [newMsg, ...prev]);
+
+      if (newMsg.is_followup) {
+        const stageNum = newMsg.followup_number || 1;
+        setLeads(prev => prev.map(l => {
+          if (l.email?.toLowerCase() === cleanTo.toLowerCase()) {
+            return {
+              ...l,
+              status: `Follow Up ${stageNum} Sent`,
+              [`followup_${stageNum}_sent_date`]: newMsg.date,
+              followup_sent_date: newMsg.date,
+              updated_at: newMsg.date
+            };
+          }
+          return l;
+        }));
+      }
+
       setIsComposeOpen(false);
       setComposeTo('');
       setComposeSubject('');
       setComposeBody('');
       setComposeCompany('');
-      showToast(`Outreach email successfully sent via Hostinger SMTP to ${composeTo}!`);
+      showToast(`${newMsg.sequence_stage || 'Outreach'} email successfully sent via Hostinger SMTP to ${cleanTo}!`);
     } catch (e) {
       console.error(e);
       showToast('Error sending email.');
@@ -473,17 +519,56 @@ export default function OutlookEmailWorkspace({
 
     // 2. Direct sequence counts from live leads in application/Supabase
     const freshSentFromLeads = leads.filter(l => l.main_sent_date || l.status === 'Main Sent').length;
-    const fu1SentFromLeads = leads.filter(l => l.followup_1_sent_date || (l.status && l.status.includes('Follow Up 1'))).length;
-    const fu2SentFromLeads = leads.filter(l => l.followup_2_sent_date || (l.status && l.status.includes('Follow Up 2'))).length;
-    const fu3SentFromLeads = leads.filter(l => l.followup_3_sent_date || (l.status && l.status.includes('Follow Up 3'))).length;
-    const fu4SentFromLeads = leads.filter(l => l.followup_4_sent_date || (l.status && l.status.includes('Follow Up 4'))).length;
+    const fu1SentFromLeads = leads.filter(l => 
+      l.followup_1_sent_date || 
+      l.status === 'Follow Up 1 Sent' || 
+      l.status === 'Follow Up Sent' || 
+      (l.status && l.status.toLowerCase().includes('follow up 1')) ||
+      (l.followup_sent_date && !l.followup_2_sent_date)
+    ).length;
+    const fu2SentFromLeads = leads.filter(l => 
+      l.followup_2_sent_date || 
+      l.status === 'Follow Up 2 Sent' || 
+      (l.status && l.status.toLowerCase().includes('follow up 2'))
+    ).length;
+    const fu3SentFromLeads = leads.filter(l => 
+      l.followup_3_sent_date || 
+      l.status === 'Follow Up 3 Sent' || 
+      (l.status && l.status.toLowerCase().includes('follow up 3'))
+    ).length;
+    const fu4SentFromLeads = leads.filter(l => 
+      l.followup_4_sent_date || 
+      l.status === 'Follow Up 4 Sent' || 
+      (l.status && l.status.toLowerCase().includes('follow up 4'))
+    ).length;
 
-    // Direct sequence counts from messages if tagged by stage
-    const freshSentFromMsgs = messages.filter(m => (m.folder === 'sent' || m.direction === 'outbound') && (!m.sequence_stage || m.sequence_stage === 'Fresh Outreach' || !m.subject.startsWith('Re:'))).length;
-    const fu1SentFromMsgs = messages.filter(m => m.sequence_stage === 'Follow-Up 1').length;
-    const fu2SentFromMsgs = messages.filter(m => m.sequence_stage === 'Follow-Up 2').length;
-    const fu3SentFromMsgs = messages.filter(m => m.sequence_stage === 'Follow-Up 3').length;
-    const fu4SentFromMsgs = messages.filter(m => m.sequence_stage === 'Follow-Up 4').length;
+    // Direct sequence counts from messages sent through our email
+    const outboundMessages = messages.filter(m => m.direction === 'outbound' || m.folder === 'sent');
+    let freshSentFromMsgs = 0;
+    let fu1SentFromMsgs = 0;
+    let fu2SentFromMsgs = 0;
+    let fu3SentFromMsgs = 0;
+    let fu4SentFromMsgs = 0;
+
+    outboundMessages.forEach(m => {
+      const isFU1 = m.sequence_stage === 'Follow-Up 1' || m.followup_number === 1;
+      const isFU2 = m.sequence_stage === 'Follow-Up 2' || m.followup_number === 2;
+      const isFU3 = m.sequence_stage === 'Follow-Up 3' || m.followup_number === 3;
+      const isFU4 = m.sequence_stage === 'Follow-Up 4' || m.followup_number === 4;
+      const isGeneralFU = m.is_followup || m.subject?.toLowerCase().startsWith('re:') || m.in_reply_to;
+
+      if (isFU1 || (isGeneralFU && !isFU2 && !isFU3 && !isFU4)) {
+        fu1SentFromMsgs++;
+      } else if (isFU2) {
+        fu2SentFromMsgs++;
+      } else if (isFU3) {
+        fu3SentFromMsgs++;
+      } else if (isFU4) {
+        fu4SentFromMsgs++;
+      } else {
+        freshSentFromMsgs++;
+      }
+    });
 
     const freshSent = Math.max(freshSentFromLeads, freshSentFromMsgs);
     const followup1Sent = Math.max(fu1SentFromLeads, fu1SentFromMsgs);
@@ -552,14 +637,21 @@ export default function OutlookEmailWorkspace({
     };
   }, [messages, leads, summaries]);
 
-  // Dynamic Batch Aggregation: Merges Supabase summaries with any active application batches (Shows ALL, not just 5!)
+  // Dynamic Batch Aggregation: Merges Supabase summaries with live messages & leads for full Day-Wise Analytics
   const allDailyBatches = useMemo(() => {
     const batchMap = new Map();
 
+    // 1. Pre-seed with existing historical batches from summaries
     summaries.forEach(s => {
       if (s.summary_date) {
         batchMap.set(s.summary_date, {
           summary_date: s.summary_date,
+          fresh_sent: Number(s.total_sent || 0),
+          fu1_sent: 0,
+          fu2_sent: 0,
+          fu3_sent: 0,
+          fu4_sent: 0,
+          total_followups: 0,
           total_sent: Number(s.total_sent || 0),
           bounced: Number(s.bounced || 0),
           automated_reply: Number(s.automated_reply || 0),
@@ -573,13 +665,88 @@ export default function OutlookEmailWorkspace({
       }
     });
 
+    // 2. Aggregate from live messages (grouped day-by-day)
     messages.forEach(m => {
-      if (m.date) {
-        const d = new Date(m.date);
+      if (!m.date) return;
+      const d = new Date(m.date);
+      if (isNaN(d.getTime())) return;
+      const dateKey = d.toISOString().slice(0, 10);
+
+      const existing = batchMap.get(dateKey) || {
+        summary_date: dateKey,
+        fresh_sent: 0,
+        fu1_sent: 0,
+        fu2_sent: 0,
+        fu3_sent: 0,
+        fu4_sent: 0,
+        total_followups: 0,
+        total_sent: 0,
+        bounced: 0,
+        automated_reply: 0,
+        hot: 0,
+        warm: 0,
+        cold: 0,
+        delivery_rate: null,
+        response_rate: null,
+        notes: 'Live Application Outbox'
+      };
+
+      const isOutbound = m.direction === 'outbound' || 
+                         m.folder === 'sent' || 
+                         (m.sender_email && m.sender_email.toLowerCase().includes('maria@orbit'));
+
+      if (isOutbound) {
+        const stageStr = (m.sequence_stage || '').toLowerCase();
+        const subjectStr = (m.subject || '').toLowerCase();
+        const isExplicitFU1 = stageStr.includes('follow-up 1') || stageStr.includes('follow up 1') || m.followup_number === 1;
+        const isExplicitFU2 = stageStr.includes('follow-up 2') || stageStr.includes('follow up 2') || m.followup_number === 2;
+        const isExplicitFU3 = stageStr.includes('follow-up 3') || stageStr.includes('follow up 3') || m.followup_number === 3;
+        const isExplicitFU4 = stageStr.includes('follow-up 4') || stageStr.includes('follow up 4') || m.followup_number === 4;
+        
+        const isGeneralFU = m.is_followup === true || 
+                            subjectStr.startsWith('re:') || 
+                            subjectStr.includes('follow up') || 
+                            subjectStr.includes('follow-up') || 
+                            Boolean(m.in_reply_to) ||
+                            m.id?.startsWith('msg_fu') ||
+                            m.id?.startsWith('msg_reply_');
+
+        if (isExplicitFU4) {
+          existing.fu4_sent = (existing.fu4_sent || 0) + 1;
+        } else if (isExplicitFU3) {
+          existing.fu3_sent = (existing.fu3_sent || 0) + 1;
+        } else if (isExplicitFU2) {
+          existing.fu2_sent = (existing.fu2_sent || 0) + 1;
+        } else if (isExplicitFU1 || isGeneralFU) {
+          existing.fu1_sent = (existing.fu1_sent || 0) + 1;
+        } else {
+          existing.fresh_sent_from_msgs = (existing.fresh_sent_from_msgs || 0) + 1;
+        }
+      }
+
+      if (m.folder === 'bounced' || m.lead_class === 'Bounced') existing.bounced = (existing.bounced || 0) + 1;
+      if (m.folder === 'auto_reply' || m.lead_class === 'Auto Reply') existing.automated_reply = (existing.automated_reply || 0) + 1;
+      if (m.lead_class === 'Hot') existing.hot = (existing.hot || 0) + 1;
+      if (m.lead_class === 'Warm') existing.warm = (existing.warm || 0) + 1;
+      if (m.lead_class === 'Cold') existing.cold = (existing.cold || 0) + 1;
+
+      batchMap.set(dateKey, existing);
+    });
+
+    // 3. Reconcile with leads sent dates
+    leads.forEach(l => {
+      if (l.main_sent_date) {
+        const d = new Date(l.main_sent_date);
         if (!isNaN(d.getTime())) {
-          const dateKey = d.toISOString().slice(0, 10);
-          const existing = batchMap.get(dateKey) || {
-            summary_date: dateKey,
+          const dKey = d.toISOString().slice(0, 10);
+          const b = batchMap.get(dKey) || {
+            summary_date: dKey,
+            fresh_sent: 0,
+            fu1_sent: 0,
+            fu2_sent: 0,
+            fu3_sent: 0,
+            fu4_sent: 0,
+            total_followups: 0,
             total_sent: 0,
             bounced: 0,
             automated_reply: 0,
@@ -588,33 +755,109 @@ export default function OutlookEmailWorkspace({
             cold: 0,
             delivery_rate: null,
             response_rate: null,
-            notes: 'Live Application Outbox'
+            notes: 'Fresh Outreach Batch'
           };
-          if (m.direction === 'outbound' || m.folder === 'sent') existing.total_sent++;
-          if (m.folder === 'bounced') existing.bounced++;
-          if (m.folder === 'auto_reply') existing.automated_reply++;
-          if (m.lead_class === 'Hot') existing.hot++;
-          if (m.lead_class === 'Warm') existing.warm++;
-          if (m.lead_class === 'Cold') existing.cold++;
-          batchMap.set(dateKey, existing);
+          const leadsOnDate = leads.filter(x => x.main_sent_date && new Date(x.main_sent_date).toISOString().slice(0, 10) === dKey).length;
+          b.fresh_sent = Math.max(b.fresh_sent || 0, leadsOnDate, b.fresh_sent_from_msgs || 0);
+          batchMap.set(dKey, b);
         }
       }
+
+      [1, 2, 3, 4].forEach(n => {
+        const dateVal = l[`followup_${n}_sent_date`] || (n === 1 && l.status === 'Follow Up Sent' ? l.followup_sent_date : null);
+        if (dateVal) {
+          const d = new Date(dateVal);
+          if (!isNaN(d.getTime())) {
+            const dKey = d.toISOString().slice(0, 10);
+            const b = batchMap.get(dKey) || {
+              summary_date: dKey,
+              fresh_sent: 0,
+              fu1_sent: 0,
+              fu2_sent: 0,
+              fu3_sent: 0,
+              fu4_sent: 0,
+              total_followups: 0,
+              total_sent: 0,
+              bounced: 0,
+              automated_reply: 0,
+              hot: 0,
+              warm: 0,
+              cold: 0,
+              delivery_rate: null,
+              response_rate: null,
+              notes: `Follow-Up ${n} Campaign Activity`
+            };
+            const fuOnDate = leads.filter(x => {
+              const xVal = x[`followup_${n}_sent_date`] || (n === 1 && x.status === 'Follow Up Sent' ? x.followup_sent_date : null);
+              return xVal && new Date(xVal).toISOString().slice(0, 10) === dKey;
+            }).length;
+            b[`fu${n}_sent`] = Math.max(b[`fu${n}_sent`] || 0, fuOnDate);
+            batchMap.set(dKey, b);
+          }
+        }
+      });
     });
 
+    // 4. Final calculations for rates and totals
     const list = Array.from(batchMap.values()).map(b => {
-      const sent = Number(b.total_sent || 0);
+      const fu1 = b.fu1_sent || 0;
+      const fu2 = b.fu2_sent || 0;
+      const fu3 = b.fu3_sent || 0;
+      const fu4 = b.fu4_sent || 0;
+      const totalFollowups = fu1 + fu2 + fu3 + fu4;
+      const freshSent = Math.max(b.fresh_sent || 0, b.fresh_sent_from_msgs || 0);
+      const totalSent = Math.max(Number(b.total_sent || 0), freshSent + totalFollowups);
       const bounced = Number(b.bounced || 0);
-      const delivered = Math.max(0, sent - bounced);
+      const delivered = Math.max(0, totalSent - bounced);
       const responses = Number(b.hot || 0) + Number(b.warm || 0) + Number(b.cold || 0);
       return {
         ...b,
-        delivery_rate: b.delivery_rate != null ? b.delivery_rate : (sent > 0 ? Number(((delivered / sent) * 100).toFixed(1)) : 100),
-        response_rate: b.response_rate != null ? b.response_rate : (sent > 0 ? Number(((responses / sent) * 100).toFixed(1)) : 0)
+        fresh_sent: freshSent,
+        fu1_sent: fu1,
+        fu2_sent: fu2,
+        fu3_sent: fu3,
+        fu4_sent: fu4,
+        total_followups: totalFollowups,
+        total_sent: totalSent,
+        delivery_rate: totalSent > 0 ? Number(((delivered / totalSent) * 100).toFixed(1)) : 100,
+        response_rate: totalSent > 0 ? Number(((responses / totalSent) * 100).toFixed(1)) : 0
       };
     });
 
     return list.sort((a, b) => new Date(b.summary_date) - new Date(a.summary_date));
-  }, [summaries, messages]);
+  }, [summaries, messages, leads]);
+
+  // Overall Totals for Day-Wise Batches Footer
+  const batchTotals = useMemo(() => {
+    return allDailyBatches.reduce((acc, b) => {
+      acc.fresh += b.fresh_sent || 0;
+      acc.fu1 += b.fu1_sent || 0;
+      acc.fu2 += b.fu2_sent || 0;
+      acc.fu3 += b.fu3_sent || 0;
+      acc.fu4 += b.fu4_sent || 0;
+      acc.followups += b.total_followups || 0;
+      acc.totalSent += b.total_sent || 0;
+      acc.bounced += b.bounced || 0;
+      acc.autoReply += b.automated_reply || 0;
+      acc.hot += b.hot || 0;
+      acc.warm += b.warm || 0;
+      acc.cold += b.cold || 0;
+      return acc;
+    }, {
+      fresh: 0,
+      fu1: 0,
+      fu2: 0,
+      fu3: 0,
+      fu4: 0,
+      followups: 0,
+      totalSent: 0,
+      bounced: 0,
+      autoReply: 0,
+      hot: 0,
+      warm: 0,
+      cold: 0
+    });
+  }, [allDailyBatches]);
 
   return (
     <div style={{
@@ -2484,21 +2727,21 @@ export default function OutlookEmailWorkspace({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Send size={18} color="#0078d4" />
                     <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b', margin: 0 }}>
-                      Multi-Stage Outreach & Automated Follow-Up Sequence Funnel
+                      Multi-Stage Outreach &amp; Follow-Up Sequence Funnel
                     </h3>
                   </div>
                   <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '3px' }}>
-                    Real-time breakdown of Fresh Outreach and the n8n 4-stage automated follow-up sequence.
+                    Real-time sequence tracking across Fresh Outreach and all 4 Follow-Up stages sent via maria@orbitmigrationadvisory.com &amp; n8n engine.
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 12px', borderRadius: '12px', backgroundColor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
-                    Total Sequence Mails: {analyticsKpis.freshSent + analyticsKpis.totalFollowups}
+                    Total Outbound Mails: {analyticsKpis.freshSent + analyticsKpis.totalFollowups} (Fresh: {analyticsKpis.freshSent} • Follow-Ups: {analyticsKpis.totalFollowups})
                   </span>
                 </div>
               </div>
 
-              {/* 5 Stage Sequence Cards Grid */}
+              {/* 5 Stage Sequence Cards Grid (No Cadence Days; Live Stage Counters) */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginBottom: '22px' }}>
                 
                 {/* 1. Fresh Outreach */}
@@ -2511,10 +2754,10 @@ export default function OutlookEmailWorkspace({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: '#1d4ed8', letterSpacing: '0.5px' }}>
-                      Stage 0 • Initial
+                      Stage 0
                     </span>
-                    <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', backgroundColor: '#dbeafe', color: '#1e40af' }}>
-                      Day 0
+                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#dbeafe', color: '#1e40af' }}>
+                      Initial Outreach
                     </span>
                   </div>
                   <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
@@ -2538,10 +2781,10 @@ export default function OutlookEmailWorkspace({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: '#0369a1', letterSpacing: '0.5px' }}>
-                      Stage 1 • Follow-up
+                      Stage 1
                     </span>
-                    <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', backgroundColor: '#e0f2fe', color: '#0369a1' }}>
-                      +4 Days
+                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#e0f2fe', color: '#0369a1' }}>
+                      1st Follow-Up
                     </span>
                   </div>
                   <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
@@ -2551,7 +2794,7 @@ export default function OutlookEmailWorkspace({
                     {analyticsKpis.followup1Sent}
                   </div>
                   <div style={{ fontSize: '11px', color: '#64748b' }}>
-                    Internal vs external inquiry
+                    Sent via our email &amp; automation
                   </div>
                 </div>
 
@@ -2565,10 +2808,10 @@ export default function OutlookEmailWorkspace({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: '#0f766e', letterSpacing: '0.5px' }}>
-                      Stage 2 • Follow-up
+                      Stage 2
                     </span>
-                    <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', backgroundColor: '#ccfbf1', color: '#0f766e' }}>
-                      +8 Days
+                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#ccfbf1', color: '#0f766e' }}>
+                      2nd Follow-Up
                     </span>
                   </div>
                   <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
@@ -2578,7 +2821,7 @@ export default function OutlookEmailWorkspace({
                     {analyticsKpis.followup2Sent}
                   </div>
                   <div style={{ fontSize: '11px', color: '#64748b' }}>
-                    Visa pathways touch-base
+                    Sent via our email &amp; automation
                   </div>
                 </div>
 
@@ -2592,10 +2835,10 @@ export default function OutlookEmailWorkspace({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: '#b45309', letterSpacing: '0.5px' }}>
-                      Stage 3 • Follow-up
+                      Stage 3
                     </span>
-                    <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', backgroundColor: '#fef3c7', color: '#92400e' }}>
-                      +13 Days
+                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#fef3c7', color: '#92400e' }}>
+                      3rd Follow-Up
                     </span>
                   </div>
                   <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
@@ -2605,7 +2848,7 @@ export default function OutlookEmailWorkspace({
                     {analyticsKpis.followup3Sent}
                   </div>
                   <div style={{ fontSize: '11px', color: '#64748b' }}>
-                    Managing compliance in-house
+                    Sent via our email &amp; automation
                   </div>
                 </div>
 
@@ -2619,10 +2862,10 @@ export default function OutlookEmailWorkspace({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: '#6d28d9', letterSpacing: '0.5px' }}>
-                      Stage 4 • Final
+                      Stage 4
                     </span>
-                    <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', backgroundColor: '#ede9fe', color: '#5b21b6' }}>
-                      +18 Days
+                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#ede9fe', color: '#5b21b6' }}>
+                      Final Follow-Up
                     </span>
                   </div>
                   <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
@@ -2639,78 +2882,190 @@ export default function OutlookEmailWorkspace({
               </div>
             </div>
 
-            {/* Performance Rollup History Table */}
-            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            {/* DAY-WISE OUTREACH & FOLLOW-UP PERFORMANCE ANALYTICS TABLE */}
+            <div style={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', padding: '22px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '24px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px' }}>
                 <div>
-                  <h3 style={{ fontSize: '15px', fontWeight: 800, color: '#1e293b', margin: '0 0 2px 0' }}>
-                    Daily Outreach Summary History (Supabase & Live Application Engine)
-                  </h3>
-                  <div style={{ fontSize: '12px', color: '#64748b' }}>
-                    Every batch computed dynamically directly from database records • Zero reliance on external sheets
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <BarChart3 size={18} color="#0078d4" />
+                    <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b', margin: 0 }}>
+                      Day-Wise Outreach &amp; Follow-Up Analytics
+                    </h3>
+                  </div>
+                  <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
+                    Comprehensive daily breakdown of Fresh Outreach vs Follow-Up 1, 2, 3, 4 sent via maria@orbitmigrationadvisory.com &amp; n8n
                   </div>
                 </div>
-                <span style={{
-                  fontSize: '12px',
-                  color: '#0078d4',
-                  backgroundColor: '#f0f6ff',
-                  border: '1px solid #c7e0f4',
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  fontWeight: 700
-                }}>
-                  Showing All {allDailyBatches.length} Batches
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span style={{
+                    fontSize: '12px',
+                    color: '#0078d4',
+                    backgroundColor: '#f0f6ff',
+                    border: '1px solid #c7e0f4',
+                    padding: '4px 12px',
+                    borderRadius: '12px',
+                    fontWeight: 700
+                  }}>
+                    {allDailyBatches.length} Campaign Days Recorded
+                  </span>
+                </div>
               </div>
 
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', whiteSpace: 'nowrap' }}>
                   <thead>
-                    <tr style={{ borderBottom: '2px solid #e2e8f0', textAlign: 'left', color: '#64748b', fontSize: '11.5px', textTransform: 'uppercase' }}>
-                      <th style={{ padding: '10px 12px' }}>Date</th>
-                      <th style={{ padding: '10px 12px' }}>Total Sent</th>
-                      <th style={{ padding: '10px 12px' }}>Bounced</th>
-                      <th style={{ padding: '10px 12px' }}>Auto Reply</th>
-                      <th style={{ padding: '10px 12px' }}>Hot Leads 🔥</th>
-                      <th style={{ padding: '10px 12px' }}>Warm ⚡</th>
-                      <th style={{ padding: '10px 12px' }}>Cold ❄️</th>
-                      <th style={{ padding: '10px 12px' }}>Delivery Rate</th>
-                      <th style={{ padding: '10px 12px' }}>Response Rate</th>
-                      <th style={{ padding: '10px 12px' }}>Notes / Campaign Focus</th>
+                    <tr style={{ borderBottom: '2px solid #cbd5e1', textAlign: 'left', color: '#475569', fontSize: '11px', textTransform: 'uppercase', backgroundColor: '#f8fafc' }}>
+                      <th style={{ padding: '12px 14px', fontWeight: 800 }}>Date</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#1d4ed8' }}>Fresh Outreach</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0369a1' }}>Follow-Up 1</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0f766e' }}>Follow-Up 2</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#b45309' }}>Follow-Up 3</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#6d28d9' }}>Follow-Up 4</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#4338ca' }}>Total Follow-Ups</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#0f172a' }}>Total Sent (Day)</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#dc2626' }}>Bounced</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#64748b' }}>Auto Reply</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 800, color: '#ef4444' }}>Hot Leads 🔥</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#f59e0b' }}>Warm ⚡</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#16a34a' }}>Delivery Rate</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700, color: '#9333ea' }}>Response Rate</th>
+                      <th style={{ padding: '12px 14px', fontWeight: 700 }}>Activity Notes</th>
                     </tr>
                   </thead>
                   <tbody>
                     {allDailyBatches.length === 0 ? (
                       <tr>
-                        <td colSpan={10} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                        <td colSpan={15} style={{ padding: '28px', textAlign: 'center', color: '#64748b' }}>
                           No outreach batches recorded yet. Batches will appear here dynamically as campaigns run.
                         </td>
                       </tr>
                     ) : (
                       allDailyBatches.map((s, idx) => (
-                        <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#0078d4' }}>
+                        <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
+                          <td style={{ padding: '12px 14px', fontWeight: 800, color: '#0078d4' }}>
                             {s.summary_date}
                           </td>
-                          <td style={{ padding: '10px 12px', fontWeight: 700 }}>{s.total_sent}</td>
-                          <td style={{ padding: '10px 12px', color: '#dc2626' }}>{s.bounced}</td>
-                          <td style={{ padding: '10px 12px', color: '#64748b' }}>{s.automated_reply}</td>
-                          <td style={{ padding: '10px 12px', fontWeight: 800, color: '#ef4444' }}>{s.hot}</td>
-                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#f59e0b' }}>{s.warm}</td>
-                          <td style={{ padding: '10px 12px', color: '#64748b' }}>{s.cold}</td>
-                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#16a34a' }}>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: s.fresh_sent > 0 ? '#eff6ff' : '#f1f5f9', color: s.fresh_sent > 0 ? '#1d4ed8' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                              {s.fresh_sent}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: s.fu1_sent > 0 ? '#e0f2fe' : '#f1f5f9', color: s.fu1_sent > 0 ? '#0369a1' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                              {s.fu1_sent}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: s.fu2_sent > 0 ? '#ccfbf1' : '#f1f5f9', color: s.fu2_sent > 0 ? '#0f766e' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                              {s.fu2_sent}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: s.fu3_sent > 0 ? '#fef3c7' : '#f1f5f9', color: s.fu3_sent > 0 ? '#b45309' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                              {s.fu3_sent}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: s.fu4_sent > 0 ? '#ede9fe' : '#f1f5f9', color: s.fu4_sent > 0 ? '#6d28d9' : '#94a3b8', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '12px' }}>
+                              {s.fu4_sent}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px' }}>
+                            <span style={{ backgroundColor: s.total_followups > 0 ? '#e0e7ff' : '#f1f5f9', color: s.total_followups > 0 ? '#4338ca' : '#94a3b8', padding: '3px 10px', borderRadius: '12px', fontWeight: 800, fontSize: '12px' }}>
+                              {s.total_followups}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 14px', fontWeight: 800, color: '#0f172a', fontSize: '13px' }}>
+                            {s.total_sent}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: s.bounced > 0 ? '#dc2626' : '#94a3b8', fontWeight: s.bounced > 0 ? 700 : 400 }}>
+                            {s.bounced}
+                          </td>
+                          <td style={{ padding: '12px 14px', color: s.automated_reply > 0 ? '#475569' : '#94a3b8' }}>
+                            {s.automated_reply}
+                          </td>
+                          <td style={{ padding: '12px 14px', fontWeight: 800, color: s.hot > 0 ? '#ef4444' : '#94a3b8' }}>
+                            {s.hot > 0 ? `${s.hot} 🔥` : '0'}
+                          </td>
+                          <td style={{ padding: '12px 14px', fontWeight: 700, color: s.warm > 0 ? '#f59e0b' : '#94a3b8' }}>
+                            {s.warm > 0 ? `${s.warm} ⚡` : '0'}
+                          </td>
+                          <td style={{ padding: '12px 14px', fontWeight: 700, color: '#16a34a' }}>
                             {s.delivery_rate != null ? `${s.delivery_rate}%` : '100.0%'}
                           </td>
-                          <td style={{ padding: '10px 12px', fontWeight: 700, color: '#9333ea' }}>
+                          <td style={{ padding: '12px 14px', fontWeight: 700, color: '#9333ea' }}>
                             {s.response_rate != null ? `${s.response_rate}%` : '0.0%'}
                           </td>
-                          <td style={{ padding: '10px 12px', color: '#475569', fontSize: '12px' }}>
+                          <td style={{ padding: '12px 14px', color: '#475569', fontSize: '11.5px', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {s.notes}
                           </td>
                         </tr>
                       ))
                     )}
                   </tbody>
+                  {allDailyBatches.length > 0 && (
+                    <tfoot>
+                      <tr style={{ borderTop: '2px solid #cbd5e1', backgroundColor: '#f1f5f9', fontWeight: 800, color: '#1e293b' }}>
+                        <td style={{ padding: '12px 14px', color: '#0078d4', fontSize: '12px', textTransform: 'uppercase' }}>
+                          Totals ({allDailyBatches.length} Days)
+                        </td>
+                        <td style={{ padding: '12px 14px' }}>
+                          <span style={{ backgroundColor: '#dbeafe', color: '#1e40af', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                            {batchTotals.fresh}
+                          </span>
+                        </td>
+                        <td style={{ padding: '12px 14px' }}>
+                          <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                            {batchTotals.fu1}
+                          </span>
+                        </td>
+                        <td style={{ padding: '12px 14px' }}>
+                          <span style={{ backgroundColor: '#ccfbf1', color: '#0f766e', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                            {batchTotals.fu2}
+                          </span>
+                        </td>
+                        <td style={{ padding: '12px 14px' }}>
+                          <span style={{ backgroundColor: '#fef3c7', color: '#b45309', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                            {batchTotals.fu3}
+                          </span>
+                        </td>
+                        <td style={{ padding: '12px 14px' }}>
+                          <span style={{ backgroundColor: '#ede9fe', color: '#6d28d9', padding: '3px 9px', borderRadius: '6px', fontWeight: 800 }}>
+                            {batchTotals.fu4}
+                          </span>
+                        </td>
+                        <td style={{ padding: '12px 14px' }}>
+                          <span style={{ backgroundColor: '#e0e7ff', color: '#4338ca', padding: '3px 10px', borderRadius: '12px', fontWeight: 800 }}>
+                            {batchTotals.followups}
+                          </span>
+                        </td>
+                        <td style={{ padding: '12px 14px', fontWeight: 800, fontSize: '13px' }}>
+                          {batchTotals.totalSent}
+                        </td>
+                        <td style={{ padding: '12px 14px', color: '#dc2626' }}>
+                          {batchTotals.bounced}
+                        </td>
+                        <td style={{ padding: '12px 14px', color: '#64748b' }}>
+                          {batchTotals.autoReply}
+                        </td>
+                        <td style={{ padding: '12px 14px', color: '#ef4444' }}>
+                          {batchTotals.hot} 🔥
+                        </td>
+                        <td style={{ padding: '12px 14px', color: '#f59e0b' }}>
+                          {batchTotals.warm} ⚡
+                        </td>
+                        <td style={{ padding: '12px 14px', color: '#16a34a' }}>
+                          {analyticsKpis.deliveryRate}%
+                        </td>
+                        <td style={{ padding: '12px 14px', color: '#9333ea' }}>
+                          {analyticsKpis.responseRate}%
+                        </td>
+                        <td style={{ padding: '12px 14px', color: '#0078d4', fontSize: '11px', fontWeight: 700 }}>
+                          Live Database Synced
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
             </div>
