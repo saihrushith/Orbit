@@ -98,11 +98,14 @@ export default function OutlookEmailWorkspace({
   const [composeCompany, setComposeCompany] = useState('');
   const [isSending, setIsSending] = useState(false);
 
-  // Inline Reply State
+  // Inline Reply State & Refs
+  const replyBoxRef = useRef(null);
+  const replyTextareaRef = useRef(null);
+  const [replyTo, setReplyTo] = useState('');
+  const [replyCc, setReplyCc] = useState('');
+  const [replySubject, setReplySubject] = useState('');
   const [replyBody, setReplyBody] = useState('');
-  const [isGeneratingAiReply, setIsGeneratingAiReply] = useState(false);
   const [emailViewMode, setEmailViewMode] = useState('rich'); // 'rich' | 'plain' | 'audit'
-  const [selectedSequencePreview, setSelectedSequencePreview] = useState(0); // 0 = Fresh, 1 = FU1, 2 = FU2, 3 = FU3, 4 = FU4
 
   // Helper to format email body safely with zero collapsing and automatic rich layout self-healing
   const formatEmailContent = (html, text, msg = null) => {
@@ -205,19 +208,19 @@ export default function OutlookEmailWorkspace({
       trash: 0
     };
     messages.forEach(m => {
-      if (m.folder === 'inbox' || (m.direction === 'inbound' && m.folder !== 'trash')) {
+      if (m.folder === 'bounced') {
+        res.bounced++;
+      } else if (m.folder === 'auto_reply') {
+        res.auto_reply++;
+      } else if (m.folder === 'trash') {
+        res.trash++;
+      } else if (m.folder === 'inbox' || m.direction === 'inbound') {
         res.inbox++;
         if (!m.is_read) res.inboxUnread++;
       } else if (m.folder === 'sent' || m.direction === 'outbound') {
         res.sent++;
       } else if (m.folder === 'drafts') {
         res.drafts++;
-      } else if (m.folder === 'bounced') {
-        res.bounced++;
-      } else if (m.folder === 'auto_reply') {
-        res.auto_reply++;
-      } else if (m.folder === 'trash') {
-        res.trash++;
       }
 
       if (m.lead_class === 'Hot') res.hot++;
@@ -234,7 +237,10 @@ export default function OutlookEmailWorkspace({
       if (currentFolder === 'warm') return m.lead_class === 'Warm';
       if (currentFolder === 'cold') return m.lead_class === 'Cold';
       if (currentFolder === 'sent') return m.folder === 'sent' || m.direction === 'outbound';
-      if (currentFolder === 'inbox') return m.folder === 'inbox' || (m.direction === 'inbound' && m.folder !== 'trash');
+      if (currentFolder === 'bounced') return m.folder === 'bounced';
+      if (currentFolder === 'auto_reply') return m.folder === 'auto_reply';
+      if (currentFolder === 'trash') return m.folder === 'trash';
+      if (currentFolder === 'inbox') return m.folder === 'inbox' || (m.direction === 'inbound' && m.folder !== 'bounced' && m.folder !== 'auto_reply' && m.folder !== 'trash');
       return m.folder === currentFolder;
     });
 
@@ -278,23 +284,62 @@ export default function OutlookEmailWorkspace({
   // Handle selecting a message and marking as read
   const handleSelectMessage = (msg) => {
     setSelectedMessageId(msg.id);
+    setIsReplying(false);
+    setReplyBody('');
     if (!msg.is_read) {
       markEmailReadStatus(msg.id, true);
       setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, is_read: true } : m));
     }
   };
 
-  // Send Inline Reply
+  // Open manual reply composer (Reply or Reply All)
+  const handleStartReply = (isReplyAll = false) => {
+    if (!selectedMessage) return;
+
+    // Recipient determination
+    const targetTo = selectedMessage.direction === 'inbound'
+      ? (selectedMessage.sender_email || '')
+      : (selectedMessage.recipient_email || '');
+
+    // Subject with Re: prefix
+    const origSubj = selectedMessage.subject || '';
+    const targetSubject = origSubj.toLowerCase().startsWith('re:') ? origSubj : `Re: ${origSubj}`;
+
+    let targetCc = '';
+    if (isReplyAll) {
+      if (selectedMessage.cc) {
+        targetCc = selectedMessage.cc;
+      } else if (selectedMessage.direction === 'inbound' && selectedMessage.recipient_email && selectedMessage.recipient_email !== HOSTINGER_ACCOUNT_CONFIG.email) {
+        targetCc = selectedMessage.recipient_email;
+      }
+    }
+
+    setReplyTo(targetTo);
+    setReplyCc(targetCc);
+    setReplySubject(targetSubject);
+    setIsReplying(true);
+
+    setTimeout(() => {
+      replyBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      replyTextareaRef.current?.focus();
+    }, 100);
+  };
+
+  // Send Inline Reply (Clean manual send with visible To, Cc, Subject)
   const handleSendInlineReply = async (e) => {
     if (e) e.preventDefault();
-    if (!replyBody.trim() || !selectedMessage) return;
+    if (!selectedMessage) return;
+    if (!replyTo.trim()) {
+      showToast('Please specify a recipient email.');
+      return;
+    }
+    if (!replyBody.trim()) {
+      showToast('Please type your reply message.');
+      return;
+    }
 
     setIsSending(true);
     try {
-      const recipientEmail = selectedMessage.direction === 'inbound'
-        ? selectedMessage.sender_email
-        : selectedMessage.recipient_email;
-
       const recipientName = selectedMessage.direction === 'inbound'
         ? selectedMessage.sender_name
         : selectedMessage.recipient_name;
@@ -310,50 +355,28 @@ export default function OutlookEmailWorkspace({
 
       const newSentMsg = await sendEmailReply({
         threadId: selectedMessage.thread_id,
-        recipientEmail: recipientEmail,
-        recipientName: recipientName,
-        subject: selectedMessage.subject,
+        recipientEmail: replyTo.trim(),
+        recipientName: recipientName || replyTo.trim(),
+        cc: replyCc.trim(),
+        subject: replySubject.trim() || selectedMessage.subject,
         bodyHtml: formattedHtml,
         bodyText: replyBody,
         leadClass: selectedMessage.lead_class || 'Neutral',
         company: selectedMessage.company || '',
-        contactName: recipientName,
+        contactName: recipientName || '',
         inReplyTo: selectedMessage.id
       });
 
       setMessages(prev => [newSentMsg, ...prev]);
       setReplyBody('');
       setIsReplying(false);
-      showToast(`Reply sent via Hostinger SMTP to ${recipientEmail}`);
+      showToast(`Reply sent via Hostinger SMTP to ${replyTo.trim()}`);
     } catch (e) {
       console.error(e);
       showToast('Error sending reply. Check connection.');
     } finally {
       setIsSending(false);
     }
-  };
-
-  // Generate AI reply with Shelly Copilot
-  const handleGenerateAiReply = () => {
-    if (!selectedMessage) return;
-    setIsGeneratingAiReply(true);
-
-    setTimeout(() => {
-      const company = selectedMessage.company || 'your organisation';
-      const senderName = selectedMessage.sender_name || 'there';
-
-      let aiDraft = '';
-      if (selectedMessage.lead_class === 'Hot') {
-        aiDraft = `Hi ${senderName},\n\nThank you for getting back to me so promptly.\n\nWe would be delighted to assist ${company} with your employer sponsorship requirements for Subclass 482 visa pathways. We have vetted candidates with verified skills and qualifications ready for immediate placement.\n\nCould we schedule a quick 15-minute introductory video call tomorrow at 10:00 AM (AEDT) to discuss candidate profiles and lodgement timelines?\n\nLooking forward to speaking with you.`;
-      } else if (selectedMessage.lead_class === 'Warm') {
-        aiDraft = `Hi ${senderName},\n\nThank you for your response.\n\nI have attached our Orbit Migration Corporate Capabilities statement along with our standard fee schedules for Standard Business Sponsorship (SBS), Nominations, and Subclass 482 visa lodgements.\n\nPlease feel free to review, and I would be glad to answer any questions your team may have.`;
-      } else {
-        aiDraft = `Hi ${senderName},\n\nThank you for taking the time to reply. We appreciate the update and will make note of your preference.\n\nShould your international hiring or employer sponsorship needs change in the future, please do not hesitate to reach out to us at Orbit Migration Advisory.`;
-      }
-
-      setReplyBody(aiDraft);
-      setIsGeneratingAiReply(false);
-    }, 600);
   };
 
   // Send New Composed Email
@@ -1410,7 +1433,7 @@ export default function OutlookEmailWorkspace({
                     {/* Left Actions */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <button
-                        onClick={() => setIsReplying(true)}
+                        onClick={() => handleStartReply(false)}
                         title="Reply directly from here"
                         style={{
                           display: 'flex',
@@ -1431,8 +1454,8 @@ export default function OutlookEmailWorkspace({
                       </button>
 
                       <button
-                        onClick={() => setIsReplying(true)}
-                        title="Reply All"
+                        onClick={() => handleStartReply(true)}
+                        title="Reply All (includes all recipients)"
                         style={{
                           display: 'flex',
                           alignItems: 'center',
@@ -1888,78 +1911,175 @@ export default function OutlookEmailWorkspace({
                       </div>
                     )}
 
-                    {/* Inline Reply Box (When activated) */}
+                    {/* Inline Reply Box (Manual compose • No AI • Explicit To, Cc, Subject) */}
                     {isReplying ? (
-                      <div style={{
-                        marginTop: '28px',
-                        border: '1.5px solid #0078d4',
-                        borderRadius: '8px',
-                        overflow: 'hidden',
-                        boxShadow: '0 4px 16px rgba(0, 120, 212, 0.15)'
-                      }}>
+                      <div
+                        ref={replyBoxRef}
+                        style={{
+                          marginTop: '28px',
+                          border: '1.5px solid #0078d4',
+                          borderRadius: '8px',
+                          overflow: 'hidden',
+                          boxShadow: '0 4px 16px rgba(0, 120, 212, 0.15)',
+                          backgroundColor: '#ffffff'
+                        }}
+                      >
+                        {/* Header Banner */}
                         <div style={{
-                          backgroundColor: '#f3f9fd',
-                          padding: '10px 14px',
+                          backgroundColor: '#f0f6ff',
+                          padding: '10px 16px',
                           borderBottom: '1px solid #c7e0f4',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between'
                         }}>
-                          <div style={{ fontSize: '12.5px', color: '#0078d4', fontWeight: 700 }}>
-                            Replying from: {HOSTINGER_ACCOUNT_CONFIG.email} (Hostinger SMTP)
-                          </div>
-
-                          {/* AI Copilot Draft Button */}
-                          <button
-                            type="button"
-                            onClick={handleGenerateAiReply}
-                            disabled={isGeneratingAiReply}
-                            style={{
-                              backgroundColor: '#ffffff',
-                              color: '#0078d4',
-                              border: '1px solid #0078d4',
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{
+                              backgroundColor: '#0078d4',
+                              color: '#ffffff',
+                              padding: '2px 8px',
                               borderRadius: '4px',
-                              padding: '4px 10px',
-                              fontSize: '11.5px',
+                              fontSize: '11px',
                               fontWeight: 700,
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '5px'
-                            }}
-                          >
-                            <Sparkles size={13} />
-                            <span>{isGeneratingAiReply ? 'Drafting...' : '✨ Shelly AI Suggestion'}</span>
-                          </button>
+                              textTransform: 'uppercase'
+                            }}>
+                              {replyCc ? 'Reply All' : 'Reply'}
+                            </span>
+                            <span style={{ fontSize: '12.5px', color: '#1e293b', fontWeight: 600 }}>
+                              From: <strong>{HOSTINGER_ACCOUNT_CONFIG.email}</strong> (Hostinger SMTP SSL 465)
+                            </span>
+                          </div>
+                          <span style={{
+                            fontSize: '11px',
+                            color: '#0369a1',
+                            backgroundColor: '#e0f2fe',
+                            padding: '2px 8px',
+                            borderRadius: '12px',
+                            fontWeight: 600
+                          }}>
+                            Direct Manual Send • Zero Automation
+                          </span>
                         </div>
 
+                        {/* Explicit Recipient (To:) Input */}
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          borderBottom: '1px solid #edebe9',
+                          padding: '7px 16px',
+                          backgroundColor: '#ffffff'
+                        }}>
+                          <span style={{ width: '65px', fontSize: '12.5px', fontWeight: 700, color: '#605e5c' }}>
+                            To:
+                          </span>
+                          <input
+                            type="email"
+                            value={replyTo}
+                            onChange={e => setReplyTo(e.target.value)}
+                            placeholder="recipient@example.com"
+                            style={{
+                              flex: 1,
+                              border: 'none',
+                              outline: 'none',
+                              fontSize: '13px',
+                              color: '#1e293b',
+                              fontWeight: 500,
+                              fontFamily: 'inherit',
+                              backgroundColor: 'transparent'
+                            }}
+                          />
+                        </div>
+
+                        {/* Explicit CC: Input */}
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          borderBottom: '1px solid #edebe9',
+                          padding: '7px 16px',
+                          backgroundColor: '#ffffff'
+                        }}>
+                          <span style={{ width: '65px', fontSize: '12.5px', fontWeight: 700, color: '#605e5c' }}>
+                            Cc:
+                          </span>
+                          <input
+                            type="text"
+                            value={replyCc}
+                            onChange={e => setReplyCc(e.target.value)}
+                            placeholder="Optional carbon-copy recipients (comma-separated)..."
+                            style={{
+                              flex: 1,
+                              border: 'none',
+                              outline: 'none',
+                              fontSize: '13px',
+                              color: '#1e293b',
+                              fontWeight: 500,
+                              fontFamily: 'inherit',
+                              backgroundColor: 'transparent'
+                            }}
+                          />
+                        </div>
+
+                        {/* Explicit Subject Input */}
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          borderBottom: '1px solid #c7e0f4',
+                          padding: '7px 16px',
+                          backgroundColor: '#fcfcfc'
+                        }}>
+                          <span style={{ width: '65px', fontSize: '12.5px', fontWeight: 700, color: '#605e5c' }}>
+                            Subject:
+                          </span>
+                          <input
+                            type="text"
+                            value={replySubject}
+                            onChange={e => setReplySubject(e.target.value)}
+                            placeholder="Subject"
+                            style={{
+                              flex: 1,
+                              border: 'none',
+                              outline: 'none',
+                              fontSize: '13px',
+                              color: '#0f172a',
+                              fontWeight: 600,
+                              fontFamily: 'inherit',
+                              backgroundColor: 'transparent'
+                            }}
+                          />
+                        </div>
+
+                        {/* Manual Reply Textarea */}
                         <textarea
-                          rows={6}
+                          ref={replyTextareaRef}
+                          rows={7}
                           value={replyBody}
                           onChange={e => setReplyBody(e.target.value)}
-                          placeholder="Type your reply here... (Will include official Maria signature and legal disclaimers)"
+                          placeholder="Type your manual reply message here... (Maria's official signature and company logo will be appended automatically)"
                           style={{
                             width: '100%',
                             border: 'none',
-                            padding: '12px 14px',
+                            padding: '14px 16px',
                             fontSize: '13.5px',
                             color: '#201f1e',
                             outline: 'none',
-                            fontFamily: 'inherit',
-                            resize: 'vertical'
+                            fontFamily: 'Calibri, Arial, sans-serif',
+                            lineHeight: 1.6,
+                            resize: 'vertical',
+                            boxSizing: 'border-box'
                           }}
                         />
 
+                        {/* Composer Footer */}
                         <div style={{
                           backgroundColor: '#f8fafc',
-                          padding: '10px 14px',
+                          padding: '10px 16px',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           borderTop: '1px solid #edebe9'
                         }}>
-                          <div style={{ fontSize: '11px', color: '#605e5c' }}>
-                            Official Signature will be attached automatically
+                          <div style={{ fontSize: '11px', color: '#64748b' }}>
+                            Maria's official Australian signature &amp; Orbit logo attached upon send
                           </div>
 
                           <div style={{ display: 'flex', gap: '8px' }}>
@@ -1971,11 +2091,12 @@ export default function OutlookEmailWorkspace({
                               }}
                               style={{
                                 backgroundColor: 'transparent',
-                                border: '1px solid #e1dfdd',
+                                border: '1px solid #cbd5e1',
                                 borderRadius: '4px',
                                 padding: '6px 14px',
                                 fontSize: '12px',
                                 fontWeight: 600,
+                                color: '#475569',
                                 cursor: 'pointer'
                               }}
                             >
@@ -1984,21 +2105,21 @@ export default function OutlookEmailWorkspace({
 
                             <button
                               type="button"
-                              disabled={isSending || !replyBody.trim()}
+                              disabled={isSending || !replyBody.trim() || !replyTo.trim()}
                               onClick={handleSendInlineReply}
                               style={{
                                 backgroundColor: '#0078d4',
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '4px',
-                                padding: '6px 16px',
+                                padding: '6px 18px',
                                 fontSize: '12.5px',
                                 fontWeight: 700,
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: '6px',
-                                cursor: isSending || !replyBody.trim() ? 'not-allowed' : 'pointer',
-                                opacity: isSending || !replyBody.trim() ? 0.6 : 1
+                                cursor: isSending || !replyBody.trim() || !replyTo.trim() ? 'not-allowed' : 'pointer',
+                                opacity: isSending || !replyBody.trim() || !replyTo.trim() ? 0.6 : 1
                               }}
                             >
                               <Send size={14} />
@@ -2010,7 +2131,7 @@ export default function OutlookEmailWorkspace({
                     ) : (
                       /* Quick Reply Prompt Trigger Bar */
                       <div
-                        onClick={() => setIsReplying(true)}
+                        onClick={() => handleStartReply(false)}
                         style={{
                           marginTop: '24px',
                           padding: '14px 18px',
@@ -2027,7 +2148,7 @@ export default function OutlookEmailWorkspace({
                         }}
                       >
                         <Reply size={16} />
-                        <span>Click here to send a reply from maria@orbitmigrationadvisory.com...</span>
+                        <span>Click here to send a manual reply from maria@orbitmigrationadvisory.com...</span>
                       </div>
                     )}
                   </div>
@@ -2515,89 +2636,6 @@ export default function OutlookEmailWorkspace({
                   </div>
                 </div>
 
-              </div>
-
-              {/* Sequence Dispatch & Live Template Inspector */}
-              <div style={{
-                borderTop: '1px solid #e2e8f0',
-                paddingTop: '18px'
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Eye size={15} color="#0078d4" />
-                    <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#1e293b' }}>
-                      Hostinger SMTP Live Sequence Dispatch Inspector
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {['Fresh Outreach', 'Follow-Up 1 (+4d)', 'Follow-Up 2 (+8d)', 'Follow-Up 3 (+13d)', 'Follow-Up 4 (+18d)'].map((stageName, idx) => (
-                      <button
-                        key={stageName}
-                        type="button"
-                        onClick={() => setSelectedSequencePreview(idx)}
-                        style={{
-                          padding: '5px 12px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          borderRadius: '4px',
-                          border: selectedSequencePreview === idx ? '1px solid #0078d4' : '1px solid #cbd5e1',
-                          backgroundColor: selectedSequencePreview === idx ? '#0078d4' : '#ffffff',
-                          color: selectedSequencePreview === idx ? '#ffffff' : '#475569',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        {stageName}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Render Preview Box for Selected Sequence Stage */}
-                <div style={{
-                  backgroundColor: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '8px',
-                  padding: '16px 20px',
-                  fontSize: '13px'
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-                    <div style={{ fontSize: '12.5px' }}>
-                      <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', marginRight: '6px' }}>Email Subject:</span>
-                      <strong style={{ color: '#0f172a' }}>
-                        {selectedSequencePreview === 0 && 'Employer Sponsorship Support | Beyond Care Disability Service Provider [20-char invisible anti-grouping key]'}
-                        {selectedSequencePreview === 1 && 'Re: Employer Sponsorship Support | Beyond Care Disability Service Provider [20-char invisible key]'}
-                        {selectedSequencePreview === 2 && 'Re: Visa pathways for your overseas employees [20-char invisible key]'}
-                        {selectedSequencePreview === 3 && 'Re: Managing migration requirements at Beyond Care Disability Service Provider [20-char invisible key]'}
-                        {selectedSequencePreview === 4 && 'RE: Should I close the loop, Raj? [20-char invisible key]'}
-                      </strong>
-                    </div>
-                    <span style={{ fontSize: '11px', color: '#16a34a', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <ShieldCheck size={13} />
-                      <span>Hostinger SMTP 465 (SSL/TLS 1.3 Strict Verified)</span>
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      backgroundColor: '#ffffff',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: '6px',
-                      padding: '24px 28px',
-                      boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-                      fontFamily: 'Calibri, Arial, sans-serif',
-                      fontSize: '11pt',
-                      lineHeight: '1.6',
-                      color: '#222222',
-                      userSelect: 'text'
-                    }}
-                    dangerouslySetInnerHTML={{
-                      __html: selectedSequencePreview === 0 
-                        ? buildMainEmailHtml('Raj', 'Beyond Care Disability Service Provider')
-                        : buildFollowupEmailHtml('Raj', 'Beyond Care Disability Service Provider', selectedSequencePreview, '2026-10-17T01:01:12.668Z', 'raj.singh@beyondcare.com.au')
-                    }}
-                  />
-                </div>
               </div>
             </div>
 

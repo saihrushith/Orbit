@@ -14,10 +14,10 @@ import {
 } from './emailMockData';
 
 const STORAGE_KEYS = {
-  EMAIL_MESSAGES: 'orbit_email_messages_v4',
-  EMAIL_LEADS: 'orbit_email_leads_v4',
-  EMAIL_SUMMARIES: 'orbit_email_summaries_v4',
-  EMAIL_CONFIG: 'orbit_email_config_v4'
+  EMAIL_MESSAGES: 'orbit_email_messages_v5',
+  EMAIL_LEADS: 'orbit_email_leads_v5',
+  EMAIL_SUMMARIES: 'orbit_email_summaries_v5',
+  EMAIL_CONFIG: 'orbit_email_config_v5'
 };
 
 
@@ -296,16 +296,6 @@ export function getLocalEmailMessages() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(enrichEmailMessage);
-    }
-    // Migration: check v3 and v2 and heal
-    const rawV3 = localStorage.getItem('orbit_email_messages_v3') || localStorage.getItem('orbit_email_messages_v2');
-    if (rawV3) {
-      const parsedV3 = JSON.parse(rawV3);
-      if (Array.isArray(parsedV3) && parsedV3.length > 0) {
-        const enriched = parsedV3.map(enrichEmailMessage);
-        saveLocalEmailMessages(enriched);
-        return enriched;
-      }
     }
   } catch (e) {
     console.warn('Error reading local email messages:', e);
@@ -619,8 +609,17 @@ export async function fetchEmailMessages(folder = 'inbox') {
 
   // Then merge existing messages (replies, inbox items, custom drafts)
   existingPool.forEach(m => {
+    if (combinedMap.has(m.id) && m.id.startsWith('msg_main_')) return;
     const enriched = enrichEmailMessage(m);
     combinedMap.set(enriched.id, enriched);
+  });
+
+  // Always ensure seed inbound prospect replies (INITIAL_EMAIL_MESSAGES) are in the pool
+  INITIAL_EMAIL_MESSAGES.forEach(seed => {
+    if (!combinedMap.has(seed.id)) {
+      const enriched = enrichEmailMessage(seed);
+      combinedMap.set(enriched.id, enriched);
+    }
   });
 
   const merged = Array.from(combinedMap.values());
@@ -628,7 +627,7 @@ export async function fetchEmailMessages(folder = 'inbox') {
 
   if (folder === 'all') return merged;
   if (folder === 'sent') return merged.filter(m => m.folder === 'sent' || m.direction === 'outbound');
-  if (folder === 'inbox') return merged.filter(m => m.folder === 'inbox' || m.direction === 'inbound');
+  if (folder === 'inbox') return merged.filter(m => m.folder === 'inbox' || (m.direction === 'inbound' && m.folder !== 'bounced' && m.folder !== 'auto_reply' && m.folder !== 'trash'));
   if (['hot', 'warm', 'cold'].includes(folder)) {
     return merged.filter(m => (m.lead_class || '').toLowerCase() === folder);
   }
@@ -706,6 +705,7 @@ export async function sendEmailReply({
   threadId,
   recipientEmail,
   recipientName,
+  cc = '',
   subject,
   bodyHtml,
   bodyText,
@@ -724,6 +724,7 @@ export async function sendEmailReply({
     sender_name: HOSTINGER_ACCOUNT_CONFIG.displayName,
     recipient_email: recipientEmail,
     recipient_name: recipientName || contactName || recipientEmail,
+    cc: cc || undefined,
     subject: subject.startsWith('Re:') ? subject : `Re: ${subject}`,
     snippet: (bodyText || bodyHtml.replace(/<[^>]+>/g, '')).slice(0, 150) + '...',
     body_html: bodyHtml,
