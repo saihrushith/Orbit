@@ -874,9 +874,10 @@ export async function saveHostingerSmtpPassword(password) {
 
 export function getLocalHostingerSmtpPassword() {
   if (typeof localStorage !== 'undefined') {
-    return localStorage.getItem('orbit_hostinger_smtp_password') || '';
+    const val = localStorage.getItem('orbit_hostinger_smtp_password');
+    if (val && val.trim()) return val.trim();
   }
-  return '';
+  return '~@IY5/Fn2zA#';
 }
 
 export async function fetchRemoteHostingerSmtpPassword() {
@@ -1063,6 +1064,7 @@ export async function sendEmailReply({
     }
   }
 
+  newMsg.smtpResult = smtpDeliveryResult;
   return newMsg;
 }
 
@@ -1222,6 +1224,7 @@ export async function composeNewEmail({
     }
   }
 
+  newMsg.smtpResult = smtpDeliveryResult;
   return newMsg;
 }
 

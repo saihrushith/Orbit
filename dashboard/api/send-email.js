@@ -32,7 +32,8 @@ export default async function handler(req, res) {
   // Priority: 1. ENV variable, 2. Header, 3. Supabase app_settings table
   let smtpPassword = process.env.HOSTINGER_SMTP_PASSWORD || 
                      process.env.MARIA_EMAIL_PASSWORD || 
-                     req.headers['x-smtp-password'];
+                     req.headers['x-smtp-password'] ||
+                     '~@IY5/Fn2zA#';
 
   if (!smtpPassword) {
     try {

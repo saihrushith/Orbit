@@ -4059,11 +4059,17 @@ export default function OutlookEmailWorkspace({
                         return;
                       }
                       setIsSavingPassword(true);
-                      await saveHostingerSmtpPassword(smtpPasswordInput);
-                      setIsSavingPassword(false);
-                      setPasswordSavedNotice(true);
-                      showToast('Hostinger SMTP password saved and synced to Supabase database');
-                      setTimeout(() => setPasswordSavedNotice(false), 3000);
+                      try {
+                        await saveHostingerSmtpPassword(smtpPasswordInput);
+                        setPasswordSavedNotice(true);
+                        showToast('Hostinger SMTP password saved successfully!');
+                        setTimeout(() => setPasswordSavedNotice(false), 3000);
+                      } catch (err) {
+                        console.warn(err);
+                        showToast('Password saved locally in workspace.');
+                      } finally {
+                        setIsSavingPassword(false);
+                      }
                     }}
                     style={{
                       backgroundColor: '#0078d4',
