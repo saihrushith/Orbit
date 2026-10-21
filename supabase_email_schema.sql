@@ -7,14 +7,11 @@
 -- 1. Enable UUID Extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- 2. Clean Drop (Optional / Safe)
-DROP TABLE IF EXISTS public.email_messages CASCADE;
-DROP TABLE IF EXISTS public.email_campaign_leads CASCADE;
-DROP TABLE IF EXISTS public.email_daily_summaries CASCADE;
-DROP TABLE IF EXISTS public.email_account_config CASCADE;
+-- 2. WARNING: new projects only. The previous DROP TABLE ... CASCADE statements
+-- deleted all email data when re-run and have been removed.
 
 -- 3. Table: email_account_config (Hostinger IMAP/SMTP configuration)
-CREATE TABLE public.email_account_config (
+CREATE TABLE IF NOT EXISTS public.email_account_config (
     id VARCHAR(50) PRIMARY KEY DEFAULT 'hostinger_maria',
     email VARCHAR(255) NOT NULL DEFAULT 'maria@orbitmigrationadvisory.com',
     display_name VARCHAR(150) DEFAULT 'Maria • Orbit Migration Advisory',
@@ -35,7 +32,7 @@ CREATE TABLE public.email_account_config (
 );
 
 -- 4. Table: email_campaign_leads (Matches n8n Google Sheet "Raw Data" columns)
-CREATE TABLE public.email_campaign_leads (
+CREATE TABLE IF NOT EXISTS public.email_campaign_leads (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     row_number INTEGER,
     email VARCHAR(255) UNIQUE NOT NULL,
@@ -64,7 +61,7 @@ CREATE TABLE public.email_campaign_leads (
 );
 
 -- 5. Table: email_messages (Stores all threads: Sent outreach, incoming replies, and manual responses)
-CREATE TABLE public.email_messages (
+CREATE TABLE IF NOT EXISTS public.email_messages (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     thread_id VARCHAR(150) NOT NULL,
     lead_id UUID REFERENCES public.email_campaign_leads(id) ON DELETE SET NULL,
@@ -91,7 +88,7 @@ CREATE TABLE public.email_messages (
 );
 
 -- 6. Table: email_daily_summaries (Matches n8n Google Sheet "Summary" tab metrics)
-CREATE TABLE public.email_daily_summaries (
+CREATE TABLE IF NOT EXISTS public.email_daily_summaries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     summary_date DATE UNIQUE NOT NULL,
     total_sent INTEGER DEFAULT 0,
@@ -117,16 +114,13 @@ CREATE INDEX IF NOT EXISTS idx_email_msg_recipient ON public.email_messages(reci
 CREATE INDEX IF NOT EXISTS idx_email_leads_status ON public.email_campaign_leads(status);
 CREATE INDEX IF NOT EXISTS idx_email_leads_class ON public.email_campaign_leads(lead_class);
 
--- 8. Enable Row Level Security (RLS) & Public Policies for App and n8n Webhook
+-- 8. Enable Row Level Security. Policies are defined in supabase/migrations/20261021a_phase1_additive.sql (and later 20261021b_phase2_lockdown.sql);
+-- n8n must use the service_role key (it bypasses RLS).
 ALTER TABLE public.email_account_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.email_campaign_leads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.email_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.email_daily_summaries ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Allow anon read/write email_account_config" ON public.email_account_config FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow anon read/write email_campaign_leads" ON public.email_campaign_leads FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow anon read/write email_messages" ON public.email_messages FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow anon read/write email_daily_summaries" ON public.email_daily_summaries FOR ALL USING (true) WITH CHECK (true);
 
 -- 9. Real-Time Publications (Enables live instant push in the Outlook dashboard!)
 DO $$

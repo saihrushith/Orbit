@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
 import { 
   X, 
-  Zap, 
   Clock, 
   Send, 
   Edit3, 
   Check, 
-  AlertCircle, 
   Flame, 
-  Sparkles,
-  ArrowRight
+  Sparkles
 } from 'lucide-react';
 import { getGhostingStatus } from '../lib/aiCopilot';
 

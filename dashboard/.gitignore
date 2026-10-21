@@ -29,3 +29,6 @@ orbit_credentials.json
 *.njsproj
 *.sln
 *.sw?
+
+# Local-only data exports containing personal information (never commit)
+scripts/private/

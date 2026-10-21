@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import ChatSidebar from './ChatSidebar';
 import ChatView from './ChatView';
 import LeadDetailsDrawer from './LeadDetailsDrawer';
 import SalesAnalyticsView from './SalesAnalyticsView';
@@ -10,24 +9,16 @@ import {
   determineLeadBranch
 } from '../lib/teamAuth';
 import { fetchMessages, getLocalMessages } from '../lib/supabaseClient';
-import { ALL_HISTORICAL_MESSAGES } from '../lib/allHistoricalLeads';
 import { 
-  Building2, 
   LogOut, 
   ArrowLeftRight, 
-  Flame, 
   Users, 
-  AlertTriangle, 
   CheckCircle2, 
-  Shield, 
   MessageSquare,
-  Sparkles,
   PhoneCall,
   BarChart3,
-  Zap,
-  Mail
+  Zap
 } from 'lucide-react';
-import OutlookEmailWorkspace from './OutlookEmailWorkspace';
 
 export default function SalesWorkspace({
   salesSession,
@@ -152,11 +143,11 @@ export default function SalesWorkspace({
     // 1. Immediately check local cache or historical leads
     try {
       const allMsgs = getLocalMessages ? getLocalMessages() : JSON.parse(localStorage.getItem('orbit_local_messages') || '{}');
-      const cached = allMsgs[activeConversation.id] || ALL_HISTORICAL_MESSAGES?.[activeConversation.id];
+      const cached = allMsgs[activeConversation.id];
       if (cached && Array.isArray(cached) && cached.length > 0) {
         setWorkspaceMessages(cached);
       }
-    } catch (e) {}
+    } catch {}
 
     // 2. Fetch live messages from Supabase
     fetchMessages(activeConversation.id, activeConversation.phone).then(msgs => {

@@ -1,8 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { INITIAL_CONVERSATIONS, INITIAL_MESSAGES } from './mockData.js';
-import { ALL_HISTORICAL_CONVERSATIONS, ALL_HISTORICAL_MESSAGES } from './allHistoricalLeads.js';
-import { checkSecureAuth, loginWithSecurePasscode, logoutSecure } from './security.js';
-import { parseTimestamp, getConversationSortTime, computeAutoLeadStatus, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
+import { getConversationSortTime, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
 
 // LocalStorage Keys for credentials and settings
 const STORAGE_KEYS = {
@@ -10,7 +7,6 @@ const STORAGE_KEYS = {
   SUPABASE_KEY: 'orbit_supabase_key',
   WA_PHONE_ID_1: 'orbit_wa_phone_id_1',
   WA_PHONE_ID_2: 'orbit_wa_phone_id_2',
-  WA_TOKEN: 'orbit_wa_token',
   N8N_SHEETS_WEBHOOK: 'orbit_n8n_sheets_webhook_url',
   THEME: 'orbit_theme',
   MASTER_AUTH: 'orbit_auth_session',
@@ -33,7 +29,7 @@ export const getStoredCredentials = () => {
   if (!storedUrl || (typeof window !== 'undefined' && storedUrl.includes('xpgmplgbqxmzphawhrnv.supabase.co'))) {
     storedUrl = defaultUrl;
     if (typeof localStorage !== 'undefined') {
-      try { localStorage.setItem(STORAGE_KEYS.SUPABASE_URL, defaultUrl); } catch (e) {}
+      try { localStorage.setItem(STORAGE_KEYS.SUPABASE_URL, defaultUrl); } catch {}
     }
   }
 
@@ -42,7 +38,6 @@ export const getStoredCredentials = () => {
     supabaseKey: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SUPABASE_KEY) : null) || env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI',
     waPhoneId1: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_1) : null) || env.VITE_WA_PHONE_ID_1 || '1332437583293252', // Main (+61 420 746 737)
     waPhoneId2: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_2) : null) || env.VITE_WA_PHONE_ID_2 || '1326541553874195', // Second (+61 424 035 081)
-    waToken: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_TOKEN) : null) || env.VITE_WA_TOKEN || '',
     n8nSheetsWebhook: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK) : null) || env.VITE_N8N_SHEETS_WEBHOOK_URL || 'https://script.google.com/macros/s/AKfycbw5LgX5XqvVDr34fOdeiJdTTbu1m40t1pf2AhKkfeIAI86SoG9yXdjj4LylovpADMU/exec'
   };
 };
@@ -52,11 +47,12 @@ export const saveStoredCredentials = ({ supabaseUrl, supabaseKey, waPhoneId1, wa
   if (supabaseKey !== undefined) localStorage.setItem(STORAGE_KEYS.SUPABASE_KEY, supabaseKey.trim());
   if (waPhoneId1 !== undefined) localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_1, waPhoneId1.trim());
   if (waPhoneId2 !== undefined) localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_2, waPhoneId2.trim());
-  if (waToken !== undefined) localStorage.setItem(STORAGE_KEYS.WA_TOKEN, waToken.trim());
   if (n8nSheetsWebhook !== undefined) localStorage.setItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK, n8nSheetsWebhook.trim());
   initClient();
 
   // Also sync to Supabase app_settings so all company teammates automatically inherit them
+  // (the database only accepts this from admins). The WhatsApp token is stored only
+  // in app_settings, where /api/send-whatsapp reads it; it is never kept in the browser.
   if (supabaseInstance) {
     const upserts = [];
     if (waToken && waToken.trim()) upserts.push({ key: 'whatsapp_access_token', value: waToken.trim(), description: 'Meta WhatsApp Permanent System User Access Token' });
@@ -71,6 +67,22 @@ export const saveStoredCredentials = ({ supabaseUrl, supabaseKey, waPhoneId1, wa
 
 let supabaseInstance = null;
 
+// Older versions cached the WhatsApp access token in the browser; purge it.
+try {
+  if (typeof localStorage !== 'undefined') {
+    ['orbit_wa_token', 'orbit_hostinger_smtp_password', 'orbit_custom_passcode', 'orbit_team_users_v3',
+      'orbit_admin_session', 'orbit_sales_session', 'orbit_email_session', 'orbit_auth_session',
+      'orbit_auth_hash', 'orbit_email_2fa_active'].forEach(k => localStorage.removeItem(k));
+  }
+} catch {}
+
+// Bearer token of the signed-in team member, for calls to our own /api endpoints
+export const getAccessToken = async () => {
+  if (!supabaseInstance) return null;
+  const { data } = await supabaseInstance.auth.getSession();
+  return data?.session?.access_token || null;
+};
+
 export const getSupabaseInstance = () => supabaseInstance;
 
 // Automatically load company credentials stored in Supabase app_settings table
@@ -82,9 +94,6 @@ export const loadRemoteAppSettings = async () => {
       .select('*');
     if (!error && data && data.length > 0) {
       data.forEach(item => {
-        if (item.key === 'whatsapp_access_token' && item.value) {
-          localStorage.setItem(STORAGE_KEYS.WA_TOKEN, item.value.trim());
-        }
         if (item.key === 'whatsapp_phone_number_id' && item.value) {
           localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_1, item.value.trim());
         }
@@ -185,23 +194,13 @@ export const getLocalConversations = () => {
           }
           return { ...c, last_message: lastMsg };
         });
-        const rawList = ALL_HISTORICAL_CONVERSATIONS && ALL_HISTORICAL_CONVERSATIONS.length > 0 
-          ? ALL_HISTORICAL_CONVERSATIONS 
-          : INITIAL_CONVERSATIONS;
-        return mergeConversations(sanitized, rawList);
+        return mergeConversations(sanitized, []);
       }
     }
   } catch (e) {
     console.error(e);
   }
-  const rawList = ALL_HISTORICAL_CONVERSATIONS && ALL_HISTORICAL_CONVERSATIONS.length > 0 
-    ? ALL_HISTORICAL_CONVERSATIONS 
-    : INITIAL_CONVERSATIONS;
-  const defaultList = mergeConversations([], rawList);
-  try {
-    localStorage.setItem(STORAGE_KEYS.LOCAL_CONVERSATIONS, JSON.stringify(defaultList));
-  } catch (e) {}
-  return defaultList;
+  return [];
 };
 
 export const saveLocalConversations = (convs) => {
@@ -209,7 +208,7 @@ export const saveLocalConversations = (convs) => {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEYS.LOCAL_CONVERSATIONS, JSON.stringify(convs));
     }
-  } catch (e) {}
+  } catch {}
 };
 
 export const getLocalMessages = () => {
@@ -219,22 +218,14 @@ export const getLocalMessages = () => {
       if (data) {
         const parsed = JSON.parse(data);
         if (parsed && typeof parsed === 'object') {
-          return { ...(ALL_HISTORICAL_MESSAGES || {}), ...parsed };
+          return parsed;
         }
       }
     }
   } catch (e) {
     console.error(e);
   }
-  const defaultMsgs = ALL_HISTORICAL_MESSAGES && Object.keys(ALL_HISTORICAL_MESSAGES).length > 0
-    ? { ...(ALL_HISTORICAL_MESSAGES || {}) }
-    : INITIAL_MESSAGES;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.LOCAL_MESSAGES, JSON.stringify(defaultMsgs));
-    }
-  } catch (e) {}
-  return defaultMsgs;
+  return {};
 };
 
 export const saveLocalMessages = (msgs) => {
@@ -242,7 +233,7 @@ export const saveLocalMessages = (msgs) => {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEYS.LOCAL_MESSAGES, JSON.stringify(msgs));
     }
-  } catch (e) {}
+  } catch {}
 };
 
 export const getStoredReadConversationIds = () => {
@@ -254,7 +245,7 @@ export const getStoredReadConversationIds = () => {
         if (Array.isArray(arr)) return new Set(arr);
       }
     }
-  } catch (e) {}
+  } catch {}
   return new Set();
 };
 
@@ -263,7 +254,7 @@ export const saveStoredReadConversationIds = (set) => {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('orbit_read_conversations_v1', JSON.stringify(Array.from(set)));
     }
-  } catch (e) {}
+  } catch {}
 };
 
 // --- DATA ACCESS LAYER ---
@@ -299,7 +290,7 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
     if (!c) return;
     const key = getKey(c);
     if (key) {
-      const histMsgs = ALL_HISTORICAL_MESSAGES?.[c.id] || allStoredMsgs[c.id] || c.messages || [];
+      const histMsgs = allStoredMsgs[c.id] || c.messages || [];
       const histCandidateCount = Array.isArray(histMsgs) && histMsgs.length > 0 
         ? histMsgs.filter(m => m.sender_type === 'candidate').length 
         : 0;
@@ -334,7 +325,7 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
     const key = getKey(c);
     if (!key) return;
     const existing = map.get(key) || {};
-    const msgs = allStoredMsgs[c.id] || allStoredMsgs[existing.id] || ALL_HISTORICAL_MESSAGES?.[existing.id] || [];
+    const msgs = allStoredMsgs[c.id] || allStoredMsgs[existing.id] || [];
     const histCandidateCount = Array.isArray(msgs) && msgs.length > 0
       ? msgs.filter(m => m.sender_type === 'candidate').length
       : 0;
@@ -514,7 +505,7 @@ export const fetchMessages = async (conversationId, phone) => {
                 : c
             );
             saveLocalConversations(allConvs);
-          } catch (e) {}
+          } catch {}
           return data;
         }
       }
@@ -523,51 +514,69 @@ export const fetchMessages = async (conversationId, phone) => {
     }
   }
   const allMsgs = getLocalMessages();
-  return allMsgs[conversationId] || ALL_HISTORICAL_MESSAGES[conversationId] || [];
+  return allMsgs[conversationId] || [];
 };
 
-export const sendHumanMessage = async ({ 
-  conversationId, 
-  phone, 
-  body, 
-  senderName = 'Team Agent', 
+// Updates the cached copies so the UI reflects a sent message immediately
+const cacheSentMessage = (conversationId, msg, previewText, selectedPhoneId) => {
+  const allMsgs = getLocalMessages();
+  allMsgs[conversationId] = [...(allMsgs[conversationId] || []), msg];
+  saveLocalMessages(allMsgs);
+
+  const updatedConvs = getLocalConversations().map(c =>
+    c.id === conversationId ? {
+      ...c,
+      last_message: previewText,
+      last_message_at: msg.created_at,
+      business_phone_number_id: selectedPhoneId
+    } : c
+  );
+  saveLocalConversations(updatedConvs);
+};
+
+/**
+ * Team notes are stored in the database only. WhatsApp messages are sent by
+ * /api/send-whatsapp, which holds the Meta token, checks the sender's login,
+ * records the message and reports Meta errors. Throws when sending fails; the
+ * error carries `failedMessage` (the stored 'failed' row) when one exists.
+ */
+export const sendHumanMessage = async ({
+  conversationId,
+  phone,
+  body,
+  senderName = 'Team Agent',
   businessPhoneNumberId,
   senderType = 'human',
   isInternal = false
 }) => {
-  const { waPhoneId1, waPhoneId2, waToken } = getStoredCredentials();
+  const { waPhoneId1 } = getStoredCredentials();
   const selectedPhoneId = businessPhoneNumberId || waPhoneId1 || '1332437583293252';
   const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
-  const validUUID = isUUID(conversationId);
   const isTeamNote = isInternal || senderType === 'internal_note';
-  const effectiveSenderType = isTeamNote ? 'internal_note' : 'human';
 
-  const newMsg = {
-    id: 'msg-' + Date.now(),
-    conversation_id: conversationId,
-    business_phone_number_id: selectedPhoneId,
-    sender_phone: phone,
-    sender_type: effectiveSenderType,
-    is_internal: isTeamNote,
-    sender_name: senderName,
-    body,
-    status: isTeamNote ? 'internal' : 'sent',
-    created_at: new Date().toISOString()
-  };
+  if (isTeamNote) {
+    const note = {
+      id: 'msg-' + Date.now(),
+      conversation_id: conversationId,
+      business_phone_number_id: selectedPhoneId,
+      sender_phone: cleanPhone,
+      sender_type: 'internal_note',
+      is_internal: true,
+      sender_name: senderName,
+      body,
+      status: 'internal',
+      created_at: new Date().toISOString()
+    };
 
-  // 1. If Supabase configured, insert row
-  if (isSupabaseConfigured() && supabaseInstance) {
-    try {
-      let dbConvId = validUUID ? conversationId : null;
+    if (isSupabaseConfigured() && supabaseInstance) {
+      let dbConvId = isUUID(conversationId) ? conversationId : null;
       if (!dbConvId && cleanPhone) {
         const { data: convData } = await supabaseInstance
           .from('conversations')
           .select('id')
           .eq('phone', cleanPhone)
           .maybeSingle();
-        if (convData?.id) {
-          dbConvId = convData.id;
-        }
+        dbConvId = convData?.id || null;
       }
 
       const { data, error } = await supabaseInstance
@@ -575,79 +584,71 @@ export const sendHumanMessage = async ({
         .insert([{
           conversation_id: dbConvId,
           business_phone_number_id: selectedPhoneId,
-          sender_phone: phone,
-          sender_type: effectiveSenderType,
+          sender_phone: cleanPhone,
+          sender_type: 'internal_note',
           sender_name: senderName,
           body,
-          status: isTeamNote ? 'internal' : 'sent'
+          status: 'internal'
         }])
         .select()
         .single();
-      
-      if (!error && data) {
-        newMsg.id = data.id;
-        newMsg.created_at = data.created_at;
-      }
-
-      // Update conversation last_message only if NOT internal note (or mark as [Team Note])
-      const updatePayload = {
-        last_message: isTeamNote ? `[🔒 Team Note] ${body}` : body,
-        last_message_at: new Date().toISOString(),
-        business_phone_number_id: selectedPhoneId,
-        unread_count: 0
-      };
+      if (error) throw new Error(`Team note was not saved: ${error.message}`);
+      note.id = data.id;
+      note.created_at = data.created_at;
 
       if (dbConvId) {
-        await supabaseInstance.from('conversations').update(updatePayload).eq('id', dbConvId);
-      } else if (cleanPhone) {
-        await supabaseInstance.from('conversations').update(updatePayload).eq('phone', cleanPhone);
+        await supabaseInstance
+          .from('conversations')
+          .update({ last_message: `[🔒 Team Note] ${body}`, last_message_at: note.created_at, unread_count: 0 })
+          .eq('id', dbConvId);
       }
-
-    } catch (err) {
-      console.error('Supabase message insert error:', err);
     }
+
+    cacheSentMessage(conversationId, note, `[🔒 Team Note] ${body}`, selectedPhoneId);
+    return note;
   }
 
-  // 2. Local fallback sync
-  const allMsgs = getLocalMessages();
-  const currentList = allMsgs[conversationId] || [];
-  allMsgs[conversationId] = [...currentList, newMsg];
-  saveLocalMessages(allMsgs);
+  const token = await getAccessToken();
+  if (!token) throw new Error('Your session has expired. Please sign in again.');
 
-  const allConvs = getLocalConversations();
-  const updatedConvs = allConvs.map(c => 
-    c.id === conversationId ? { 
-      ...c, 
-      last_message: isTeamNote ? `[🔒 Team Note] ${body}` : body, 
-      last_message_at: newMsg.created_at, 
-      business_phone_number_id: selectedPhoneId 
-    } : c
-  );
-  saveLocalConversations(updatedConvs);
-
-  // 3. Optional: Send to Meta WhatsApp Cloud API ONLY for non-internal outbound messages
-  if (!isTeamNote && selectedPhoneId && waToken) {
-    try {
-      await fetch(`https://graph.facebook.com/v21.0/${selectedPhoneId}/messages`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${waToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: cleanPhone,
-          type: 'text',
-          text: { body }
-        })
-      });
-    } catch (apiErr) {
-      console.warn('Meta WhatsApp API dispatch note:', apiErr);
-    }
+  let res;
+  try {
+    res = await fetch('/api/send-whatsapp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ conversationId, phone: cleanPhone, body, businessPhoneNumberId: selectedPhoneId })
+    });
+  } catch (netErr) {
+    throw new Error(`Could not reach the server. The message was not sent. (${netErr.message})`);
   }
 
-  return newMsg;
+  const payload = await res.json().catch(() => ({}));
+  const stored = payload.message
+    ? { ...payload.message, conversation_id: conversationId }
+    : null;
+
+  if (!res.ok || !payload.success) {
+    const err = new Error(payload.error || `Message was not sent (HTTP ${res.status}).`);
+    if (stored) {
+      err.failedMessage = stored;
+      cacheSentMessage(conversationId, stored, body, selectedPhoneId);
+    }
+    throw err;
+  }
+
+  const sent = stored || {
+    id: 'msg-' + Date.now(),
+    conversation_id: conversationId,
+    business_phone_number_id: selectedPhoneId,
+    sender_phone: cleanPhone,
+    sender_type: 'human',
+    sender_name: senderName,
+    body,
+    status: 'sent',
+    created_at: new Date().toISOString()
+  };
+  cacheSentMessage(conversationId, sent, body, selectedPhoneId);
+  return sent;
 };
 
 export const deleteMessage = async (messageId, conversationId) => {
@@ -1020,17 +1021,4 @@ export const subscribeToRealtimeUpdates = ({ onNewMessage, onUpdatedConversation
   return () => {
     supabaseInstance.removeChannel(channel);
   };
-};
-
-// Master Passcode Auth Handling with Cryptographic Verification & Rate Limiting
-export const checkAuth = () => {
-  return checkSecureAuth();
-};
-
-export const loginWithPassword = async (password) => {
-  return await loginWithSecurePasscode(password);
-};
-
-export const logout = () => {
-  logoutSecure();
 };

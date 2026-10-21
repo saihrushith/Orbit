@@ -221,7 +221,7 @@ export function parseTimestamp(dateVal) {
   if (!str) return 0;
 
   // 1. Australian / UK / EU format: DD/MM/YYYY or DD-MM-YYYY (with optional time)
-  const dmyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?)?/i);
+  const dmyMatch = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?)?/i);
   if (dmyMatch) {
     const day = parseInt(dmyMatch[1], 10);
     const month = parseInt(dmyMatch[2], 10) - 1; // 0-indexed in JS
@@ -296,7 +296,7 @@ export function formatTime(isoString) {
       return date.toLocaleDateString([], { weekday: 'short' });
     }
     return date.toLocaleDateString([], { day: '2-digit', month: '2-digit', year: '2-digit' });
-  } catch (e) {
+  } catch {
     return '';
   }
 }
@@ -315,7 +315,7 @@ export function formatMelbourneDate(isoString) {
       minute: '2-digit',
       hour12: true
     });
-  } catch (e) {
+  } catch {
     return isoString;
   }
 }
@@ -493,7 +493,7 @@ export function analyzeLeadInterest(messages = [], candidateMsgCount = 0, conv =
     { regex: /\b(?:healthcare|nurs|doctor|physio|patholog|audiolog|otc|mbbs|medical)\b/i, label: 'Healthcare specialty' },
     { regex: /\b(?:toyota|scania|diesel|mechanic|technician|heavy vehicle)\b/i, label: 'Automotive / Technician trade' },
     { regex: /\b(?:189|190|491|485|visitor|holiday|visa)\b/i, label: 'Visa subclass interest' },
-    { regex: /\b(?:\d+[\s\-]*(?:years?|yrs?|yr|mo|months?)|experience|fresher)\b/i, label: 'Stated years of experience' },
+    { regex: /\b(?:\d+[\s-]*(?:years?|yrs?|yr|mo|months?)|experience|fresher)\b/i, label: 'Stated years of experience' },
     { regex: /\b(?:degree|diploma|bachelor|master|bsc|msc|certified|license|ahpra|tra)\b/i, label: 'Stated qualification' },
     { regex: /\b(?:ielts|pte|toefl|oet)\b/i, label: 'English test / scores' },
     { regex: /\b(?:india|philippines|uae|dubai|uk|nepal|pakistan|nigeria|kenya|australia|melbourne|sydney|perth|brisbane|nz)\b/i, label: 'Country / Location provided' },

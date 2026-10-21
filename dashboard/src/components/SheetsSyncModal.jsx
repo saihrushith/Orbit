@@ -2,13 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { 
   X, 
   Table, 
-  Link, 
   Check, 
   Copy, 
   ExternalLink, 
   CheckCircle2, 
   AlertTriangle, 
-  Play, 
   Save, 
   Code2, 
   ChevronDown, 

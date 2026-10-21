@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Cookie, ShieldCheck, Check, X, ExternalLink } from 'lucide-react';
+import { Cookie, Check, ExternalLink } from 'lucide-react';
 
 export default function CookieConsentBanner({ onOpenPrivacyPolicy }) {
   const [isVisible, setIsVisible] = useState(false);
@@ -12,7 +12,7 @@ export default function CookieConsentBanner({ onOpenPrivacyPolicy }) {
         const timer = setTimeout(() => setIsVisible(true), 800);
         return () => clearTimeout(timer);
       }
-    } catch (e) {}
+    } catch {}
   }, []);
 
   const handleAcceptAll = () => {
@@ -23,7 +23,7 @@ export default function CookieConsentBanner({ onOpenPrivacyPolicy }) {
         preferences: true,
         timestamp: new Date().toISOString()
       }));
-    } catch (e) {}
+    } catch {}
     setIsVisible(false);
   };
 
@@ -35,7 +35,7 @@ export default function CookieConsentBanner({ onOpenPrivacyPolicy }) {
         preferences: true,
         timestamp: new Date().toISOString()
       }));
-    } catch (e) {}
+    } catch {}
     setIsVisible(false);
   };
 

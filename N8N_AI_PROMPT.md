@@ -10,10 +10,10 @@ You are an expert n8n automation engineer. Update our existing n8n workflow `Wha
 ### 1. Supabase Target & Credentials
 - Project URL: https://xpgmplgbqxmzphawhrnv.supabase.co
 - Endpoint: https://xpgmplgbqxmzphawhrnv.supabase.co/rest/v1/messages
-- Anon API Key: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI
+- Service role key (server-side only, store it as an n8n credential): REPLACE_WITH_SUPABASE_SERVICE_ROLE_KEY
 - You can create an n8n Header Auth credential named `Supabase Auth` (Header 1: `apikey`, Header 2: `Authorization: Bearer <key>`) OR set these headers directly on each HTTP Request node:
-  - `apikey`: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI
-  - `Authorization`: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI
+  - `apikey`: REPLACE_WITH_SUPABASE_SERVICE_ROLE_KEY
+  - `Authorization`: Bearer REPLACE_WITH_SUPABASE_SERVICE_ROLE_KEY
   - `Content-Type`: application/json
   - `Prefer`: return=minimal
 

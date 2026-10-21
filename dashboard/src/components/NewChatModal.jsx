@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, UserPlus, Phone, User, Briefcase, MessageSquare } from 'lucide-react';
+import { X, UserPlus, Phone, User, MessageSquare } from 'lucide-react';
 
 export default function NewChatModal({ isOpen, onClose, onCreateChat }) {
   const [phone, setPhone] = useState('');

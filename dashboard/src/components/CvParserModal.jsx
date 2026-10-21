@@ -1,18 +1,12 @@
 import React, { useState } from 'react';
 import { 
   X, 
-  FileText, 
   Sparkles, 
   Check, 
-  Upload, 
   CheckCircle2, 
-  Briefcase, 
   Languages, 
-  Award, 
   ShieldCheck, 
-  ArrowRight,
-  RefreshCw,
-  Layers
+  RefreshCw
 } from 'lucide-react';
 import { CV_SAMPLE_TEMPLATES, simulateCvExtraction } from '../lib/aiCopilot';
 

@@ -69,7 +69,7 @@ export function getCandidateCountryInfo(phone, countryName = '') {
     });
     const hourPart = parseInt(now.toLocaleTimeString('en-US', { timeZone, hour: '2-digit', hour12: false }), 10);
     candidateHour = isNaN(hourPart) ? 12 : hourPart;
-  } catch (e) {
+  } catch {
     candidateTimeStr = 'Local Time';
   }
 
@@ -82,7 +82,7 @@ export function getCandidateCountryInfo(phone, countryName = '') {
       minute: '2-digit',
       hour12: true
     });
-  } catch (e) {
+  } catch {
     melbourneTimeStr = 'Melbourne Time';
   }
 
@@ -253,7 +253,7 @@ export function getGhostingStatus(conv) {
       if (!isNaN(ts)) {
         hoursSilent = Math.max(0, Math.floor((Date.now() - ts) / (1000 * 60 * 60)));
       }
-    } catch (e) {
+    } catch {
       hoursSilent = 0;
     }
   }
@@ -376,7 +376,7 @@ export function generateDualTimezoneSlots(conv) {
         hour: '2-digit',
         hour12: false
       }), 10);
-    } catch (e) {
+    } catch {
       candDateStr = melbDateStr;
       candTimeStr = melbTimeStr;
     }

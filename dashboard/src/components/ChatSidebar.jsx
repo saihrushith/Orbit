@@ -5,9 +5,7 @@ import {
   MoreVertical, 
   MessageSquarePlus, 
   RotateCw,
-  Flame,
   Sun,
-  Snowflake,
   AlertTriangle,
   SlidersHorizontal,
   ArrowUpDown,
@@ -15,7 +13,6 @@ import {
   X,
   PhoneCall,
   Briefcase,
-  CheckCircle2,
   CloudDownload,
   LogOut
 } from 'lucide-react';

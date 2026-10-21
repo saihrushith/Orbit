@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, X, Building2, Mail, Phone, Lock, FileText, Check } from 'lucide-react';
+import { ShieldCheck, Building2, Phone, FileText } from 'lucide-react';
 
 export default function PrivacyPolicyModal({ isOpen, onClose }) {
   if (!isOpen) return null;

@@ -1,23 +1,18 @@
 import React, { useState } from 'react';
 import { 
-  Lock, 
   Mail, 
-  User, 
   ShieldCheck, 
   Users, 
   ArrowRight, 
   CheckCircle, 
   AlertTriangle, 
-  Building2, 
   ChevronLeft,
-  KeyRound,
   Sparkles,
   Clock
 } from 'lucide-react';
 import { 
   loginTeamMember, 
-  registerSalesRep, 
-  BRANCHES 
+  registerSalesRep 
 } from '../lib/teamAuth';
 
 export default function TeamAuthModal({ 
@@ -51,16 +46,16 @@ export default function TeamAuthModal({
     setError('');
     setPendingNotice(false);
 
-    if (!password.trim()) {
-      setError('Please enter your password.');
+    if (!email.trim() || !password) {
+      setError('Please enter your email address and password.');
       return;
     }
 
     setIsLoading(true);
     try {
-      const res = loginTeamMember({
-        email: email.trim() || (isAdmin ? 'admin@orbit.com.au' : ''),
-        password: password.trim(),
+      const res = await loginTeamMember({
+        email: email.trim(),
+        password,
         portal
       });
 
@@ -92,10 +87,10 @@ export default function TeamAuthModal({
 
     setIsLoading(true);
     try {
-      const res = registerSalesRep({
+      const res = await registerSalesRep({
         name: regName.trim(),
         email: regEmail.trim(),
-        password: regPassword.trim(),
+        password: regPassword,
         branch: regBranch
       });
 
@@ -349,7 +344,7 @@ export default function TeamAuthModal({
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={isAdmin ? 'admin@orbit.com.au' : 'e.g. rep@orbit.com.au'}
+                    placeholder={isAdmin ? 'admin@yourcompany.com' : 'e.g. rep@orbit.com.au'}
                     style={{
                       width: '100%',
                       backgroundColor: 'var(--input-bg)',
@@ -469,7 +464,7 @@ export default function TeamAuthModal({
               {/* Password */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
-                  Create Password (min 6 chars)
+                  Create Password (min 8 chars)
                 </label>
                 <input
                   id="team-reg-password-input"

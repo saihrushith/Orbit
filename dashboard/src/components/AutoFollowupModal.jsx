@@ -2,38 +2,39 @@ import React, { useState, useEffect } from 'react';
 import { 
   X, 
   Zap, 
-  Clock, 
   ShieldCheck, 
-  CheckCircle2, 
   AlertTriangle, 
   Play, 
   Pause, 
   RotateCw, 
-  MessageSquare,
   Sparkles,
-  Flame,
   ArrowRight
 } from 'lucide-react';
 import { 
   getAutoFollowupMetrics, 
   isAutoFollowupEnabled, 
   setAutoFollowupEnabled, 
-  evaluateConversationFollowup, 
-  runAutoFollowupCycle,
-  FOLLOWUP_CONFIG
+  loadAutoFollowupEnabled,
+  evaluateConversationFollowup,
+  runAutoFollowupNow
 } from '../lib/autoFollowupEngine';
 import { determineLeadBranch, BRANCHES } from '../lib/teamAuth';
 
 export default function AutoFollowupModal({ 
   isOpen, 
   onClose, 
-  conversations = [],
-  onSendMessage
+  conversations = []
 }) {
   const [isEnabled, setIsEnabled] = useState(isAutoFollowupEnabled());
   const [isRunningScan, setIsRunningScan] = useState(false);
   const [scanResult, setScanResult] = useState(null);
   const [tick, setTick] = useState(0);
+
+  // Read the shared on/off switch from the database each time the modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    loadAutoFollowupEnabled().then(setIsEnabled).catch(() => {});
+  }, [isOpen]);
 
   useEffect(() => {
     const handleToggle = () => setIsEnabled(isAutoFollowupEnabled());
@@ -63,19 +64,22 @@ export default function AutoFollowupModal({
   const waitingLeads = evaluatedLeads.filter(x => !x.eval.eligible && !x.eval.windowExpired);
   const expiredLeads = evaluatedLeads.filter(x => x.eval.windowExpired);
 
-  const handleToggle = () => {
+  const handleToggle = async () => {
     const next = !isEnabled;
-    setIsEnabled(next);
-    setAutoFollowupEnabled(next);
+    const res = await setAutoFollowupEnabled(next);
+    if (res.success) {
+      setIsEnabled(next);
+    } else {
+      window.alert('Could not change the auto follow-up switch (admins only): ' + res.error);
+    }
   };
 
   const handleManualScanNow = async () => {
-    if (!onSendMessage) return;
     setIsRunningScan(true);
     setScanResult(null);
     try {
-      const res = await runAutoFollowupCycle(conversations, onSendMessage);
-      setScanResult(res);
+      const res = await runAutoFollowupNow();
+      setScanResult({ sentCount: res.sent, failedCount: res.failed, status: res.status });
       setTick(t => t + 1);
     } catch (err) {
       setScanResult({ error: err.message });
@@ -270,7 +274,7 @@ export default function AutoFollowupModal({
           }}>
             <div>
               <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
-                Background Scanner: Runs every 60 seconds automatically
+                Server Scanner: runs on a schedule, even when no dashboard is open
               </div>
               <div style={{ fontSize: '12px', color: 'var(--wa-text-secondary)' }}>
                 Scans candidates, verifies 3h inactivity, and delivers the natural reminder without names.
@@ -309,7 +313,11 @@ export default function AutoFollowupModal({
               color: scanResult.error ? '#ef4444' : '#00a884',
               border: `1px solid ${scanResult.error ? '#ef4444' : '#00a884'}`
             }}>
-              {scanResult.error ? `Error: ${scanResult.error}` : `✓ Scan complete: Dispatched ${scanResult.sentCount} automated follow-up messages!`}
+              {scanResult.error
+                ? `Error: ${scanResult.error}`
+                : scanResult.status === 'disabled'
+                  ? 'Auto follow-up is switched off. Turn it on to send reminders.'
+                  : `✓ Scan complete: Dispatched ${scanResult.sentCount} automated follow-up messages${scanResult.failedCount ? ` (${scanResult.failedCount} failed)` : ''}!`}
             </div>
           )}
 

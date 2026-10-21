@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Send, Check, Search, Sparkles, MessageSquare, ShieldCheck, Zap } from 'lucide-react';
+import { X, Send, Search, MessageSquare, ShieldCheck, Zap } from 'lucide-react';
 
 export const META_WHATSAPP_TEMPLATES = [
   {

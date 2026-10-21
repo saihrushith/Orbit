@@ -5,7 +5,7 @@
 // Hostinger Account: maria@orbitmigrationadvisory.com
 // ============================================================================
 
-import { getSupabaseInstance } from './supabaseClient';
+import { getSupabaseInstance, getAccessToken, isUUID } from './supabaseClient';
 import { 
   HOSTINGER_ACCOUNT_CONFIG, 
   INITIAL_EMAIL_MESSAGES, 
@@ -851,55 +851,31 @@ export async function fetchEmailSummaries() {
   return getLocalEmailSummaries();
 }
 
-export async function saveHostingerSmtpPassword(password) {
-  const clean = String(password || '').trim();
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem('orbit_hostinger_smtp_password', clean);
-  }
-  const supabase = getSupabaseInstance();
-  if (supabase && clean) {
-    try {
-      await supabase.from('app_settings').upsert([
-        {
-          key: 'hostinger_smtp_password',
-          value: clean,
-          description: 'Hostinger SMTP Password for maria@orbitmigrationadvisory.com'
-        }
-      ], { onConflict: 'key' });
-    } catch (e) {
-      console.warn('Could not save hostinger_smtp_password to Supabase:', e);
-    }
-  }
-}
+/**
+ * Sends one email through /api/send-email. The server holds the SMTP password
+ * and checks that the caller is a signed-in admin or email lead.
+ * Throws if the message was not accepted by the mail server.
+ */
+async function dispatchEmail({ to, subject, html, text, inReplyTo, cc }) {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Your session has expired. Please sign in again.');
 
-export function getLocalHostingerSmtpPassword() {
-  if (typeof localStorage !== 'undefined') {
-    const val = localStorage.getItem('orbit_hostinger_smtp_password');
-    if (val && val.trim()) return val.trim();
+  let res;
+  try {
+    res = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ to, subject, html, text, inReplyTo, cc: cc || undefined })
+    });
+  } catch (netErr) {
+    throw new Error(`Could not reach the server. The email was not sent. (${netErr.message})`);
   }
-  return '~@IY5/Fn2zA#';
-}
 
-export async function fetchRemoteHostingerSmtpPassword() {
-  const supabase = getSupabaseInstance();
-  if (supabase) {
-    try {
-      const { data } = await supabase
-        .from('app_settings')
-        .select('value')
-        .eq('key', 'hostinger_smtp_password')
-        .maybeSingle();
-      if (data && data.value) {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem('orbit_hostinger_smtp_password', data.value.trim());
-        }
-        return data.value.trim();
-      }
-    } catch (e) {
-      console.warn('Could not fetch hostinger_smtp_password from Supabase:', e);
-    }
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success) {
+    throw new Error(payload.error || `Email was not sent (HTTP ${res.status}).`);
   }
-  return getLocalHostingerSmtpPassword();
+  return payload;
 }
 
 /**
@@ -956,39 +932,16 @@ export async function sendEmailReply({
     date: now
   };
 
-  // 1. Dispatch real email via Vercel Serverless Hostinger SMTP endpoint
-  let smtpDeliveryResult = null;
-  try {
-    const localPwd = getLocalHostingerSmtpPassword();
-    const reqHeaders = { 'Content-Type': 'application/json' };
-    if (localPwd) reqHeaders['x-smtp-password'] = localPwd;
-
-    const res = await fetch('/api/send-email', {
-      method: 'POST',
-      headers: reqHeaders,
-      body: JSON.stringify({
-        to: recipientEmail,
-        subject: newMsg.subject,
-        html: newMsg.body_html,
-        text: newMsg.body_text,
-        inReplyTo: inReplyTo,
-        cc: cc || undefined,
-        senderName: HOSTINGER_ACCOUNT_CONFIG.displayName
-      })
-    });
-    if (res.ok) {
-      smtpDeliveryResult = await res.json();
-      if (smtpDeliveryResult?.messageId) {
-        newMsg.message_id = smtpDeliveryResult.messageId;
-      }
-    } else {
-      const errJson = await res.json().catch(() => ({}));
-      console.warn('Hostinger SMTP delivery notice:', errJson);
-      smtpDeliveryResult = errJson;
-    }
-  } catch (netErr) {
-    console.warn('Network error dispatching to /api/send-email:', netErr);
-  }
+  // 1. Send via the server. Throws on failure, so nothing below records an unsent email as sent.
+  const smtpDeliveryResult = await dispatchEmail({
+    to: recipientEmail,
+    subject: newMsg.subject,
+    html: newMsg.body_html,
+    text: newMsg.body_text,
+    inReplyTo,
+    cc
+  });
+  newMsg.message_id = smtpDeliveryResult.messageId;
 
   // 2. Save message to local storage
   const updated = [newMsg, ...currentMessages];
@@ -1118,37 +1071,14 @@ export async function composeNewEmail({
     date: now
   };
 
-  // 1. Dispatch real email via Vercel Serverless Hostinger SMTP endpoint
-  let smtpDeliveryResult = null;
-  try {
-    const localPwd = getLocalHostingerSmtpPassword();
-    const reqHeaders = { 'Content-Type': 'application/json' };
-    if (localPwd) reqHeaders['x-smtp-password'] = localPwd;
-
-    const res = await fetch('/api/send-email', {
-      method: 'POST',
-      headers: reqHeaders,
-      body: JSON.stringify({
-        to: recipientEmail,
-        subject: newMsg.subject,
-        html: newMsg.body_html,
-        text: newMsg.body_text,
-        senderName: HOSTINGER_ACCOUNT_CONFIG.displayName
-      })
-    });
-    if (res.ok) {
-      smtpDeliveryResult = await res.json();
-      if (smtpDeliveryResult?.messageId) {
-        newMsg.message_id = smtpDeliveryResult.messageId;
-      }
-    } else {
-      const errJson = await res.json().catch(() => ({}));
-      console.warn('Hostinger SMTP delivery notice:', errJson);
-      smtpDeliveryResult = errJson;
-    }
-  } catch (netErr) {
-    console.warn('Network error dispatching to /api/send-email:', netErr);
-  }
+  // 1. Send via the server. Throws on failure, so nothing below records an unsent email as sent.
+  const smtpDeliveryResult = await dispatchEmail({
+    to: recipientEmail,
+    subject: newMsg.subject,
+    html: newMsg.body_html,
+    text: newMsg.body_text
+  });
+  newMsg.message_id = smtpDeliveryResult.messageId;
 
   const updated = [newMsg, ...currentMessages];
   saveLocalEmailMessages(updated);
@@ -1342,7 +1272,7 @@ export async function deleteEmailMessage(messageId) {
         .from('email_messages')
         .update({ folder: 'trash' })
         .eq('id', messageId);
-    } catch (e) {}
+    } catch {}
   }
   return updated;
 }

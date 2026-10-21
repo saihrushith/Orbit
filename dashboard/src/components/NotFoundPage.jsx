@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, Home, ArrowRight, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertCircle, Home, ArrowRight, Sparkles } from 'lucide-react';
 
 export default function NotFoundPage({ onReturnHome }) {
   return (

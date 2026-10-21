@@ -2,7 +2,6 @@
 // Full sync and real-time lookup across Orbit AU Google Sheets ecosystem
 // Includes: ATS Central Sheet, Healthcare Leads, Toyota Technician, Scania Technician, 189 Visa, Visitor Visa, Working Holiday Visa
 
-import { ALL_HISTORICAL_CONVERSATIONS, ALL_HISTORICAL_MESSAGES } from './allHistoricalLeads.js';
 import { mergeConversations, getLocalConversations, getLocalMessages } from './supabaseClient.js';
 import { resolveLeadStatus, getManualStatusOverrides, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
 
@@ -998,7 +997,6 @@ export function enrichConversationsWithSheetData(conversations = [], sheetCandid
         alternate_email: sheet.alternate_email || conv.alternate_email || 'mkleads@gmail.com',
         position: candidatePosition,
         profession: candidateProfession,
-        occupation: sheet.occupation || candidatePosition,
         region: (sheet.region && sheet.region !== 'Australia') ? sheet.region : (conv.region || sheet.region || 'Australia'),
         ats_references: sheet.ats_references || conv.ats_references || 'Marketing Leads',
         ats_status: sheet.ats_status || conv.ats_status || 'Sourced',
@@ -1066,7 +1064,7 @@ export function enrichConversationsWithSheetData(conversations = [], sheetCandid
       }
     }
 
-    const histMsgs = ALL_HISTORICAL_MESSAGES?.[enriched.id] || allStoredMsgs[enriched.id] || enriched.messages || [];
+    const histMsgs = allStoredMsgs[enriched.id] || enriched.messages || [];
     const histCandidateCount = Array.isArray(histMsgs) && histMsgs.length > 0 
       ? histMsgs.filter(m => m.sender_type === 'candidate').length 
       : 0;
@@ -1105,13 +1103,12 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
     // 1. Fetch live multi-sheet index
     const { candidatesMap, allSheetLeads } = await fetchAllGoogleSheetsCandidates();
 
-    // 2. Load existing conversations and historical baseline
+    // 2. Load existing conversations
     const existingConvs = getLocalConversations() || [];
-    const baselineHistorical = ALL_HISTORICAL_CONVERSATIONS || [];
-    const localMsgs = ALL_HISTORICAL_MESSAGES || {};
+    const localMsgs = {};
 
-    // 3. Merge baseline historical with existing local conversations
-    let mergedConvs = mergeConversations(existingConvs, baselineHistorical);
+    // 3. Normalize existing local conversations
+    let mergedConvs = mergeConversations(existingConvs, []);
 
     // 4. Enrich every conversation with live Google Sheets details
     mergedConvs = enrichConversationsWithSheetData(mergedConvs, candidatesMap);

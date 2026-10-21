@@ -4,13 +4,9 @@ import {
   Users, 
   Sparkles, 
   ArrowRight, 
-  Flame, 
   Bot, 
-  Layers, 
   RotateCw, 
-  Lock, 
   Zap, 
-  MapPin, 
   PhoneCall,
   Mail
 } from 'lucide-react';

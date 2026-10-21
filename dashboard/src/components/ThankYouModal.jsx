@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, Sparkles, ArrowRight, X } from 'lucide-react';
+import { Sparkles, ArrowRight } from 'lucide-react';
 
 export default function ThankYouModal({ 
   isOpen, 

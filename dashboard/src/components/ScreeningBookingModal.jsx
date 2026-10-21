@@ -2,16 +2,11 @@ import React, { useState, useMemo } from 'react';
 import { 
   X, 
   Calendar, 
-  Clock, 
   Video, 
-  Phone, 
   Globe, 
   Check, 
-  Send, 
   Sparkles, 
-  Link as LinkIcon,
-  ShieldCheck,
-  Building2
+  ShieldCheck
 } from 'lucide-react';
 import { generateDualTimezoneSlots, getCandidateCountryInfo } from '../lib/aiCopilot';
 

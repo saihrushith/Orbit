@@ -1,22 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Users, 
   ShieldCheck, 
   Check, 
-  X, 
   AlertTriangle, 
   RotateCw, 
-  Clock, 
   Flame, 
-  MessageSquare, 
   CheckCircle2, 
   Activity, 
-  Filter, 
   UserCheck, 
   Building2, 
-  ArrowRight,
   TrendingUp,
-  RefreshCw,
   Power,
   Trash2
 } from 'lucide-react';
@@ -36,7 +29,8 @@ export default function AdminTeamApprovalsModal({
   isOpen, 
   onClose,
   conversations = [],
-  onUpdateConversations
+  onUpdateConversations,
+  currentUser = null
 }) {
   const [users, setUsers] = useState(getTeamUsers());
   const [activities, setActivities] = useState(getActivityLogs());
@@ -75,40 +69,50 @@ export default function AdminTeamApprovalsModal({
   };
 
   // 1. Approve Rep Action
-  const handleApprove = (user) => {
-    const res = approveTeamMember(user.id, 'Super Admin');
-    if (res.success) {
+  const adminName = currentUser?.name || 'Admin HQ';
+
+  const handleApprove = async (user) => {
+    const res = await approveTeamMember(user.id, adminName);
+    if (!res.success) {
+      showNotification(res.error || 'Could not approve account.', 'error');
+    } else {
       showNotification(`✓ ${user.name} approved! They can now log in and receive round-robin leads.`);
       refreshData();
     }
   };
 
   // 2. Reject Rep Action
-  const handleReject = (user) => {
-    const res = rejectTeamMember(user.id, 'Super Admin');
-    if (res.success) {
+  const handleReject = async (user) => {
+    const res = await rejectTeamMember(user.id, adminName);
+    if (!res.success) {
+      showNotification(res.error || 'Could not reject account.', 'error');
+    } else {
       showNotification(`Account rejected for ${user.name}.`, 'info');
       refreshData();
     }
   };
 
   // 3. Toggle Shift Active Status
-  const handleToggleActive = (user) => {
-    toggleMemberActiveStatus(user.id);
+  const handleToggleActive = async (user) => {
+    const res = await toggleMemberActiveStatus(user.id);
+    if (!res.success) showNotification(res.error || 'Could not update shift status.', 'error');
     refreshData();
   };
 
   // 4. Change Rep Branch
-  const handleChangeBranch = (user, newBranch) => {
-    updateUserBranch(user.id, newBranch);
+  const handleChangeBranch = async (user, newBranch) => {
+    const res = await updateUserBranch(user.id, newBranch);
+    if (!res.success) showNotification(res.error || 'Could not change branch.', 'error');
     refreshData();
   };
 
   // 5. Delete Rep Account
-  const handleDeleteRep = (user) => {
+  const handleDeleteRep = async (user) => {
     if (!window.confirm(`Are you sure you want to permanently delete the sales profile for ${user.name}?`)) return;
-    const res = deleteTeamMember(user.id);
-    if (res.success) {
+    const res = await deleteTeamMember(user.id, currentUser);
+    if (!res.success) {
+      showNotification(res.error || 'Could not delete account.', 'error');
+    } else {
       showNotification(`Deleted profile for ${user.name}.`, 'info');
       refreshData();
     }

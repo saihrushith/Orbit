@@ -4,25 +4,19 @@ import {
   Flame, 
   CheckCircle2, 
   Calendar, 
-  Clock, 
   TrendingUp, 
   Target, 
   Zap, 
-  AlertTriangle, 
   Phone, 
-  ArrowUpRight, 
   MessageSquare, 
   Download, 
   Copy, 
   Check, 
-  Briefcase, 
   Globe, 
-  Award,
   ChevronRight,
   ChevronLeft,
   ChevronsLeft,
-  ChevronsRight,
-  RotateCcw
+  ChevronsRight
 } from 'lucide-react';
 
 function getPageNumbers(current, total) {
@@ -37,9 +31,8 @@ function getPageNumbers(current, total) {
   }
   return [1, '...', current - 1, current, current + 1, '...', total];
 }
-import { BRANCHES, getActivityLogs, determineLeadBranch } from '../lib/teamAuth';
+import { BRANCHES, getActivityLogs } from '../lib/teamAuth';
 import { getCandidateTagline, formatPhoneNumber, parseTimestamp } from '../lib/formatters';
-import { getCandidateCountryInfo } from '../lib/aiCopilot';
 
 export default function SalesAnalyticsView({
   salesSession,
@@ -281,7 +274,7 @@ export default function SalesAnalyticsView({
       }
 
       if (candidateTab === 'hot' && c.lead_status !== 'hot') return false;
-      if (candidateTab === 'scheduled' && !Boolean(c.screening_date || c.meeting_time_melbourne)) return false;
+      if (candidateTab === 'scheduled' && !(c.screening_date || c.meeting_time_melbourne)) return false;
       if (candidateTab === 'stale' && !staleHotLeads.includes(c)) return false;
 
       return true;

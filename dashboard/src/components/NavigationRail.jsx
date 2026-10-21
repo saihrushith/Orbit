@@ -10,8 +10,7 @@ import {
   Moon, 
   ShieldCheck, 
   ArrowLeftRight, 
-  Zap,
-  Mail
+  Zap
 } from 'lucide-react';
 
 export default function NavigationRail({ 

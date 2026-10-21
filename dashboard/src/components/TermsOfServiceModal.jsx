@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, X, ShieldAlert, Check } from 'lucide-react';
+import { FileText, ShieldAlert } from 'lucide-react';
 
 export default function TermsOfServiceModal({ isOpen, onClose }) {
   if (!isOpen) return null;

@@ -6,13 +6,12 @@
 -- 1. Enable UUID Extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- 2. Drop existing tables if re-running (CASCADE handles child foreign keys)
-DROP TABLE IF EXISTS public.messages CASCADE;
-DROP TABLE IF EXISTS public.conversations CASCADE;
-DROP TABLE IF EXISTS public.app_settings CASCADE;
+-- 2. WARNING: this file is for a brand-new project only. It used to start with
+-- DROP TABLE ... CASCADE, which wiped all production data when re-run. The drops
+-- are removed; on an existing database run supabase/migrations/* instead.
 
 -- 3. Create Conversations Table
-CREATE TABLE public.conversations (
+CREATE TABLE IF NOT EXISTS public.conversations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     phone VARCHAR(30) UNIQUE NOT NULL,
     business_phone_number_id VARCHAR(50) DEFAULT '1332437583293252',
@@ -103,7 +102,7 @@ CREATE INDEX IF NOT EXISTS idx_conversations_assigned_rep ON public.conversation
 CREATE INDEX IF NOT EXISTS idx_conversations_branch ON public.conversations(assigned_branch);
 
 -- 4. Create Messages Table
-CREATE TABLE public.messages (
+CREATE TABLE IF NOT EXISTS public.messages (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     conversation_id UUID REFERENCES public.conversations(id) ON DELETE CASCADE,
     business_phone_number_id VARCHAR(50),
@@ -200,39 +199,20 @@ CREATE TABLE IF NOT EXISTS public.app_settings (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Insert Default Master Team Credentials and config
+-- Non-secret config only. Secrets (WhatsApp token, SMTP password) live in server env vars.
 INSERT INTO public.app_settings (key, value, description) VALUES
-    ('master_password', 'orbit2026', 'Master access passcode for Orbit AU WhatsApp Dashboard'),
     ('team_name', 'Orbit AU Recruitment Team', 'Display name for team in dashboard'),
     ('whatsapp_phone_number_id', '1332437583293252', 'Meta WhatsApp Line 1 Phone Number ID'),
-    ('whatsapp_phone_number_id_2', '1326541553874195', 'Meta WhatsApp Line 2 Phone Number ID'),
-    ('whatsapp_access_token', '', 'Meta WhatsApp Permanent System User Access Token')
-ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+    ('whatsapp_phone_number_id_2', '1326541553874195', 'Meta WhatsApp Line 2 Phone Number ID')
+ON CONFLICT (key) DO NOTHING;
 
--- 8. Explicit Permissions Grant to anon & authenticated roles
-GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
-GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated, service_role;
-
--- 9. Enable Row Level Security (RLS) & Grant Policies
+-- 8. Permissions & Row Level Security
+-- Access control (Supabase Auth, team_members, RLS policies) is defined in
+-- supabase/migrations/20261021a_phase1_additive.sql (and later 20261021b_phase2_lockdown.sql). Run it right after this file.
+-- Never grant table access to the anon role: the anon key ships in the browser.
 ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
-
--- Allow anon and authenticated roles full read, insert, update, delete
-CREATE POLICY "Allow public read access to conversations" ON public.conversations FOR SELECT TO anon, authenticated, service_role USING (true);
-CREATE POLICY "Allow public insert to conversations" ON public.conversations FOR INSERT TO anon, authenticated, service_role WITH CHECK (true);
-CREATE POLICY "Allow public update to conversations" ON public.conversations FOR UPDATE TO anon, authenticated, service_role USING (true);
-CREATE POLICY "Allow public delete to conversations" ON public.conversations FOR DELETE TO anon, authenticated, service_role USING (true);
-
-CREATE POLICY "Allow public read access to messages" ON public.messages FOR SELECT TO anon, authenticated, service_role USING (true);
-CREATE POLICY "Allow public insert to messages" ON public.messages FOR INSERT TO anon, authenticated, service_role WITH CHECK (true);
-CREATE POLICY "Allow public update to messages" ON public.messages FOR UPDATE TO anon, authenticated, service_role USING (true);
-CREATE POLICY "Allow public delete to messages" ON public.messages FOR DELETE TO anon, authenticated, service_role USING (true);
-
-CREATE POLICY "Allow public read access to app_settings" ON public.app_settings FOR SELECT TO anon, authenticated, service_role USING (true);
-CREATE POLICY "Allow public update to app_settings" ON public.app_settings FOR UPDATE TO anon, authenticated, service_role USING (true);
 
 -- 8. Enable Realtime Publications (Enables instant push to frontend)
 DO $$

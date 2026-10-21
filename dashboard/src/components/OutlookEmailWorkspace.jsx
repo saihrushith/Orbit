@@ -10,39 +10,30 @@ import {
   Zap,
   Snowflake,
   Trash2,
-  Archive,
   Reply,
   ReplyAll,
   Forward,
   Search,
   RefreshCw,
-  Tag,
   CheckCircle2,
   Clock,
   Calendar,
-  ExternalLink,
   ShieldCheck,
-  Building2,
   Users,
   BarChart3,
   Settings,
   Plus,
   X,
   Sparkles,
-  Paperclip,
   Check,
-  ChevronDown,
   ArrowRight,
-  Filter,
   Eye,
   Info,
-  Lock,
   LogOut
 } from 'lucide-react';
 
 import {
   HOSTINGER_ACCOUNT_CONFIG,
-  INITIAL_EMAIL_MESSAGES,
   INITIAL_EMAIL_LEADS,
   INITIAL_EMAIL_SUMMARIES
 } from '../lib/emailMockData';
@@ -58,13 +49,9 @@ import {
   getLocalEmailMessages,
   deleteEmailMessage,
   buildMainEmailHtml,
-  buildMainEmailText,
   buildFollowupEmailHtml,
-  buildFollowupEmailText,
-  saveHostingerSmtpPassword,
-  getLocalHostingerSmtpPassword,
-  fetchRemoteHostingerSmtpPassword
 } from '../lib/emailClient';
+import { sanitizeEmailHtml, escapeHtml } from '../lib/security';
 
 export default function OutlookEmailWorkspace({
   onSwitchPortal,
@@ -93,7 +80,7 @@ export default function OutlookEmailWorkspace({
         const saved = localStorage.getItem('orbit_selected_email_id');
         if (saved) return saved;
       }
-    } catch (e) {}
+    } catch {}
     return null;
   });
   const [searchQuery, setSearchQuery] = useState('');
@@ -103,9 +90,6 @@ export default function OutlookEmailWorkspace({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isReplying, setIsReplying] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
-  const [smtpPasswordInput, setSmtpPasswordInput] = useState(() => getLocalHostingerSmtpPassword());
-  const [isSavingPassword, setIsSavingPassword] = useState(false);
-  const [passwordSavedNotice, setPasswordSavedNotice] = useState(false);
 
   // Compose State
   const [composeTo, setComposeTo] = useState('');
@@ -126,19 +110,17 @@ export default function OutlookEmailWorkspace({
   const [selectedMonthFilter, setSelectedMonthFilter] = useState('all');
 
   // Helper to format email body safely with zero collapsing and absolute content fidelity
+  // Everything returned here is injected with dangerouslySetInnerHTML, and inbound
+  // emails are written by strangers: HTML is sanitized, plain text is escaped.
   const formatEmailContent = (html, text, msg = null) => {
-    // 1. If HTML content is already present, ALWAYS render the actual HTML!
     if (html && html.trim()) {
-      return html;
+      return sanitizeEmailHtml(html);
     }
 
-    // 2. If plain text content is present, convert into clean paragraphs
     if (text && text.trim()) {
       const paragraphs = text.split(/\n\s*\n/).filter(Boolean);
-      if (paragraphs.length > 0) {
-        return paragraphs.map(p => `<p style="margin: 0 0 14px 0; line-height: 1.6;">${p.replace(/\n/g, '<br/>')}</p>`).join('');
-      }
-      return `<p style="margin: 0 0 14px 0; line-height: 1.6;">${text.replace(/\n/g, '<br/>')}</p>`;
+      const toParagraph = p => `<p style="margin: 0 0 14px 0; line-height: 1.6;">${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`;
+      return paragraphs.length > 0 ? paragraphs.map(toParagraph).join('') : toParagraph(text);
     }
 
     // 3. ONLY if both HTML and text are completely empty/missing (synthetic stubs from Google Sheets with no body payload), generate preview
@@ -147,9 +129,9 @@ export default function OutlookEmailWorkspace({
       const comp = msg.company || 'your organisation';
       if (msg.sequence_stage && msg.sequence_stage.includes('Follow-Up')) {
         const num = parseInt(msg.sequence_stage.replace(/\D/g, '') || '1', 10);
-        return buildFollowupEmailHtml(contact, comp, num, msg.date, msg.recipient_email);
+        return sanitizeEmailHtml(buildFollowupEmailHtml(contact, comp, num, msg.date, msg.recipient_email));
       }
-      return buildMainEmailHtml(contact, comp);
+      return sanitizeEmailHtml(buildMainEmailHtml(contact, comp));
     }
 
     return '<p style="color: #888;">(Empty message body)</p>';
@@ -259,10 +241,6 @@ export default function OutlookEmailWorkspace({
       if (fetchedLeads && fetchedLeads.length > 0) setLeads(fetchedLeads);
       if (fetchedSums && fetchedSums.length > 0) setSummaries(fetchedSums);
 
-      // Pre-load Hostinger SMTP password from Supabase app_settings
-      fetchRemoteHostingerSmtpPassword().then(pwd => {
-        if (pwd) setSmtpPasswordInput(pwd);
-      }).catch(() => {});
     } catch (e) {
       console.warn('Error fetching email data:', e);
     } finally {
@@ -378,7 +356,7 @@ export default function OutlookEmailWorkspace({
     setSelectedMessageId(msg.id);
     try {
       localStorage.setItem('orbit_selected_email_id', msg.id);
-    } catch (e) {}
+    } catch {}
     setIsReplying(false);
     setReplyBody('');
     markEmailReadStatus(msg.id, true, msg.thread_id, {
@@ -515,18 +493,10 @@ export default function OutlookEmailWorkspace({
 
       setReplyBody('');
       setIsReplying(false);
-      if (newSentMsg.smtpResult?.success) {
-        showToast(`Reply dispatched to ${targetEmailClean} via Hostinger SMTP (SSL 465)`);
-      } else if (newSentMsg.smtpResult?.error === 'SMTP password not configured') {
-        showToast(`Saved to database. Set Hostinger SMTP password in Settings (⚙️) to dispatch live to inbox.`);
-      } else if (newSentMsg.smtpResult?.error) {
-        showToast(`Saved to database. Hostinger SMTP: ${newSentMsg.smtpResult.error}`);
-      } else {
-        showToast(`Reply sent successfully to ${targetEmailClean} and saved in database`);
-      }
+      showToast(`Reply sent to ${targetEmailClean}`);
     } catch (e) {
       console.error(e);
-      showToast('Error sending reply. Check connection.');
+      showToast(`Reply NOT sent: ${e.message}`);
     } finally {
       setIsSending(false);
     }
@@ -586,18 +556,10 @@ export default function OutlookEmailWorkspace({
       setComposeSubject('');
       setComposeBody('');
       setComposeCompany('');
-      if (newMsg.smtpResult?.success) {
-        showToast(`Outreach email dispatched to ${cleanTo} via Hostinger SMTP (SSL 465)`);
-      } else if (newMsg.smtpResult?.error === 'SMTP password not configured') {
-        showToast(`Saved to database. Set Hostinger SMTP password in Settings (⚙️) to dispatch live to inbox.`);
-      } else if (newMsg.smtpResult?.error) {
-        showToast(`Saved to database. Hostinger SMTP: ${newMsg.smtpResult.error}`);
-      } else {
-        showToast(`${newMsg.sequence_stage || 'Outreach'} email saved to database and sent to ${cleanTo}`);
-      }
+      showToast(`${newMsg.sequence_stage || 'Outreach'} email sent to ${cleanTo}`);
     } catch (e) {
       console.error(e);
-      showToast('Error sending email.');
+      showToast(`Email NOT sent: ${e.message}`);
     } finally {
       setIsSending(false);
     }
@@ -4030,60 +3992,13 @@ export default function OutlookEmailWorkspace({
                 </div>
               </div>
 
-              {/* Hostinger SMTP Mailbox Password Input */}
+              {/* SMTP credentials are configured on the server (HOSTINGER_SMTP_PASSWORD), never in the browser */}
               <div style={{ backgroundColor: '#f8fafc', padding: '14px 16px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                 <div style={{ fontSize: '13px', fontWeight: 800, color: '#0078d4', marginBottom: '6px' }}>
-                  Hostinger SMTP Mailbox Password
+                  Mailbox password
                 </div>
-                <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '10px' }}>
-                  Required for live email delivery to recipient inboxes via Hostinger SMTP (Port 465 SSL/TLS).
-                </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <input
-                    type="password"
-                    placeholder="Enter password for maria@orbitmigrationadvisory.com"
-                    value={smtpPasswordInput}
-                    onChange={(e) => setSmtpPasswordInput(e.target.value)}
-                    style={{
-                      flex: 1,
-                      padding: '8px 12px',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '4px',
-                      fontSize: '12.5px'
-                    }}
-                  />
-                  <button
-                    onClick={async () => {
-                      if (!smtpPasswordInput.trim()) {
-                        alert('Please enter a password');
-                        return;
-                      }
-                      setIsSavingPassword(true);
-                      try {
-                        await saveHostingerSmtpPassword(smtpPasswordInput);
-                        setPasswordSavedNotice(true);
-                        showToast('Hostinger SMTP password saved successfully!');
-                        setTimeout(() => setPasswordSavedNotice(false), 3000);
-                      } catch (err) {
-                        console.warn(err);
-                        showToast('Password saved locally in workspace.');
-                      } finally {
-                        setIsSavingPassword(false);
-                      }
-                    }}
-                    style={{
-                      backgroundColor: '#0078d4',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '4px',
-                      padding: '8px 16px',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {isSavingPassword ? 'Saving...' : passwordSavedNotice ? 'Saved ✓' : 'Save'}
-                  </button>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>
+                  Stored securely on the server. To change it, update the HOSTINGER_SMTP_PASSWORD environment variable in Vercel.
                 </div>
               </div>
 

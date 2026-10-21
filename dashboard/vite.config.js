@@ -25,7 +25,7 @@ export default defineConfig({
                 res.writeHead(502, { 'Content-Type': 'text/plain' });
                 res.end('Bad gateway');
               }
-            } catch (e) {}
+            } catch {}
           });
         }
       }

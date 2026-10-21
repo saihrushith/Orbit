@@ -1,85 +1,359 @@
 // ============================================================================
 // ORBIT AU: Team Authentication, Approvals, Round-Robin & Sales Activity Tracker
 // Dual Branches: Recruitment (Toyota, Scania, Healthcare) & Migration (Visas)
+//
+// Accounts are Supabase Auth users with a matching row in public.team_members
+// (role, branch, approval status). Access to data is enforced by Row Level
+// Security in the database, not by this file: everything here is UX.
 // ============================================================================
 
-export const BRANCHES = {
-  recruitment: {
-    id: 'recruitment',
-    name: 'Recruitment Branch (Toyota, Scania & Healthcare)',
-    shortName: 'Recruitment',
-    phoneLine: '+61 420 746 737', // Line 1 / Main in n8n
-    businessPhoneNumberId: '1332437583293252',
-    focus: 'Toyota Technicians, Scania Heavy Vehicle & Healthcare / Clinical Specialists',
-    subsectors: ['Toyota Technicians', 'Scania Technicians', 'Healthcare & Clinical'],
-    color: '#00a884',
-    badgeBg: 'rgba(0, 168, 132, 0.15)',
-    icon: '💼'
-  },
-  migration: {
-    id: 'migration',
-    name: 'Migration Branch (Visas)',
-    shortName: 'Migration',
-    phoneLine: '+61 424 035 081', // Line 2 / Second number in n8n
-    businessPhoneNumberId: '1326541553874195',
-    focus: 'Australian Visas (189, 190, 485, 482, Working Holiday & Visitor Visas)',
-    subsectors: ['189 Skilled Visa', '190 State Nominated', '485 Graduate', 'Working Holiday'],
-    color: '#3b82f6',
-    badgeBg: 'rgba(59, 130, 246, 0.15)',
-    icon: '🦘'
-  },
-  email_marketing: {
-    id: 'email_marketing',
-    name: 'Email Marketing & Outreach Branch (Maria • Orbit Advisory)',
-    shortName: 'Email Automation',
-    email: 'maria@orbitmigrationadvisory.com',
-    incomingServer: 'imap.hostinger.com:993 (SSL)',
-    outgoingServer: 'smtp.hostinger.com:465 (SSL)',
-    focus: 'Employer Sponsorship, Direct Corporate Outreach & Lead Qualification',
-    subsectors: ['Employer Sponsorship', 'Direct Executive Outreach', 'Follow-Up Sequences'],
-    color: '#0078d4', // Outlook Signature Blue
-    badgeBg: 'rgba(0, 120, 212, 0.15)',
-    icon: '📧'
-  }
+import { getSupabaseInstance, getAccessToken } from './supabaseClient.js';
+import { BRANCHES, determineLeadBranch } from './branches.js';
+
+export { BRANCHES, determineLeadBranch, getAccessToken };
+
+// Which roles may open which portal
+const PORTAL_ROLES = {
+  admin: ['admin'],
+  sales: ['admin', 'sales'],
+  email: ['admin', 'email_lead']
 };
 
-// Default seed users: Admin & Maria (Email Outreach Lead)
-const DEFAULT_SEED_USERS = [
-  {
-    id: 'user_admin_01',
-    name: 'Executive Director (Admin HQ)',
-    email: 'admin@orbit.com.au',
-    password: 'orbitadmin2026',
-    role: 'admin',
-    branch: 'recruitment',
-    status: 'approved',
-    created_at: '2026-09-01T08:00:00.000Z',
-    approved_at: '2026-09-01T08:00:00.000Z',
-    approved_by: 'System',
-    last_active_at: new Date().toISOString(),
-    is_active: true
-  },
-  {
-    id: 'user_sales_maria',
-    name: 'Maria (Email Outreach Lead)',
-    email: 'maria@orbitmigrationadvisory.com',
-    password: '~@IY5/Fn2zA#',
-    role: 'sales',
-    branch: 'email_marketing',
-    status: 'approved',
-    created_at: '2026-09-01T08:00:00.000Z',
-    approved_at: '2026-09-01T08:00:00.000Z',
-    approved_by: 'System',
-    last_active_at: new Date().toISOString(),
-    is_active: true
+export function canAccessPortal(member, portal) {
+  if (!member || member.status !== 'approved') return false;
+  return (PORTAL_ROLES[portal] || []).includes(member.role);
+}
+
+// localStorage keys that are UI preferences rather than candidate data
+const PRESERVED_STORAGE_KEYS = new Set([
+  'orbit_theme',
+  'orbit_cookie_consent',
+  'orbit_supabase_url',
+  'orbit_supabase_key'
+]);
+
+// Candidate data is cached in localStorage for speed; wipe it on sign-out so
+// it does not linger on shared computers.
+function clearCachedTeamData() {
+  try {
+    Object.keys(localStorage)
+      .filter(k => k.startsWith('orbit_') && !PRESERVED_STORAGE_KEYS.has(k))
+      .forEach(k => localStorage.removeItem(k));
+    Object.keys(sessionStorage)
+      .filter(k => k.startsWith('orbit_'))
+      .forEach(k => sessionStorage.removeItem(k));
+  } catch (e) {
+    console.warn('Could not clear cached team data:', e);
   }
-];
+}
+
+function requireClient() {
+  const client = getSupabaseInstance();
+  if (!client) throw new Error('Database connection is not configured.');
+  return client;
+}
+
+// --- TEAM DIRECTORY CACHE ---
+// Many components read the team list synchronously during render, so the
+// latest copy from Supabase is cached in memory and refreshed on demand.
+let teamUsersCache = [];
+
+export function getTeamUsers() {
+  return teamUsersCache;
+}
+
+export async function refreshTeamUsers() {
+  const client = getSupabaseInstance();
+  if (!client) return teamUsersCache;
+  const { data, error } = await client
+    .from('team_members')
+    .select('id, name, email, role, branch, status, is_active, approved_at, approved_by, last_active_at, created_at')
+    .order('created_at', { ascending: true });
+  if (error) {
+    console.warn('Could not load team members:', error.message);
+    return teamUsersCache;
+  }
+  teamUsersCache = data || [];
+  window.dispatchEvent(new CustomEvent('orbit:team_users_updated'));
+  return teamUsersCache;
+}
+
+// --- SESSION ---
+
+async function loadMember(client, userId) {
+  const { data, error } = await client
+    .from('team_members')
+    .select('id, name, email, role, branch, status, is_active')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load your team profile: ${error.message}`);
+  return data;
+}
+
+// Returns the signed-in, approved team member, or null.
+export async function getCurrentMember() {
+  const client = getSupabaseInstance();
+  if (!client) return null;
+  const { data } = await client.auth.getSession();
+  const user = data?.session?.user;
+  if (!user) return null;
+  try {
+    const member = await loadMember(client, user.id);
+    return member && member.status === 'approved' ? member : null;
+  } catch (e) {
+    console.warn(e);
+    return null;
+  }
+}
+
+export function onAuthStateChange(callback) {
+  const client = getSupabaseInstance();
+  if (!client) return () => {};
+  const { data } = client.auth.onAuthStateChange((event) => callback(event));
+  return () => data?.subscription?.unsubscribe();
+}
+
+export async function signOutTeamMember() {
+  const client = getSupabaseInstance();
+  clearCachedTeamData();
+  teamUsersCache = [];
+  if (client) await client.auth.signOut();
+}
+
+// Login verification
+export async function loginTeamMember({ email, password, portal = 'sales' }) {
+  const trimmedEmail = email?.trim().toLowerCase();
+  if (!trimmedEmail || !password) {
+    return { success: false, error: 'Please enter your email address and password.' };
+  }
+
+  const client = requireClient();
+  const { data, error } = await client.auth.signInWithPassword({ email: trimmedEmail, password });
+  if (error || !data?.user) {
+    const unconfirmed = /confirm/i.test(error?.message || '');
+    return {
+      success: false,
+      error: unconfirmed
+        ? 'Please confirm your email address using the link we sent you, then sign in.'
+        : 'Invalid email or password.'
+    };
+  }
+
+  let member;
+  try {
+    member = await loadMember(client, data.user.id);
+  } catch (e) {
+    await client.auth.signOut();
+    return { success: false, error: e.message };
+  }
+
+  if (!member) {
+    await client.auth.signOut();
+    return { success: false, error: 'No team profile exists for this account. Please contact an administrator.' };
+  }
+
+  if (member.status === 'pending') {
+    await client.auth.signOut();
+    return {
+      success: false,
+      isPending: true,
+      error: '⏳ Account Pending Approval: Your account is awaiting approval from the Administrator. Please contact your branch supervisor.'
+    };
+  }
+
+  if (member.status !== 'approved') {
+    await client.auth.signOut();
+    return {
+      success: false,
+      error: '🚫 Account Inactive: Your account has been suspended or rejected by the Administrator. Please contact HR.'
+    };
+  }
+
+  if (!canAccessPortal(member, portal)) {
+    await client.auth.signOut();
+    return {
+      success: false,
+      error: portal === 'admin'
+        ? 'Access denied: This account does not have Administrator privileges. Please use the Sales Team Workspace.'
+        : 'Access denied: Your account is not permitted to open this workspace.'
+    };
+  }
+
+  client.rpc('touch_last_active').then(() => {}, () => {});
+
+  logTeamActivity({
+    userId: member.id,
+    userName: member.name,
+    userEmail: member.email,
+    branch: member.branch,
+    actionType: 'rep_login',
+    details: `${member.name} logged into ${BRANCHES[member.branch]?.shortName || member.branch} workspace`
+  });
+
+  return { success: true, user: member, portal };
+}
+
+// Register a new sales team member (starts as "pending" until an admin approves)
+export async function registerSalesRep({ name, email, password, branch }) {
+  const trimmedEmail = email?.trim().toLowerCase();
+  const trimmedName = name?.trim();
+
+  if (!trimmedEmail || !trimmedName || !password) {
+    return { success: false, error: 'Full Name, Email ID, and Password are all required.' };
+  }
+  if (password.length < 8) {
+    return { success: false, error: 'Password must be at least 8 characters.' };
+  }
+
+  const client = requireClient();
+  const normalizedBranch = branch === 'migration' ? 'migration' : 'recruitment';
+  const { data, error } = await client.auth.signUp({
+    email: trimmedEmail,
+    password,
+    options: { data: { name: trimmedName, branch: normalizedBranch } }
+  });
+
+  if (error) {
+    return { success: false, error: error.message || 'Registration failed.' };
+  }
+
+  // signUp may auto-create a session when email confirmation is disabled;
+  // pending accounts must not stay signed in.
+  if (data?.session) await client.auth.signOut();
+
+  logTeamActivity({
+    userId: data?.user?.id || 'unknown',
+    userName: trimmedName,
+    userEmail: trimmedEmail,
+    branch: normalizedBranch,
+    actionType: 'account_registered',
+    details: `Registered sales account for ${BRANCHES[normalizedBranch]?.shortName}. Pending Admin approval.`
+  });
+
+  return {
+    success: true,
+    message: 'Account created! If you received a confirmation email, please confirm your address. You will be able to log in as soon as an administrator approves your account.'
+  };
+}
+
+// --- ADMIN APPROVAL & TEAM MANAGEMENT ACTIONS ---
+// The database only allows these updates for approved admins (RLS).
+
+async function updateMember(userId, fields) {
+  const client = requireClient();
+  const { data, error } = await client
+    .from('team_members')
+    .update(fields)
+    .eq('id', userId)
+    .select()
+    .maybeSingle();
+  if (error) return { success: false, error: error.message };
+  if (!data) return { success: false, error: 'User not found or you do not have permission.' };
+  await refreshTeamUsers();
+  return { success: true, user: data };
+}
+
+export async function approveTeamMember(userId, adminName = 'Admin HQ') {
+  const res = await updateMember(userId, {
+    status: 'approved',
+    approved_at: new Date().toISOString(),
+    approved_by: adminName,
+    is_active: true
+  });
+  if (res.success) {
+    logTeamActivity({
+      userId: res.user.id,
+      userName: res.user.name,
+      userEmail: res.user.email,
+      branch: res.user.branch,
+      actionType: 'rep_approved',
+      details: `Approved by ${adminName}. Rep can now log in and receive round-robin leads.`
+    });
+  }
+  return res;
+}
+
+export async function rejectTeamMember(userId, adminName = 'Admin HQ') {
+  const res = await updateMember(userId, { status: 'rejected', is_active: false });
+  if (res.success) {
+    logTeamActivity({
+      userId: res.user.id,
+      userName: res.user.name,
+      userEmail: res.user.email,
+      branch: res.user.branch,
+      actionType: 'rep_rejected',
+      details: `Account rejected by ${adminName}`
+    });
+  }
+  return res;
+}
+
+export async function toggleMemberActiveStatus(userId) {
+  const current = teamUsersCache.find(u => u.id === userId);
+  if (!current) return { success: false, error: 'User not found' };
+  const res = await updateMember(userId, { is_active: !current.is_active });
+  if (res.success) {
+    logTeamActivity({
+      userId: res.user.id,
+      userName: res.user.name,
+      userEmail: res.user.email,
+      branch: res.user.branch,
+      actionType: res.user.is_active ? 'rep_shift_active' : 'rep_shift_paused',
+      details: `${res.user.name} round-robin shift ${res.user.is_active ? 'activated' : 'paused'}`
+    });
+  }
+  return res;
+}
+
+export async function updateUserBranch(userId, newBranch) {
+  const current = teamUsersCache.find(u => u.id === userId);
+  const oldBranch = current?.branch;
+  const res = await updateMember(userId, { branch: newBranch });
+  if (res.success) {
+    logTeamActivity({
+      userId: res.user.id,
+      userName: res.user.name,
+      userEmail: res.user.email,
+      branch: newBranch,
+      actionType: 'rep_branch_reassigned',
+      details: `Transferred from ${BRANCHES[oldBranch]?.shortName} to ${BRANCHES[newBranch]?.shortName}`
+    });
+  }
+  return res;
+}
+
+// Removes the team profile, which revokes all data access. The Supabase Auth
+// login itself can be deleted from the Supabase dashboard (Authentication > Users).
+export async function deleteTeamMember(userId, actingAdmin = null) {
+  const client = requireClient();
+  const target = teamUsersCache.find(u => u.id === userId);
+  if (!target) return { success: false, error: 'User not found' };
+  if (actingAdmin && actingAdmin.id === userId) {
+    return { success: false, error: 'You cannot delete your own account.' };
+  }
+
+  const { error } = await client.from('team_members').delete().eq('id', userId);
+  if (error) return { success: false, error: error.message };
+  await refreshTeamUsers();
+
+  logTeamActivity({
+    userId: actingAdmin?.id || 'admin',
+    userName: actingAdmin?.name || 'Admin HQ',
+    userEmail: actingAdmin?.email || '',
+    branch: target.branch,
+    actionType: 'user_account_deleted',
+    details: `Deleted ${target.role} account for ${target.name} (${target.email})`
+  });
+  return { success: true };
+}
+
+// --- ACTIVITY LOG (local to this browser) ---
 
 // Clean initial team activity logs
 const INITIAL_ACTIVITY_LOGS = [
   {
     id: 'act_init',
-    user_id: 'user_admin_01',
+    user_id: 'system',
     user_name: 'Executive Director (Admin HQ)',
     user_email: 'admin@orbit.com.au',
     branch: 'recruitment',
@@ -90,37 +364,6 @@ const INITIAL_ACTIVITY_LOGS = [
     created_at: new Date().toISOString()
   }
 ];
-
-// --- STORAGE ACCESSORS ---
-
-export function getTeamUsers() {
-  try {
-    const raw = localStorage.getItem('orbit_team_users_v3');
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      // Filter out any stale dummy sales users if present
-      const cleaned = parsed.filter(u => !u.id.startsWith('user_sales_rec_') && !u.id.startsWith('user_sales_mig_'));
-      if (Array.isArray(cleaned) && cleaned.length > 0) {
-        if (!cleaned.some(u => u.email === 'maria@orbitmigrationadvisory.com')) {
-          cleaned.push(DEFAULT_SEED_USERS[1]);
-        }
-        return cleaned;
-      }
-    }
-  } catch (e) {
-    console.warn('Error reading team users:', e);
-  }
-  saveTeamUsers(DEFAULT_SEED_USERS);
-  return DEFAULT_SEED_USERS;
-}
-
-export function saveTeamUsers(users) {
-  try {
-    localStorage.setItem('orbit_team_users_v3', JSON.stringify(users));
-  } catch (e) {
-    console.warn('Error saving team users:', e);
-  }
-}
 
 export function getActivityLogs() {
   try {
@@ -176,421 +419,20 @@ export function logTeamActivity({
   return newEntry;
 }
 
-// --- AUTHENTICATION FUNCTIONS (ISOLATED SESSIONS) ---
-
-const ADMIN_SESSION_KEY = 'orbit_admin_session';
-const SALES_SESSION_KEY = 'orbit_sales_session';
-const EMAIL_SESSION_KEY = 'orbit_email_session';
-export const EMAIL_2FA_MASTER_PIN = '849201'; // Default high-security 2FA verification PIN for Maria's Hostinger Account
-
-export function getEmailTwoFactorCode() {
-  try {
-    const saved = localStorage.getItem('orbit_email_2fa_active');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed && parsed.code && Date.now() - parsed.createdAt < 10 * 60 * 1000) {
-        return parsed.code;
-      }
-    }
-  } catch (e) {}
-  return EMAIL_2FA_MASTER_PIN;
-}
-
-export function generateEmailTwoFactorCode() {
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
-  try {
-    localStorage.setItem('orbit_email_2fa_active', JSON.stringify({
-      code,
-      createdAt: Date.now()
-    }));
-  } catch (e) {}
-  return code;
-}
-
-export function verifyEmailTwoFactorCode(enteredCode) {
-  const cleanEntered = String(enteredCode || '').trim();
-  const activeCode = getEmailTwoFactorCode();
-  if (cleanEntered === activeCode || cleanEntered === EMAIL_2FA_MASTER_PIN) {
-    return true;
-  }
-  return false;
-}
-
-export function getActiveSession(portal = 'admin') {
-  let key = SALES_SESSION_KEY;
-  if (portal === 'admin') key = ADMIN_SESSION_KEY;
-  else if (portal === 'email') key = EMAIL_SESSION_KEY;
-
-  try {
-    const raw = sessionStorage.getItem(key) || localStorage.getItem(key);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.user) return parsed;
-    }
-  } catch (e) {}
-  return null;
-}
-
-export function setActiveSession(portal = 'admin', sessionData) {
-  let key = SALES_SESSION_KEY;
-  if (portal === 'admin') key = ADMIN_SESSION_KEY;
-  else if (portal === 'email') key = EMAIL_SESSION_KEY;
-
-  try {
-    sessionStorage.setItem(key, JSON.stringify(sessionData));
-    localStorage.setItem(key, JSON.stringify(sessionData));
-  } catch (e) {}
-}
-
-export function clearActiveSession(portal = 'admin') {
-  let key = SALES_SESSION_KEY;
-  if (portal === 'admin') key = ADMIN_SESSION_KEY;
-  else if (portal === 'email') key = EMAIL_SESSION_KEY;
-
-  try {
-    sessionStorage.removeItem(key);
-    localStorage.removeItem(key);
-  } catch (e) {}
-}
-
-// Register a new sales team member
-export function registerSalesRep({ name, email, password, branch }) {
-  const trimmedEmail = email?.trim().toLowerCase();
-  const trimmedName = name?.trim();
-  const trimmedPassword = password?.trim();
-
-  if (!trimmedEmail || !trimmedName || !trimmedPassword) {
-    return { success: false, error: 'Full Name, Email ID, and Password are all required.' };
-  }
-
-  if (trimmedPassword.length < 6) {
-    return { success: false, error: 'Password must be at least 6 characters.' };
-  }
-
-  const users = getTeamUsers();
-  const existing = users.find(u => u.email.toLowerCase() === trimmedEmail);
-
-  if (existing) {
-    return { success: false, error: 'An account with this email address already exists.' };
-  }
-
-  const normalizedBranch = branch === 'migration' ? 'migration' : 'recruitment';
-
-  const newUser = {
-    id: `user_sales_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-    name: trimmedName,
-    email: trimmedEmail,
-    password: trimmedPassword,
-    role: 'sales',
-    branch: normalizedBranch,
-    status: 'pending', // Awaiting Admin Approval
-    created_at: new Date().toISOString(),
-    approved_at: null,
-    approved_by: null,
-    last_active_at: null,
-    is_active: false
-  };
-
-  saveTeamUsers([...users, newUser]);
-
-  logTeamActivity({
-    userId: newUser.id,
-    userName: newUser.name,
-    userEmail: newUser.email,
-    branch: newUser.branch,
-    actionType: 'account_registered',
-    details: `Registered sales account for ${BRANCHES[newUser.branch]?.shortName}. Pending Admin approval.`
-  });
-
-  return {
-    success: true,
-    user: newUser,
-    message: 'Account created successfully! Your account is now pending Admin approval. You will be able to log in as soon as an administrator approves your account.'
-  };
-}
-
-// Login verification
-export function loginTeamMember({ email, password, portal = 'sales' }) {
-  const trimmedEmail = email?.trim().toLowerCase();
-  const trimmedPassword = password?.trim();
-
-  // Admin master passcode fallback
-  if (portal === 'admin' && (trimmedPassword === 'orbit2026' || trimmedPassword === 'orbitadmin2026') && !trimmedEmail.includes('@')) {
-    const adminUser = getTeamUsers().find(u => u.role === 'admin') || DEFAULT_SEED_USERS[0];
-    const session = { user: adminUser, portal: 'admin', token: `admin_${Date.now()}` };
-    setActiveSession('admin', session);
-    logTeamActivity({
-      userId: adminUser.id,
-      userName: adminUser.name,
-      userEmail: adminUser.email,
-      branch: adminUser.branch,
-      actionType: 'rep_login',
-      details: 'Administrator logged in to Command Center via master key'
-    });
-    return { success: true, user: adminUser, portal: 'admin' };
-  }
-
-  const users = getTeamUsers();
-  const user = users.find(u => u.email.toLowerCase() === trimmedEmail);
-
-  if (!user) {
-    return {
-      success: false,
-      error: 'Invalid email or password. Please verify your credentials or register a new account.'
-    };
-  }
-
-  if (user.password !== trimmedPassword) {
-    return {
-      success: false,
-      error: 'Incorrect password. Please try again.'
-    };
-  }
-
-  if (portal === 'admin' && user.role !== 'admin') {
-    return {
-      success: false,
-      error: 'Access denied: This account does not possess Administrator privileges. Please use the Sales Team Workspace.'
-    };
-  }
-
-  // Admin Approval Check
-  if (user.status === 'pending') {
-    return {
-      success: false,
-      isPending: true,
-      error: '⏳ Account Pending Approval: Your sales account has been registered but is awaiting approval from the Administrator. Please contact your branch supervisor.'
-    };
-  }
-
-  if (user.status === 'rejected' || user.status === 'suspended') {
-    return {
-      success: false,
-      error: '🚫 Account Inactive: Your account has been suspended or rejected by the Administrator. Please contact HR.'
-    };
-  }
-
-  user.last_active_at = new Date().toISOString();
-  saveTeamUsers(users);
-
-  const sessionData = {
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      branch: user.branch,
-      status: user.status
-    },
-    portal,
-    token: `tok_${user.id}_${Date.now()}`
-  };
-
-  setActiveSession(portal, sessionData);
-
-  logTeamActivity({
-    userId: user.id,
-    userName: user.name,
-    userEmail: user.email,
-    branch: user.branch,
-    actionType: 'rep_login',
-    details: `${user.name} logged into ${BRANCHES[user.branch]?.shortName || user.branch} workspace`
-  });
-
-  return { success: true, user, portal };
-}
-
-// --- ADMIN APPROVAL & TEAM MANAGEMENT ACTIONS ---
-
-export function approveTeamMember(userId, adminName = 'Admin HQ') {
-  const users = getTeamUsers();
-  const user = users.find(u => u.id === userId);
-  if (!user) return { success: false, error: 'User not found' };
-
-  user.status = 'approved';
-  user.approved_at = new Date().toISOString();
-  user.approved_by = adminName;
-  user.is_active = true;
-
-  saveTeamUsers(users);
-
-  logTeamActivity({
-    userId: user.id,
-    userName: user.name,
-    userEmail: user.email,
-    branch: user.branch,
-    actionType: 'rep_approved',
-    details: `Approved by ${adminName}. Rep can now log in and receive round-robin leads.`
-  });
-
-  window.dispatchEvent(new CustomEvent('orbit:team_users_updated'));
-  return { success: true, user };
-}
-
-export function rejectTeamMember(userId, adminName = 'Admin HQ') {
-  const users = getTeamUsers();
-  const user = users.find(u => u.id === userId);
-  if (!user) return { success: false, error: 'User not found' };
-
-  user.status = 'rejected';
-  user.is_active = false;
-  saveTeamUsers(users);
-
-  logTeamActivity({
-    userId: user.id,
-    userName: user.name,
-    userEmail: user.email,
-    branch: user.branch,
-    actionType: 'rep_rejected',
-    details: `Account rejected by ${adminName}`
-  });
-
-  window.dispatchEvent(new CustomEvent('orbit:team_users_updated'));
-  return { success: true, user };
-}
-
-export function toggleMemberActiveStatus(userId) {
-  const users = getTeamUsers();
-  const user = users.find(u => u.id === userId);
-  if (!user) return { success: false, error: 'User not found' };
-
-  user.is_active = !user.is_active;
-  saveTeamUsers(users);
-
-  logTeamActivity({
-    userId: user.id,
-    userName: user.name,
-    userEmail: user.email,
-    branch: user.branch,
-    actionType: user.is_active ? 'rep_shift_active' : 'rep_shift_paused',
-    details: `${user.name} round-robin shift ${user.is_active ? 'activated' : 'paused'}`
-  });
-
-  window.dispatchEvent(new CustomEvent('orbit:team_users_updated'));
-  return { success: true, user };
-}
-
-export function updateUserBranch(userId, newBranch) {
-  const users = getTeamUsers();
-  const user = users.find(u => u.id === userId);
-  if (!user) return { success: false, error: 'User not found' };
-
-  const oldBranch = user.branch;
-  user.branch = newBranch;
-  saveTeamUsers(users);
-
-  logTeamActivity({
-    userId: user.id,
-    userName: user.name,
-    userEmail: user.email,
-    branch: newBranch,
-    actionType: 'rep_branch_reassigned',
-    details: `Transferred from ${BRANCHES[oldBranch]?.shortName} to ${BRANCHES[newBranch]?.shortName}`
-  });
-
-  window.dispatchEvent(new CustomEvent('orbit:team_users_updated'));
-  return { success: true, user };
-}
-
-// Delete a team member account (Admin only, cannot delete root admin)
-export function deleteTeamMember(userId) {
-  if (userId === 'user_admin_01') {
-    return { success: false, error: 'Cannot delete root Admin HQ profile' };
-  }
-
-  const users = getTeamUsers();
-  const targetUser = users.find(u => u.id === userId);
-  if (!targetUser) return { success: false, error: 'User not found' };
-
-  const updatedUsers = users.filter(u => u.id !== userId);
-  saveTeamUsers(updatedUsers);
-
-  logTeamActivity({
-    userId: 'user_admin_01',
-    userName: 'Executive Director (Admin HQ)',
-    userEmail: 'admin@orbit.com.au',
-    branch: targetUser.branch,
-    actionType: 'user_account_deleted',
-    details: `Deleted ${targetUser.role} account for ${targetUser.name} (${targetUser.email})`
-  });
-
-  window.dispatchEvent(new CustomEvent('orbit:team_users_updated'));
-  return { success: true };
-}
-
-// --- DUAL BRANCH CLASSIFICATION HELPER ---
-
-export function determineLeadBranch(lead) {
-  if (!lead) return 'recruitment';
-
-  // 1. WhatsApp phone line ID (Line 1 = Recruitment / Line 2 = Migration)
-  if (lead.business_phone_number_id === '1332437583293252') return 'recruitment';
-  if (lead.business_phone_number_id === '1326541553874195') return 'migration';
-
-  // 2. Keyword matching across candidate details
-  const haystack = [
-    lead.position,
-    lead.qualification,
-    lead.profession,
-    lead.current_visa,
-    lead.sectorTag,
-    lead.ats_references,
-    lead.last_message,
-    lead.name
-  ].filter(Boolean).join(' ').toLowerCase();
-
-  // Migration keywords (Visas: 189, 190, 485, 482, WHV, Visitor)
-  if (
-    haystack.includes('visa') ||
-    haystack.includes('189') ||
-    haystack.includes('190') ||
-    haystack.includes('485') ||
-    haystack.includes('482') ||
-    haystack.includes('holiday') ||
-    haystack.includes('migration') ||
-    haystack.includes('visitor') ||
-    haystack.includes('whv') ||
-    haystack.includes('pr pathway')
-  ) {
-    return 'migration';
-  }
-
-  // Recruitment keywords (Toyota, Scania, Healthcare)
-  if (
-    haystack.includes('toyota') ||
-    haystack.includes('scania') ||
-    haystack.includes('technician') ||
-    haystack.includes('mechanic') ||
-    haystack.includes('diesel') ||
-    haystack.includes('heavy vehicle') ||
-    haystack.includes('health') ||
-    haystack.includes('therap') ||
-    haystack.includes('nurse') ||
-    haystack.includes('speech') ||
-    haystack.includes('podiatr') ||
-    haystack.includes('clinical') ||
-    haystack.includes('occupational')
-  ) {
-    return 'recruitment';
-  }
-
-  return 'recruitment';
-}
-
 // --- ROUND-ROBIN ALLOCATION ENGINE ---
 
 function getRoundRobinPointers() {
   try {
     const raw = localStorage.getItem('orbit_round_robin_pointers_v3');
     if (raw) return JSON.parse(raw);
-  } catch (e) {}
+  } catch {}
   return { recruitment: 0, migration: 0 };
 }
 
 function saveRoundRobinPointers(pointers) {
   try {
     localStorage.setItem('orbit_round_robin_pointers_v3', JSON.stringify(pointers));
-  } catch (e) {}
+  } catch {}
 }
 
 // Assign a lead to the next active, approved sales rep in that branch

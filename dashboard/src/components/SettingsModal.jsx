@@ -2,18 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { 
   X, 
   Database, 
-  Key, 
   CheckCircle, 
   AlertCircle, 
   Copy, 
   Check, 
-  Lock, 
   Save, 
-  ExternalLink,
   Code2,
-  Send,
   Table,
-  Zap,
   RefreshCw
 } from 'lucide-react';
 import { 
@@ -28,9 +23,8 @@ export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
   const [supabaseKey, setSupabaseKey] = useState('');
   const [waPhoneId1, setWaPhoneId1] = useState('1332437583293252');
   const [waPhoneId2, setWaPhoneId2] = useState('1326541553874195');
-  const [waToken, setWaToken] = useState('');
   const [n8nSheetsWebhook, setN8nSheetsWebhook] = useState('');
-  const [newPassword, setNewPassword] = useState('');
+  const [waToken, setWaToken] = useState('');
   const [testResult, setTestResult] = useState(null);
   const [isTesting, setIsTesting] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
@@ -44,7 +38,6 @@ export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
       setSupabaseKey(creds.supabaseKey);
       setWaPhoneId1(creds.waPhoneId1 || '1332437583293252');
       setWaPhoneId2(creds.waPhoneId2 || '1326541553874195');
-      setWaToken(creds.waToken);
       setN8nSheetsWebhook(creds.n8nSheetsWebhook || '');
       setTestResult(null);
     }
@@ -53,17 +46,15 @@ export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
   if (!isOpen) return null;
 
   const handleSaveCreds = () => {
-    saveStoredCredentials({ 
-      supabaseUrl, 
-      supabaseKey, 
-      waPhoneId1, 
-      waPhoneId2, 
+    saveStoredCredentials({
+      supabaseUrl,
+      supabaseKey,
+      waPhoneId1,
+      waPhoneId2,
       waToken,
       n8nSheetsWebhook
     });
-    if (newPassword.trim()) {
-      localStorage.setItem('orbit_custom_passcode', newPassword.trim());
-    }
+    setWaToken('');
     if (onRefreshData) onRefreshData();
     alert('Settings and Webhook configuration saved successfully!');
     onClose();
@@ -76,8 +67,7 @@ export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
       supabaseUrl, 
       supabaseKey, 
       waPhoneId1, 
-      waPhoneId2, 
-      waToken,
+      waPhoneId2,
       n8nSheetsWebhook
     });
     const res = await testSupabaseConnection();
@@ -151,8 +141,8 @@ CREATE TABLE IF NOT EXISTS public.messages (
 ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Allow anon all on conversations" ON public.conversations FOR ALL USING (true);
-CREATE POLICY "Allow anon all on messages" ON public.messages FOR ALL USING (true);
+-- Access policies: run supabase/migrations/20261021a_phase1_additive.sql (and later 20261021b_phase2_lockdown.sql) next.
+-- Never add "USING (true)" policies: the anon key is public.
 
 ALTER PUBLICATION supabase_realtime ADD TABLE public.conversations;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
@@ -224,8 +214,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
             { id: 'supabase', label: '1. Supabase' },
             { id: 'sheets', label: '2. Google Sheets & ATS' },
             { id: 'n8n', label: '3. n8n Push Node' },
-            { id: 'whatsapp', label: '4. WhatsApp API' },
-            { id: 'auth', label: '5. Passcode' }
+            { id: 'whatsapp', label: '4. WhatsApp API' }
           ].map(tab => (
             <button
               key={tab.id}
@@ -498,7 +487,8 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                   fontFamily: 'monospace'
                 }}>
 {`// POST to Supabase REST: https://<project>.supabase.co/rest/v1/messages
-// Headers: apikey: <anon_key>, Authorization: Bearer <anon_key>
+// Headers: apikey: <service_role_key>, Authorization: Bearer <service_role_key>
+// (server-side only; keep it in an n8n credential, never in the dashboard)
 {
   "sender_phone": "{{ $json.senderPhone }}",
   "sender_type": "candidate",
@@ -596,9 +586,10 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                 </label>
                 <input
                   type="password"
-                  placeholder="EAABw..."
+                  placeholder="Leave blank to keep the current token"
                   value={waToken}
                   onChange={(e) => setWaToken(e.target.value)}
+                  autoComplete="off"
                   style={{
                     backgroundColor: 'var(--wa-header-bg)',
                     border: '1px solid var(--wa-border)',
@@ -609,39 +600,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                   }}
                 />
                 <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-                  Permanent token with <code>whatsapp_business_messaging</code> permissions.
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 5: MASTER AUTH */}
-          {activeTab === 'auth' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <p style={{ fontSize: '13px', color: 'var(--wa-text-secondary)', margin: 0, lineHeight: '1.5' }}>
-                Manage the team master passcode. Any team member can use this credential to log in from their own browser simultaneously.
-              </p>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--wa-text-primary)' }}>
-                  Update Master Team Passcode
-                </label>
-                <input
-                  type="password"
-                  placeholder="Enter new master passcode"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  style={{
-                    backgroundColor: 'var(--wa-header-bg)',
-                    border: '1px solid var(--wa-border)',
-                    borderRadius: '8px',
-                    padding: '9px 12px',
-                    fontSize: '13.5px',
-                    color: 'var(--wa-text-primary)'
-                  }}
-                />
-                <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-                  Set a secure team master passcode for authorized personnel.
+                  Saved to the shared team settings (admins only) and used by the server to send messages.
                 </span>
               </div>
             </div>

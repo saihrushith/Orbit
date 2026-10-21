@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import NavigationRail from './components/NavigationRail';
 import ChatSidebar from './components/ChatSidebar';
 import ChatView from './components/ChatView';
 import LeadDetailsDrawer from './components/LeadDetailsDrawer';
-import AnalyticsView from './components/AnalyticsView';
 import SettingsModal from './components/SettingsModal';
 import NewChatModal from './components/NewChatModal';
 import useIsMobile from './hooks/useIsMobile';
@@ -11,7 +10,6 @@ import useIsMobile from './hooks/useIsMobile';
 // Enterprise Multi-Portal & Production Components
 import PortalGateway from './components/PortalGateway';
 import TeamAuthModal from './components/TeamAuthModal';
-import SalesWorkspace from './components/SalesWorkspace';
 import AdminTeamApprovalsModal from './components/AdminTeamApprovalsModal';
 import AutoFollowupModal from './components/AutoFollowupModal';
 import CookieConsentBanner from './components/CookieConsentBanner';
@@ -19,11 +17,14 @@ import PrivacyPolicyModal from './components/PrivacyPolicyModal';
 import TermsOfServiceModal from './components/TermsOfServiceModal';
 import ThankYouModal from './components/ThankYouModal';
 import NotFoundPage from './components/NotFoundPage';
-import OutlookEmailWorkspace from './components/OutlookEmailWorkspace';
 import EmailAuthModal from './components/EmailAuthModal';
 
+// The largest views load on demand so each portal only downloads what it uses
+const AnalyticsView = lazy(() => import('./components/AnalyticsView'));
+const SalesWorkspace = lazy(() => import('./components/SalesWorkspace'));
+const OutlookEmailWorkspace = lazy(() => import('./components/OutlookEmailWorkspace'));
+
 import {
-  checkAuth,
   isSupabaseConfigured,
   fetchConversations,
   fetchMessages,
@@ -38,35 +39,29 @@ import {
   subscribeToRealtimeUpdates,
   getSupabaseInstance,
   mergeConversations,
-  getLocalMessages,
-  saveLocalConversations
+  getLocalMessages
 } from './lib/supabaseClient';
-import { 
-  syncAllPreviousChatsFromSheets, 
-  fetchAllGoogleSheetsCandidates, 
-  enrichConversationsWithSheetData,
-  getGlobalSheetCandidatesMap
+import {
+  syncAllPreviousChatsFromSheets,
+  fetchAllGoogleSheetsCandidates,
+  enrichConversationsWithSheetData
 } from './lib/sheetsClient';
-import { ALL_HISTORICAL_CONVERSATIONS, ALL_HISTORICAL_MESSAGES } from './lib/allHistoricalLeads';
 import { resolveLeadStatus } from './lib/formatters';
 
 // Team Auth, Round-Robin Engine & Approvals
 import {
-  getActiveSession,
-  clearActiveSession,
   getTeamUsers,
+  refreshTeamUsers,
+  getCurrentMember,
+  onAuthStateChange,
+  signOutTeamMember,
+  canAccessPortal,
   autoAssignConversations,
-  logTeamActivity,
   BRANCHES
 } from './lib/teamAuth';
 
-// Client-Side Automated Follow-Up Engine (Runs directly in the Application)
-import {
-  runAutoFollowupCycle,
-  getAutoFollowupMetrics,
-  isAutoFollowupEnabled,
-  FOLLOWUP_CONFIG
-} from './lib/autoFollowupEngine';
+// Auto follow-ups run server-side (/api/auto-followup); the UI only shows metrics
+import { getAutoFollowupMetrics } from './lib/autoFollowupEngine';
 
 // Helper to deduplicate messages
 const isDuplicateMessage = (existingMsg, candidateMsg) => {
@@ -105,35 +100,30 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
       if (p === 'admin' || p === 'sales' || p === 'email' || p === '404') return p;
-    } catch (e) {}
+    } catch {}
     return 'gateway';
   });
 
-  // Isolated Role Sessions (Zero Collision between Admin and Sales Rep!)
-  const [adminSession, setAdminSession] = useState(() => getActiveSession('admin'));
-  const [salesSession, setSalesSession] = useState(() => getActiveSession('sales'));
-  const [emailSession, setEmailSession] = useState(() => getActiveSession('email'));
+  // One Supabase Auth session; each portal is available if the member's role allows it
+  const [member, setMember] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
+  const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
+  const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
 
   // Admin Dashboard View Tabs ('chats' | 'analytics' | 'hot')
   const [currentTab, setCurrentTab] = useState('chats');
 
   // Conversations & Round Robin Allocation
+  // Cached list from this browser's last signed-in session (cleared on sign-out)
   const [conversations, setConversations] = useState(() => {
-    let initialList = [];
     try {
       const cached = localStorage.getItem('orbit_local_conversations');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length >= 10) {
-          initialList = mergeConversations(parsed, ALL_HISTORICAL_CONVERSATIONS || []);
-        }
-      }
-    } catch (e) {}
-    if (initialList.length === 0) {
-      initialList = mergeConversations([], ALL_HISTORICAL_CONVERSATIONS || []);
+      const parsed = cached ? JSON.parse(cached) : [];
+      return Array.isArray(parsed) ? mergeConversations(parsed, []) : [];
+    } catch {
+      return [];
     }
-    // Auto-allocate leads through round robin engine
-    return autoAssignConversations(initialList);
   });
 
   const isMobile = useIsMobile();
@@ -152,17 +142,16 @@ export default function App() {
           return parsed[0]?.id;
         }
       }
-    } catch (e) {}
-    return ALL_HISTORICAL_CONVERSATIONS?.[0]?.id || null;
+    } catch {}
+    return null;
   });
 
   const [messages, setMessages] = useState(() => {
     try {
-      const convId = localStorage.getItem('orbit_active_conv_id') || ALL_HISTORICAL_CONVERSATIONS?.[0]?.id;
+      const convId = localStorage.getItem('orbit_active_conv_id');
       const allMsgs = JSON.parse(localStorage.getItem('orbit_local_messages') || '{}');
       if (convId && allMsgs[convId] && allMsgs[convId].length > 0) return allMsgs[convId];
-      if (convId && ALL_HISTORICAL_MESSAGES?.[convId]) return ALL_HISTORICAL_MESSAGES[convId];
-    } catch (e) {}
+    } catch {}
     return [];
   });
 
@@ -192,6 +181,18 @@ export default function App() {
 
   // Dynamic Pending Approvals Count for Admin Badge
   const [teamUsers, setTeamUsers] = useState(() => getTeamUsers());
+
+  // Restore an existing Supabase session on load, and react to sign-out / expiry
+  useEffect(() => {
+    let cancelled = false;
+    getCurrentMember()
+      .then(m => { if (!cancelled) setMember(m); })
+      .finally(() => { if (!cancelled) setAuthChecked(true); });
+    const unsubscribe = onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') setMember(null);
+    });
+    return () => { cancelled = true; unsubscribe(); };
+  }, []);
   const pendingApprovalsCount = useMemo(() => {
     return teamUsers.filter(u => u.status === 'pending').length;
   }, [teamUsers]);
@@ -247,7 +248,7 @@ export default function App() {
         url.searchParams.set('portal', newMode);
       }
       window.history.pushState({}, '', url);
-    } catch (e) {}
+    } catch {}
   };
 
   // Handler to select conversation
@@ -255,18 +256,16 @@ export default function App() {
     setActiveConversationId(convId);
     try {
       localStorage.setItem('orbit_active_conv_id', convId);
-    } catch (e) {}
+    } catch {}
 
     try {
       const allMsgs = getLocalMessages();
       if (allMsgs[convId] && allMsgs[convId].length > 0) {
         setMessages(allMsgs[convId]);
-      } else if (ALL_HISTORICAL_MESSAGES && ALL_HISTORICAL_MESSAGES[convId]) {
-        setMessages(ALL_HISTORICAL_MESSAGES[convId]);
       } else {
         setMessages([]);
       }
-    } catch (e) {
+    } catch {
       setMessages([]);
     }
 
@@ -278,7 +277,7 @@ export default function App() {
       );
       try {
         localStorage.setItem('orbit_local_conversations', JSON.stringify(updated));
-      } catch (e) {}
+      } catch {}
       return updated;
     });
   }, []);
@@ -332,7 +331,7 @@ export default function App() {
               const enriched = enrichConversationsWithSheetData(prev, candidatesMap);
               try {
                 localStorage.setItem('orbit_local_conversations', JSON.stringify(enriched));
-              } catch (e) {}
+              } catch {}
               return enriched;
             });
           }
@@ -346,11 +345,19 @@ export default function App() {
     }
   }, [handleSyncPreviousChats, isMobile]);
 
-  // Initial load on mount only (breaks any re-render infinite loops)
+  // Load data once a team member is signed in (the database refuses anonymous reads).
+  // Keyed on the member id only, so re-renders never trigger a reload loop.
+  const memberId = member?.id;
+  const loadConversationsRef = useRef(loadConversations);
   useEffect(() => {
-    loadConversations();
+    loadConversationsRef.current = loadConversations;
+  }, [loadConversations]);
+  useEffect(() => {
+    if (!memberId) return;
+    // Team list first: round-robin assignment inside loadConversations needs it
+    refreshTeamUsers().finally(() => loadConversationsRef.current());
     setIsLiveSupabase(isSupabaseConfigured());
-  }, []);
+  }, [memberId]);
 
   // Load messages when conversation changes
   useEffect(() => {
@@ -369,7 +376,7 @@ export default function App() {
           );
           try {
             localStorage.setItem('orbit_local_conversations', JSON.stringify(updated));
-          } catch (e) {}
+          } catch {}
           return updated;
         });
         markConversationAsRead(activeConversationId, activeConv?.phone);
@@ -384,6 +391,7 @@ export default function App() {
 
   // Realtime subscription
   useEffect(() => {
+    if (!memberId) return;
     const unsubscribe = subscribeToRealtimeUpdates({
       onNewMessage: (payload) => {
         if (payload.eventType === 'INSERT') {
@@ -423,7 +431,7 @@ export default function App() {
     });
 
     return () => { if (unsubscribe) unsubscribe(); };
-  }, [activeConversationId]);
+  }, [activeConversationId, memberId]);
 
   // Messaging Handlers
   const handleSendMessage = async ({ conversationId, phone, body, senderName, businessPhoneNumberId }) => {
@@ -444,31 +452,12 @@ export default function App() {
       ));
     } catch (err) {
       console.error('Failed to send human message:', err);
+      if (err.failedMessage && activeConversationId === conversationId) {
+        setMessages(prev => addOrUpdateMessage(prev, err.failedMessage));
+      }
+      window.alert(err.message || 'Message could not be sent.');
     }
   };
-
-  // Keep conversations ref up to date to prevent timer re-creations
-  const conversationsRef = useRef(conversations);
-  useEffect(() => {
-    conversationsRef.current = conversations;
-  }, [conversations]);
-
-  // Client-Side Automated Follow-Up Engine: Only runs when explicitly enabled
-  // Scans for 3h-24h stalled leads, drafts natural reminder, and dispatches via WhatsApp API
-  useEffect(() => {
-    if (!isAutoFollowupEnabled()) return;
-
-    // Recurring scan every 60 seconds
-    const interval = setInterval(() => {
-      if (isAutoFollowupEnabled() && conversationsRef.current && conversationsRef.current.length > 0) {
-        runAutoFollowupCycle(conversationsRef.current, handleSendMessage);
-      }
-    }, FOLLOWUP_CONFIG.INTERVAL_MS);
-
-    return () => {
-      clearInterval(interval);
-    };
-  }, [handleSendMessage]);
 
   const handleDeleteMessage = async (messageId, conversationId) => {
     try {
@@ -575,41 +564,35 @@ export default function App() {
     setActiveConversationId(newConv.id);
 
     if (initialMessage) {
-      await sendHumanMessage({
-        conversationId: newConv.id,
-        phone,
-        body: initialMessage,
-        senderName: 'Shelly AI (Orbit)'
-      });
+      try {
+        await sendHumanMessage({
+          conversationId: newConv.id,
+          phone,
+          body: initialMessage,
+          senderName: 'Shelly AI (Orbit)'
+        });
+      } catch (err) {
+        window.alert(err.message || 'Message could not be sent.');
+      }
     }
   };
 
   // Auth Callbacks
-  const handleAdminLoginSuccess = (user) => {
-    setAdminSession({ user, portal: 'admin' });
+  const handleLoginSuccess = (user) => {
+    setMember(user);
   };
 
-  const handleSalesLoginSuccess = (user) => {
-    setSalesSession({ user, portal: 'sales' });
+  // Signing out of any portal ends the Supabase session and clears cached candidate data
+  const handleLogout = async () => {
+    await signOutTeamMember();
+    setMember(null);
+    setConversations([]);
+    setMessages([]);
+    setActiveConversationId(null);
   };
 
-  const handleAdminLogout = () => {
-    clearActiveSession('admin');
-    setAdminSession(null);
-  };
-
-  const handleSalesLogout = () => {
-    clearActiveSession('sales');
-    setSalesSession(null);
-  };
-
-  const handleEmailLoginSuccess = (user) => {
-    setEmailSession(getActiveSession('email'));
-  };
-
-  const handleEmailLogout = () => {
-    clearActiveSession('email');
-    setEmailSession(null);
+  const handleEmailLogout = async () => {
+    await handleLogout();
     switchPortalMode('gateway');
   };
 
@@ -627,6 +610,11 @@ export default function App() {
   // ============================================================================
   // RENDER 2: PORTAL GATEWAY (Item 2 from checklist: Primary CTA above fold)
   // ============================================================================
+  // Wait for the stored session check before showing a portal or its login screen
+  if (!authChecked && portalMode !== 'gateway') {
+    return null;
+  }
+
   if (portalMode === 'gateway') {
     return (
       <>
@@ -652,7 +640,7 @@ export default function App() {
         <>
           <TeamAuthModal
             portal="sales"
-            onLoginSuccess={handleSalesLoginSuccess}
+            onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
           <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
@@ -664,6 +652,7 @@ export default function App() {
 
     return (
       <>
+        <Suspense fallback={null}>
         <SalesWorkspace
           salesSession={salesSession}
           conversations={conversations}
@@ -677,16 +666,16 @@ export default function App() {
           onUpdateNotes={handleUpdateNotes}
           onToggleHandover={handleToggleHandover}
           onUpdateLead={handleUpdateLead}
-          onLogout={handleSalesLogout}
+          onLogout={handleLogout}
           onSwitchPortal={() => switchPortalMode('gateway')}
           onOpenAutoFollowup={() => setIsAutoFollowupOpen(true)}
           autoFollowupMetrics={autoFollowupMetrics}
         />
+        </Suspense>
         <AutoFollowupModal
           isOpen={isAutoFollowupOpen}
           onClose={() => setIsAutoFollowupOpen(false)}
           conversations={conversations}
-          onSendMessage={handleSendMessage}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -709,7 +698,7 @@ export default function App() {
       return (
         <>
           <EmailAuthModal
-            onLoginSuccess={handleEmailLoginSuccess}
+            onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
           <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
@@ -728,11 +717,13 @@ export default function App() {
         overflow: 'hidden',
         backgroundColor: '#f3f2f1'
       }}>
-        <OutlookEmailWorkspace
-          onSwitchPortal={() => switchPortalMode('gateway')}
-          isAdmin={true}
-          onLogout={handleEmailLogout}
-        />
+        <Suspense fallback={null}>
+          <OutlookEmailWorkspace
+            onSwitchPortal={() => switchPortalMode('gateway')}
+            isAdmin={true}
+            onLogout={handleEmailLogout}
+          />
+        </Suspense>
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
@@ -749,7 +740,7 @@ export default function App() {
         <>
           <TeamAuthModal
             portal="admin"
-            onLoginSuccess={handleAdminLoginSuccess}
+            onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
           <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
@@ -784,7 +775,7 @@ export default function App() {
                 }
               }}
               openSettings={() => setIsSettingsOpen(true)}
-              onLogout={handleAdminLogout}
+              onLogout={handleLogout}
               isLiveSupabase={isLiveSupabase}
               unreadCount={totalUnread}
               theme={theme}
@@ -799,14 +790,16 @@ export default function App() {
 
           {/* Main Content Area based on Tab */}
           {currentTab === 'analytics' ? (
-            <AnalyticsView
-              conversations={conversations}
-              onSelectConversation={(id) => {
-                handleSelectConversation(id);
-                setCurrentTab('chats');
-              }}
-              onLogout={handleAdminLogout}
-            />
+            <Suspense fallback={null}>
+              <AnalyticsView
+                conversations={conversations}
+                onSelectConversation={(id) => {
+                  handleSelectConversation(id);
+                  setCurrentTab('chats');
+                }}
+                onLogout={handleLogout}
+              />
+            </Suspense>
           ) : (
             <>
               {/* 2. Chats Sidebar: On mobile, rendered full width when no chat is open */}
@@ -825,7 +818,7 @@ export default function App() {
                   onOpenSettings={() => setIsSettingsOpen(true)}
                   onSyncPreviousChats={handleSyncPreviousChats}
                   isSyncingSheets={isSyncingSheets}
-                  onLogout={handleAdminLogout}
+                  onLogout={handleLogout}
                 />
               )}
 
@@ -929,13 +922,13 @@ export default function App() {
           onClose={() => setIsTeamApprovalsOpen(false)}
           conversations={conversations}
           onUpdateConversations={(updated) => setConversations(updated)}
+          currentUser={member}
         />
 
         <AutoFollowupModal
           isOpen={isAutoFollowupOpen}
           onClose={() => setIsAutoFollowupOpen(false)}
           conversations={conversations}
-          onSendMessage={handleSendMessage}
         />
 
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />

@@ -3,7 +3,8 @@ const path = require('path');
 
 const SUPABASE_PROJECT_URL = 'https://xpgmplgbqxmzphawhrnv.supabase.co';
 const SUPABASE_REST_URL = 'https://xpgmplgbqxmzphawhrnv.supabase.co/rest/v1';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI';
+// n8n runs server-side and must use the service_role key (the anon key has no table access)
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'REPLACE_WITH_SUPABASE_SERVICE_ROLE_KEY';
 
 const rawWorkflowPath = path.join(__dirname, 'Email Marketing automation (1).json');
 const targetWorkflowPath = path.join(__dirname, 'Email Marketing automation - Supabase.json');

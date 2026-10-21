@@ -8,7 +8,7 @@ import {
   EyeOff, 
   AlertCircle
 } from 'lucide-react';
-import { setActiveSession } from '../lib/teamAuth';
+import { loginTeamMember } from '../lib/teamAuth';
 
 export default function EmailAuthModal({
   onLoginSuccess,
@@ -20,49 +20,28 @@ export default function EmailAuthModal({
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     if (e) e.preventDefault();
     setError('');
 
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanPass = password.trim();
-
-    if (!cleanEmail || !cleanPass) {
+    if (!email.trim() || !password) {
       setError('Please enter both your email address and password.');
       return;
     }
 
-    if (cleanEmail !== 'maria@orbitmigrationadvisory.com') {
-      setError('Access restricted to authorized email outreach accounts only.');
-      return;
-    }
-
-    if (cleanPass !== '~@IY5/Fn2zA#') {
-      setError('Invalid email address or password.');
-      return;
-    }
-
     setIsLoading(true);
-    setTimeout(() => {
-      const sessionData = {
-        user: {
-          id: 'user_sales_maria',
-          name: 'Maria (Email Outreach Lead)',
-          email: 'maria@orbitmigrationadvisory.com',
-          role: 'email_lead',
-          branch: 'email_marketing',
-          status: 'approved',
-          verifiedAt: new Date().toISOString()
-        },
-        portal: 'email',
-        token: `email_auth_${Date.now()}`
-      };
-      setActiveSession('email', sessionData);
-      try {
-        localStorage.setItem('orbit_cookie_consent', JSON.stringify({ accepted: true, timestamp: new Date().toISOString() }));
-      } catch (e) {}
-      onLoginSuccess(sessionData.user);
-    }, 400);
+    try {
+      const res = await loginTeamMember({ email: email.trim(), password, portal: 'email' });
+      if (!res.success) {
+        setError(res.error || 'Invalid email address or password.');
+        return;
+      }
+      onLoginSuccess(res.user);
+    } catch (err) {
+      setError(err?.message || 'Login error');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (

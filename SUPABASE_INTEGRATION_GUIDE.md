@@ -123,6 +123,8 @@ Now, when a team member presses Send, the message will dispatch directly to the 
 
 ## 5. Host on GitHub Pages (1-Click Deployment)
 
+> ⚠️ **Not supported any more.** The dashboard now needs server functions (`/api/send-email`, `/api/send-whatsapp`, `/api/auto-followup`) and the `/supabase-proxy` rewrite, which only exist on Vercel. Deploy the `dashboard` folder to Vercel and follow `SECURITY_MIGRATION.md`. The section below is kept for reference only.
+
 The dashboard has been built with pure frontend technologies (React + Vite + Vanilla CSS) and is configured with relative base paths (`./`) and an automated GitHub Actions deployment workflow.
 
 ### Deploying to GitHub Pages:
@@ -156,5 +158,5 @@ The dashboard has been built with pure frontend technologies (React + Vite + Van
 
 ## 6. Login & Multi-Device Access
 
-* **Master Team Passcode:** `orbit2026` (can be changed in Dashboard Settings → Master Passcode).
+* **Team logins:** each person signs up with their own email and password (Supabase Auth). An admin approves new accounts. See `SECURITY_MIGRATION.md`.
 * **Multi-Device / Multi-User Support:** Multiple recruiters can log into the dashboard concurrently on separate laptops and mobile browsers. Every update, message, lead status tag, and note updates across all open screens simultaneously via **Supabase Realtime WebSockets**!
