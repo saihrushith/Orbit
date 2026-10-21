@@ -9,8 +9,9 @@ import {
 // The ATS sheet: every approved team member can read it, edit cells and add rows.
 // Requests are checked here, then forwarded to the private n8n "Orbit ATS API" workflow, which
 // writes to the Google Sheet first and then to the Orbit database (see vps-db/build-ats-api-workflow.js).
-const WEBHOOK_URL = process.env.ORBIT_ATS_WEBHOOK_URL || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
-const WEBHOOK_KEY = process.env.ORBIT_ATS_WEBHOOK_KEY;
+const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
+// Trimmed: a pasted value often carries a trailing space or newline, which n8n would reject.
+const WEBHOOK_KEY = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
 
 const MAX_CELL_CHARS = 50_000; // Google Sheets' own per-cell limit
 const MAX_VIEW_CHARS = 100_000;
@@ -86,6 +87,14 @@ export default async function handler(req, res) {
     const payload = await upstream.json().catch(() => null);
     if (upstream.status === 409 && payload) {
       return res.status(409).json({ success: false, conflict: true, error: payload.error });
+    }
+    if (upstream.status === 401 || upstream.status === 403) {
+      console.error(`ATS service rejected the key (HTTP ${upstream.status})`);
+      throw new HttpError(502, 'The ATS service rejected the dashboard\'s key. ORBIT_ATS_WEBHOOK_KEY in Vercel must match the "Orbit ATS key" credential in n8n.');
+    }
+    if (upstream.status === 404) {
+      console.error('ATS webhook not found: is the "Orbit ATS API" workflow active in n8n?');
+      throw new HttpError(502, 'The ATS service is switched off. Activate the "Orbit ATS API" workflow in n8n.');
     }
     if (!upstream.ok || !payload?.success) {
       console.error(`ATS service error (${request.action}): HTTP ${upstream.status}`, payload);
