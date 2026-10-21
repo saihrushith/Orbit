@@ -18,7 +18,23 @@ const ROW_H = 32;
 const HEADER_H = 36;
 const NUM_W = 56;
 const OVERSCAN = 12;
-const POLL_MS = 15_000;
+const POLL_MS = 10_000;
+// The mirror checks the ATS Google Sheet every 20 seconds; longer than this without a check means it stopped.
+const SHEET_STALE_MS = 2 * 60_000;
+
+// How long ago the mirror last confirmed this data matches the Google Sheet, using the server's clock.
+function readSheetSync(payload) {
+  const checked = Date.parse(payload.sheet_checked_at);
+  const server = Date.parse(payload.server_time);
+  return { lagMs: Number.isNaN(checked) || Number.isNaN(server) ? null : Math.max(0, server - checked), at: Date.now() };
+}
+
+function formatAge(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s ago`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+}
 const NO_COLUMNS = [];
 
 function defaultWidth(column) {
@@ -40,7 +56,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
   const [search, setSearch] = useState('');
   const [loadError, setLoadError] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [lastSynced, setLastSynced] = useState(null);
+  const [sheetSync, setSheetSync] = useState(null); // { lagMs, at } from readSheetSync
+  const [now, setNow] = useState(() => Date.now());
   const [selected, setSelected] = useState(null); // { rowId, column }
   const [editing, setEditing] = useState(null); // { rowId, column, draft, original }
   const [pending, setPending] = useState(() => new Set());
@@ -86,7 +103,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
       const isFirstLoad = !viewLoadedRef.current;
       viewLoadedRef.current = true;
       setView(prev => normalizeView(isFirstLoad ? payload.view : prev, columns));
-      setLastSynced(new Date());
+      setSheetSync(readSheetSync(payload));
       setLoadError('');
     } catch (err) {
       if (!quiet) setLoadError(err.message);
@@ -105,13 +122,21 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
     const id = setInterval(async () => {
       if (document.hidden || busyRef.current || !versionRef.current) return;
       try {
-        const version = await getAtsVersion();
-        if (version !== versionRef.current && !busyRef.current) await refresh({ quiet: true });
-        else setLastSynced(new Date());
+        const status = await getAtsVersion();
+        setSheetSync(readSheetSync(status));
+        if (status.version !== versionRef.current && !busyRef.current) await refresh({ quiet: true });
       } catch { /* the next poll retries */ }
     }, POLL_MS);
     return () => clearInterval(id);
   }, [refresh]);
+
+  // Keeps the "checked … ago" label current between polls.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(id);
+  }, []);
+  const sheetAge = sheetSync?.lagMs == null ? null : sheetSync.lagMs + Math.max(0, now - sheetSync.at);
+  const sheetStale = Boolean(sheetSync) && (sheetAge === null || sheetAge > SHEET_STALE_MS);
 
   const updateView = useCallback((next) => {
     setView(next);
@@ -343,8 +368,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
           </button>
         )}
         <div style={{ flex: 1 }} />
-        <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap' }} title="The sheet refreshes automatically">
-          {pending.size > 0 ? 'Saving to Google Sheet…' : lastSynced ? `Up to date · ${lastSynced.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
+        <span style={{ fontSize: '11.5px', color: sheetStale ? '#b45309' : 'var(--wa-text-muted)', whiteSpace: 'nowrap' }} title="Changes made in the Google Sheet are copied here every 20 seconds">
+          {pending.size > 0 ? 'Saving to Google Sheet…' : sheetAge !== null ? `Google Sheet checked ${formatAge(sheetAge)}` : ''}
         </span>
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
           <RefreshCw size={14} style={isRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />Refresh
@@ -353,6 +378,20 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
           <Plus size={14} />Add rows
         </button>
       </div>
+
+      {sheetStale && (
+        <div role="alert" style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '10px 16px', backgroundColor: 'rgba(245, 158, 11, 0.12)', borderBottom: '1px solid rgba(245, 158, 11, 0.4)', color: 'var(--wa-text-primary)', fontSize: '12.5px', lineHeight: 1.5 }}>
+          <TriangleAlert size={16} color="#b45309" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>
+            <strong>
+              {sheetAge === null
+                ? 'This screen has not been synced from the Google Sheet yet.'
+                : `Changes made directly in the Google Sheet have not been copied here for ${formatAge(sheetAge).replace(' ago', '')}.`}
+            </strong>{' '}
+            Edits made on this screen still go to the sheet. To fix it, check in n8n that “Mirror Google Sheets into Orbit DB” is active and its latest executions succeeded.
+          </span>
+        </div>
+      )}
 
       {/* Grid */}
       <div

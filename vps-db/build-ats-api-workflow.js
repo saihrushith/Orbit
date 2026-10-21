@@ -42,13 +42,19 @@ const setupSql = 'DO ' + "'" + [
   'BEGIN',
   'CREATE TABLE IF NOT EXISTS public.ats_user_views (user_id text PRIMARY KEY, user_email text, view jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());',
   'CREATE TABLE IF NOT EXISTS public.ats_edit_log (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), user_email text, user_name text, action text NOT NULL, row_id bigint, column_name text, old_value text, new_value text);',
+  // Written by the mirror workflow each time it checks a tab against its Google Sheet.
+  'CREATE TABLE IF NOT EXISTS public.sync_status (table_name text PRIMARY KEY, checked_at timestamptz NOT NULL, sheet_rows int);',
   'END',
 ].join(' ') + "'";
+
+// When the mirror last confirmed the ats table matches the Google Sheet (null if it never has).
+const SHEET_CHECKED_SQL = "(SELECT checked_at FROM public.sync_status WHERE table_name = 'ats')";
 
 const loadSqlCode = HELPERS + String.raw`return [{ json: { sql:
   'SELECT ' + ${JSON.stringify(COLS_SQL)} + ' AS columns, ' +
   "(SELECT coalesce(json_agg(t ORDER BY t), '[]'::json) FROM public.ats t) AS rows, " +
   ${JSON.stringify(VERSION_SQL)} + ' AS version, ' +
+  ${JSON.stringify(SHEET_CHECKED_SQL)} + ' AS sheet_checked_at, now() AS server_time, ' +
   '(SELECT view FROM public.ats_user_views WHERE user_id = ' + b64(req.user.id) + ') AS view'
 } }];`;
 
@@ -194,8 +200,8 @@ const nodes = [
   pg('Load rows', [1120, 200], '={{ $json.sql }}'),
   respond('Send rows', [1340, 200], OK('$json')),
   // version
-  pg('Read version', [900, 400], `SELECT ${VERSION_SQL} AS version`),
-  respond('Send version', [1120, 400], OK('{ version: $json.version }')),
+  pg('Read version', [900, 400], `SELECT ${VERSION_SQL} AS version, ${SHEET_CHECKED_SQL} AS sheet_checked_at, now() AS server_time`),
+  respond('Send version', [1120, 400], OK('{ version: $json.version, sheet_checked_at: $json.sheet_checked_at, server_time: $json.server_time }')),
   // update
   code('Edit SQL', [900, 600], updateReadSqlCode),
   pg('Read row', [1120, 600], '={{ $json.sql }}'),

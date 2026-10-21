@@ -1,4 +1,4 @@
-// Generates mirror-sheets-workflow.json: every minute for ATS (every 5 for the rest), makes each Postgres table an exact copy of its
+// Generates mirror-sheets-workflow.json: every 20 seconds for ATS (every 5 minutes for the rest), makes each Postgres table an exact copy of its
 // Google Sheet tab (same columns, same rows, id = sheet row number). Sheets stay the source until cutover.
 // A tab with no changes is skipped. If a tab comes back empty or with under half its rows, the table is
 // kept as it was and the run is marked failed, so an accidentally cleared sheet can't wipe the database.
@@ -6,8 +6,10 @@ const fs = require('fs');
 const path = require('path');
 const { jobs, SHEETS_CRED, PG_CRED } = require('./sheet-sources');
 
-// ATS is what the dashboard sheet shows, so it refreshes every minute; the other tabs every OTHER_MINUTES.
+// ATS is what the dashboard sheet shows, so it is checked every FAST_SECONDS; the other tabs every OTHER_MINUTES.
+// An unchanged tab costs one Google read and no database writes.
 const FAST_TABLES = ['ats'];
+const FAST_SECONDS = 20;
 const OTHER_MINUTES = 5;
 
 const buildSqlCode = String.raw`const job = $('Each tab').first().json;
@@ -15,8 +17,13 @@ const items = $input.all().map(i => i.json).filter(r => Object.keys(r).length);
 const lit = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 const q = (s) => '"' + s.replace(/"/g, '""') + '"';
 const t = 'public.' + q(job.table);
-const check = (sheetRows, note, noteSql) => 'SELECT ' + lit(job.table) + ' AS table_name, ' + lit(job.tab) + ' AS sheet_tab, ' +
-  sheetRows + ' AS sheet_rows, (SELECT count(*) FROM ' + t + ')::int AS rows_in_table, ' + (noteSql || lit(note)) + ' AS note';
+// Reports the result and, when the tab synced cleanly, records when it was last checked (sync_status),
+// which the dashboard shows. The Postgres error, if any, replaces __MIRROR_ERROR__ (see "Count rows").
+const check = (sheetRows, note, noteSql) =>
+  'WITH r AS (SELECT ' + lit(job.table) + ' AS table_name, ' + lit(job.tab) + ' AS sheet_tab, ' +
+  sheetRows + ' AS sheet_rows, (SELECT count(*) FROM ' + t + ')::int AS rows_in_table, (' + (noteSql || lit(note.replace(/\$/g, ''))) + " || '__MIRROR_ERROR__') AS note), " +
+  "s AS (INSERT INTO public.sync_status (table_name, checked_at, sheet_rows) SELECT table_name, now(), sheet_rows FROM r WHERE note = '' " +
+  'ON CONFLICT (table_name) DO UPDATE SET checked_at = EXCLUDED.checked_at, sheet_rows = EXCLUDED.sheet_rows) SELECT * FROM r';
 
 if (items.length === 1 && items[0].error && Object.keys(items[0]).length <= 2) {
   return [{ json: { sql: 'SELECT 1', check_sql: check(0, 'Could not read the sheet: ' + items[0].error) } }];
@@ -58,6 +65,8 @@ const expectedCols = [pk, ...cols].join('|');
 const data = JSON.stringify(rows).replace(/\$/g, '\\u0024');
 const body =
   'DECLARE n bigint := 0; cur text; d text := ' + lit(data) + '; c text; BEGIN ' +
+  // Runs overlap when one is slow; this makes them take turns on a table instead of colliding.
+  'PERFORM pg_advisory_xact_lock(hashtext(' + lit('mirror:' + job.table) + ')); ' +
   'c := ' + lit('Google Sheet tab: ' + job.tab + ' | ') + ' || md5(d); ' +
   'IF to_regclass(' + lit(t) + ') IS NOT NULL THEN ' +
     'EXECUTE ' + lit('SELECT count(*) FROM ' + t) + ' INTO n; ' +
@@ -79,8 +88,10 @@ const body =
 return [{ json: { sql: 'DO ' + lit(body), check_sql: check(rows.length, '') } }];`;
 
 // The Postgres error (if any) becomes the row's note; "$" is dropped so it can't look like a query parameter.
-const countQuery = "={{ $('Build SQL').first().json.check_sql.replace(/' AS note$/, " +
-  "($('Mirror table').first().json.error ? String($('Mirror table').first().json.error).replace(/\\$/g, '').replace(/'/g, \"''\") : '') + \"' AS note\") }}";
+const countQuery = "={{ $('Build SQL').first().json.check_sql.replace('__MIRROR_ERROR__', " +
+  "$('Mirror table').first().json.error ? String($('Mirror table').first().json.error).replace(/\\$/g, '').replace(/'/g, \"''\") : '') }}";
+
+const STATUS_TABLE_SQL = 'CREATE TABLE IF NOT EXISTS public.sync_status (table_name text PRIMARY KEY, checked_at timestamptz NOT NULL, sheet_rows int)';
 
 const summaryCode = String.raw`const results = $input.all().map(i => i.json);
 const problems = results.filter(r => r.note || r.rows_in_table !== r.sheet_rows);
@@ -95,16 +106,19 @@ const node = (name, type, typeVersion, position, parameters, extra = {}) =>
 const workflow = {
   name: 'Mirror Google Sheets into Orbit DB',
   nodes: [
-    node('Every minute', 'n8n-nodes-base.scheduleTrigger', 1.2, [0, 200],
-      { rule: { interval: [{ field: 'minutes', minutesInterval: 1 }] } }),
+    node(`Every ${FAST_SECONDS} seconds`, 'n8n-nodes-base.scheduleTrigger', 1.2, [0, 200],
+      { rule: { interval: [{ field: 'seconds', secondsInterval: FAST_SECONDS }] } }),
     node('Run now', 'n8n-nodes-base.manualTrigger', 1, [0, 400], {}),
-    node('Tab list', 'n8n-nodes-base.code', 2, [220, 300], {
+    node('Ensure status table', 'n8n-nodes-base.postgres', 2.5, [220, 300],
+      { operation: 'executeQuery', query: STATUS_TABLE_SQL, options: {} }, { credentials: PG_CRED }),
+    node('Tab list', 'n8n-nodes-base.code', 2, [440, 300], {
       jsCode: `// One item per Google Sheet tab -> table: ${FAST_TABLES.join(', ')} every run, the rest every ${OTHER_MINUTES} minutes or on "Run now".\n` +
         `const jobs = ${JSON.stringify(jobs, null, 2)};\n` +
-        `const everyTab = $('Run now').isExecuted || new Date().getMinutes() % ${OTHER_MINUTES} === 0;\n` +
+        `const now = new Date();\n` +
+        `const everyTab = $('Run now').isExecuted || (now.getMinutes() % ${OTHER_MINUTES} === 0 && now.getSeconds() < ${FAST_SECONDS});\n` +
         `return jobs.filter(j => everyTab || ${JSON.stringify(FAST_TABLES)}.includes(j.table)).map(json => ({ json }));`,
     }),
-    node('Each tab', 'n8n-nodes-base.splitInBatches', 3, [440, 300], { options: {} }),
+    node('Each tab', 'n8n-nodes-base.splitInBatches', 3, [660, 300], { options: {} }),
     node('Read tab', 'n8n-nodes-base.googleSheets', 4.5, [660, 400], {
       documentId: { __rl: true, mode: 'id', value: '={{ $json.doc }}' },
       sheetName: { __rl: true, mode: 'name', value: '={{ $json.tab }}' },
@@ -119,8 +133,9 @@ const workflow = {
     node('Summary', 'n8n-nodes-base.code', 2, [660, 160], { jsCode: summaryCode }),
   ],
   connections: {
-    'Every minute': { main: [[{ node: 'Tab list', type: 'main', index: 0 }]] },
-    'Run now': { main: [[{ node: 'Tab list', type: 'main', index: 0 }]] },
+    [`Every ${FAST_SECONDS} seconds`]: { main: [[{ node: 'Ensure status table', type: 'main', index: 0 }]] },
+    'Run now': { main: [[{ node: 'Ensure status table', type: 'main', index: 0 }]] },
+    'Ensure status table': { main: [[{ node: 'Tab list', type: 'main', index: 0 }]] },
     'Tab list': { main: [[{ node: 'Each tab', type: 'main', index: 0 }]] },
     'Each tab': { main: [
       [{ node: 'Summary', type: 'main', index: 0 }],
@@ -135,4 +150,4 @@ const workflow = {
 };
 
 fs.writeFileSync(path.join(__dirname, 'mirror-sheets-workflow.json'), JSON.stringify(workflow, null, 2));
-console.log(`mirror-sheets-workflow.json written (${jobs.length} tabs; ${FAST_TABLES} every minute, the rest every ${OTHER_MINUTES})`);
+console.log(`mirror-sheets-workflow.json written (${jobs.length} tabs; ${FAST_TABLES} every ${FAST_SECONDS}s, the rest every ${OTHER_MINUTES} min)`);

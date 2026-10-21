@@ -2,8 +2,8 @@
   "name": "Mirror Google Sheets into Orbit DB",
   "nodes": [
     {
-      "id": "every-minute",
-      "name": "Every minute",
+      "id": "every-20-seconds",
+      "name": "Every 20 seconds",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -14,8 +14,8 @@
         "rule": {
           "interval": [
             {
-              "field": "minutes",
-              "minutesInterval": 1
+              "field": "seconds",
+              "secondsInterval": 20
             }
           ]
         }
@@ -33,16 +33,37 @@
       "parameters": {}
     },
     {
-      "id": "tab-list",
-      "name": "Tab list",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "id": "ensure-status-table",
+      "name": "Ensure status table",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
       "position": [
         220,
         300
       ],
       "parameters": {
-        "jsCode": "// One item per Google Sheet tab -> table: ats every run, the rest every 5 minutes or on \"Run now\".\nconst jobs = [\n  {\n    \"table\": \"ats\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"ATS\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"crm_sync_state\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"CRM_Sync_State\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"ats_errors\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"Error\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_health_care\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Health Care\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_blank\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Blank\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_migration\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Migration\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_organic_migration\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Organic Migration\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_scania\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Scania\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_toyota\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Toyota\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visa_189\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"189 visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visitor_visa\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"Visitor Visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"working_holiday_visa\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"Working Holiday Visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visa_485\",\n    \"doc\": \"1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY\",\n    \"tab\": \"485 visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"leads\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Leads\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"radiographer\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Radiographer\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"scania_technician\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Scania Technician\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"toyota_technician\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Toyota Technician\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"raw_data\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Raw data\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"whatsapp_errors\",\n    \"doc\": \"1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow\",\n    \"tab\": \"Errors\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"meta_leads\",\n    \"doc\": \"1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww\",\n    \"tab\": \"Sheet1\",\n    \"longHeaderNames\": {\n      \"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\": \"are_you_registered_with_ahpra_otbnz_spa_or_asar?\",\n      \"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\": \"are_you_open_to_an_australian_work_visa_if_offered_a_role?\"\n    }\n  },\n  {\n    \"table\": \"email_contacts\",\n    \"doc\": \"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\n    \"tab\": \"Sheet6\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"email_summary\",\n    \"doc\": \"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\n    \"tab\": \"Summary\",\n    \"longHeaderNames\": {}\n  }\n];\nconst everyTab = $('Run now').isExecuted || new Date().getMinutes() % 5 === 0;\nreturn jobs.filter(j => everyTab || [\"ats\"].includes(j.table)).map(json => ({ json }));"
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS public.sync_status (table_name text PRIMARY KEY, checked_at timestamptz NOT NULL, sheet_rows int)",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "tab-list",
+      "name": "Tab list",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// One item per Google Sheet tab -> table: ats every run, the rest every 5 minutes or on \"Run now\".\nconst jobs = [\n  {\n    \"table\": \"ats\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"ATS\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"crm_sync_state\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"CRM_Sync_State\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"ats_errors\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"Error\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_health_care\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Health Care\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_blank\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Blank\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_migration\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Migration\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_organic_migration\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Organic Migration\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_scania\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Scania\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_toyota\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Toyota\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visa_189\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"189 visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visitor_visa\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"Visitor Visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"working_holiday_visa\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"Working Holiday Visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visa_485\",\n    \"doc\": \"1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY\",\n    \"tab\": \"485 visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"leads\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Leads\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"radiographer\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Radiographer\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"scania_technician\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Scania Technician\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"toyota_technician\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Toyota Technician\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"raw_data\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Raw data\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"whatsapp_errors\",\n    \"doc\": \"1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow\",\n    \"tab\": \"Errors\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"meta_leads\",\n    \"doc\": \"1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww\",\n    \"tab\": \"Sheet1\",\n    \"longHeaderNames\": {\n      \"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\": \"are_you_registered_with_ahpra_otbnz_spa_or_asar?\",\n      \"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\": \"are_you_open_to_an_australian_work_visa_if_offered_a_role?\"\n    }\n  },\n  {\n    \"table\": \"email_contacts\",\n    \"doc\": \"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\n    \"tab\": \"Sheet6\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"email_summary\",\n    \"doc\": \"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\n    \"tab\": \"Summary\",\n    \"longHeaderNames\": {}\n  }\n];\nconst now = new Date();\nconst everyTab = $('Run now').isExecuted || (now.getMinutes() % 5 === 0 && now.getSeconds() < 20);\nreturn jobs.filter(j => everyTab || [\"ats\"].includes(j.table)).map(json => ({ json }));"
       }
     },
     {
@@ -51,7 +72,7 @@
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        440,
+        660,
         300
       ],
       "parameters": {
@@ -108,7 +129,7 @@
         400
       ],
       "parameters": {
-        "jsCode": "const job = $('Each tab').first().json;\nconst items = $input.all().map(i => i.json).filter(r => Object.keys(r).length);\nconst lit = (s) => \"'\" + String(s).replace(/'/g, \"''\") + \"'\";\nconst q = (s) => '\"' + s.replace(/\"/g, '\"\"') + '\"';\nconst t = 'public.' + q(job.table);\nconst check = (sheetRows, note, noteSql) => 'SELECT ' + lit(job.table) + ' AS table_name, ' + lit(job.tab) + ' AS sheet_tab, ' +\n  sheetRows + ' AS sheet_rows, (SELECT count(*) FROM ' + t + ')::int AS rows_in_table, ' + (noteSql || lit(note)) + ' AS note';\n\nif (items.length === 1 && items[0].error && Object.keys(items[0]).length <= 2) {\n  return [{ json: { sql: 'SELECT 1', check_sql: check(0, 'Could not read the sheet: ' + items[0].error) } }];\n}\n\n// Headers in sheet order (row_number is added by n8n, it is not a sheet column).\nconst headers = [];\nfor (const r of items) for (const k of Object.keys(r)) if (k !== 'row_number' && !headers.includes(k)) headers.push(k);\nif (!headers.length) {\n  // An empty tab is only a problem if the table still has rows (e.g. the sheet was cleared by accident).\n  return [{ json: { sql: 'SELECT 1', check_sql: check(0, '', 'CASE WHEN (SELECT count(*) FROM ' + t +\n    \") > 0 THEN 'Sheet returned no rows: table kept as it was' ELSE '' END\") } }];\n}\n\nconst bytes = (s) => [...s].reduce((n, ch) => { const c = ch.codePointAt(0); return n + (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4); }, 0);\nconst cols = headers.map(h => job.longHeaderNames[h] || h);\nconst tooLong = cols.filter(c => bytes(c) > 63);\nif (tooLong.length) {\n  return [{ json: { sql: 'SELECT 1', check_sql: check(0, 'Headers longer than Postgres allows (63 bytes), add them to LONG_HEADER_NAMES: ' + tooLong.join(' || ')) } }];\n}\nconst pk = cols.includes('id') ? 'row_id' : 'id';\n\nconst rows = [];\nitems.forEach((r, i) => {\n  const row = { [pk]: Number(r.row_number) || i + 2 };\n  let hasValue = false;\n  headers.forEach((h, j) => {\n    const v = r[h] === null || r[h] === undefined ? '' : String(r[h]);\n    if (v === '') return;\n    row[cols[j]] = v;\n    if (v.trim() !== '') hasValue = true;\n  });\n  if (hasValue) rows.push(row);\n});\n\nconst colList = [pk, ...cols].map(q).join(', ');\nconst expectedCols = [pk, ...cols].join('|');\n// \"$\" is written as $ so the Postgres node never mistakes data like \"$100\" for a query parameter.\nconst data = JSON.stringify(rows).replace(/\\$/g, '\\\\u0024');\nconst body =\n  'DECLARE n bigint := 0; cur text; d text := ' + lit(data) + '; c text; BEGIN ' +\n  'c := ' + lit('Google Sheet tab: ' + job.tab + ' | ') + ' || md5(d); ' +\n  'IF to_regclass(' + lit(t) + ') IS NOT NULL THEN ' +\n    'EXECUTE ' + lit('SELECT count(*) FROM ' + t) + ' INTO n; ' +\n    \"SELECT string_agg(column_name::text, '|' ORDER BY ordinal_position) INTO cur FROM information_schema.columns \" +\n    \"WHERE table_schema = 'public' AND table_name = \" + lit(job.table) + '; ' +\n  'END IF; ' +\n  'IF n > 20 AND ' + rows.length + ' < n / 2 THEN RAISE EXCEPTION ' +\n    lit('Sheet \"' + job.tab + '\" has ' + rows.length + ' rows but the table has %, not syncing (was the sheet cleared?)') + ', n; END IF; ' +\n  'IF cur IS DISTINCT FROM ' + lit(expectedCols) + ' THEN ' +\n    'DROP TABLE IF EXISTS ' + t + '; ' +\n    'CREATE TABLE ' + t + ' (' + q(pk) + ' bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, ' + cols.map(c => q(c) + ' text').join(', ') + '); ' +\n  'ELSIF obj_description(' + lit(t) + \"::regclass, 'pg_class') = c THEN RETURN; \" +\n  'END IF; ' +\n  'DELETE FROM ' + t + '; ' +\n  'INSERT INTO ' + t + ' (' + colList + ') OVERRIDING SYSTEM VALUE SELECT ' + colList + ' FROM jsonb_populate_recordset(NULL::' + t + ', d::jsonb); ' +\n  'PERFORM setval(pg_get_serial_sequence(' + lit(t) + ', ' + lit(pk) + '), GREATEST((SELECT max(' + q(pk) + ') FROM ' + t + '), 1)); ' +\n  \"EXECUTE format('COMMENT ON TABLE %s IS %L', \" + lit(t) + ', c); ' +\n  'END';\nreturn [{ json: { sql: 'DO ' + lit(body), check_sql: check(rows.length, '') } }];"
+        "jsCode": "const job = $('Each tab').first().json;\nconst items = $input.all().map(i => i.json).filter(r => Object.keys(r).length);\nconst lit = (s) => \"'\" + String(s).replace(/'/g, \"''\") + \"'\";\nconst q = (s) => '\"' + s.replace(/\"/g, '\"\"') + '\"';\nconst t = 'public.' + q(job.table);\n// Reports the result and, when the tab synced cleanly, records when it was last checked (sync_status),\n// which the dashboard shows. The Postgres error, if any, replaces __MIRROR_ERROR__ (see \"Count rows\").\nconst check = (sheetRows, note, noteSql) =>\n  'WITH r AS (SELECT ' + lit(job.table) + ' AS table_name, ' + lit(job.tab) + ' AS sheet_tab, ' +\n  sheetRows + ' AS sheet_rows, (SELECT count(*) FROM ' + t + ')::int AS rows_in_table, (' + (noteSql || lit(note.replace(/\\$/g, ''))) + \" || '__MIRROR_ERROR__') AS note), \" +\n  \"s AS (INSERT INTO public.sync_status (table_name, checked_at, sheet_rows) SELECT table_name, now(), sheet_rows FROM r WHERE note = '' \" +\n  'ON CONFLICT (table_name) DO UPDATE SET checked_at = EXCLUDED.checked_at, sheet_rows = EXCLUDED.sheet_rows) SELECT * FROM r';\n\nif (items.length === 1 && items[0].error && Object.keys(items[0]).length <= 2) {\n  return [{ json: { sql: 'SELECT 1', check_sql: check(0, 'Could not read the sheet: ' + items[0].error) } }];\n}\n\n// Headers in sheet order (row_number is added by n8n, it is not a sheet column).\nconst headers = [];\nfor (const r of items) for (const k of Object.keys(r)) if (k !== 'row_number' && !headers.includes(k)) headers.push(k);\nif (!headers.length) {\n  // An empty tab is only a problem if the table still has rows (e.g. the sheet was cleared by accident).\n  return [{ json: { sql: 'SELECT 1', check_sql: check(0, '', 'CASE WHEN (SELECT count(*) FROM ' + t +\n    \") > 0 THEN 'Sheet returned no rows: table kept as it was' ELSE '' END\") } }];\n}\n\nconst bytes = (s) => [...s].reduce((n, ch) => { const c = ch.codePointAt(0); return n + (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4); }, 0);\nconst cols = headers.map(h => job.longHeaderNames[h] || h);\nconst tooLong = cols.filter(c => bytes(c) > 63);\nif (tooLong.length) {\n  return [{ json: { sql: 'SELECT 1', check_sql: check(0, 'Headers longer than Postgres allows (63 bytes), add them to LONG_HEADER_NAMES: ' + tooLong.join(' || ')) } }];\n}\nconst pk = cols.includes('id') ? 'row_id' : 'id';\n\nconst rows = [];\nitems.forEach((r, i) => {\n  const row = { [pk]: Number(r.row_number) || i + 2 };\n  let hasValue = false;\n  headers.forEach((h, j) => {\n    const v = r[h] === null || r[h] === undefined ? '' : String(r[h]);\n    if (v === '') return;\n    row[cols[j]] = v;\n    if (v.trim() !== '') hasValue = true;\n  });\n  if (hasValue) rows.push(row);\n});\n\nconst colList = [pk, ...cols].map(q).join(', ');\nconst expectedCols = [pk, ...cols].join('|');\n// \"$\" is written as $ so the Postgres node never mistakes data like \"$100\" for a query parameter.\nconst data = JSON.stringify(rows).replace(/\\$/g, '\\\\u0024');\nconst body =\n  'DECLARE n bigint := 0; cur text; d text := ' + lit(data) + '; c text; BEGIN ' +\n  // Runs overlap when one is slow; this makes them take turns on a table instead of colliding.\n  'PERFORM pg_advisory_xact_lock(hashtext(' + lit('mirror:' + job.table) + ')); ' +\n  'c := ' + lit('Google Sheet tab: ' + job.tab + ' | ') + ' || md5(d); ' +\n  'IF to_regclass(' + lit(t) + ') IS NOT NULL THEN ' +\n    'EXECUTE ' + lit('SELECT count(*) FROM ' + t) + ' INTO n; ' +\n    \"SELECT string_agg(column_name::text, '|' ORDER BY ordinal_position) INTO cur FROM information_schema.columns \" +\n    \"WHERE table_schema = 'public' AND table_name = \" + lit(job.table) + '; ' +\n  'END IF; ' +\n  'IF n > 20 AND ' + rows.length + ' < n / 2 THEN RAISE EXCEPTION ' +\n    lit('Sheet \"' + job.tab + '\" has ' + rows.length + ' rows but the table has %, not syncing (was the sheet cleared?)') + ', n; END IF; ' +\n  'IF cur IS DISTINCT FROM ' + lit(expectedCols) + ' THEN ' +\n    'DROP TABLE IF EXISTS ' + t + '; ' +\n    'CREATE TABLE ' + t + ' (' + q(pk) + ' bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, ' + cols.map(c => q(c) + ' text').join(', ') + '); ' +\n  'ELSIF obj_description(' + lit(t) + \"::regclass, 'pg_class') = c THEN RETURN; \" +\n  'END IF; ' +\n  'DELETE FROM ' + t + '; ' +\n  'INSERT INTO ' + t + ' (' + colList + ') OVERRIDING SYSTEM VALUE SELECT ' + colList + ' FROM jsonb_populate_recordset(NULL::' + t + ', d::jsonb); ' +\n  'PERFORM setval(pg_get_serial_sequence(' + lit(t) + ', ' + lit(pk) + '), GREATEST((SELECT max(' + q(pk) + ') FROM ' + t + '), 1)); ' +\n  \"EXECUTE format('COMMENT ON TABLE %s IS %L', \" + lit(t) + ', c); ' +\n  'END';\nreturn [{ json: { sql: 'DO ' + lit(body), check_sql: check(rows.length, '') } }];"
       }
     },
     {
@@ -145,7 +166,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "={{ $('Build SQL').first().json.check_sql.replace(/' AS note$/, ($('Mirror table').first().json.error ? String($('Mirror table').first().json.error).replace(/\\$/g, '').replace(/'/g, \"''\") : '') + \"' AS note\") }}",
+        "query": "={{ $('Build SQL').first().json.check_sql.replace('__MIRROR_ERROR__', $('Mirror table').first().json.error ? String($('Mirror table').first().json.error).replace(/\\$/g, '').replace(/'/g, \"''\") : '') }}",
         "options": {}
       },
       "credentials": {
@@ -170,11 +191,11 @@
     }
   ],
   "connections": {
-    "Every minute": {
+    "Every 20 seconds": {
       "main": [
         [
           {
-            "node": "Tab list",
+            "node": "Ensure status table",
             "type": "main",
             "index": 0
           }
@@ -182,6 +203,17 @@
       ]
     },
     "Run now": {
+      "main": [
+        [
+          {
+            "node": "Ensure status table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ensure status table": {
       "main": [
         [
           {

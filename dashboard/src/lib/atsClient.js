@@ -31,7 +31,8 @@ async function callAts(body) {
 }
 
 export const loadAts = () => callAts({ action: 'load' });
-export const getAtsVersion = () => callAts({ action: 'version' }).then(p => p.version);
+// { version, sheet_checked_at, server_time }: version changes whenever the data does.
+export const getAtsVersion = () => callAts({ action: 'version' });
 export const updateAtsCell = (id, column, value, expected) => callAts({ action: 'update', id, column, value, expected });
 // Adds rows to the bottom of the sheet, in batches so a large paste stays within request limits.
 // Resolves to { added, firstRow, lastRow }; on failure the error says how many rows were already added.
