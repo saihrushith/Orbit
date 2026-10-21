@@ -130,13 +130,18 @@ export async function loginTeamMember({ email, password, portal = 'sales' }) {
   const client = requireClient();
   const { data, error } = await client.auth.signInWithPassword({ email: trimmedEmail, password });
   if (error || !data?.user) {
-    const unconfirmed = /confirm/i.test(error?.message || '');
-    return {
-      success: false,
-      error: unconfirmed
-        ? 'Please confirm your email address using the link we sent you, then sign in.'
-        : 'Invalid email or password.'
-    };
+    const msg = error?.message || '';
+    let reason;
+    if (/confirm/i.test(msg)) {
+      reason = 'Please confirm your email address using the link we sent you, then sign in.';
+    } else if (error?.code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) {
+      reason = 'Invalid email or password.';
+    } else if (!error?.status || error?.name === 'AuthRetryableFetchError' || /fetch|network/i.test(msg)) {
+      reason = 'Could not reach the login server. Check your connection, or that the site is deployed on Vercel (the /supabase-proxy route is required).';
+    } else {
+      reason = `Sign-in failed: ${msg || 'unknown error'}`;
+    }
+    return { success: false, error: reason };
   }
 
   let member;
