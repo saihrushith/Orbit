@@ -25,21 +25,20 @@ Deploying before steps 1–2 would lock everyone out, because the new login need
 2. Supabase → Authentication → URL Configuration: set the Site URL to the live dashboard domain.
 3. SQL Editor: run `supabase/migrations/20261021a_phase1_additive.sql`. It only **adds** a logins table, follow-up columns and functions. Existing access, n8n and its key are unaffected. Safe to re-run.
 
-### 2. Create the accounts
-1. Each person registers on the live site through **Sales Portal → Register** with their own email and password. (Registration works on the current deployment too, as soon as step 1 is done.)
-2. Make the first admin in the SQL Editor:
+### 2. Create the single admin login
+One admin account opens every portal (Admin, Sales and Email), so no other accounts are needed.
+
+1. Supabase → **Authentication → Users → Add user → Create new user**. Email: `admin@orbit.com.au`. Choose the password. Tick **Auto Confirm User**.
+2. SQL Editor, to make that account the approved admin:
    ```sql
    UPDATE public.team_members
-   SET role = 'admin', status = 'approved', is_active = true, approved_at = NOW(), approved_by = 'bootstrap'
-   WHERE email = 'you@yourcompany.com';
+   SET role = 'admin', status = 'approved', is_active = true,
+       name = 'Executive Director (Admin HQ)', approved_at = NOW(), approved_by = 'bootstrap'
+   WHERE email = 'admin@orbit.com.au';
    ```
-3. Give Maria the email workspace:
-   ```sql
-   UPDATE public.team_members
-   SET role = 'email_lead', branch = 'email_marketing', status = 'approved', is_active = true, approved_at = NOW()
-   WHERE email = 'maria@orbitmigrationadvisory.com';
-   ```
-4. After deploying, the admin approves sales reps from **Team Management** in the admin portal.
+3. Log in on any portal with that email and password.
+
+(Optional, later: sales reps can still register through **Sales Portal → Register** and be approved from **Team Management**.)
 
 ### 3. Deploy
 Merge the branch into `main` (or deploy it on Vercel). No environment variables are required.
