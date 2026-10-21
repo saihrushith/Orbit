@@ -20,11 +20,13 @@ questions get a shorter name (see `LONG_HEADER_NAMES` in `build-import-workflow.
 
 ## Keeping it in sync until cutover
 
-`mirror-sheets-workflow.json` runs every minute for ATS (every 5 minutes for the other tabs) and makes each table an exact copy of its tab: same
+`mirror-sheets-workflow.json` runs every 20 seconds for ATS (every 5 minutes for the other tabs) and makes each table an exact copy of its tab: same
 columns, edits, new and deleted rows, and `id` = the sheet row number. Unchanged tabs are skipped. If a tab
 comes back empty or with under half its rows, or can't be read, the table is kept and the run fails, so it
 shows in n8n's Executions list. Until cutover the sheets are the source: treat the database as read-only,
 because edits made in it are overwritten on the next change to that tab.
+Each successful check is recorded in `sync_status`; the dashboard shows "Google Sheet checked Ns ago" and
+warns if no check has succeeded for 2 minutes.
 
 ## ATS sheet in the dashboard
 
