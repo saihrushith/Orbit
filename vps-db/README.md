@@ -16,7 +16,7 @@ Postgres 16 that replaces the Google Sheets. One table per sheet tab, with exact
 Each table is rebuilt from its tab's header row: same column names, same order, plus an `id` key
 (`row_id` if the sheet already has an `id` column). A table that already has rows is skipped, so running
 it again never overwrites data. Postgres limits column names to 63 bytes; the two long Meta form
-questions get a shorter name (see `LONG_HEADER_NAMES` in `build-import-workflow.js`).
+questions get a shorter name (see `LONG_HEADER_NAMES` in `sheet-sources.js`).
 
 ## Keeping it in sync until cutover
 
