@@ -5,9 +5,10 @@ import {
 import SheetsColumnFilterPopover from './SheetsColumnFilterPopover';
 import useIsMobile from '../hooks/useIsMobile';
 import {
-  applyColumnFilter, cellText, distinctValues, filterRows, isDateColumn, normalizeView, sortRows
+  applyColumnFilter, buildPastedRows, cellText, defaultMapping, detectHeaderRow, distinctValues, filterRows, isDateColumn,
+  normalizeView, parseClipboardTable, sortRows
 } from '../lib/atsGrid';
-import { appendAtsRow, getAtsVersion, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
+import { appendAtsRows, getAtsVersion, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
 
 // The ATS Google Sheet as a shared grid. Data lives in the Orbit database (mirrored from the sheet every
 // minute); edits and new rows are written to the Google Sheet and the database together by the server.
@@ -44,7 +45,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
   const [editing, setEditing] = useState(null); // { rowId, column, draft, original }
   const [pending, setPending] = useState(() => new Set());
   const [filterColumn, setFilterColumn] = useState(null);
-  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [addPanel, setAddPanel] = useState(null); // null = closed; { paste } = open, optionally with pasted text
   const [toast, setToast] = useState(null);
   // Like Google Sheets, a row you just edited stays on screen until the filters, sort or search change.
   const [keepVisible, setKeepVisible] = useState(() => new Set());
@@ -259,10 +260,12 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
   const handleGridPaste = (e) => {
     if (editing || !selected) return;
     const text = e.clipboardData.getData('text/plain');
-    if (/\t/.test(text)) { showToast('error', 'Paste one cell at a time.'); return; }
     e.preventDefault();
+    const table = parseClipboardTable(text);
+    // Several cells copied from Excel / Sheets become new rows; a single cell replaces the selected cell.
+    if (table.length > 1 || (table[0] || []).length > 1) { setAddPanel({ paste: text }); return; }
     const row = data.rows.find(r => Number(r[pk]) === selected.rowId);
-    saveCell(selected.rowId, selected.column, cellText(row?.[selected.column]), text.replace(/\r?\n$/, ''));
+    saveCell(selected.rowId, selected.column, cellText(row?.[selected.column]), table[0]?.[0] ?? '');
   };
 
   // ---- column resizing ----
@@ -346,8 +349,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
           <RefreshCw size={14} style={isRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />Refresh
         </button>
-        <button style={{ ...toolbarButton, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#ffffff' }} onClick={() => setIsAddOpen(true)}>
-          <Plus size={14} />Add row
+        <button style={{ ...toolbarButton, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#ffffff' }} onClick={() => setAddPanel({ paste: '' })}>
+          <Plus size={14} />Add rows
         </button>
       </div>
 
@@ -465,13 +468,16 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
         />
       )}
 
-      {isAddOpen && (
-        <AddRowPanel
+      {addPanel && (
+        <AddRowsPanel
           columns={columns}
-          onClose={() => setIsAddOpen(false)}
-          onAdded={(row) => {
-            setIsAddOpen(false);
-            showToast('success', `Added to the Google Sheet as row ${row?.[pk] ?? ''}.`);
+          initialPaste={addPanel.paste}
+          onClose={() => setAddPanel(null)}
+          onAdded={({ added, firstRow, lastRow }) => {
+            setAddPanel(null);
+            showToast('success', added === 1
+              ? `Added to the Google Sheet as row ${firstRow}.`
+              : `Added ${added} rows to the Google Sheet (rows ${firstRow}–${lastRow}).`);
             refresh({ quiet: true });
           }}
         />
@@ -548,62 +554,199 @@ function CellEditor({ top, left, width, value, onChange, onCommit, onCancel }) {
   );
 }
 
-function AddRowPanel({ columns, onClose, onAdded }) {
+const MAX_PASTE_ROWS = 2000;
+const PREVIEW_ROWS = 5;
+const fieldStyle = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--input-border, var(--wa-border))', backgroundColor: 'var(--input-bg, var(--wa-header-bg))', color: 'var(--wa-text-primary)', fontSize: '13px', fontFamily: 'inherit', resize: 'vertical' };
+const tabStyle = (active) => ({ flex: 1, padding: '7px 12px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700, backgroundColor: active ? 'var(--wa-sidebar-bg)' : 'transparent', color: active ? 'var(--wa-text-primary)' : 'var(--wa-text-secondary)', boxShadow: active ? '0 1px 4px rgba(0,0,0,0.12)' : 'none' });
+
+// Adds rows to the bottom of the ATS Google Sheet: paste many rows copied from Excel / Google Sheets,
+// or fill in one row. Pasted columns are matched to sheet columns, and the person can adjust the match.
+function AddRowsPanel({ columns, initialPaste, onClose, onAdded }) {
+  const [mode, setMode] = useState('paste');
+  const [pasteText, setPasteText] = useState(initialPaste || '');
+  const [headerChoice, setHeaderChoice] = useState(null); // null = detected automatically
+  const [startColumn, setStartColumn] = useState(columns[0]);
+  const [overrides, setOverrides] = useState(null);
   const [values, setValues] = useState({});
   const [isSaving, setIsSaving] = useState(false);
+  const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
-  const hasValue = Object.values(values).some(v => v.trim());
+
+  const table = useMemo(() => parseClipboardTable(pasteText), [pasteText]);
+  const hasHeader = headerChoice ?? detectHeaderRow(table, columns);
+  const mapping = useMemo(
+    () => overrides || defaultMapping(table, columns, hasHeader, startColumn),
+    [overrides, table, columns, hasHeader, startColumn]
+  );
+  const pasted = useMemo(() => buildPastedRows(table, mapping, hasHeader), [table, mapping, hasHeader]);
+  const duplicates = columns.filter(c => mapping.filter(m => m === c).length > 1);
+
+  const resetMapping = (fn) => (...args) => { setOverrides(null); fn(...args); };
+  const setPaste = resetMapping((text) => { setPasteText(text); setHeaderChoice(null); setError(''); });
+
+  const pasteProblem =
+    !pasted.rows.length ? 'Paste the rows you copied from Excel or Google Sheets.'
+      : pasted.rows.length > MAX_PASTE_ROWS ? `Paste at most ${MAX_PASTE_ROWS.toLocaleString()} rows at a time.`
+        : duplicates.length ? `Two pasted columns go into "${duplicates[0]}". Pick a different column for one of them.`
+          : '';
+  const singleHasValue = Object.values(values).some(v => v.trim());
+  const canSubmit = !isSaving && (mode === 'paste' ? !pasteProblem : singleHasValue);
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!hasValue || isSaving) return;
+    if (!canSubmit) return;
     setIsSaving(true);
     setError('');
     try {
-      const filled = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''));
-      const { row } = await appendAtsRow(filled);
-      onAdded(row);
+      const rows = mode === 'paste'
+        ? pasted.rows
+        : [Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''))];
+      const result = await appendAtsRows(rows, (done, total) => setProgress(`${done} of ${total} added…`));
+      onAdded(result);
     } catch (err) {
       setError(err.message);
       setIsSaving(false);
+      setProgress('');
     }
   };
 
+  const count = pasted.rows.length;
+  const submitLabel = isSaving ? (progress || 'Adding…')
+    : mode === 'paste' ? `Add ${count ? count.toLocaleString() + ' ' : ''}row${count === 1 ? '' : 's'} to sheet` : 'Add to sheet';
+  const width = mode === 'paste' ? 'min(980px, 100vw)' : 'min(440px, 100vw)';
+
   return (
     <div onMouseDown={(e) => { if (e.target === e.currentTarget && !isSaving) onClose(); }} style={{ position: 'fixed', inset: 0, zIndex: 9000, backgroundColor: 'rgba(0,0,0,0.3)', display: 'flex', justifyContent: 'flex-end' }}>
-      <form onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape' && !isSaving) onClose(); }} style={{ width: 'min(440px, 100vw)', height: '100%', backgroundColor: 'var(--wa-sidebar-bg)', borderLeft: '1px solid var(--wa-border)', display: 'flex', flexDirection: 'column', animation: 'slideInRight 0.2s ease' }}>
+      <form onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape' && !isSaving) onClose(); }} style={{ width, height: '100%', backgroundColor: 'var(--wa-sidebar-bg)', borderLeft: '1px solid var(--wa-border)', display: 'flex', flexDirection: 'column', animation: 'slideInRight 0.2s ease' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', borderBottom: '1px solid var(--wa-border)' }}>
           <div>
-            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>Add a row</div>
+            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>Add rows</div>
             <div style={{ fontSize: '12px', color: 'var(--wa-text-muted)' }}>Added to the bottom of the ATS Google Sheet</div>
           </div>
           <button type="button" onClick={onClose} disabled={isSaving} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wa-text-muted)', display: 'flex' }}><X size={18} /></button>
         </div>
-        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {columns.map((col, i) => {
-            const long = /comment|notes|message/i.test(col);
-            const common = {
-              id: `ats-add-${i}`,
-              value: values[col] || '',
-              onChange: (e) => setValues(v => ({ ...v, [col]: e.target.value })),
-              autoFocus: i === 0,
-              style: { width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--input-border, var(--wa-border))', backgroundColor: 'var(--input-bg, var(--wa-header-bg))', color: 'var(--wa-text-primary)', fontSize: '13px', fontFamily: 'inherit', resize: 'vertical' }
-            };
-            return (
-              <label key={col} htmlFor={common.id} style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
-                {col}
-                {long ? <textarea rows={3} {...common} /> : <input type="text" {...common} placeholder={isDateColumn(col) ? 'dd/mm/yyyy' : undefined} />}
-              </label>
-            );
-          })}
+
+        <div style={{ padding: '12px 18px 0' }}>
+          <div role="tablist" style={{ display: 'flex', gap: '4px', padding: '3px', borderRadius: '10px', backgroundColor: 'var(--wa-active-bg)', maxWidth: '420px' }}>
+            <button type="button" role="tab" aria-selected={mode === 'paste'} disabled={isSaving} style={tabStyle(mode === 'paste')} onClick={() => setMode('paste')}>Paste from Excel / Sheets</button>
+            <button type="button" role="tab" aria-selected={mode === 'single'} disabled={isSaving} style={tabStyle(mode === 'single')} onClick={() => setMode('single')}>Fill in one row</button>
+          </div>
         </div>
+
+        <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {mode === 'paste' ? (
+            !pasteText ? (
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12.5px', color: 'var(--wa-text-secondary)' }}>
+                Copy the rows in Excel or Google Sheets (with or without the header row), click below and press Ctrl+V.
+                <textarea
+                  autoFocus
+                  rows={10}
+                  value=""
+                  onChange={(e) => setPaste(e.target.value)}
+                  placeholder="Paste here"
+                  aria-label="Paste rows"
+                  style={{ ...fieldStyle, fontFamily: 'var(--font-mono, monospace)', minHeight: '220px' }}
+                />
+              </label>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', fontSize: '12.5px', color: 'var(--wa-text-primary)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={hasHeader} onChange={resetMapping((e) => setHeaderChoice(e.target.checked))} style={{ accentColor: 'var(--wa-green)' }} />
+                    First row is column names
+                  </label>
+                  {!hasHeader && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      First pasted column is
+                      <select value={startColumn} onChange={resetMapping((e) => setStartColumn(e.target.value))} style={{ ...fieldStyle, width: 'auto', padding: '5px 8px' }}>
+                        {columns.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <div style={{ flex: 1 }} />
+                  <button type="button" style={toolbarButton} disabled={isSaving} onClick={() => setPaste('')}><X size={13} />Paste again</button>
+                </div>
+
+                <div style={{ fontSize: '12px', color: 'var(--wa-text-secondary)' }}>
+                  Check where each pasted column goes. Columns set to “Don’t import” are left out.
+                </div>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--wa-border)', borderRadius: '8px' }}>
+                  <table style={{ borderCollapse: 'collapse', fontSize: '12px', minWidth: '100%' }}>
+                    <thead>
+                      <tr>
+                        {mapping.map((col, i) => (
+                          <th key={i} style={{ padding: '6px', borderBottom: '1px solid var(--wa-border)', backgroundColor: 'var(--wa-header-bg)', textAlign: 'left', minWidth: '150px', verticalAlign: 'top' }}>
+                            <select
+                              value={col || ''}
+                              aria-label={`Sheet column for pasted column ${i + 1}`}
+                              onChange={(e) => { const next = [...mapping]; next[i] = e.target.value || null; setOverrides(next); }}
+                              style={{ ...fieldStyle, padding: '5px 6px', fontWeight: 700, borderColor: col ? (duplicates.includes(col) ? '#ef4444' : 'var(--wa-green)') : 'var(--wa-border)', color: col ? 'var(--wa-text-primary)' : 'var(--wa-text-muted)' }}
+                            >
+                              <option value="">Don’t import</option>
+                              {columns.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                            {hasHeader && <div style={{ marginTop: '4px', fontWeight: 400, color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '180px' }} title={table[0]?.[i]}>Pasted: {table[0]?.[i] || '(no name)'}</div>}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(hasHeader ? table.slice(1) : table).slice(0, PREVIEW_ROWS).map((cells, r) => (
+                        <tr key={r}>
+                          {mapping.map((col, i) => (
+                            <td key={i} style={{ padding: '6px 8px', borderBottom: '1px solid var(--wa-border)', color: col ? 'var(--wa-text-primary)' : 'var(--wa-text-muted)', textDecoration: col ? 'none' : 'line-through', maxWidth: '220px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={cells[i]}>
+                              {cells[i] || ''}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12.5px' }}>
+                  <div style={{ color: 'var(--wa-text-primary)', fontWeight: 700 }}>
+                    {count.toLocaleString()} row{count === 1 ? '' : 's'} will be added
+                    {count > PREVIEW_ROWS && <span style={{ fontWeight: 400, color: 'var(--wa-text-muted)' }}> (first {PREVIEW_ROWS} shown)</span>}
+                    {pasted.skippedEmpty > 0 && <span style={{ fontWeight: 400, color: 'var(--wa-text-muted)' }}> · {pasted.skippedEmpty} empty row{pasted.skippedEmpty === 1 ? '' : 's'} skipped</span>}
+                  </div>
+                  {pasted.unplacedCells > 0 && (
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'flex-start', color: '#b45309' }}>
+                      <TriangleAlert size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+                      {pasted.unplacedCells.toLocaleString()} filled cell{pasted.unplacedCells === 1 ? ' is' : 's are'} in columns set to “Don’t import” and won’t be added.
+                    </div>
+                  )}
+                </div>
+              </>
+            )
+          ) : (
+            columns.map((col, i) => {
+              const long = /comment|notes|message/i.test(col);
+              const common = {
+                id: `ats-add-${i}`,
+                value: values[col] || '',
+                onChange: (e) => setValues(v => ({ ...v, [col]: e.target.value })),
+                autoFocus: i === 0,
+                style: fieldStyle
+              };
+              return (
+                <label key={col} htmlFor={common.id} style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+                  {col}
+                  {long ? <textarea rows={3} {...common} /> : <input type="text" {...common} placeholder={isDateColumn(col) ? 'dd/mm/yyyy' : undefined} />}
+                </label>
+              );
+            })
+          )}
+        </div>
+
         <div style={{ padding: '12px 18px', borderTop: '1px solid var(--wa-border)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {mode === 'paste' && pasteText && pasteProblem && !error && <div style={{ fontSize: '12.5px', color: '#ef4444' }}>{pasteProblem}</div>}
           {error && <div role="alert" style={{ fontSize: '12.5px', color: '#ef4444' }}>{error}</div>}
           <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
             <button type="button" style={toolbarButton} onClick={onClose} disabled={isSaving}>Cancel</button>
-            <button type="submit" disabled={!hasValue || isSaving} style={{ ...toolbarButton, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#ffffff', opacity: !hasValue || isSaving ? 0.6 : 1, cursor: !hasValue || isSaving ? 'not-allowed' : 'pointer' }}>
+            <button type="submit" disabled={!canSubmit} style={{ ...toolbarButton, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#ffffff', opacity: canSubmit || isSaving ? 1 : 0.6, cursor: canSubmit ? 'pointer' : 'not-allowed' }}>
               {isSaving ? <LoaderCircle size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Plus size={14} />}
-              {isSaving ? 'Adding…' : 'Add to sheet'}
+              {submitLabel}
             </button>
           </div>
         </div>

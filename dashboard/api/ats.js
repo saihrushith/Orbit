@@ -16,6 +16,8 @@ const WEBHOOK_KEY = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
 const MAX_CELL_CHARS = 50_000; // Google Sheets' own per-cell limit
 const MAX_VIEW_CHARS = 100_000;
 const MAX_COLUMNS = 200;
+const MAX_APPEND_ROWS = 2000;
+const MAX_APPEND_CHARS = 3_500_000; // stays under Vercel's 4.5 MB request limit
 
 const isText = (v, max) => typeof v === 'string' && v.length <= max;
 
@@ -35,16 +37,22 @@ export function validateAtsRequest(body) {
       return { action, id, column, value, expected: expected ?? '' };
     }
     case 'append': {
-      const { values } = body;
-      if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'Invalid row');
-      const entries = Object.entries(values);
-      if (entries.length > MAX_COLUMNS) throw new HttpError(400, 'Too many columns');
-      for (const [k, v] of entries) {
-        if (!isText(k, 300) || !k) throw new HttpError(400, 'Invalid column');
-        if (!isText(v, MAX_CELL_CHARS)) throw new HttpError(400, `A cell can hold at most ${MAX_CELL_CHARS} characters`);
-      }
-      if (!entries.some(([, v]) => v.trim())) throw new HttpError(400, 'Fill in at least one field');
-      return { action, values };
+      // One row ({ values }) or many pasted rows ({ rows: [...] }), added to the sheet in one write.
+      const rows = Array.isArray(body.rows) ? body.rows : [body.values];
+      if (rows.length === 0 || rows.length > MAX_APPEND_ROWS) throw new HttpError(400, `Add between 1 and ${MAX_APPEND_ROWS} rows at a time`);
+      if (JSON.stringify(rows).length > MAX_APPEND_CHARS) throw new HttpError(413, 'Too much data at once. Paste fewer rows.');
+      rows.forEach((values, i) => {
+        const where = rows.length > 1 ? ` (row ${i + 1})` : '';
+        if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, `Invalid row${where}`);
+        const entries = Object.entries(values);
+        if (entries.length > MAX_COLUMNS) throw new HttpError(400, `Too many columns${where}`);
+        for (const [k, v] of entries) {
+          if (!isText(k, 300) || !k) throw new HttpError(400, `Invalid column${where}`);
+          if (!isText(v, MAX_CELL_CHARS)) throw new HttpError(400, `A cell can hold at most ${MAX_CELL_CHARS} characters${where}`);
+        }
+        if (!entries.some(([, v]) => v.trim())) throw new HttpError(400, `Fill in at least one field${where}`);
+      });
+      return { action, rows };
     }
     case 'saveView': {
       const { view } = body;
@@ -105,7 +113,8 @@ export default async function handler(req, res) {
     }
 
     if (request.action === 'update' || request.action === 'append') {
-      console.log(`ATS ${request.action} by ${member.email}${request.id ? ` on row ${request.id} (${request.column})` : ''}`);
+      const detail = request.action === 'update' ? ` on row ${request.id} (${request.column})` : ` of ${request.rows.length} row(s)`;
+      console.log(`ATS ${request.action} by ${member.email}${detail}`);
     }
     return res.status(200).json(payload);
   } catch (err) {

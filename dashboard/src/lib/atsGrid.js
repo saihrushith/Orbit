@@ -119,3 +119,76 @@ export function applyColumnFilter(view, column, selected, sortDirection) {
   else if (sort?.column === column) sort = null;
   return { ...view, filters, sort };
 }
+
+// Parses what Excel or Google Sheets put on the clipboard: tab-separated rows, where a cell holding a
+// tab, line break or quote is wrapped in quotes ("" inside means a literal quote).
+export function parseClipboardTable(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  let atCellStart = true;
+  const s = String(text ?? '').replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (quoted) {
+      if (ch === '"' && s[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+      continue;
+    }
+    if (ch === '"' && atCellStart) { quoted = true; atCellStart = false; continue; }
+    if (ch === '\t') { row.push(cell); cell = ''; atCellStart = true; continue; }
+    if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; atCellStart = true; continue; }
+    cell += ch;
+    atCellStart = false;
+  }
+  if (s.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+const normHeader = (s) => String(s).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// Guesses whether the first pasted row is a header: at least half of its filled cells are ATS column names.
+export function detectHeaderRow(table, columns) {
+  const names = new Set(columns.map(normHeader));
+  const filled = (table[0] || []).filter(c => c.trim());
+  const matched = filled.filter(c => names.has(normHeader(c)));
+  return matched.length > 0 && matched.length >= filled.length / 2;
+}
+
+// For each pasted column, the ATS column it goes into (null = not imported). With a header row, columns
+// are matched by name; otherwise by position starting at startColumn. The person can change any of these.
+export function defaultMapping(table, columns, hasHeader, startColumn = columns[0]) {
+  const width = Math.max(0, ...table.map(r => r.length));
+  if (hasHeader) {
+    const byName = new Map(columns.map(c => [normHeader(c), c]));
+    const used = new Set();
+    return Array.from({ length: width }, (_, i) => {
+      const col = byName.get(normHeader(table[0][i] ?? ''));
+      if (!col || used.has(col)) return null;
+      used.add(col);
+      return col;
+    });
+  }
+  const start = Math.max(0, columns.indexOf(startColumn));
+  return Array.from({ length: width }, (_, i) => columns[start + i] ?? null);
+}
+
+// Builds the rows to add. Blank rows are skipped; filled cells in a column that is not imported are counted.
+export function buildPastedRows(table, mapping, hasHeader) {
+  const rows = [];
+  let skippedEmpty = 0;
+  let unplacedCells = 0;
+  for (const cells of hasHeader ? table.slice(1) : table) {
+    const row = {};
+    cells.forEach((value, i) => {
+      if (value === '') return;
+      if (mapping[i]) row[mapping[i]] = value;
+      else if (value.trim()) unplacedCells++;
+    });
+    if (Object.values(row).some(v => v.trim())) rows.push(row);
+    else skippedEmpty++;
+  }
+  return { rows, skippedEmpty, unplacedCells };
+}

@@ -33,5 +33,25 @@ async function callAts(body) {
 export const loadAts = () => callAts({ action: 'load' });
 export const getAtsVersion = () => callAts({ action: 'version' }).then(p => p.version);
 export const updateAtsCell = (id, column, value, expected) => callAts({ action: 'update', id, column, value, expected });
-export const appendAtsRow = (values) => callAts({ action: 'append', values });
+// Adds rows to the bottom of the sheet, in batches so a large paste stays within request limits.
+// Resolves to { added, firstRow, lastRow }; on failure the error says how many rows were already added.
+export const APPEND_BATCH = 500;
+export async function appendAtsRows(rows, onProgress) {
+  let added = 0;
+  let firstRow = null;
+  let lastRow = null;
+  for (let i = 0; i < rows.length; i += APPEND_BATCH) {
+    try {
+      const res = await callAts({ action: 'append', rows: rows.slice(i, i + APPEND_BATCH) });
+      added += res.added;
+      firstRow ??= res.firstRow;
+      lastRow = res.lastRow;
+      onProgress?.(added, rows.length);
+    } catch (err) {
+      if (added > 0) err.message = `${added} of ${rows.length} rows were added (sheet rows ${firstRow}–${lastRow}), then: ${err.message}`;
+      throw err;
+    }
+  }
+  return { added, firstRow, lastRow };
+}
 export const saveAtsView = (view) => callAts({ action: 'saveView', view });

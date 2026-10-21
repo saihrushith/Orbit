@@ -27,7 +27,15 @@ describe('validateAtsRequest', () => {
   it('requires a new row to have at least one filled, text-only field', () => {
     expect(() => validateAtsRequest({ action: 'append', values: { Status: '  ' } })).toThrow(/at least one/);
     expect(() => validateAtsRequest({ action: 'append', values: { Status: 5 } })).toThrow(/at most/);
-    expect(validateAtsRequest({ action: 'append', values: { 'Full Name': 'Asha' } }).values).toEqual({ 'Full Name': 'Asha' });
+    expect(validateAtsRequest({ action: 'append', values: { 'Full Name': 'Asha' } }).rows).toEqual([{ 'Full Name': 'Asha' }]);
+  });
+
+  it('accepts many pasted rows and says which row is wrong', () => {
+    const rows = Array.from({ length: 250 }, (_, i) => ({ 'Full Name': 'Person ' + i, Status: 'Sourced' }));
+    expect(validateAtsRequest({ action: 'append', rows }).rows).toHaveLength(250);
+    expect(() => validateAtsRequest({ action: 'append', rows: [{ A: 'x' }, { A: ' ' }] })).toThrow(/row 2/);
+    expect(() => validateAtsRequest({ action: 'append', rows: [] })).toThrow(/between 1 and/);
+    expect(() => validateAtsRequest({ action: 'append', rows: Array.from({ length: 2001 }, () => ({ A: 'x' })) })).toThrow(/between 1 and/);
   });
 
   it('rejects unknown actions and oversized views', () => {

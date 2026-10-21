@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyColumnFilter, compareCells, distinctValues, filterRows, normalizeView, parseSheetDate, sortRows
+  applyColumnFilter, compareCells, distinctValues, buildPastedRows, defaultMapping, detectHeaderRow, filterRows, normalizeView, parseClipboardTable, parseSheetDate, sortRows
 } from './atsGrid.js';
 
 const COLUMNS = ['Date', 'Full Name', 'Status'];
@@ -90,5 +90,47 @@ describe('normalizeView', () => {
       widths: { 'Full Name': 5000, Date: 'wide' },
     }, COLUMNS);
     expect(view).toEqual({ filters: { Status: ['Sourced'] }, sort: null, widths: { 'Full Name': 800 } });
+  });
+});
+
+describe('parseClipboardTable', () => {
+  it('splits tab-separated rows and keeps quoted line breaks, tabs and quotes', () => {
+    const text = 'Asha\t"Line 1\nLine 2"\t"She said ""hi"""\r\nBen\t\t"a\tb"\r\n';
+    expect(parseClipboardTable(text)).toEqual([
+      ['Asha', 'Line 1\nLine 2', 'She said "hi"'],
+      ['Ben', '', 'a\tb'],
+    ]);
+  });
+
+  it('keeps a quote that is not at the start of a cell as text', () => {
+    expect(parseClipboardTable('5" screen\tx')).toEqual([['5" screen', 'x']]);
+  });
+});
+
+describe('pasted rows', () => {
+  const cols = ['Date', 'Full Name', 'Email', 'Status'];
+
+  it('matches a header row by name in any order, ignoring case and spacing', () => {
+    const table = [['status', 'FULL NAME '], ['Sourced', 'Asha'], ['', '']];
+    expect(detectHeaderRow(table, cols)).toBe(true);
+    const mapping = defaultMapping(table, cols, true);
+    expect(mapping).toEqual(['Status', 'Full Name']);
+    expect(buildPastedRows(table, mapping, true)).toEqual({ rows: [{ Status: 'Sourced', 'Full Name': 'Asha' }], skippedEmpty: 1, unplacedCells: 0 });
+  });
+
+  it('treats data as data, placing columns by position from the chosen start column', () => {
+    const table = [['Asha', 'a@x.com'], ['Ben', '']];
+    expect(detectHeaderRow(table, cols)).toBe(false);
+    const mapping = defaultMapping(table, cols, false, 'Full Name');
+    expect(buildPastedRows(table, mapping, false).rows).toEqual([{ 'Full Name': 'Asha', Email: 'a@x.com' }, { 'Full Name': 'Ben' }]);
+  });
+
+  it('counts filled cells that would not be imported', () => {
+    const table = [['Full Name', 'Salary'], ['Asha', '100']];
+    expect(detectHeaderRow(table, cols)).toBe(true);
+    const mapping = defaultMapping(table, cols, true);
+    expect(mapping).toEqual(['Full Name', null]);
+    expect(buildPastedRows(table, mapping, true).unplacedCells).toBe(1);
+    expect(buildPastedRows([['x', 'y', 'z']], defaultMapping([['x', 'y', 'z']], cols, false, 'Email'), false).unplacedCells).toBe(1);
   });
 });

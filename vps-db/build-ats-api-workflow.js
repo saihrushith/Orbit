@@ -100,41 +100,48 @@ return [{ json: {
     ' RETURNING to_jsonb(t) AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row'
 } }];`;
 
-const appendPlanCode = HELPERS + String.raw`const columns = $json.columns;
+// New rows: one row ({ values }) or many pasted rows ({ rows }), appended to the sheet in a single write.
+const ROWS_OF_REQUEST = String.raw`const newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];
+`;
+
+const appendPlanCode = HELPERS + ROWS_OF_REQUEST + String.raw`const columns = $json.columns;
 const sheetCols = columns.slice(1);
-const values = req.body.values || {};
-const unknown = Object.keys(values).filter(k => !sheetCols.includes(k));
-if (unknown.length) return conflict('These columns are no longer in the sheet: ' + unknown.join(', ') + '. The view has been refreshed.');
-if (!sheetCols.some(c => String(values[c] ?? '').trim())) return conflict('Fill in at least one field.');
+const unknown = [...new Set(newRows.flatMap(r => Object.keys(r)))].filter(k => !sheetCols.includes(k));
+if (unknown.length) return conflict('These columns are not in the sheet: ' + unknown.join(', ') + '. The view has been refreshed.');
+const emptyAt = newRows.findIndex(r => !sheetCols.some(c => String(r[c] ?? '').trim()));
+if (emptyAt >= 0) return conflict(newRows.length > 1 ? 'Row ' + (emptyAt + 1) + ' is empty.' : 'Fill in at least one field.');
 return [{ json: { ok: true, columns, url: SHEETS + '/values/' + range('1:1') + '?valueRenderOption=FORMATTED_VALUE' } }];`;
 
-const appendVerifyCode = HELPERS + String.raw`const { columns } = $('Plan new row').first().json;
+const appendVerifyCode = HELPERS + ROWS_OF_REQUEST + String.raw`const { columns } = $('Plan new row').first().json;
 const sheetCols = columns.slice(1);
 const header = ($json.values && $json.values[0]) || [];
 if (sheetCols.some((c, i) => String(header[i] ?? '') !== c)) {
   return conflict('The Google Sheet columns changed. The view will update within a minute; please try again then.');
 }
-const values = req.body.values || {};
 return [{ json: {
   ok: true,
   url: SHEETS + '/values/' + range('A:' + letter(sheetCols.length - 1)) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',
-  payload: { majorDimension: 'ROWS', values: [sheetCols.map(c => String(values[c] ?? ''))] },
+  payload: { majorDimension: 'ROWS', values: newRows.map(r => sheetCols.map(c => String(r[c] ?? ''))) },
 } }];`;
 
-const appendSaveSqlCode = HELPERS + String.raw`const { columns } = $('Plan new row').first().json;
+const appendSaveSqlCode = HELPERS + ROWS_OF_REQUEST + String.raw`const { columns } = $('Plan new row').first().json;
 const pk = columns[0];
 const sheetCols = columns.slice(1);
+// Google reports the block it wrote, e.g. "ATS!A1310:N1559"; the rows are in that order.
 const updated = ($json.updates && $json.updates.updatedRange) || '';
-const m = updated.match(/![A-Z]+(\d+)/);
-if (!m) throw new Error('Google did not report where the row was added: ' + updated);
-const id = Number(m[1]);
-const values = req.body.values || {};
+const m = updated.match(/![A-Z]+(\d+)(?::[A-Z]+(\d+))?/);
+if (!m) throw new Error('Google did not report where the rows were added: ' + updated);
+const first = Number(m[1]);
+const last = Number(m[2] || m[1]);
+if (last - first + 1 !== newRows.length) throw new Error('Google added ' + (last - first + 1) + ' rows but ' + newRows.length + ' were sent: ' + updated);
 const cols = [pk, ...sheetCols].map(q).join(', ');
-const vals = [id, ...sheetCols.map(c => textOrNull(values[c]))].join(', ');
+const values = newRows.map((r, i) => '(' + [first + i, ...sheetCols.map(c => textOrNull(r[c]))].join(', ') + ')').join(', ');
 const set = sheetCols.map(c => q(c) + ' = EXCLUDED.' + q(c)).join(', ');
+const log = 'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, new_value) VALUES ' +
+  newRows.map((r, i) => '(' + [b64(req.user.email), b64(req.user.name || ''), b64('add'), first + i, b64(JSON.stringify(r))].join(', ') + ')').join(', ');
 return [{ json: { sql:
-  'WITH i AS (INSERT INTO public.ats (' + cols + ') OVERRIDING SYSTEM VALUE VALUES (' + vals + ') ON CONFLICT (' + q(pk) + ') DO UPDATE SET ' + set +
-  ' RETURNING to_jsonb(ats) AS row), l AS (' + logSql('add', id, null, null, JSON.stringify(values)) + ') SELECT (SELECT row FROM i) AS row'
+  'WITH i AS (INSERT INTO public.ats (' + cols + ') OVERRIDING SYSTEM VALUE VALUES ' + values + ' ON CONFLICT (' + q(pk) + ') DO UPDATE SET ' + set +
+  ' RETURNING 1), l AS (' + log + ') SELECT (SELECT count(*) FROM i)::int AS added, ' + first + ' AS first_row, ' + last + ' AS last_row'
 } }];`;
 
 const saveViewSqlCode = HELPERS + String.raw`return [{ json: { sql:
@@ -210,7 +217,7 @@ const nodes = [
   google('Append row to sheet', [2220, 780], 'POST'),
   code('New row SQL', [2440, 780], appendSaveSqlCode),
   pg('Save new row to DB', [2660, 780], '={{ $json.sql }}'),
-  respond('Send new row', [2880, 780], OK('{ row: $json.row }')),
+  respond('Send new row', [2880, 780], OK('{ added: $json.added, firstRow: $json.first_row, lastRow: $json.last_row }')),
   // saveView
   code('View SQL', [900, 1080], saveViewSqlCode),
   pg('Save view', [1120, 1080], '={{ $json.sql }}'),
