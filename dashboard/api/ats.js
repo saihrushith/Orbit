@@ -1,0 +1,105 @@
+import {
+  HttpError,
+  assertSameOrigin,
+  rateLimit,
+  requireTeamMember,
+  sendError
+} from './_lib/server.js';
+
+// The ATS sheet: every approved team member can read it, edit cells and add rows.
+// Requests are checked here, then forwarded to the private n8n "Orbit ATS API" workflow, which
+// writes to the Google Sheet first and then to the Orbit database (see vps-db/build-ats-api-workflow.js).
+const WEBHOOK_URL = process.env.ORBIT_ATS_WEBHOOK_URL || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
+const WEBHOOK_KEY = process.env.ORBIT_ATS_WEBHOOK_KEY;
+
+const MAX_CELL_CHARS = 50_000; // Google Sheets' own per-cell limit
+const MAX_VIEW_CHARS = 100_000;
+const MAX_COLUMNS = 200;
+
+const isText = (v, max) => typeof v === 'string' && v.length <= max;
+
+// Returns only the fields each action needs, or throws a 400 describing what is wrong.
+export function validateAtsRequest(body) {
+  const { action } = body || {};
+  switch (action) {
+    case 'load':
+    case 'version':
+      return { action };
+    case 'update': {
+      const { id, column, value, expected } = body;
+      if (!Number.isInteger(id) || id < 2 || id > 10_000_000) throw new HttpError(400, 'Invalid row');
+      if (!isText(column, 300) || !column) throw new HttpError(400, 'Invalid column');
+      if (!isText(value, MAX_CELL_CHARS)) throw new HttpError(400, `A cell can hold at most ${MAX_CELL_CHARS} characters`);
+      if (!isText(expected ?? '', MAX_CELL_CHARS)) throw new HttpError(400, 'Invalid previous value');
+      return { action, id, column, value, expected: expected ?? '' };
+    }
+    case 'append': {
+      const { values } = body;
+      if (!values || typeof values !== 'object' || Array.isArray(values)) throw new HttpError(400, 'Invalid row');
+      const entries = Object.entries(values);
+      if (entries.length > MAX_COLUMNS) throw new HttpError(400, 'Too many columns');
+      for (const [k, v] of entries) {
+        if (!isText(k, 300) || !k) throw new HttpError(400, 'Invalid column');
+        if (!isText(v, MAX_CELL_CHARS)) throw new HttpError(400, `A cell can hold at most ${MAX_CELL_CHARS} characters`);
+      }
+      if (!entries.some(([, v]) => v.trim())) throw new HttpError(400, 'Fill in at least one field');
+      return { action, values };
+    }
+    case 'saveView': {
+      const { view } = body;
+      if (!view || typeof view !== 'object' || Array.isArray(view)) throw new HttpError(400, 'Invalid view');
+      if (JSON.stringify(view).length > MAX_VIEW_CHARS) throw new HttpError(413, 'Saved view is too large');
+      return { action, view };
+    }
+    default:
+      throw new HttpError(400, 'Unknown action');
+  }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+
+  try {
+    assertSameOrigin(req);
+    const { member } = await requireTeamMember(req);
+    rateLimit(`ats:${member.id}`, 120, 60_000);
+    const request = validateAtsRequest(req.body);
+    if (!WEBHOOK_KEY) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
+
+    let upstream;
+    try {
+      upstream = await fetch(WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': WEBHOOK_KEY },
+        // The user comes from the verified session, never from the browser.
+        body: JSON.stringify({ ...request, user: { id: member.id, email: member.email, name: member.name } }),
+        signal: AbortSignal.timeout(25_000)
+      });
+    } catch (netErr) {
+      console.error('ATS service unreachable:', netErr);
+      throw new HttpError(502, 'Could not reach the ATS service. Please try again.');
+    }
+
+    const payload = await upstream.json().catch(() => null);
+    if (upstream.status === 409 && payload) {
+      return res.status(409).json({ success: false, conflict: true, error: payload.error });
+    }
+    if (!upstream.ok || !payload?.success) {
+      console.error(`ATS service error (${request.action}): HTTP ${upstream.status}`, payload);
+      const unsure = request.action === 'update' || request.action === 'append';
+      throw new HttpError(502, unsure
+        ? 'The change could not be confirmed. The sheet will refresh; check whether it was saved before trying again.'
+        : 'The ATS service had a problem. Please try again.');
+    }
+
+    if (request.action === 'update' || request.action === 'append') {
+      console.log(`ATS ${request.action} by ${member.email}${request.id ? ` on row ${request.id} (${request.column})` : ''}`);
+    }
+    return res.status(200).json(payload);
+  } catch (err) {
+    return sendError(res, err);
+  }
+}

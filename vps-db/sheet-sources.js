@@ -1,0 +1,40 @@
+// Which Google Sheet tab feeds which table. Shared by the import and mirror workflow builders.
+const ATS = '15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y';
+const REPORTS = '1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI';
+const MIGRATION = '1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic';
+const VISA_485 = '1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY';
+const WHATSAPP = '1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8';
+const WA_ERRORS = '1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow';
+const META = '1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww';
+const EMAIL = '1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0';
+
+// table -> [spreadsheet id, tab name]
+const SOURCES = {
+  ats: [ATS, 'ATS'], crm_sync_state: [ATS, 'CRM_Sync_State'], ats_errors: [ATS, 'Error'],
+  report_health_care: [REPORTS, 'Health Care'], report_blank: [REPORTS, 'Blank'],
+  report_migration: [REPORTS, 'Migration'], report_organic_migration: [REPORTS, 'Organic Migration'],
+  report_scania: [REPORTS, 'Scania'], report_toyota: [REPORTS, 'Toyota'],
+  visa_189: [MIGRATION, '189 visa'], visitor_visa: [MIGRATION, 'Visitor Visa'],
+  working_holiday_visa: [MIGRATION, 'Working Holiday Visa'], visa_485: [VISA_485, '485 visa'],
+  leads: [WHATSAPP, 'Leads'], radiographer: [WHATSAPP, 'Radiographer'],
+  scania_technician: [WHATSAPP, 'Scania Technician'], toyota_technician: [WHATSAPP, 'Toyota Technician'],
+  raw_data: [WHATSAPP, 'Raw data'], whatsapp_errors: [WA_ERRORS, 'Errors'],
+  meta_leads: [META, 'Sheet1'], email_contacts: [EMAIL, 'Sheet6'], email_summary: [EMAIL, 'Summary'],
+};
+
+// Postgres column names max out at 63 bytes. Meta's question headers are longer, so they need a shorter name.
+// Any other header over the limit stops that tab with the header named, instead of being cut.
+const LONG_HEADER_NAMES = {
+  meta_leads: {
+    'are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?': 'are_you_registered_with_ahpra_otbnz_spa_or_asar?',
+    'are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?': 'are_you_open_to_an_australian_work_visa_if_offered_a_role?',
+  },
+};
+
+const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) =>
+  ({ table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {} }));
+
+const SHEETS_CRED = { googleSheetsOAuth2Api: { id: '0cnpxUKUB0Clt7xV', name: 'Google Sheets account' } };
+const PG_CRED = { postgres: { id: '', name: 'Orbit DB' } };
+
+module.exports = { jobs, SHEETS_CRED, PG_CRED };

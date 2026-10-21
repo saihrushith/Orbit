@@ -1,0 +1,238 @@
+{
+  "name": "ONE-TIME: Import Google Sheets into Orbit DB",
+  "nodes": [
+    {
+      "id": "run-import",
+      "name": "Run import",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "import-list",
+      "name": "Import list",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// One item per Google Sheet tab -> table.\nreturn [\n  {\n    \"table\": \"ats\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"ATS\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"crm_sync_state\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"CRM_Sync_State\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"ats_errors\",\n    \"doc\": \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\n    \"tab\": \"Error\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_health_care\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Health Care\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_blank\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Blank\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_migration\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Migration\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_organic_migration\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Organic Migration\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_scania\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Scania\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"report_toyota\",\n    \"doc\": \"1OcNudZ0cCWPqzl0MD7Wtm6Q-MNpYLopYXJLCRHpqztI\",\n    \"tab\": \"Toyota\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visa_189\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"189 visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visitor_visa\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"Visitor Visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"working_holiday_visa\",\n    \"doc\": \"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\n    \"tab\": \"Working Holiday Visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"visa_485\",\n    \"doc\": \"1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY\",\n    \"tab\": \"485 visa\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"leads\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Leads\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"radiographer\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Radiographer\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"scania_technician\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Scania Technician\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"toyota_technician\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Toyota Technician\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"raw_data\",\n    \"doc\": \"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\n    \"tab\": \"Raw data\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"whatsapp_errors\",\n    \"doc\": \"1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow\",\n    \"tab\": \"Errors\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"meta_leads\",\n    \"doc\": \"1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww\",\n    \"tab\": \"Sheet1\",\n    \"longHeaderNames\": {\n      \"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\": \"are_you_registered_with_ahpra_otbnz_spa_or_asar?\",\n      \"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\": \"are_you_open_to_an_australian_work_visa_if_offered_a_role?\"\n    }\n  },\n  {\n    \"table\": \"email_contacts\",\n    \"doc\": \"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\n    \"tab\": \"Sheet6\",\n    \"longHeaderNames\": {}\n  },\n  {\n    \"table\": \"email_summary\",\n    \"doc\": \"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\n    \"tab\": \"Summary\",\n    \"longHeaderNames\": {}\n  }\n].map(json => ({ json }));"
+      }
+    },
+    {
+      "id": "each-tab",
+      "name": "Each tab",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "read-tab",
+      "name": "Read tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        400
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.doc }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.tab }}"
+        },
+        "options": {
+          "outputFormatting": {
+            "values": {
+              "general": "FORMATTED_VALUE",
+              "date": "FORMATTED_STRING"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "build-sql",
+      "name": "Build SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const job = $('Each tab').first().json;\nconst items = $input.all().map(i => i.json).filter(r => Object.keys(r).length);\n\n// Headers in sheet order (row_number is added by n8n, it is not a sheet column).\nconst headers = [];\nfor (const r of items) for (const k of Object.keys(r)) if (k !== 'row_number' && !headers.includes(k)) headers.push(k);\n\nconst q = (s) => '\"' + s.replace(/\"/g, '\"\"') + '\"';\nconst t = 'public.' + q(job.table);\nconst checkSql = (sheetRows, note) => \"SELECT '\" + job.table + \"' AS table_name, '\" + job.tab.replace(/'/g, \"''\") + \"' AS sheet_tab, \" +\n  sheetRows + ' AS sheet_rows, (SELECT count(*) FROM ' + t + ')::int AS rows_in_table, ' +\n  \"(SELECT string_agg(column_name, ' | ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '\" + job.table + \"') AS columns, \" +\n  \"'\" + note.replace(/'/g, \"''\") + \"' AS note\";\n\nif (!headers.length) {\n  return [{ json: { sql: 'SELECT 1', check_sql: checkSql(0, 'Tab is empty: table left unchanged') } }];\n}\n\nconst bytes = (s) => [...s].reduce((n, ch) => { const c = ch.codePointAt(0); return n + (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4); }, 0);\nconst cols = headers.map(h => job.longHeaderNames[h] || h);\nconst tooLong = cols.filter(c => bytes(c) > 63);\nif (tooLong.length) throw new Error('Sheet \"' + job.tab + '\" has headers longer than Postgres allows (63 bytes); give them a shorter name in LONG_HEADER_NAMES: ' + tooLong.join(' || '));\nconst pk = cols.includes('id') ? 'row_id' : 'id';\n\nconst rows = [];\nfor (const r of items) {\n  const row = {};\n  let hasValue = false;\n  headers.forEach((h, i) => {\n    const v = r[h] === null || r[h] === undefined ? '' : String(r[h]);\n    if (v === '') return;\n    row[cols[i]] = v;\n    if (v.trim() !== '') hasValue = true;\n  });\n  if (hasValue) rows.push(row);\n}\n\nconst colList = cols.map(q).join(', ');\n// \"$\" is written as \\u0024 so the Postgres node never mistakes data like \"$100\" for a query parameter.\nconst data = JSON.stringify(rows).replace(/\\$/g, '\\\\u0024').replace(/'/g, \"''\");\n// Rebuilt only while the table is empty, so running this again can never overwrite data.\nconst body = 'DECLARE n bigint := 0; BEGIN ' +\n  \"IF to_regclass('\" + t.replace(/'/g, \"''\") + \"') IS NOT NULL THEN EXECUTE 'SELECT count(*) FROM \" + t.replace(/'/g, \"''\") + \"' INTO n; END IF; \" +\n  'IF n > 0 THEN RETURN; END IF; ' +\n  'DROP TABLE IF EXISTS ' + t + '; ' +\n  'CREATE TABLE ' + t + ' (' + q(pk) + ' bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, ' + cols.map(c => q(c) + ' text').join(', ') + '); ' +\n  'COMMENT ON TABLE ' + t + \" IS 'Google Sheet tab: \" + job.tab.replace(/'/g, \"''\") + \"'; \" +\n  'INSERT INTO ' + t + ' (' + colList + ') SELECT ' + colList + ' FROM jsonb_populate_recordset(NULL::' + t + \", '\" + data + \"'::jsonb); \" +\n  'END';\nreturn [{ json: { sql: \"DO '\" + body.replace(/'/g, \"''\") + \"'\", check_sql: checkSql(rows.length, '') } }];"
+      }
+    },
+    {
+      "id": "create-table-and-copy-rows",
+      "name": "Create table and copy rows",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1100,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "count-rows",
+      "name": "Count rows",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1320,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $('Build SQL').first().json.check_sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "summary",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const results = $input.all().map(i => i.json);\nreturn [{ json: {\n  tables: results.length,\n  rows_copied: results.reduce((s, r) => s + r.rows_in_table, 0),\n  needs_attention: results.filter(r => r.rows_in_table !== r.sheet_rows || r.note),\n  per_table: results,\n} }];"
+      }
+    }
+  ],
+  "connections": {
+    "Run import": {
+      "main": [
+        [
+          {
+            "node": "Import list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Import list": {
+      "main": [
+        [
+          {
+            "node": "Each tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Each tab": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read tab": {
+      "main": [
+        [
+          {
+            "node": "Build SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build SQL": {
+      "main": [
+        [
+          {
+            "node": "Create table and copy rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create table and copy rows": {
+      "main": [
+        [
+          {
+            "node": "Count rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count rows": {
+      "main": [
+        [
+          {
+            "node": "Each tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

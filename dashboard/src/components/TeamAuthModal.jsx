@@ -16,7 +16,7 @@ import {
 } from '../lib/teamAuth';
 
 export default function TeamAuthModal({ 
-  portal = 'sales', // 'admin' | 'sales'
+  portal = 'sales', // 'admin' | 'sales' | 'ats'
   onLoginSuccess, 
   onBackToGateway 
 }) {
@@ -39,6 +39,7 @@ export default function TeamAuthModal({
   const [isLoading, setIsLoading] = useState(false);
 
   const isAdmin = portal === 'admin';
+  const isAts = portal === 'ats';
 
   // Handle Login
   const handleLogin = async (e) => {
@@ -190,7 +191,7 @@ export default function TeamAuthModal({
               color: 'var(--wa-text-primary)',
               margin: '0 0 6px 0'
             }}>
-              {isAdmin ? 'Admin Command Center' : 'Sales Team Workspace'}
+              {isAdmin ? 'Admin Command Center' : isAts ? 'ATS Sheet' : 'Sales Team Workspace'}
             </h2>
 
             <p style={{
@@ -199,14 +200,16 @@ export default function TeamAuthModal({
               margin: 0,
               lineHeight: 1.4
             }}>
-              {isAdmin 
+              {isAdmin
                 ? 'Sign in with your executive credentials to access all branches and user approvals.'
-                : 'Sign in to your assigned branch or register a new sales rep account.'}
+                : isAts
+                  ? 'Sign in with your team account to open the shared ATS sheet.'
+                  : 'Sign in to your assigned branch or register a new sales rep account.'}
             </p>
           </div>
 
           {/* Mode Switcher Tabs for Sales (Sign In vs Register) */}
-          {!isAdmin && (
+          {!isAdmin && !isAts && (
             <div style={{
               display: 'flex',
               backgroundColor: 'var(--wa-active-bg)',
@@ -406,7 +409,7 @@ export default function TeamAuthModal({
                   boxShadow: `0 4px 14px ${isAdmin ? 'rgba(0, 168, 132, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`
                 }}
               >
-                <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : 'Sales Workspace'}`}</span>
+                <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : isAts ? 'ATS Sheet' : 'Sales Workspace'}`}</span>
                 <ArrowRight size={16} />
               </button>
             </form>

@@ -16,7 +16,8 @@ export { BRANCHES, determineLeadBranch, getAccessToken };
 const PORTAL_ROLES = {
   admin: ['admin'],
   sales: ['admin', 'sales'],
-  email: ['admin', 'email_lead']
+  email: ['admin', 'email_lead'],
+  ats: ['admin', 'sales', 'email_lead']
 };
 
 export function canAccessPortal(member, portal) {

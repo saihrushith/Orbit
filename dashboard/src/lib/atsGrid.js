@@ -1,0 +1,121 @@
+// Pure helpers for the ATS sheet grid: Excel/Sheets-style value filters, sorting and per-user views.
+// A filter is the list of values a person has ticked for a column; '' stands for "(Blanks)".
+
+export const BLANK_LABEL = '(Blanks)';
+const DATE_COLUMN_RE = /date|timestamp/i;
+
+export function cellText(value) {
+  return value === null || value === undefined ? '' : String(value);
+}
+
+export function isDateColumn(column) {
+  return DATE_COLUMN_RE.test(column);
+}
+
+// Sheet dates are dd/mm/yyyy, optionally followed by a time ("21/10/2026, 14:30"); ISO dates also parse.
+export function parseSheetDate(text) {
+  const s = cellText(text).trim();
+  if (!s) return null;
+  let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:[,\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) {
+    const [, d, mo, y, h = 0, mi = 0, se = 0] = m;
+    const t = Date.UTC(+y, +mo - 1, +d, +h, +mi, +se);
+    return Number.isNaN(t) ? null : t;
+  }
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) {
+    const [, y, mo, d, h = 0, mi = 0, se = 0] = m;
+    const t = Date.UTC(+y, +mo - 1, +d, +h, +mi, +se);
+    return Number.isNaN(t) ? null : t;
+  }
+  return null;
+}
+
+const NUMBER_RE = /^-?\d+(\.\d+)?$/;
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+// Ascending comparison of two cell texts. Blanks always sort last, like Sheets.
+export function compareCells(a, b, dateColumn = false) {
+  const x = cellText(a).trim();
+  const y = cellText(b).trim();
+  if (!x || !y) return !x && !y ? 0 : !x ? 1 : -1;
+  if (dateColumn) {
+    const dx = parseSheetDate(x);
+    const dy = parseSheetDate(y);
+    if (dx !== null && dy !== null) return dx - dy;
+    if (dx !== null) return -1;
+    if (dy !== null) return 1;
+  }
+  if (NUMBER_RE.test(x) && NUMBER_RE.test(y)) return Number(x) - Number(y);
+  return collator.compare(x, y);
+}
+
+// Keeps only columns that still exist and well-formed values, so a stale saved view can't break the grid.
+export function normalizeView(raw, columns) {
+  const known = new Set(columns);
+  const view = { filters: {}, sort: null, widths: {} };
+  if (!raw || typeof raw !== 'object') return view;
+  for (const [col, values] of Object.entries(raw.filters || {})) {
+    if (known.has(col) && Array.isArray(values)) view.filters[col] = values.map(cellText);
+  }
+  if (raw.sort && known.has(raw.sort.column) && (raw.sort.direction === 'asc' || raw.sort.direction === 'desc')) {
+    view.sort = { column: raw.sort.column, direction: raw.sort.direction };
+  }
+  for (const [col, w] of Object.entries(raw.widths || {})) {
+    if (known.has(col) && Number.isFinite(w)) view.widths[col] = Math.min(800, Math.max(48, Math.round(w)));
+  }
+  return view;
+}
+
+function matchesSearch(row, columns, needle) {
+  return columns.some(c => cellText(row[c]).toLowerCase().includes(needle));
+}
+
+// Rows that pass every column filter (optionally ignoring one column) and the quick search.
+export function filterRows(rows, columns, view, search = '', ignoreColumn = null) {
+  const active = Object.entries(view.filters || {})
+    .filter(([col]) => col !== ignoreColumn)
+    .map(([col, values]) => [col, new Set(values)]);
+  const needle = search.trim().toLowerCase();
+  return rows.filter(row =>
+    active.every(([col, allowed]) => allowed.has(cellText(row[col]).trim())) &&
+    (!needle || matchesSearch(row, columns, needle))
+  );
+}
+
+export function sortRows(rows, sort, pk) {
+  if (!sort) return [...rows].sort((a, b) => Number(a[pk]) - Number(b[pk]));
+  const dateColumn = isDateColumn(sort.column);
+  const dir = sort.direction === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const x = cellText(a[sort.column]).trim();
+    const y = cellText(b[sort.column]).trim();
+    // Blanks stay at the bottom in both directions.
+    if (!x || !y) return !x && !y ? Number(a[pk]) - Number(b[pk]) : !x ? 1 : -1;
+    return dir * compareCells(x, y, dateColumn) || Number(a[pk]) - Number(b[pk]);
+  });
+}
+
+// The checklist for a column's filter: values available under the other columns' filters, with counts.
+export function distinctValues(rows, column) {
+  const counts = new Map();
+  for (const row of rows) {
+    const v = cellText(row[column]).trim();
+    counts.set(v, (counts.get(v) || 0) + 1);
+  }
+  const dateColumn = isDateColumn(column);
+  return [...counts.entries()]
+    .sort(([a], [b]) => compareCells(a, b, dateColumn))
+    .map(([value, count]) => ({ value, label: value || BLANK_LABEL, count }));
+}
+
+// Turns the popover's result (null = everything ticked) into the stored filter list.
+export function applyColumnFilter(view, column, selected, sortDirection) {
+  const filters = { ...view.filters };
+  if (selected === null) delete filters[column];
+  else filters[column] = [...selected];
+  let sort = view.sort;
+  if (sortDirection) sort = { column, direction: sortDirection };
+  else if (sort?.column === column) sort = null;
+  return { ...view, filters, sort };
+}

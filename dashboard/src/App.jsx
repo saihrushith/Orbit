@@ -23,6 +23,7 @@ import EmailAuthModal from './components/EmailAuthModal';
 const AnalyticsView = lazy(() => import('./components/AnalyticsView'));
 const SalesWorkspace = lazy(() => import('./components/SalesWorkspace'));
 const OutlookEmailWorkspace = lazy(() => import('./components/OutlookEmailWorkspace'));
+const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
 import {
   isSupabaseConfigured,
@@ -99,7 +100,7 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'email' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'email' || p === 'ats' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -110,6 +111,7 @@ export default function App() {
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
+  const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
 
   // Admin Dashboard View Tabs ('chats' | 'analytics' | 'hot')
   const [currentTab, setCurrentTab] = useState('chats');
@@ -623,6 +625,7 @@ export default function App() {
           adminSession={adminSession}
           salesSession={salesSession}
           emailSession={emailSession}
+          atsSession={atsSession}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -686,6 +689,41 @@ export default function App() {
           title={thankYouConfig?.title}
           message={thankYouConfig?.message}
         />
+      </>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 6: ATS SHEET (SHARED GRID, OPEN TO EVERY APPROVED TEAM MEMBER)
+  // ============================================================================
+  if (portalMode === 'ats') {
+    if (!atsSession) {
+      return (
+        <>
+          <TeamAuthModal
+            portal="ats"
+            onLoginSuccess={handleLoginSuccess}
+            onBackToGateway={() => switchPortalMode('gateway')}
+          />
+          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+          <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+        </>
+      );
+    }
+
+    return (
+      <>
+        <Suspense fallback={null}>
+          <AtsSheetWorkspace
+            member={atsSession.user}
+            onSwitchPortal={() => switchPortalMode('gateway')}
+            onLogout={handleEmailLogout}
+          />
+        </Suspense>
+        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
     );
   }

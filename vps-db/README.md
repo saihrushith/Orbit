@@ -1,0 +1,52 @@
+# Orbit database (Hostinger VPS)
+
+Postgres 16 that replaces the Google Sheets. One table per sheet tab, with exactly the tab's columns.
+
+- VPS: `srv2003019.hstgr.cloud` (KVM 2), Docker project **orbit-db**
+- Database / user: `orbit` / `orbit`. Password is in `vps-db/.env` (gitignored, never commit it)
+- From n8n (same Docker network): host `orbit-db`, port `5432`, SSL off
+- From the VPS itself: `127.0.0.1:5432`. Not reachable from the internet; use an SSH tunnel for desktop tools.
+
+## Importing the sheets (one time)
+
+1. In n8n, add a **Postgres** credential named `Orbit DB` with the details above.
+2. Import `import-sheets-workflow.json`, open each Postgres node and select `Orbit DB`.
+3. Run it. The **Summary** node lists every table with sheet rows vs rows copied and its columns.
+
+Each table is rebuilt from its tab's header row: same column names, same order, plus an `id` key
+(`row_id` if the sheet already has an `id` column). A table that already has rows is skipped, so running
+it again never overwrites data. Postgres limits column names to 63 bytes; the two long Meta form
+questions get a shorter name (see `LONG_HEADER_NAMES` in `build-import-workflow.js`).
+
+## Keeping it in sync until cutover
+
+`mirror-sheets-workflow.json` runs every minute for ATS (every 5 minutes for the other tabs) and makes each table an exact copy of its tab: same
+columns, edits, new and deleted rows, and `id` = the sheet row number. Unchanged tabs are skipped. If a tab
+comes back empty or with under half its rows, or can't be read, the table is kept and the run fails, so it
+shows in n8n's Executions list. Until cutover the sheets are the source: treat the database as read-only,
+because edits made in it are overwritten on the next change to that tab.
+
+## ATS sheet in the dashboard
+
+The dashboard's **ATS** portal shows the `ats` table as a spreadsheet. Everyone with an approved team
+account can open it; each person's filters, sort and column widths are saved to their own account.
+
+Path of an edit: browser → `dashboard/api/ats.js` (checks the login) → n8n webhook `orbit-ats`
+(`ats-api-workflow.json`, protected by the `X-Orbit-Key` secret) → re-reads the sheet row to confirm it is
+still the same candidate and that nobody else changed the cell → writes the **Google Sheet** → updates
+**Postgres** → logs it in `ats_edit_log`. If Google rejects the write, nothing is saved. New rows are
+appended to the sheet and stored with the row number Google reports. Rows can't be deleted from the app.
+The workflow creates its two support tables (`ats_user_views`, `ats_edit_log`) on first use.
+
+Setup: in n8n create a **Header Auth** credential `Orbit ATS key` (name `X-Orbit-Key`, value =
+`ORBIT_ATS_WEBHOOK_KEY` from `vps-db/.env`), import `ats-api-workflow.json`, select the credentials, activate.
+In Vercel set `ORBIT_ATS_WEBHOOK_KEY` to the same value and redeploy.
+
+## Files
+
+- `build-schema.js`: the starting tables (deployed before the import) and the table list. `node build-schema.js`
+  regenerates `schema.sql` and the schema embedded in `docker-compose.yml`.
+- `sheet-sources.js`: which spreadsheet/tab feeds which table, and short names for over-long headers.
+- `build-import-workflow.js` / `build-mirror-workflow.js` / `build-ats-api-workflow.js`: regenerate
+  `import-sheets-workflow.json` / `mirror-sheets-workflow.json` / `ats-api-workflow.json` (run with `node`).
+- `docker-compose.yml`: what is deployed. The starting schema runs only on the first start (empty volume).

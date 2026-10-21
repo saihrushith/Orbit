@@ -1,0 +1,1158 @@
+{
+  "name": "Orbit ATS API (dashboard sheet)",
+  "nodes": [
+    {
+      "id": "150c7abf-ca6c-489f-ee5c-b82fbb7a9bc4",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orbit-ats",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Orbit ATS key"
+        }
+      },
+      "webhookId": "7f3c2a1e-4b8d-4e6a-9c51-0a2e6d9b7c44"
+    },
+    {
+      "id": "70ac3cdf-97b6-2244-7570-fc1ffc3c3c67",
+      "name": "Check request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const body = $json.body || {};\nconst user = body.user || {};\nif (!user.id || !user.email) throw new Error('Missing user');\nif (!['load', 'version', 'update', 'append', 'saveView'].includes(body.action)) throw new Error('Unknown action');\nreturn [{ json: { action: body.action, user, body } }];"
+      }
+    },
+    {
+      "id": "275934e4-de4c-f052-a0b3-afefe70036f3",
+      "name": "Ensure support tables",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DO 'BEGIN CREATE TABLE IF NOT EXISTS public.ats_user_views (user_id text PRIMARY KEY, user_email text, view jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE IF NOT EXISTS public.ats_edit_log (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), user_email text, user_name text, action text NOT NULL, row_id bigint, column_name text, old_value text, new_value text); END'",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "8ca11ffb-94c9-0e30-75a1-72d478bff9ee",
+      "name": "Route action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        600
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "load",
+                    "leftValue": "={{ $('Check request').first().json.action }}",
+                    "rightValue": "load",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "load"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "version",
+                    "leftValue": "={{ $('Check request').first().json.action }}",
+                    "rightValue": "version",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "version"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "update",
+                    "leftValue": "={{ $('Check request').first().json.action }}",
+                    "rightValue": "update",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "update"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "append",
+                    "leftValue": "={{ $('Check request').first().json.action }}",
+                    "rightValue": "append",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "append"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "saveView",
+                    "leftValue": "={{ $('Check request').first().json.action }}",
+                    "rightValue": "saveView",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "saveView"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4c39206c-c931-e206-60f4-3b1168d9f7f9",
+      "name": "Load SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nreturn [{ json: { sql:\n  'SELECT ' + \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ats')\" + ' AS columns, ' +\n  \"(SELECT coalesce(json_agg(t ORDER BY t), '[]'::json) FROM public.ats t) AS rows, \" +\n  \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM public.ats t)\" + ' AS version, ' +\n  '(SELECT view FROM public.ats_user_views WHERE user_id = ' + b64(req.user.id) + ') AS view'\n} }];"
+      }
+    },
+    {
+      "id": "d79b5a34-c9d8-f656-22bd-585d2c152691",
+      "name": "Load rows",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        200
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "f743e1ba-ec03-43f0-ac91-8f4d8aa59d68",
+      "name": "Send rows",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({ success: true }, $json)) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "463ffc80-5d5f-5eac-9307-ab16f7cb3561",
+      "name": "Read version",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        900,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT (SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM public.ats t) AS version",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "1a16869c-8081-af97-d758-d8e5fd438a99",
+      "name": "Send version",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({ success: true }, { version: $json.version })) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "58594f6f-3a00-530f-391c-09f7ea9daf6a",
+      "name": "Edit SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst id = Number(req.body.id);\nreturn [{ json: { sql:\n  'SELECT ' + \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ats')\" + ' AS columns, (SELECT to_jsonb(t) FROM public.ats t WHERE to_jsonb(t) -> (' +\n  \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ats')\" + \" ->> 0) = to_jsonb(\" + id + '::bigint)) AS row'\n} }];"
+      }
+    },
+    {
+      "id": "56f5b3c2-95ce-a2f6-4b19-27842d779f94",
+      "name": "Read row",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "1debf34f-03b7-df9e-a68f-3a6a22d4b900",
+      "name": "Plan edit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst { columns, row } = $json;\nconst id = Number(req.body.id);\nconst sheetCols = columns.slice(1);\nif (!row) return conflict('This row is no longer in the sheet. The view has been refreshed.');\nif (!sheetCols.includes(req.body.column)) return conflict('That column no longer exists in the sheet. The view has been refreshed.');\nreturn [{ json: { ok: true, columns, row, url: SHEETS + '/values:batchGet?valueRenderOption=FORMATTED_VALUE&ranges=' + range('1:1') + '&ranges=' + range(id + ':' + id) } }];"
+      }
+    },
+    {
+      "id": "031f80f1-21cd-793d-66b2-91bb09d87f11",
+      "name": "Row found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "583e89ea-fb42-41b4-7751-e845d218a5eb",
+      "name": "Read sheet row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        560
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "3244bc07-c317-1971-aa6e-2b6019d74e52",
+      "name": "Check sheet row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        560
+      ],
+      "parameters": {
+        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst plan = $('Plan edit').first().json;\nconst { columns, row } = plan;\nconst pk = columns[0];\nconst sheetCols = columns.slice(1);\nconst id = Number(req.body.id);\nconst column = req.body.column;\nconst value = String(req.body.value ?? '');\nconst ranges = $json.valueRanges || [];\nconst header = (ranges[0] && ranges[0].values && ranges[0].values[0]) || [];\nconst sheetRow = (ranges[1] && ranges[1].values && ranges[1].values[0]) || [];\nconst at = (arr, i) => (arr[i] === undefined || arr[i] === null ? '' : String(arr[i]));\nconst same = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();\n\nif (sheetCols.some((c, i) => at(header, i) !== c)) {\n  return conflict('The Google Sheet columns changed. The view will update within a minute; please try again then.');\n}\n// Same candidate still on this sheet row? (rows can move if someone inserts or deletes rows in the sheet)\nconst identity = ['Full Name', 'PhoneNumber', 'Email'].filter(c => c !== column && sheetCols.includes(c));\nif (identity.some(c => !same(at(sheetRow, sheetCols.indexOf(c)), row[c]))) {\n  return conflict('This row moved in the Google Sheet. The view will update within a minute; please try again then.');\n}\nconst idx = sheetCols.indexOf(column);\nconst current = at(sheetRow, idx);\nif (!same(current, req.body.expected)) {\n  return conflict('Someone else changed this cell to \"' + current + '\". The view has been refreshed.');\n}\nconst target = TAB + '!' + letter(idx) + id;\nreturn [{ json: {\n  ok: true,\n  url: SHEETS + '/values/' + encodeURIComponent(target) + '?valueInputOption=RAW',\n  payload: { range: target, majorDimension: 'ROWS', values: [[value]] },\n  sql: 'WITH u AS (UPDATE public.ats t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(pk) + ' = ' + id +\n    ' RETURNING to_jsonb(t) AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row'\n} }];"
+      }
+    },
+    {
+      "id": "4ed97aea-f19a-1a25-97fe-2065bfe4544c",
+      "name": "Safe to write?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2220,
+        560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8d7bb70e-df5f-2626-e3c9-b507cb5bdec8",
+      "name": "Write cell to sheet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        520
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "d5c3aac5-1256-0d65-83c3-1a6c4578c668",
+      "name": "Save edit to DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2660,
+        520
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $('Check sheet row').first().json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "dbabccfa-cbf3-72c2-f97b-0517f9231d94",
+      "name": "Send edited row",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        520
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({ success: true }, { row: $json.row })) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "a3f4d9fb-af1f-ca3c-2b15-c65c206c7a9b",
+      "name": "Read columns",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        900,
+        860
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT (SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ats') AS columns",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "48c1df16-000b-acbd-181b-6b020abf32fa",
+      "name": "Plan new row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        860
+      ],
+      "parameters": {
+        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst columns = $json.columns;\nconst sheetCols = columns.slice(1);\nconst values = req.body.values || {};\nconst unknown = Object.keys(values).filter(k => !sheetCols.includes(k));\nif (unknown.length) return conflict('These columns are no longer in the sheet: ' + unknown.join(', ') + '. The view has been refreshed.');\nif (!sheetCols.some(c => String(values[c] ?? '').trim())) return conflict('Fill in at least one field.');\nreturn [{ json: { ok: true, columns, url: SHEETS + '/values/' + range('1:1') + '?valueRenderOption=FORMATTED_VALUE' } }];"
+      }
+    },
+    {
+      "id": "15a58dd6-92b4-bea8-aa51-de64ec3832de",
+      "name": "Row valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1340,
+        860
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e51373d1-9066-400d-e8ba-16ffe5d48f31",
+      "name": "Read sheet header",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        820
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "3abfc77c-98d6-61a7-ca78-de2e6eb944ad",
+      "name": "Check header",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        820
+      ],
+      "parameters": {
+        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst { columns } = $('Plan new row').first().json;\nconst sheetCols = columns.slice(1);\nconst header = ($json.values && $json.values[0]) || [];\nif (sheetCols.some((c, i) => String(header[i] ?? '') !== c)) {\n  return conflict('The Google Sheet columns changed. The view will update within a minute; please try again then.');\n}\nconst values = req.body.values || {};\nreturn [{ json: {\n  ok: true,\n  url: SHEETS + '/values/' + range('A:' + letter(sheetCols.length - 1)) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',\n  payload: { majorDimension: 'ROWS', values: [sheetCols.map(c => String(values[c] ?? ''))] },\n} }];"
+      }
+    },
+    {
+      "id": "4940dd1c-bd1b-eb83-cdd8-f2355560a913",
+      "name": "Header matches?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        820
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "25605c48-5897-8139-2f4c-12c4dbacb922",
+      "name": "Append row to sheet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        780
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "0cnpxUKUB0Clt7xV",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "cc1f054d-876f-a222-c213-722f6bccbb46",
+      "name": "New row SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        780
+      ],
+      "parameters": {
+        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst { columns } = $('Plan new row').first().json;\nconst pk = columns[0];\nconst sheetCols = columns.slice(1);\nconst updated = ($json.updates && $json.updates.updatedRange) || '';\nconst m = updated.match(/![A-Z]+(\\d+)/);\nif (!m) throw new Error('Google did not report where the row was added: ' + updated);\nconst id = Number(m[1]);\nconst values = req.body.values || {};\nconst cols = [pk, ...sheetCols].map(q).join(', ');\nconst vals = [id, ...sheetCols.map(c => textOrNull(values[c]))].join(', ');\nconst set = sheetCols.map(c => q(c) + ' = EXCLUDED.' + q(c)).join(', ');\nreturn [{ json: { sql:\n  'WITH i AS (INSERT INTO public.ats (' + cols + ') OVERRIDING SYSTEM VALUE VALUES (' + vals + ') ON CONFLICT (' + q(pk) + ') DO UPDATE SET ' + set +\n  ' RETURNING to_jsonb(ats) AS row), l AS (' + logSql('add', id, null, null, JSON.stringify(values)) + ') SELECT (SELECT row FROM i) AS row'\n} }];"
+      }
+    },
+    {
+      "id": "7be0beb6-f37a-378e-51cf-0a3059e48339",
+      "name": "Save new row to DB",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2660,
+        780
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "ee8d44df-0c03-deda-e90d-d2389649e91b",
+      "name": "Send new row",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        780
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({ success: true }, { row: $json.row })) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "ce031a5f-c43d-825d-6f03-0bbe72a7257c",
+      "name": "View SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        1080
+      ],
+      "parameters": {
+        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nreturn [{ json: { sql:\n  'INSERT INTO public.ats_user_views (user_id, user_email, view, updated_at) VALUES (' + b64(req.user.id) + ', ' + b64(req.user.email) + ', ' +\n  b64(JSON.stringify(req.body.view || {})) + '::jsonb, now()) ON CONFLICT (user_id) DO UPDATE SET view = EXCLUDED.view, user_email = EXCLUDED.user_email, updated_at = now() RETURNING true AS saved'\n} }];"
+      }
+    },
+    {
+      "id": "35479803-175f-9dd0-91f9-500e4cf61109",
+      "name": "Save view",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        1080
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "c22cfd7b-0f92-e880-bf24-f428de0906cf",
+      "name": "Send saved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        1080
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({ success: true }, {})) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "f6712579-383d-d490-e528-3cc95603d2ec",
+      "name": "Send conflict",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2440,
+        1000
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: false, conflict: true, error: $json.error }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Check request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check request": {
+      "main": [
+        [
+          {
+            "node": "Ensure support tables",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ensure support tables": {
+      "main": [
+        [
+          {
+            "node": "Route action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route action": {
+      "main": [
+        [
+          {
+            "node": "Load SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read version",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read columns",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "View SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load SQL": {
+      "main": [
+        [
+          {
+            "node": "Load rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load rows": {
+      "main": [
+        [
+          {
+            "node": "Send rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read version": {
+      "main": [
+        [
+          {
+            "node": "Send version",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit SQL": {
+      "main": [
+        [
+          {
+            "node": "Read row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read row": {
+      "main": [
+        [
+          {
+            "node": "Plan edit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan edit": {
+      "main": [
+        [
+          {
+            "node": "Row found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row found?": {
+      "main": [
+        [
+          {
+            "node": "Read sheet row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send conflict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read sheet row": {
+      "main": [
+        [
+          {
+            "node": "Check sheet row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check sheet row": {
+      "main": [
+        [
+          {
+            "node": "Safe to write?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safe to write?": {
+      "main": [
+        [
+          {
+            "node": "Write cell to sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send conflict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write cell to sheet": {
+      "main": [
+        [
+          {
+            "node": "Save edit to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save edit to DB": {
+      "main": [
+        [
+          {
+            "node": "Send edited row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read columns": {
+      "main": [
+        [
+          {
+            "node": "Plan new row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan new row": {
+      "main": [
+        [
+          {
+            "node": "Row valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row valid?": {
+      "main": [
+        [
+          {
+            "node": "Read sheet header",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send conflict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read sheet header": {
+      "main": [
+        [
+          {
+            "node": "Check header",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check header": {
+      "main": [
+        [
+          {
+            "node": "Header matches?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Header matches?": {
+      "main": [
+        [
+          {
+            "node": "Append row to sheet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send conflict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row to sheet": {
+      "main": [
+        [
+          {
+            "node": "New row SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New row SQL": {
+      "main": [
+        [
+          {
+            "node": "Save new row to DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save new row to DB": {
+      "main": [
+        [
+          {
+            "node": "Send new row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "View SQL": {
+      "main": [
+        [
+          {
+            "node": "Save view",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save view": {
+      "main": [
+        [
+          {
+            "node": "Send saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  }
+}

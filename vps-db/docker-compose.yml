@@ -1,0 +1,34 @@
+# Postgres for the Orbit sheets replacement. Joins n8n's network (host "orbit-db" from n8n);
+# the port is bound to localhost only, so it is never exposed publicly.
+# INIT_SQL_GZ is vps-db/schema.sql gzipped + base64 (Hostinger caps compose files at 8 KB); regenerate it from schema.sql.
+services:
+  orbit-db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Australia/Melbourne
+      INIT_SQL_GZ: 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
+    # Writes the schema into the init folder; Postgres runs it only on the first start (empty volume).
+    entrypoint: ["sh", "-c", "echo \"$$INIT_SQL_GZ\" | base64 -d | gunzip > /docker-entrypoint-initdb.d/00-schema.sql && exec docker-entrypoint.sh postgres"]
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - orbit_db_data:/var/lib/postgresql/data
+    networks:
+      default:
+        aliases: [orbit-db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      retries: 5
+
+volumes:
+  orbit_db_data:
+
+networks:
+  default:
+    name: n8n_default
+    external: true

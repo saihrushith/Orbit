@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import atsHandler, { validateAtsRequest } from './ats.js';
+
+const fakeRes = () => {
+  const res = { statusCode: 200, headers: {}, body: null };
+  res.status = code => { res.statusCode = code; return res; };
+  res.json = body => { res.body = body; return res; };
+  res.setHeader = (k, v) => { res.headers[k] = v; };
+  return res;
+};
+
+describe('validateAtsRequest', () => {
+  it('passes through only the fields each action needs', () => {
+    expect(validateAtsRequest({ action: 'load', user: { id: 'spoofed' } })).toEqual({ action: 'load' });
+    expect(validateAtsRequest({ action: 'update', id: 12, column: 'Status', value: 'Placed', expected: 'Sourced', extra: 1 }))
+      .toEqual({ action: 'update', id: 12, column: 'Status', value: 'Placed', expected: 'Sourced' });
+    expect(validateAtsRequest({ action: 'update', id: 12, column: 'Status', value: '' }).expected).toBe('');
+  });
+
+  it('rejects bad rows, columns and oversized cells', () => {
+    expect(() => validateAtsRequest({ action: 'update', id: 1, column: 'Status', value: 'x' })).toThrow(/Invalid row/);
+    expect(() => validateAtsRequest({ action: 'update', id: '5', column: 'Status', value: 'x' })).toThrow(/Invalid row/);
+    expect(() => validateAtsRequest({ action: 'update', id: 5, column: '', value: 'x' })).toThrow(/Invalid column/);
+    expect(() => validateAtsRequest({ action: 'update', id: 5, column: 'Status', value: 'x'.repeat(50_001) })).toThrow(/at most/);
+  });
+
+  it('requires a new row to have at least one filled, text-only field', () => {
+    expect(() => validateAtsRequest({ action: 'append', values: { Status: '  ' } })).toThrow(/at least one/);
+    expect(() => validateAtsRequest({ action: 'append', values: { Status: 5 } })).toThrow(/at most/);
+    expect(validateAtsRequest({ action: 'append', values: { 'Full Name': 'Asha' } }).values).toEqual({ 'Full Name': 'Asha' });
+  });
+
+  it('rejects unknown actions and oversized views', () => {
+    expect(() => validateAtsRequest({ action: 'delete' })).toThrow(/Unknown action/);
+    expect(() => validateAtsRequest({ action: 'saveView', view: { filters: { a: ['x'.repeat(100_001)] } } })).toThrow(/too large/);
+  });
+});
+
+describe('ats handler', () => {
+  it('only accepts POST', async () => {
+    const res = fakeRes();
+    await atsHandler({ method: 'GET', headers: {} }, res);
+    expect(res.statusCode).toBe(405);
+  });
+
+  it('requires a signed-in user', async () => {
+    const res = fakeRes();
+    await atsHandler({ method: 'POST', headers: {}, body: { action: 'load' } }, res);
+    expect(res.statusCode).toBe(401);
+  });
+});
