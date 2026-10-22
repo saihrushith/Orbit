@@ -30,7 +30,7 @@ export default function TeamAuthModal({
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regBranch, setRegBranch] = useState('recruitment');
+  const [regBranch, setRegBranch] = useState(portal === 'ats' ? 'ats' : 'recruitment');
   
   // Feedback
   const [error, setError] = useState('');
@@ -203,13 +203,13 @@ export default function TeamAuthModal({
               {isAdmin
                 ? 'Sign in with your executive credentials to access all branches and user approvals.'
                 : isAts
-                  ? 'Sign in with your team account to open the shared ATS sheet.'
+                  ? 'Sign in with your team account, or register for ATS Sheet access.'
                   : 'Sign in to your assigned branch or register a new sales rep account.'}
             </p>
           </div>
 
-          {/* Mode Switcher Tabs for Sales (Sign In vs Register) */}
-          {!isAdmin && !isAts && (
+          {/* Mode Switcher Tabs for Sales and ATS Sheet (Sign In vs Register) */}
+          {!isAdmin && (
             <div style={{
               display: 'flex',
               backgroundColor: 'var(--wa-active-bg)',
@@ -490,7 +490,7 @@ export default function TeamAuthModal({
               {/* Branch Selection */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
-                  Assign to Branch (Round-Robin Queue)
+                  Assign to Branch
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
                   <button
@@ -558,6 +558,28 @@ export default function TeamAuthModal({
                     <span>📧 Email Outreach</span>
                     <span style={{ fontSize: '9.5px', opacity: 0.8 }}>Maria • Hostinger IMAP</span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRegBranch('ats')}
+                    style={{
+                      padding: '10px',
+                      borderRadius: '8px',
+                      border: `1.5px solid ${regBranch === 'ats' ? '#188038' : 'var(--wa-border)'}`,
+                      backgroundColor: regBranch === 'ats' ? 'rgba(24, 128, 56, 0.12)' : 'var(--input-bg)',
+                      color: regBranch === 'ats' ? '#188038' : 'var(--wa-text-secondary)',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    <span>📊 ATS Sheet only</span>
+                    <span style={{ fontSize: '9.5px', opacity: 0.8 }}>Sheet access, no leads</span>
+                  </button>
                 </div>
               </div>
 
@@ -584,7 +606,7 @@ export default function TeamAuthModal({
                   boxShadow: '0 4px 14px rgba(59, 130, 246, 0.3)'
                 }}
               >
-                <span>{isLoading ? 'Submitting...' : 'Register Sales Account (Needs Admin Approval)'}</span>
+                <span>{isLoading ? 'Submitting...' : regBranch === 'ats' ? 'Register for ATS Sheet (Needs Admin Approval)' : 'Register Sales Account (Needs Admin Approval)'}</span>
                 <ArrowRight size={16} />
               </button>
             </form>

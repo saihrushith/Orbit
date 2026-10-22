@@ -62,6 +62,7 @@ export default function AdminTeamApprovalsModal({
   const recruitmentReps = users.filter(u => u.role === 'sales' && u.branch === 'recruitment' && u.status === 'approved');
   const migrationReps = users.filter(u => u.role === 'sales' && u.branch === 'migration' && u.status === 'approved');
   const emailReps = users.filter(u => u.role === 'sales' && u.branch === 'email_marketing' && u.status === 'approved');
+  const atsUsers = users.filter(u => u.role === 'ats' && u.status === 'approved');
 
   const showNotification = (msg, type = 'success') => {
     setNotification({ msg, type });
@@ -76,7 +77,9 @@ export default function AdminTeamApprovalsModal({
     if (!res.success) {
       showNotification(res.error || 'Could not approve account.', 'error');
     } else {
-      showNotification(`✓ ${user.name} approved! They can now log in and receive round-robin leads.`);
+      showNotification(user.role === 'ats'
+        ? `✓ ${user.name} approved! They can now open the ATS Sheet.`
+        : `✓ ${user.name} approved! They can now log in and receive round-robin leads.`);
       refreshData();
     }
   };
@@ -848,6 +851,99 @@ export default function AdminTeamApprovalsModal({
                       </div>
                     );
                   })}
+                </div>
+              )}
+            </div>
+
+            {/* ATS SHEET USERS (no leads, ATS Sheet portal only) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderBottom: '1.5px solid #188038',
+                paddingBottom: '8px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '18px' }}>📊</span>
+                  <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)', margin: 0 }}>
+                    ATS Sheet Users
+                  </h3>
+                  <span style={{ fontSize: '11px', color: '#188038', fontWeight: 700, backgroundColor: 'rgba(24, 128, 56, 0.1)', padding: '2px 8px', borderRadius: '4px' }}>
+                    ATS Sheet only • no leads assigned
+                  </span>
+                </div>
+
+                <span style={{ fontSize: '12px', color: 'var(--wa-text-secondary)', fontWeight: 600 }}>
+                  {atsUsers.length} {atsUsers.length === 1 ? 'User' : 'Users'}
+                </span>
+              </div>
+
+              {atsUsers.length === 0 ? (
+                <div style={{
+                  padding: '24px',
+                  borderRadius: '12px',
+                  backgroundColor: 'var(--card-bg)',
+                  border: '1px dashed var(--wa-border)',
+                  textAlign: 'center',
+                  color: 'var(--wa-text-secondary)',
+                  fontSize: '13px'
+                }}>
+                  No ATS Sheet users yet. They can sign up via <strong>ATS Sheet &gt; Register</strong>.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+                  {atsUsers.map(rep => (
+                    <div
+                      key={rep.id}
+                      style={{
+                        backgroundColor: 'var(--card-bg)',
+                        border: '1px solid var(--wa-border)',
+                        borderRadius: '12px',
+                        padding: '14px 16px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                        <div>
+                          <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
+                            {rep.name}
+                          </div>
+                          <div style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
+                            {rep.email}
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => handleDeleteRep(rep)}
+                          title="Delete ATS Sheet account"
+                          aria-label={`Delete ATS Sheet account for ${rep.name}`}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#ef4444',
+                            cursor: 'pointer',
+                            padding: '4px',
+                            display: 'flex',
+                            alignItems: 'center'
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+
+                      <div style={{
+                        fontSize: '11px',
+                        color: 'var(--wa-text-secondary)',
+                        paddingTop: '8px',
+                        borderTop: '1px solid var(--wa-border)'
+                      }}>
+                        Active: {formatTimeAgo(rep.last_active_at)}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

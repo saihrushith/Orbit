@@ -40,6 +40,17 @@ export const BRANCHES = {
     color: '#0078d4', // Outlook Signature Blue
     badgeBg: 'rgba(0, 120, 212, 0.15)',
     icon: '📧'
+  },
+  // Not a lead branch: these accounts can only open the ATS Sheet (role 'ats'), and get no leads.
+  ats: {
+    id: 'ats',
+    name: 'ATS Sheet only',
+    shortName: 'ATS Sheet',
+    focus: 'Works in the shared ATS Sheet (synced with the Google Sheet)',
+    subsectors: [],
+    color: '#188038',
+    badgeBg: 'rgba(24, 128, 56, 0.15)',
+    icon: '📊'
   }
 };
 

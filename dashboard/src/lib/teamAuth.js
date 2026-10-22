@@ -17,7 +17,7 @@ const PORTAL_ROLES = {
   admin: ['admin'],
   sales: ['admin', 'sales'],
   email: ['admin', 'email_lead'],
-  ats: ['admin', 'sales', 'email_lead']
+  ats: ['admin', 'sales', 'email_lead', 'ats']
 };
 
 export function canAccessPortal(member, portal) {
@@ -212,7 +212,8 @@ export async function registerSalesRep({ name, email, password, branch }) {
   }
 
   const client = requireClient();
-  const normalizedBranch = branch === 'migration' ? 'migration' : 'recruitment';
+  // 'ats' signs up an ATS-Sheet-only account (the database gives it the 'ats' role).
+  const normalizedBranch = branch === 'migration' || branch === 'ats' ? branch : 'recruitment';
   const { data, error } = await client.auth.signUp({
     email: trimmedEmail,
     password,
@@ -233,7 +234,9 @@ export async function registerSalesRep({ name, email, password, branch }) {
     userEmail: trimmedEmail,
     branch: normalizedBranch,
     actionType: 'account_registered',
-    details: `Registered sales account for ${BRANCHES[normalizedBranch]?.shortName}. Pending Admin approval.`
+    details: normalizedBranch === 'ats'
+      ? 'Registered an ATS Sheet account. Pending Admin approval.'
+      : `Registered sales account for ${BRANCHES[normalizedBranch]?.shortName}. Pending Admin approval.`
   });
 
   return {
@@ -273,7 +276,9 @@ export async function approveTeamMember(userId, adminName = 'Admin HQ') {
       userEmail: res.user.email,
       branch: res.user.branch,
       actionType: 'rep_approved',
-      details: `Approved by ${adminName}. Rep can now log in and receive round-robin leads.`
+      details: res.user.role === 'ats'
+        ? `Approved by ${adminName}. Can now open the ATS Sheet.`
+        : `Approved by ${adminName}. Rep can now log in and receive round-robin leads.`
     });
   }
   return res;
