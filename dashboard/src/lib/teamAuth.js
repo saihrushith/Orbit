@@ -213,7 +213,7 @@ export async function registerSalesRep({ name, email, password, branch }) {
 
   const client = requireClient();
   // 'ats' signs up an ATS-Sheet-only account (the database gives it the 'ats' role).
-  const normalizedBranch = branch === 'migration' || branch === 'ats' ? branch : 'recruitment';
+  const normalizedBranch = ['migration', 'email_marketing', 'ats'].includes(branch) ? branch : 'recruitment';
   const { data, error } = await client.auth.signUp({
     email: trimmedEmail,
     password,
