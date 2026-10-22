@@ -119,9 +119,11 @@ function groupDocs(jobs) {
 /**
  * Which spreadsheets to sync this run. A spreadsheet is due when Google says it changed since its last sync,
  * when one of its tables was changed in the database, when it was never synced, or (safety net) when it was not
- * checked for SAFETY_MINUTES. Due spreadsheets beyond maxDocs wait for the next run (changed ones go first).
+ * checked for SAFETY_MINUTES. When Drive can't say (e.g. its credential needs reconnecting), a spreadsheet not
+ * checked for UNKNOWN_MINUTES is read anyway, oldest first, so sheet edits still arrive within a few minutes.
+ * Due spreadsheets beyond maxDocs wait for the next run (changed ones go first, then the longest unchecked).
  */
-function dueDocs({ docs, modified, tabs, dirty, now = Date.now(), maxDocs = 4, all = false, safetyMinutes = 30 }) {
+function dueDocs({ docs, modified, tabs, dirty, now = Date.now(), maxDocs = 4, all = false, safetyMinutes = 30, unknownMinutes = 2 }) {
   const ago = (t) => (t ? (now - Date.parse(t)) / 60000 : Infinity);
   const scored = docs.map((d, i) => {
     const mt = modified[i] || null;
@@ -129,11 +131,14 @@ function dueDocs({ docs, modified, tabs, dirty, now = Date.now(), maxDocs = 4, a
     const isDirty = d.tabs.some(t => dirty[t.table]);
     const changed = mt !== null && st.some(s => !s.modified_time || s.modified_time < mt);
     const fresh = st.some(s => !s.synced_at && ago(s.checked_at) >= 10);
+    const unknown = mt === null && st.some(s => ago(s.checked_at) >= unknownMinutes);
     const stale = st.some(s => ago(s.checked_at) >= safetyMinutes);
-    const score = all ? 1 : isDirty || changed ? 3 : fresh ? 2 : stale ? 1 : 0;
-    return { ...d, modified_time: mt, score, i };
+    const score = all ? 1 : isDirty || changed ? 3 : fresh || unknown ? 2 : stale ? 1 : 0;
+    const waited = Math.max(...st.map(s => ago(s.checked_at)));
+    return { ...d, modified_time: mt, score, waited, i };
   });
-  return scored.filter(d => d.score > 0).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, all ? docs.length : maxDocs);
+  return scored.filter(d => d.score > 0).sort((a, b) => b.score - a.score || b.waited - a.waited || a.i - b.i)
+    .slice(0, all ? docs.length : maxDocs).map(({ waited, ...d }) => d);
 }
 
 // Tabs Google Drive confirms unchanged since their last sync (and not changed in the database) are in sync right
@@ -310,7 +315,7 @@ function planTab({ job, sheet, state, newOid: makeOid = newOid, massDeleteMin = 
   for (const c of removed) {
     sql.push('INSERT INTO public.sync_archive (table_name, orbit_id, row_data, reason) SELECT ' + tl + ', ' +
       (exists && state.has_oid ? '_orbit_id' : 'NULL') + ', jsonb_build_object(' + lit(c) + ', ' + q(c) + '), ' +
-      lit('column "' + c + '" removed from the sheet') + ' FROM ' + t + ' WHERE coalesce(' + q(c) + ", '') <> ''");
+      lit('column "' + c + '" removed from the sheet') + ' FROM ' + t + ' WHERE coalesce(' + q(c) + "::text, '') <> ''");
     sql.push('ALTER TABLE ' + t + ' DROP COLUMN ' + q(c));
   }
   for (const c of added) sql.push('ALTER TABLE ' + t + ' ADD COLUMN ' + q(c) + ' text');
