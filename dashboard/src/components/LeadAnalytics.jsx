@@ -61,6 +61,7 @@ const dayLabel = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}`
 const fullDay = (iso) => `${dayLabel(iso)} ${iso.slice(0, 4)}`;
 const bucketLabel = (b) => (b.from === b.to ? dayLabel(b.from) : `${dayLabel(b.from)} – ${dayLabel(b.to)}`);
 const pct = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '0%');
+const plural = (n, one, many) => (n === 1 ? one : many);
 
 function useWidth() {
   const ref = useRef(null);
@@ -419,10 +420,10 @@ export default function LeadAnalytics({ conversations = [] }) {
             <h3>Gaps in the data</h3>
             <p className="la-sub">Counted over all {nf.format(quality.total)} leads. These rows still count in the totals but cannot be placed on a day or in a stage.</p>
             <ul className="la-q">
-              <li><b>{nf.format(quality.noDate)}</b> leads have no Date, so they never appear in a day or date range.</li>
-              <li><b>{nf.format(quality.noPosition)}</b> leads have no Position.</li>
-              <li><b>{nf.format(quality.freeTextStatus)}</b> leads have free text in Status (links, "whatsapp"…) instead of a pipeline stage, and {nf.format(quality.noStatus)} have none.</li>
-              <li><b>{nf.format(quality.noReference)}</b> leads have no Reference or one that is not in the usual list.</li>
+              <li><b>{nf.format(quality.noDate)}</b> {plural(quality.noDate, 'lead has', 'leads have')} no Date, so {quality.noDate === 1 ? 'it never appears' : 'they never appear'} in a day or date range.</li>
+              <li><b>{nf.format(quality.noPosition)}</b> {plural(quality.noPosition, 'lead has', 'leads have')} no Position.</li>
+              <li><b>{nf.format(quality.freeTextStatus)}</b> {plural(quality.freeTextStatus, 'lead has', 'leads have')} free text in Status (links, "whatsapp"…) instead of a pipeline stage, and {nf.format(quality.noStatus)} {plural(quality.noStatus, 'has', 'have')} none.</li>
+              <li><b>{nf.format(quality.noReference)}</b> {plural(quality.noReference, 'lead has', 'leads have')} no Reference or one that is not in the usual list.</li>
             </ul>
           </section>
         </>
