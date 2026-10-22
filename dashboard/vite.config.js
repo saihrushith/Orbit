@@ -9,6 +9,17 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     proxy: {
+      // The Vercel functions in api/ do not run under `vite`, so the Sheets and Lead analytics screens would get a 404.
+      // Only the read/write sheet API is forwarded to the live site (it checks the signed-in user's token and that
+      // the Origin is its own); /api/send-email and /api/send-whatsapp are deliberately left out so a local test
+      // can never send a real message.
+      '/api/ats': {
+        target: 'https://orbit-orbit-3ba0.vercel.app',
+        changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq) => proxyReq.setHeader('Origin', 'https://orbit-orbit-3ba0.vercel.app'));
+        }
+      },
       '/supabase-proxy': {
         target: 'https://104.18.38.10',
         changeOrigin: true,
