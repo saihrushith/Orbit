@@ -294,7 +294,8 @@ function planTab({ job, sheet, state, newOid: makeOid = newOid, massDeleteMin = 
       return { note: 'The sheet has ' + plan.dbInsert.length + ' rows but the table has ' + dbRows.length + ', not syncing (was the sheet cleared?)' };
     }
   } else {
-    plan = planSync({ table: job.keyTable || job.table, columns, colIndex, oidIndex, rows, dbRows, base, newOid: makeOid });
+    // keyTable picks the duplicate rule; '' turns duplicate merging off for this tab (see NO_MERGE in sheet-sources.js).
+    plan = planSync({ table: 'keyTable' in job ? job.keyTable : job.table, columns, colIndex, oidIndex, rows, dbRows, base, newOid: makeOid });
     const live = dbRows.length;
     if (plan.dbDelete.length > massDeleteMin && plan.dbDelete.length > live / 2) {
       return { note: plan.dbDelete.length + ' of ' + live + ' rows are gone from the sheet, not syncing (was the sheet cleared?)' };

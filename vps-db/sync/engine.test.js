@@ -40,3 +40,14 @@ test('a dropped non-text column (e.g. a timestamp) is archived without comparing
     newOid: () => 'x' });
   assert.ok(p.sql.some(s => s.includes('coalesce("created_at"::text')), 'archive casts to text');
 });
+
+test('keyTable "" turns duplicate merging off: a repeated phone becomes its own row, no sheet row is removed', () => {
+  const { planTab } = require('./engine');
+  const sheet = { sheetId: 1, columnCount: 4, values: [['Phone', 'Name', '_orbit_id'], ['61400000001', 'A', 'a'], ['61400000001', 'A again']] };
+  const state = { exists: true, pk: 'id', columns: ['Phone', 'Name'], has_oid: true, synced: true,
+    rows: [{ _orbit_id: 'a', Phone: '61400000001', Name: 'A' }], base: { a: { Phone: '61400000001', Name: 'A' } } };
+  const merged = planTab({ job: { table: 'leads', tab: 'Leads' }, sheet, state, newOid: () => 'n' });
+  assert.equal(merged.changes.merged_duplicates, 1);
+  const kept = planTab({ job: { table: 'leads', tab: 'Leads', keyTable: '' }, sheet, state, newOid: () => 'n' });
+  assert.deepEqual([kept.changes.merged_duplicates, kept.changes.sheet_rows_removed, kept.changes.db_inserted], [0, 0, 1]);
+});

@@ -37,15 +37,20 @@ const LONG_HEADER_NAMES = {
 
 
 
-// Tabs kept in two-way sync with the database (hidden _orbit_id column). Every other tab is synced one way,
-// sheet -> table (mode 'mirror'), by the same workflow: their sheets are still written by row number elsewhere
-// (the WhatsApp bot appends to and cleans up the lead tabs; the email run marks Sheet6 rows), so the sheet stays
-// their master until those writers move to the database (phases 4 and 5).
-const SYNC_TABLES = ['ats', 'crm_sync_state', 'ats_errors', 'report_health_care', 'report_blank', 'report_migration',
-  'report_organic_migration', 'report_scania', 'report_toyota', 'whatsapp_errors', 'email_summary'];
+// Every tab is in two-way sync with its table (hidden _orbit_id column), so edits on either side are never lost.
+// (The engine still supports mode 'mirror', sheet -> table only, for a tab that must never be written.)
+const SYNC_TABLES = Object.keys(SOURCES);
 
-const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) =>
-  ({ table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror' }));
+// Tabs that other workflows still write by sheet row number (the WhatsApp bot appends to and cleans up the lead
+// tabs; the email run marks Sheet6 rows while sending). Duplicate merging deletes sheet rows, which would shift
+// those row numbers under them, so it is off for these tabs until those workflows write to the database.
+// (Leads -> ATS still keeps duplicates out of ATS.)
+const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts'];
+
+const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) => ({
+  table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror',
+  ...(NO_MERGE.includes(table) ? { keyTable: '' } : {}),
+}));
 
 const SHEETS_CRED = { googleSheetsOAuth2Api: { id: '0cnpxUKUB0Clt7xV', name: 'Google Sheets account' } };
 const PG_CRED = { postgres: { id: 'OjaCgTrMLtNRd2ca', name: 'Orbit DB' } };
