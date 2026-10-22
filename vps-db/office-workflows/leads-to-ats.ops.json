@@ -1,0 +1,974 @@
+[
+ {
+  "type": "removeNode",
+  "nodeName": "Read ATS rows"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "New ATS row?"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Append new lead to ATS"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Route update by source"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Update ATS (Phone + Position)"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Update ATS (row number)"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Update ATS (Phone + Position + References)"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Update ATS (Phone, with Screening Date)"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Update ATS (Phone, no Screening Date)"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "189 visa: row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "485 visa: row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Visitor Visa lead row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Working Holiday visa: row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Meta Leads: row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Scania lead row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Toyota lead row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Raw data row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "WhatsApp Leads: row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Radiographer row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Annie lead row added or updated"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "DurgaPrasad: row added or updated"
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Every minute",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    -1100,
+    600
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 1
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Prepare database",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -880,
+    600
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "CREATE TABLE IF NOT EXISTS public.orbit_seen (consumer text NOT NULL, table_name text NOT NULL, row_hash text NOT NULL, PRIMARY KEY (consumer, table_name, row_hash));\nCREATE TABLE IF NOT EXISTS public.orbit_lease (name text PRIMARY KEY, until timestamptz NOT NULL);\nCREATE OR REPLACE FUNCTION public.orbit_changes(cons text, tbl text) RETURNS jsonb LANGUAGE plpgsql AS '\nDECLARE\n  rel regclass := to_regclass(''public.'' || quote_ident(tbl));\n  pk text; data jsonb := ''[]''; first boolean;\nBEGIN\n  IF rel IS NULL THEN RETURN jsonb_build_object(''exists'', false, ''baseline'', false, ''rows'', ''[]''::jsonb); END IF;\n  SELECT attname INTO pk FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped AND attidentity <> '''' LIMIT 1;\n  first := NOT EXISTS (SELECT 1 FROM public.orbit_seen WHERE consumer = cons AND table_name = tbl);\n  IF NOT first THEN\n    EXECUTE format(''SELECT coalesce(jsonb_agg(r ORDER BY (r->>''''__pk'''')::bigint), ''''[]'''') FROM ('' ||\n      ''SELECT jsonb_strip_nulls(to_jsonb(t) - %L - ''''_orbit_id'''') || jsonb_build_object(''''__pk'''', to_jsonb(t) -> %L, '' ||\n      ''''''__hash'''', md5((to_jsonb(t) - %L - ''''_orbit_id'''')::text)) AS r FROM %s t) x '' ||\n      ''WHERE NOT EXISTS (SELECT 1 FROM public.orbit_seen s WHERE s.consumer = %L AND s.table_name = %L AND s.row_hash = x.r->>''''__hash'''')'',\n      coalesce(pk, ''''), coalesce(pk, ''''), coalesce(pk, ''''), rel, cons, tbl) INTO data;\n  END IF;\n  RETURN jsonb_build_object(''exists'', true, ''baseline'', first, ''rows'', data, ''pk'', pk);\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_seen_mark(cons text, tbl text, hashes jsonb) RETURNS void LANGUAGE plpgsql AS '\nDECLARE\n  rel regclass := to_regclass(''public.'' || quote_ident(tbl));\n  pk text;\nBEGIN\n  INSERT INTO public.orbit_seen (consumer, table_name, row_hash)\n    SELECT cons, tbl, h FROM jsonb_array_elements_text(hashes) h ON CONFLICT DO NOTHING;\n  IF rel IS NULL THEN RETURN; END IF;\n  SELECT attname INTO pk FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped AND attidentity <> '''' LIMIT 1;\n  EXECUTE format(''DELETE FROM public.orbit_seen s WHERE s.consumer = %L AND s.table_name = %L AND s.row_hash <> %L '' ||\n    ''AND s.row_hash NOT IN (SELECT md5((to_jsonb(t) - %L - ''''_orbit_id'''')::text) FROM %s t)'',\n    cons, tbl, ''__baseline__'', coalesce(pk, ''''), rel);\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_seen_baseline(cons text, tbl text) RETURNS void LANGUAGE plpgsql AS '\nDECLARE\n  rel regclass := to_regclass(''public.'' || quote_ident(tbl));\n  pk text;\nBEGIN\n  INSERT INTO public.orbit_seen (consumer, table_name, row_hash) VALUES (cons, tbl, ''__baseline__'') ON CONFLICT DO NOTHING;\n  IF rel IS NULL THEN RETURN; END IF;\n  SELECT attname INTO pk FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped AND attidentity <> '''' LIMIT 1;\n  EXECUTE format(''INSERT INTO public.orbit_seen (consumer, table_name, row_hash) '' ||\n    ''SELECT %L, %L, md5((to_jsonb(t) - %L - ''''_orbit_id'''')::text) FROM %s t ON CONFLICT DO NOTHING'', cons, tbl, coalesce(pk, ''''), rel);\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_insert(tbl text, data jsonb) RETURNS void LANGUAGE plpgsql AS '\nDECLARE cols text;\nBEGIN\n  SELECT string_agg(quote_ident(k), '', '') INTO cols FROM jsonb_object_keys(data) k\n    WHERE k NOT IN (''id'', ''row_id'', ''_orbit_id'')\n      AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = ''public'' AND table_name = tbl AND column_name = k);\n  IF cols IS NULL THEN RETURN; END IF;\n  EXECUTE format(''INSERT INTO public.%I (%s) SELECT %s FROM jsonb_populate_record(NULL::public.%I, %L)'', tbl, cols, cols, tbl, data);\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_upsert(tbl text, keycol text, data jsonb) RETURNS void LANGUAGE plpgsql AS '\nDECLARE sets text; n int;\nBEGIN\n  SELECT string_agg(format(''%I = r.%I'', k, k), '', '') INTO sets FROM jsonb_object_keys(data) k\n    WHERE k NOT IN (''id'', ''row_id'', ''_orbit_id'')\n      AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = ''public'' AND table_name = tbl AND column_name = k);\n  IF sets IS NULL THEN RETURN; END IF;\n  EXECUTE format(''UPDATE public.%I t SET %s FROM jsonb_populate_record(NULL::public.%I, %L) r WHERE coalesce(t.%I, '''''''') = %L'',\n    tbl, sets, tbl, data, keycol, coalesce(data->>keycol, ''''));\n  GET DIAGNOSTICS n = ROW_COUNT;\n  IF n = 0 THEN PERFORM public.orbit_insert(tbl, data); END IF;\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_update(tbl text, rowid bigint, data jsonb) RETURNS void LANGUAGE plpgsql AS '\nDECLARE sets text;\nBEGIN\n  SELECT string_agg(format(''%I = r.%I'', k, k), '', '') INTO sets FROM jsonb_object_keys(data) k\n    WHERE k NOT IN (''id'', ''row_id'', ''_orbit_id'')\n      AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = ''public'' AND table_name = tbl AND column_name = k);\n  IF sets IS NULL THEN RETURN; END IF;\n  EXECUTE format(''UPDATE public.%I t SET %s FROM jsonb_populate_record(NULL::public.%I, %L) r WHERE t.id = %s'', tbl, sets, tbl, data, rowid);\nEND'",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Prepare database",
+  "settings": {
+   "alwaysOutputData": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Take turn",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -660,
+    600
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "INSERT INTO public.orbit_lease (name, until) VALUES ('leads_to_ats', now() + interval '10 minutes') ON CONFLICT (name) DO UPDATE SET until = EXCLUDED.until WHERE public.orbit_lease.until < now() RETURNING name",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Got the turn?",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -440,
+    600
+   ],
+   "parameters": {
+    "jsCode": "// No row means another run of this workflow is still working: stop here.\nreturn $input.all().filter(i => i.json && i.json.name);"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Lead changes",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -220,
+    600
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT jsonb_build_object('visa_189', public.orbit_changes('leads_to_ats', 'visa_189'), 'visa_485', public.orbit_changes('leads_to_ats', 'visa_485'), 'visitor_visa', public.orbit_changes('leads_to_ats', 'visitor_visa'), 'working_holiday_visa', public.orbit_changes('leads_to_ats', 'working_holiday_visa'), 'meta_leads', public.orbit_changes('leads_to_ats', 'meta_leads'), 'scania_technician', public.orbit_changes('leads_to_ats', 'scania_technician'), 'toyota_technician', public.orbit_changes('leads_to_ats', 'toyota_technician'), 'raw_data', public.orbit_changes('leads_to_ats', 'raw_data'), 'leads', public.orbit_changes('leads_to_ats', 'leads'), 'radiographer', public.orbit_changes('leads_to_ats', 'radiographer'), 'annie_leads', public.orbit_changes('leads_to_ats', 'annie_leads'), 'durgaprasad_leads', public.orbit_changes('leads_to_ats', 'durgaprasad_leads')) AS changes",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Changed lead tables",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -220,
+    800
+   ],
+   "parameters": {
+    "jsCode": "const changes = $('Lead changes').first().json.changes;\nreturn Object.entries(changes).filter(([, c]) => c && c.exists && !c.baseline && c.rows.length).map(([table]) => ({ json: { table } }));"
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Changed lead tables",
+  "settings": {
+   "alwaysOutputData": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Which lead tables?",
+   "type": "n8n-nodes-base.switch",
+   "typeVersion": 3.2,
+   "position": [
+    -220,
+    400
+   ],
+   "parameters": {
+    "rules": {
+     "values": [
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-visa_189",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "visa_189",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "visa_189"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-visa_485",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "visa_485",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "visa_485"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-visitor_visa",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "visitor_visa",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "visitor_visa"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-working_holiday_visa",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "working_holiday_visa",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "working_holiday_visa"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-meta_leads",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "meta_leads",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "meta_leads"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-scania_technician",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "scania_technician",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "scania_technician"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-toyota_technician",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "toyota_technician",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "toyota_technician"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-raw_data",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "raw_data",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "raw_data"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-leads",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "leads",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "leads"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-radiographer",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "radiographer",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "radiographer"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-annie_leads",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "annie_leads",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "annie_leads"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-durgaprasad_leads",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "durgaprasad_leads",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "durgaprasad_leads"
+      }
+     ]
+    },
+    "options": {}
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "189 visa: row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the visa_189 table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"visa_189\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "485 visa: row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    100
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the visa_485 table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"visa_485\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Visitor Visa lead row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the visitor_visa table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"visitor_visa\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Working Holiday visa: row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    300
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the working_holiday_visa table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"working_holiday_visa\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Meta Leads: row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    400
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the meta_leads table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"meta_leads\"];\nreturn triggerRows(change, {\"are_you_registered_with_ahpra_otbnz_spa_or_asar?\":\"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\",\"are_you_open_to_an_australian_work_visa_if_offered_a_role?\":\"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\"}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Scania lead row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    500
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the scania_technician table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"scania_technician\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Toyota lead row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    600
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the toyota_technician table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"toyota_technician\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Raw data row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    700
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the raw_data table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"raw_data\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "WhatsApp Leads: row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    800
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the leads table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"leads\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Radiographer row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    900
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the radiographer table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"radiographer\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Annie lead row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    1000
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the annie_leads table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"annie_leads\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "DurgaPrasad: row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    1100
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the durgaprasad_leads table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"durgaprasad_leads\"];\nreturn triggerRows(change, {}).map(json => ({ json }));"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Read ATS rows",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    0,
+    1300
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT *, id AS row_number FROM public.ats ORDER BY id",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Read ATS rows",
+  "settings": {
+   "alwaysOutputData": true,
+   "executeOnce": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Write to DB",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    1300
+   ],
+   "parameters": {
+    "jsCode": "// The mapper's appends / updates as the former Google Sheets nodes did them, plus \"these lead rows are done\".\nconst uq = (s, quote) => {\n  const str = String(s);\n  const doubled = str.split(quote).join(quote + quote);\n  if (!/[$\\\\]/.test(str)) return quote + doubled + quote;\n  return 'U&' + quote + doubled.replace(/\\\\/g, '\\\\\\\\').replace(/\\$/g, '\\\\0024') + quote;\n};\nconst lit = (s) => uq(s, \"'\");\nconst q = (s) => uq(s, '\"');\nconst value = (v) => (v === null || v === undefined || String(v) === '' ? 'NULL' : lit(String(v)));\nconst doBlock = (statements) => (statements.length ? 'DO ' + lit('BEGIN\\n' + statements.join(';\\n') + ';\\nEND') : 'SELECT 1');\nconst markStatements = function markStatements(consumer, changes) {\n  const out = [];\n  for (const [table, c] of Object.entries(changes)) {\n    if (!c || !c.exists) continue;\n    if (c.baseline) out.push('PERFORM public.orbit_seen_baseline(' + lit(consumer) + ', ' + lit(table) + ')');\n    else if (c.rows.length) {\n      out.push('PERFORM public.orbit_seen_mark(' + lit(consumer) + ', ' + lit(table) + ', ' +\n        lit(JSON.stringify(c.rows.map(r => r.__hash))) + '::jsonb)');\n    }\n  }\n  return out;\n};\nconst APPEND_FIELDS = {\"Full Name\":\"Full Name\",\"Email\":\"Email\",\"AlternateEmail\":\"AlternateEmail\",\"PhoneNumber\":\"PhoneNumber\",\"Region\":\"Region\",\"Position\":\"Position\",\"References\":\"References\",\"Status\":\"Status\",\"New Comments\":\"New Comments\",\"Latest Comments\":\"Latest Comments\",\"Screening Date\":\"Screening Date\",\"Candidate Follow-up Date\":\"Candidate Follow-up Date\",\"Date\":\"Created Date\"};\nconst UPDATE_ROUTES = {\"phone_position\":{\"match\":[\"PhoneNumber\",\"Position\"],\"set\":[\"Full Name\",\"Email\",\"Position\",\"New Comments\",\"Screening Date\",\"PhoneNumber\"]},\"row_number\":{\"match\":[\"row_number\"],\"set\":[\"Full Name\",\"Email\",\"Status\",\"New Comments\",\"PhoneNumber\",\"Position\"]},\"phone_position_ref\":{\"match\":[\"PhoneNumber\",\"Position\",\"References\"],\"set\":[\"PhoneNumber\",\"Position\",\"References\",\"Full Name\"]},\"phone_with_screening\":{\"match\":[\"PhoneNumber\"],\"set\":[\"Full Name\",\"Email\",\"Position\",\"New Comments\",\"Screening Date\",\"PhoneNumber\"]},\"phone_no_screening\":{\"match\":[\"PhoneNumber\"],\"set\":[\"Full Name\",\"Email\",\"Position\",\"New Comments\",\"PhoneNumber\"]}};\nconst atsStatements = function atsStatements(items, columns, table = 'ats', pk = 'id') {\n  const t = 'public.' + q(table);\n  const has = (c) => columns.includes(c);\n  const out = [];\n  let appended = 0, updated = 0, skipped = 0;\n  for (const it of items) {\n    if (it.op === 'append') {\n      const cols = Object.keys(APPEND_FIELDS).filter(c => has(c) && it[APPEND_FIELDS[c]] !== undefined);\n      out.push('INSERT INTO ' + t + ' (' + cols.map(q).join(', ') + ') VALUES (' + cols.map(c => value(it[APPEND_FIELDS[c]])).join(', ') + ')');\n      appended++;\n    } else if (it.op === 'update' && UPDATE_ROUTES[it.__update]) {\n      const route = UPDATE_ROUTES[it.__update];\n      const set = route.set.filter(c => has(c) && it[c] !== undefined);\n      if (!set.length) { skipped++; continue; }\n      const where = route.match.map(c => (c === 'row_number'\n        ? q(pk) + ' = ' + (Number(it.row_number) || 0)\n        : 'coalesce(' + q(c) + \", '') = \" + lit(it[c] === undefined || it[c] === null ? '' : String(it[c]))));\n      out.push('UPDATE ' + t + ' SET ' + set.map(c => q(c) + ' = ' + value(it[c])).join(', ') + ' WHERE ' + q(pk) +\n        ' = (SELECT ' + q(pk) + ' FROM ' + t + ' WHERE ' + where.join(' AND ') + ' ORDER BY ' + q(pk) + ' LIMIT 1)');\n      updated++;\n    } else skipped++;\n  }\n  return { statements: out, appended, updated, skipped };\n};\nconst items = $input.all().map(i => i.json).filter(j => j && (j.op === 'append' || j.op === 'update'));\nconst atsColumns = Object.keys($('Read ATS rows').first().json || {});\nconst columns = atsColumns.includes('PhoneNumber') ? atsColumns : [...Object.keys(APPEND_FIELDS), 'row_number'];\nconst w = atsStatements(items, columns);\nconst marks = $('Lead changes').isExecuted ? markStatements(\"leads_to_ats\", $('Lead changes').first().json.changes) : [];\nreturn [{ json: { sql: doBlock([...w.statements, ...marks]),\n  summary: { appended: w.appended, updated: w.updated, skipped: w.skipped, tables_marked: marks.length } } }];"
+   }
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Apply to DB",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    660,
+    1300
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Apply to DB",
+  "settings": {
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Release turn",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    880,
+    1300
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $('Take turn').isExecuted ? \"UPDATE public.orbit_lease SET until = '-infinity' WHERE name = 'leads_to_ats'\" : 'SELECT 1' }}",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Release turn",
+  "settings": {
+   "alwaysOutputData": true,
+   "executeOnce": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Report",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    1300
+   ],
+   "parameters": {
+    "jsCode": "const r = $('Apply to DB').first().json || {};\nif (r.error) throw new Error('Database write failed (nothing was marked as done, so the next run retries): ' + (r.error.message || JSON.stringify(r.error)));\nreturn [{ json: $('Write to DB').first().json.summary }];"
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Map rows to ATS",
+  "settings": {
+   "alwaysOutputData": true
+  }
+ },
+ {
+  "type": "addConnection",
+  "source": "Every minute",
+  "target": "Prepare database"
+ },
+ {
+  "type": "addConnection",
+  "source": "Prepare database",
+  "target": "Take turn"
+ },
+ {
+  "type": "addConnection",
+  "source": "Take turn",
+  "target": "Got the turn?"
+ },
+ {
+  "type": "addConnection",
+  "source": "Got the turn?",
+  "target": "Lead changes"
+ },
+ {
+  "type": "addConnection",
+  "source": "Lead changes",
+  "target": "Changed lead tables"
+ },
+ {
+  "type": "addConnection",
+  "source": "Changed lead tables",
+  "target": "Which lead tables?"
+ },
+ {
+  "type": "addConnection",
+  "source": "Changed lead tables",
+  "target": "Read ATS rows"
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "189 visa: row added or updated"
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "485 visa: row added or updated",
+  "sourceIndex": 1
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "Visitor Visa lead row added or updated",
+  "sourceIndex": 2
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "Working Holiday visa: row added or updated",
+  "sourceIndex": 3
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "Meta Leads: row added or updated",
+  "sourceIndex": 4
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "Scania lead row added or updated",
+  "sourceIndex": 5
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "Toyota lead row added or updated",
+  "sourceIndex": 6
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "Raw data row added or updated",
+  "sourceIndex": 7
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "WhatsApp Leads: row added or updated",
+  "sourceIndex": 8
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "Radiographer row added or updated",
+  "sourceIndex": 9
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "Annie lead row added or updated",
+  "sourceIndex": 10
+ },
+ {
+  "type": "addConnection",
+  "source": "Which lead tables?",
+  "target": "DurgaPrasad: row added or updated",
+  "sourceIndex": 11
+ },
+ {
+  "type": "addConnection",
+  "source": "485 Landing Page Webhook",
+  "target": "Read ATS rows"
+ },
+ {
+  "type": "addConnection",
+  "source": "Read ATS rows",
+  "target": "Map rows to ATS"
+ },
+ {
+  "type": "addConnection",
+  "source": "Map rows to ATS",
+  "target": "Write to DB"
+ },
+ {
+  "type": "addConnection",
+  "source": "Write to DB",
+  "target": "Apply to DB"
+ },
+ {
+  "type": "addConnection",
+  "source": "Apply to DB",
+  "target": "Release turn"
+ },
+ {
+  "type": "addConnection",
+  "source": "Release turn",
+  "target": "Report"
+ }
+]

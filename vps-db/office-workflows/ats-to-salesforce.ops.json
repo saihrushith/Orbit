@@ -1,0 +1,402 @@
+[
+ {
+  "type": "removeNode",
+  "nodeName": "Read ATS rows (push)"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Read sync state"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Log Find error"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Log Update error"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Log Create error"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Save sync state (existing lead)"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Save sync state (new lead)"
+ },
+ {
+  "type": "removeNode",
+  "nodeName": "Mark row failed (retry later)"
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Prepare database",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -4544,
+    6400
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "CREATE TABLE IF NOT EXISTS public.orbit_seen (consumer text NOT NULL, table_name text NOT NULL, row_hash text NOT NULL, PRIMARY KEY (consumer, table_name, row_hash));\nCREATE TABLE IF NOT EXISTS public.orbit_lease (name text PRIMARY KEY, until timestamptz NOT NULL);\nCREATE OR REPLACE FUNCTION public.orbit_changes(cons text, tbl text) RETURNS jsonb LANGUAGE plpgsql AS '\nDECLARE\n  rel regclass := to_regclass(''public.'' || quote_ident(tbl));\n  pk text; data jsonb := ''[]''; first boolean;\nBEGIN\n  IF rel IS NULL THEN RETURN jsonb_build_object(''exists'', false, ''baseline'', false, ''rows'', ''[]''::jsonb); END IF;\n  SELECT attname INTO pk FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped AND attidentity <> '''' LIMIT 1;\n  first := NOT EXISTS (SELECT 1 FROM public.orbit_seen WHERE consumer = cons AND table_name = tbl);\n  IF NOT first THEN\n    EXECUTE format(''SELECT coalesce(jsonb_agg(r ORDER BY (r->>''''__pk'''')::bigint), ''''[]'''') FROM ('' ||\n      ''SELECT jsonb_strip_nulls(to_jsonb(t) - %L - ''''_orbit_id'''') || jsonb_build_object(''''__pk'''', to_jsonb(t) -> %L, '' ||\n      ''''''__hash'''', md5((to_jsonb(t) - %L - ''''_orbit_id'''')::text)) AS r FROM %s t) x '' ||\n      ''WHERE NOT EXISTS (SELECT 1 FROM public.orbit_seen s WHERE s.consumer = %L AND s.table_name = %L AND s.row_hash = x.r->>''''__hash'''')'',\n      coalesce(pk, ''''), coalesce(pk, ''''), coalesce(pk, ''''), rel, cons, tbl) INTO data;\n  END IF;\n  RETURN jsonb_build_object(''exists'', true, ''baseline'', first, ''rows'', data, ''pk'', pk);\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_seen_mark(cons text, tbl text, hashes jsonb) RETURNS void LANGUAGE plpgsql AS '\nDECLARE\n  rel regclass := to_regclass(''public.'' || quote_ident(tbl));\n  pk text;\nBEGIN\n  INSERT INTO public.orbit_seen (consumer, table_name, row_hash)\n    SELECT cons, tbl, h FROM jsonb_array_elements_text(hashes) h ON CONFLICT DO NOTHING;\n  IF rel IS NULL THEN RETURN; END IF;\n  SELECT attname INTO pk FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped AND attidentity <> '''' LIMIT 1;\n  EXECUTE format(''DELETE FROM public.orbit_seen s WHERE s.consumer = %L AND s.table_name = %L AND s.row_hash <> %L '' ||\n    ''AND s.row_hash NOT IN (SELECT md5((to_jsonb(t) - %L - ''''_orbit_id'''')::text) FROM %s t)'',\n    cons, tbl, ''__baseline__'', coalesce(pk, ''''), rel);\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_seen_baseline(cons text, tbl text) RETURNS void LANGUAGE plpgsql AS '\nDECLARE\n  rel regclass := to_regclass(''public.'' || quote_ident(tbl));\n  pk text;\nBEGIN\n  INSERT INTO public.orbit_seen (consumer, table_name, row_hash) VALUES (cons, tbl, ''__baseline__'') ON CONFLICT DO NOTHING;\n  IF rel IS NULL THEN RETURN; END IF;\n  SELECT attname INTO pk FROM pg_attribute WHERE attrelid = rel AND attnum > 0 AND NOT attisdropped AND attidentity <> '''' LIMIT 1;\n  EXECUTE format(''INSERT INTO public.orbit_seen (consumer, table_name, row_hash) '' ||\n    ''SELECT %L, %L, md5((to_jsonb(t) - %L - ''''_orbit_id'''')::text) FROM %s t ON CONFLICT DO NOTHING'', cons, tbl, coalesce(pk, ''''), rel);\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_insert(tbl text, data jsonb) RETURNS void LANGUAGE plpgsql AS '\nDECLARE cols text;\nBEGIN\n  SELECT string_agg(quote_ident(k), '', '') INTO cols FROM jsonb_object_keys(data) k\n    WHERE k NOT IN (''id'', ''row_id'', ''_orbit_id'')\n      AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = ''public'' AND table_name = tbl AND column_name = k);\n  IF cols IS NULL THEN RETURN; END IF;\n  EXECUTE format(''INSERT INTO public.%I (%s) SELECT %s FROM jsonb_populate_record(NULL::public.%I, %L)'', tbl, cols, cols, tbl, data);\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_upsert(tbl text, keycol text, data jsonb) RETURNS void LANGUAGE plpgsql AS '\nDECLARE sets text; n int;\nBEGIN\n  SELECT string_agg(format(''%I = r.%I'', k, k), '', '') INTO sets FROM jsonb_object_keys(data) k\n    WHERE k NOT IN (''id'', ''row_id'', ''_orbit_id'')\n      AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = ''public'' AND table_name = tbl AND column_name = k);\n  IF sets IS NULL THEN RETURN; END IF;\n  EXECUTE format(''UPDATE public.%I t SET %s FROM jsonb_populate_record(NULL::public.%I, %L) r WHERE coalesce(t.%I, '''''''') = %L'',\n    tbl, sets, tbl, data, keycol, coalesce(data->>keycol, ''''));\n  GET DIAGNOSTICS n = ROW_COUNT;\n  IF n = 0 THEN PERFORM public.orbit_insert(tbl, data); END IF;\nEND';\nCREATE OR REPLACE FUNCTION public.orbit_update(tbl text, rowid bigint, data jsonb) RETURNS void LANGUAGE plpgsql AS '\nDECLARE sets text;\nBEGIN\n  SELECT string_agg(format(''%I = r.%I'', k, k), '', '') INTO sets FROM jsonb_object_keys(data) k\n    WHERE k NOT IN (''id'', ''row_id'', ''_orbit_id'')\n      AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = ''public'' AND table_name = tbl AND column_name = k);\n  IF sets IS NULL THEN RETURN; END IF;\n  EXECUTE format(''UPDATE public.%I t SET %s FROM jsonb_populate_record(NULL::public.%I, %L) r WHERE t.id = %s'', tbl, sets, tbl, data, rowid);\nEND'",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Prepare database",
+  "settings": {
+   "alwaysOutputData": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Read ATS rows (push)",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -4320,
+    6160
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT *, id AS row_number FROM public.ats ORDER BY id",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Read ATS rows (push)",
+  "settings": {
+   "alwaysOutputData": true,
+   "executeOnce": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Read sync state",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -4096,
+    6160
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT * FROM public.crm_sync_state ORDER BY id",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Read sync state",
+  "settings": {
+   "alwaysOutputData": true,
+   "executeOnce": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Log Find error",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -1184,
+    5120
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ \"SELECT public.orbit_insert('ats_errors', \" + (s => { const d = s.split(\"'\").join(\"''\"); return (s.includes('$') || s.includes('\\\\')) ? \"U&'\" + d.split('\\\\').join('\\\\\\\\').split('$').join('\\\\0024') + \"'\" : \"'\" + d + \"'\"; })(JSON.stringify({ Timestamp: $now.toISO(), full_name: $('Loop over rows (one at a time)').item.json.name, email: $('Loop over rows (one at a time)').item.json.email, phone_number: $('Loop over rows (one at a time)').item.json.phone, Error_Node: 'Find existing contact', Error_Message: $json.searchError, Raw_Row_Number: String($('Loop over rows (one at a time)').item.json.row_number) })) + \"::jsonb)\" }}",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Log Find error",
+  "settings": {
+   "onError": "continueRegularOutput",
+   "retryOnFail": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Log Update error",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -1184,
+    5312
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ \"SELECT public.orbit_insert('ats_errors', \" + (s => { const d = s.split(\"'\").join(\"''\"); return (s.includes('$') || s.includes('\\\\')) ? \"U&'\" + d.split('\\\\').join('\\\\\\\\').split('$').join('\\\\0024') + \"'\" : \"'\" + d + \"'\"; })(JSON.stringify({ Timestamp: $now.toISO(), full_name: $('Loop over rows (one at a time)').item.json.name, email: $('Loop over rows (one at a time)').item.json.email, phone_number: $('Loop over rows (one at a time)').item.json.phone, Error_Node: 'Update existing record', Error_Message: 'HTTP ' + $json.statusCode + ' ' + JSON.stringify($json.body).slice(0, 500), Raw_Row_Number: String($('Loop over rows (one at a time)').item.json.row_number) })) + \"::jsonb)\" }}",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Log Update error",
+  "settings": {
+   "onError": "continueRegularOutput",
+   "retryOnFail": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Log Create error",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -1632,
+    5872
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ \"SELECT public.orbit_insert('ats_errors', \" + (s => { const d = s.split(\"'\").join(\"''\"); return (s.includes('$') || s.includes('\\\\')) ? \"U&'\" + d.split('\\\\').join('\\\\\\\\').split('$').join('\\\\0024') + \"'\" : \"'\" + d + \"'\"; })(JSON.stringify({ Timestamp: $now.toISO(), full_name: $('Loop over rows (one at a time)').item.json.name, email: $('Loop over rows (one at a time)').item.json.email, phone_number: $('Loop over rows (one at a time)').item.json.phone, Error_Node: 'Create new contact', Error_Message: 'HTTP ' + $json.statusCode + ' ' + JSON.stringify($json.body).slice(0, 500), Raw_Row_Number: String($('Loop over rows (one at a time)').item.json.row_number) })) + \"::jsonb)\" }}",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Log Create error",
+  "settings": {
+   "onError": "continueRegularOutput",
+   "retryOnFail": true
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Save sync state (existing lead)",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -1184,
+    5536
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ \"SELECT public.orbit_upsert('crm_sync_state', 'Phone', \" + (s => { const d = s.split(\"'\").join(\"''\"); return (s.includes('$') || s.includes('\\\\')) ? \"U&'\" + d.split('\\\\').join('\\\\\\\\').split('$').join('\\\\0024') + \"'\" : \"'\" + d + \"'\"; })(JSON.stringify({ Phone: $('Build update (changed cells only)').item.json.phone, Salesforce_Id: $('Build update (changed cells only)').item.json.existingId, Snapshot: $('Build update (changed cells only)').item.json.snapshotJson, Last_Action: $('Build update (changed cells only)').item.json.lastAction, Last_Synced: $now.toISO() })) + \"::jsonb)\" }}",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Save sync state (existing lead)",
+  "settings": {
+   "onError": "continueRegularOutput",
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Save sync state (new lead)",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -1408,
+    5680
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ \"SELECT public.orbit_upsert('crm_sync_state', 'Phone', \" + (s => { const d = s.split(\"'\").join(\"''\"); return (s.includes('$') || s.includes('\\\\')) ? \"U&'\" + d.split('\\\\').join('\\\\\\\\').split('$').join('\\\\0024') + \"'\" : \"'\" + d + \"'\"; })(JSON.stringify({ Phone: $('Loop over rows (one at a time)').item.json.phone, Salesforce_Id: $('Create new contact').item.json.body.id, Snapshot: $('Loop over rows (one at a time)').item.json.snapshotJson, Last_Action: 'Created', Last_Synced: $now.toISO() })) + \"::jsonb)\" }}",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Save sync state (new lead)",
+  "settings": {
+   "onError": "continueRegularOutput",
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000
+  }
+ },
+ {
+  "type": "addNode",
+  "node": {
+   "name": "Mark row failed (retry later)",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.5,
+   "position": [
+    -960,
+    5600
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ \"SELECT public.orbit_upsert('crm_sync_state', 'Phone', \" + (s => { const d = s.split(\"'\").join(\"''\"); return (s.includes('$') || s.includes('\\\\')) ? \"U&'\" + d.split('\\\\').join('\\\\\\\\').split('$').join('\\\\0024') + \"'\" : \"'\" + d + \"'\"; })(JSON.stringify({ Phone: $('Loop over rows (one at a time)').item.json.phone, Last_Action: 'ERROR - see Error sheet (row is retried after 60 min)', Last_Synced: $now.toISO() })) + \"::jsonb)\" }}",
+    "options": {}
+   },
+   "credentials": {
+    "postgres": {
+     "id": "OjaCgTrMLtNRd2ca",
+     "name": "Orbit DB"
+    }
+   }
+  }
+ },
+ {
+  "type": "setNodeSettings",
+  "nodeName": "Mark row failed (retry later)",
+  "settings": {
+   "onError": "continueRegularOutput",
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000
+  }
+ },
+ {
+  "type": "addConnection",
+  "source": "Every 10 minutes",
+  "target": "Prepare database"
+ },
+ {
+  "type": "addConnection",
+  "source": "Prepare database",
+  "target": "Read ATS rows (push)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Read ATS rows (push)",
+  "target": "Read sync state"
+ },
+ {
+  "type": "addConnection",
+  "source": "Read sync state",
+  "target": "Detect changed cells (ATS)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Search OK?",
+  "target": "Log Find error",
+  "sourceIndex": 1
+ },
+ {
+  "type": "addConnection",
+  "source": "Log Find error",
+  "target": "Mark row failed (retry later)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Update succeeded?",
+  "target": "Save sync state (existing lead)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Update succeeded?",
+  "target": "Log Update error",
+  "sourceIndex": 1
+ },
+ {
+  "type": "addConnection",
+  "source": "Log Update error",
+  "target": "Mark row failed (retry later)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Anything to send to Salesforce?",
+  "target": "Save sync state (existing lead)",
+  "sourceIndex": 1
+ },
+ {
+  "type": "addConnection",
+  "source": "Save sync state (existing lead)",
+  "target": "Loop over rows (one at a time)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Create succeeded?",
+  "target": "Log Create error",
+  "sourceIndex": 1
+ },
+ {
+  "type": "addConnection",
+  "source": "Log Create error",
+  "target": "Mark row failed (retry later)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Send Gmail (new lead created)",
+  "target": "Save sync state (new lead)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Save sync state (new lead)",
+  "target": "Loop over rows (one at a time)"
+ },
+ {
+  "type": "addConnection",
+  "source": "Mark row failed (retry later)",
+  "target": "Loop over rows (one at a time)"
+ }
+]

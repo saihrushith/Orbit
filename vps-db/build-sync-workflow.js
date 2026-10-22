@@ -1,18 +1,19 @@
-// Generates sync-sheets-workflow.json: keeps the tabs in SYNC_TABLES and their Orbit DB tables identical, both ways.
+// Generates sync-sheets-workflow.json: keeps every Google Sheet tab and its Orbit DB table identical: both ways for the
+// tabs in SYNC_TABLES, sheet -> table for the rest (see sheet-sources.js). Replaces the old one-way mirror workflow.
 // Every minute: ask Google Drive which spreadsheets changed (Drive's quota is separate from Sheets'), add the ones
 // whose tables were changed in the database, and for each: one Sheets read, plan, one atomic Sheets write, one
 // database transaction. The logic lives in sync/planner.js and sync/engine.js (tested on their own); this file
 // only wires it into n8n nodes.
 const fs = require('fs');
 const path = require('path');
-const { jobs, SYNC_TABLES, SHEETS_CRED, DRIVE_CRED, PG_CRED } = require('./sheet-sources');
+const { jobs, SHEETS_CRED, DRIVE_CRED, PG_CRED } = require('./sheet-sources');
 const E = require('./sync/engine');
 const { bundle } = require('./sync/bundle');
 
 // Rehearsal mode: SYNC_TEST='{"docs":{"<real spreadsheet id>":"<copy id>"}}' builds a separate workflow on copies of
 // the spreadsheets and test_ tables (duplicate matching still follows the real table's rules).
 const TEST = process.env.SYNC_TEST ? JSON.parse(process.env.SYNC_TEST) : null;
-const syncJobs = jobs.filter(j => SYNC_TABLES.includes(j.table) && (!TEST || TEST.docs[j.doc]))
+const syncJobs = jobs.filter(j => !TEST || TEST.docs[j.doc])
   .map(j => (TEST ? { ...j, doc: TEST.docs[j.doc], table: 'test_' + j.table, keyTable: j.table } : j));
 const MAX_DOCS_PER_RUN = 4;
 

@@ -22,7 +22,7 @@ const LABELS = {
   visitor_visa: 'Visitor Visa', working_holiday_visa: 'Working Holiday Visa', leads: 'WhatsApp Leads',
   radiographer: 'Radiographer', scania_technician: 'Scania Technician', toyota_technician: 'Toyota Technician',
   raw_data: 'Raw data', whatsapp_errors: 'WhatsApp errors', meta_leads: 'Meta leads', email_contacts: 'Email contacts',
-  email_summary: 'Email summary',
+  email_summary: 'Email summary', annie_leads: 'Annie leads', durgaprasad_leads: 'DurgaPrasad leads',
 };
 const PRIVATE = (table) => table.startsWith('report_');
 

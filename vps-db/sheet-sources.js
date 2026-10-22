@@ -7,6 +7,9 @@ const WHATSAPP = '1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8';
 const WA_ERRORS = '1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow';
 const META = '1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww';
 const EMAIL = '1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0';
+// Lead sheets kept by two people outside the team spreadsheets (read by Leads -> ATS).
+const ANNIE = '1a79V2t2I4JeUMnm-0RC_Ra-AVytXZmnbeIBoTxoorv4';
+const DURGAPRASAD = '1NPZad0ULmikSy-9y7qQ7ATMHgc57vNdYh2Eeram3Dzs';
 
 // table -> [spreadsheet id, tab name]
 const SOURCES = {
@@ -20,6 +23,7 @@ const SOURCES = {
   scania_technician: [WHATSAPP, 'Scania Technician'], toyota_technician: [WHATSAPP, 'Toyota Technician'],
   raw_data: [WHATSAPP, 'Raw data'], whatsapp_errors: [WA_ERRORS, 'Errors'],
   meta_leads: [META, 'Sheet1'], email_contacts: [EMAIL, 'Sheet6'], email_summary: [EMAIL, 'Summary'],
+  annie_leads: [ANNIE, 'Leads'], durgaprasad_leads: [DURGAPRASAD, 'Sheet1'],
 };
 
 // Postgres column names max out at 63 bytes. Meta's question headers are longer, so they need a shorter name.
@@ -31,15 +35,17 @@ const LONG_HEADER_NAMES = {
   },
 };
 
-const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) =>
-  ({ table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {} }));
 
-// Tabs kept in two-way sync with the database by the sync workflow (the rest are still mirrored one way).
-// Not yet: the lead tabs (Leads -> ATS watches them with "any update" triggers, which would replay every lead
-// when the hidden ID column appears) and Email Sheet6 (the email run updates it by row number while sending).
-// Both move to the database in phase 3, then join this list.
+
+// Tabs kept in two-way sync with the database (hidden _orbit_id column). Every other tab is synced one way,
+// sheet -> table (mode 'mirror'), by the same workflow: their sheets are still written by row number elsewhere
+// (the WhatsApp bot appends to and cleans up the lead tabs; the email run marks Sheet6 rows), so the sheet stays
+// their master until those writers move to the database (phases 4 and 5).
 const SYNC_TABLES = ['ats', 'crm_sync_state', 'ats_errors', 'report_health_care', 'report_blank', 'report_migration',
   'report_organic_migration', 'report_scania', 'report_toyota', 'whatsapp_errors', 'email_summary'];
+
+const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) =>
+  ({ table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror' }));
 
 const SHEETS_CRED = { googleSheetsOAuth2Api: { id: '0cnpxUKUB0Clt7xV', name: 'Google Sheets account' } };
 const PG_CRED = { postgres: { id: 'OjaCgTrMLtNRd2ca', name: 'Orbit DB' } };
