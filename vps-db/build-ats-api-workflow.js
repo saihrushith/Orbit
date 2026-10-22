@@ -60,10 +60,13 @@ const headerOf = (col) => SHEET.headerFor[col] || col;
 const range = (r) => encodeURIComponent(TAB + '!' + r);
 const letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 const conflict = (error) => [{ json: { ok: false, error } }];
-const logSql = (action, rowId, column, oldValue, newValue) =>
-  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +
-  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),
-   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';
+// onlyIf: a SELECT; the log line is written only when it returns a row (used so a refused edit leaves no log line).
+const logSql = (action, rowId, column, oldValue, newValue, onlyIf) => {
+  const values = [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),
+    textOrNull(oldValue), textOrNull(newValue)].join(', ');
+  return 'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) ' +
+    (onlyIf ? 'SELECT ' + values + ' WHERE EXISTS (' + onlyIf + ')' : 'VALUES (' + values + ')');
+};
 `;
 
 // The one place that knows every sheet: later steps get the open sheet's details from here (req.sheet).
@@ -130,9 +133,15 @@ if ($json.synced) {
   if (current.trim() !== String(req.body.expected ?? '').trim()) {
     return conflict('Someone else changed this cell to "' + current + '". The view has been refreshed.');
   }
+  // The cell is only written if it still holds the expected value, as one statement: two people saving the same cell
+  // at the same moment can no longer both pass the check above and overwrite each other.
+  const expected = String(req.body.expected ?? '').trim();
+  const stillExpected = "btrim(coalesce(t." + q(column) + ", ''), E' \\t\\r\\n') = coalesce(" + textOrNull(expected) + ", '')";
   return [{ json: { ok: true, synced: true, sql:
     'WITH u AS (UPDATE ' + T + ' t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(columns[0]) + ' = ' + id +
-    ' RETURNING ' + ROW_JSON + ' AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row'
+    ' AND ' + stillExpected + ' RETURNING ' + ROW_JSON + ' AS row), l AS (' + logSql('edit', id, column, current, value, 'SELECT 1 FROM u') + ') ' +
+    "SELECT (SELECT row FROM u) AS row, EXISTS (SELECT 1 FROM u) AS ok, " +
+    "CASE WHEN EXISTS (SELECT 1 FROM u) THEN NULL ELSE 'Someone else changed this cell just now. The view has been refreshed.' END AS error"
   } }];
 }
 return [{ json: { ok: true, columns, row, url: SHEETS + '/values:batchGet?valueRenderOption=FORMATTED_VALUE&ranges=' + range('1:1') + '&ranges=' + range(id + ':' + id) } }];`;
@@ -173,7 +182,7 @@ return [{ json: {
   url: SHEETS + '/values/' + encodeURIComponent(target) + '?valueInputOption=RAW',
   payload: { range: target, majorDimension: 'ROWS', values: [[value]] },
   sql: 'WITH u AS (UPDATE ' + T + ' t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(pk) + ' = ' + id +
-    ' RETURNING to_jsonb(t) AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row'
+    ' RETURNING to_jsonb(t) AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row, true AS ok'
 } }];`;
 
 // New rows: one row ({ values }) or many pasted rows ({ rows }), appended to the sheet in a single write.
@@ -344,7 +353,10 @@ const nodes = [
   isOk('Safe to write?', [2220, 560]),
   google('Write cell to sheet', [2440, 520], 'PUT'),
   pg('Save edit to DB', [2660, 520], "={{ $('Check sheet row').isExecuted ? $('Check sheet row').first().json.sql : $('Plan edit').first().json.sql }}"),
-  respond('Send edited row', [2880, 520], OK('{ row: $json.row }')),
+  // A synced sheet's write is conditional (see updatePlanCode): ok is false when someone else changed the cell first.
+  respond('Send edited row', [2880, 520],
+    "={{ $json.ok ? JSON.stringify({ success: true, row: $json.row }) : JSON.stringify({ success: false, conflict: true, error: $json.error }) }}",
+    '={{ $json.ok ? 200 : 409 }}'),
   // append
   code('Columns SQL', [900, 860], columnsSqlCode),
   pg('Read columns', [1120, 860], '={{ $json.sql }}'),
