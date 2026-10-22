@@ -230,6 +230,14 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
     return m;
   }, [visibleRows, pk]);
 
+  // The row number shown on the left. Rows arrive in sheet order (by id), and row 1 of the sheet is the header.
+  // The id itself is not a sheet row: it keeps counting up when the sync rebuilds a table.
+  const sheetRowById = useMemo(() => {
+    const m = new Map();
+    (data?.rows || []).forEach((r, i) => m.set(Number(r[pk]), i + 2));
+    return m;
+  }, [data, pk]);
+
   const hasFilters = Object.keys(view.filters).length > 0 || Boolean(view.sort) || Boolean(search.trim());
 
   // ---- scrolling / virtualisation ----
@@ -494,8 +502,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
             const isSelectedRow = selected?.rowId === rowId;
             return (
               <div key={rowId} role="row" style={{ position: 'absolute', top: HEADER_H + index * ROW_H, left: 0, height: ROW_H, width: totalWidth, display: 'flex' }}>
-                <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NUM_W, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', color: 'var(--wa-text-muted)', backgroundColor: isSelectedRow ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border)' }} title={`Sheet row ${rowId}`}>
-                  {rowId}
+                <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NUM_W, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', color: 'var(--wa-text-muted)', backgroundColor: isSelectedRow ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border)' }} title={`Row ${sheetRowById.get(rowId)} in the Google Sheet`}>
+                  {sheetRowById.get(rowId)}
                 </div>
                 {columns.map((col, ci) => {
                   const text = cellText(row[col]);
