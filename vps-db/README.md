@@ -20,7 +20,8 @@ questions get a shorter name (see `LONG_HEADER_NAMES` in `sheet-sources.js`).
 
 ## Keeping it in sync until cutover
 
-`mirror-sheets-workflow.json` runs every 20 seconds for ATS (every 5 minutes for the other tabs) and makes each table an exact copy of its tab: same
+`mirror-sheets-workflow.json` runs every 20 seconds: ATS every run, and the other tabs take turns (one per run,
+each about every 7 minutes) so Google reads stay steady. It makes each table an exact copy of its tab: same
 columns, edits, new and deleted rows, and `id` = the sheet row number. Unchanged tabs are skipped. If a tab
 comes back empty or with under half its rows, or can't be read, the table is kept and the run fails, so it
 shows in n8n's Executions list. Until cutover the sheets are the source: treat the database as read-only,

@@ -1,4 +1,4 @@
-// Generates mirror-sheets-workflow.json: every 20 seconds for ATS (every 5 minutes for the rest), makes each Postgres table an exact copy of its
+// Generates mirror-sheets-workflow.json: every 20 seconds for ATS (the other tabs take turns), makes each Postgres table an exact copy of its
 // Google Sheet tab (same columns, same rows, id = sheet row number). Sheets stay the source until cutover.
 // A tab with no changes is skipped. If a tab comes back empty or with under half its rows, the table is
 // kept as it was and the run is marked failed, so an accidentally cleared sheet can't wipe the database.
@@ -6,11 +6,12 @@ const fs = require('fs');
 const path = require('path');
 const { jobs, SHEETS_CRED, PG_CRED } = require('./sheet-sources');
 
-// ATS is what the dashboard sheet shows, so it is checked every FAST_SECONDS; the other tabs every OTHER_MINUTES.
-// An unchanged tab costs one Google read and no database writes.
+// ATS is what the dashboard sheet shows, so it is checked on every run (every FAST_SECONDS). The other tabs take
+// turns, OTHER_TABS_PER_RUN per run, so Google reads stay steady instead of bursting (all n8n workflows share one
+// Google account's ~60 reads/minute). An unchanged tab costs one Google read and no database writes.
 const FAST_TABLES = ['ats'];
 const FAST_SECONDS = 20;
-const OTHER_MINUTES = 5;
+const OTHER_TABS_PER_RUN = 1;
 
 const buildSqlCode = String.raw`const job = $('Each tab').first().json;
 const items = $input.all().map(i => i.json).filter(r => Object.keys(r).length);
@@ -112,11 +113,16 @@ const workflow = {
     node('Ensure status table', 'n8n-nodes-base.postgres', 2.5, [220, 300],
       { operation: 'executeQuery', query: STATUS_TABLE_SQL, options: {} }, { credentials: PG_CRED }),
     node('Tab list', 'n8n-nodes-base.code', 2, [440, 300], {
-      jsCode: `// One item per Google Sheet tab -> table: ${FAST_TABLES.join(', ')} every run, the rest every ${OTHER_MINUTES} minutes or on "Run now".\n` +
+      jsCode: `// One item per Google Sheet tab -> table: ${FAST_TABLES.join(', ')} every run; the other tabs take turns, ` +
+        `${OTHER_TABS_PER_RUN} per run (all tabs on "Run now").\n` +
         `const jobs = ${JSON.stringify(jobs, null, 2)};\n` +
-        `const now = new Date();\n` +
-        `const everyTab = $('Run now').isExecuted || (now.getMinutes() % ${OTHER_MINUTES} === 0 && now.getSeconds() < ${FAST_SECONDS});\n` +
-        `return jobs.filter(j => everyTab || ${JSON.stringify(FAST_TABLES)}.includes(j.table)).map(json => ({ json }));`,
+        `const fast = ${JSON.stringify(FAST_TABLES)};\n` +
+        `if ($('Run now').isExecuted) return jobs.map(json => ({ json }));\n` +
+        `const others = jobs.filter(j => !fast.includes(j.table));\n` +
+        `// Which turn this is, from the clock: consecutive ${FAST_SECONDS}-second runs pick consecutive tabs.\n` +
+        `const turn = Math.round(Date.now() / ${FAST_SECONDS * 1000}) * ${OTHER_TABS_PER_RUN};\n` +
+        `const picked = Array.from({ length: Math.min(${OTHER_TABS_PER_RUN}, others.length) }, (_, i) => others[(turn + i) % others.length]);\n` +
+        `return [...jobs.filter(j => fast.includes(j.table)), ...picked].map(json => ({ json }));`,
     }),
     node('Each tab', 'n8n-nodes-base.splitInBatches', 3, [660, 300], { options: {} }),
     node('Read tab', 'n8n-nodes-base.googleSheets', 4.5, [660, 400], {
@@ -150,4 +156,5 @@ const workflow = {
 };
 
 fs.writeFileSync(path.join(__dirname, 'mirror-sheets-workflow.json'), JSON.stringify(workflow, null, 2));
-console.log(`mirror-sheets-workflow.json written (${jobs.length} tabs; ${FAST_TABLES} every ${FAST_SECONDS}s, the rest every ${OTHER_MINUTES} min)`);
+const cycle = Math.ceil((jobs.length - FAST_TABLES.length) / OTHER_TABS_PER_RUN) * FAST_SECONDS;
+console.log(`mirror-sheets-workflow.json written (${jobs.length} tabs; ${FAST_TABLES} every ${FAST_SECONDS}s, each other tab every ~${Math.round(cycle / 60)} min)`);
