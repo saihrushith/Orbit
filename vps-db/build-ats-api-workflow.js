@@ -1,13 +1,18 @@
 // Generates ats-api-workflow.json: the private n8n webhook behind the dashboard's Sheets screen.
 // The dashboard server (api/ats.js) calls it with the X-Orbit-Key secret, the signed-in user and the sheet
 // (table) to work on. Every mirrored sheet is available except the Reports tabs, which stay private.
-// Edits and new rows go to the Google Sheet first, then to Postgres, so the two never disagree:
-// if Google rejects the write, nothing is saved. Before an edit, the sheet row is re-read to confirm
-// it is still the same row and that the cell wasn't changed by someone else.
+// Sheets kept in two-way sync (their table has the hidden _orbit_id column, see build-sync-workflow.js) are
+// edited in Postgres only; the sync workflow writes the change to the Google Sheet within about a minute.
+// Rows added there are matched against existing records first (same phone + position, email...), so a
+// paste never creates duplicates.
+// The other sheets are still mirrored one way, so for them edits and new rows go to the Google Sheet first,
+// then to Postgres: if Google rejects the write, nothing is saved. Before an edit, the sheet row is re-read
+// to confirm it is still the same row and that the cell wasn't changed by someone else.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { jobs, SHEETS_CRED, PG_CRED } = require('./sheet-sources');
+const { bundle } = require('./sync/bundle');
 
 const HEADER_CRED = { httpHeaderAuth: { id: '', name: 'Orbit ATS key' } };
 
@@ -44,7 +49,10 @@ const textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : 
 const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
 const T = 'public.' + q(TABLE);
 const T_LIT = "'" + TABLE + "'";
-const COLS_SQL = "(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = " + T_LIT + ')';
+// The table's columns, primary key first. The sync's hidden _orbit_id is left out everywhere on this screen.
+const COLS_SQL = "(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = " + T_LIT + " AND column_name <> '_orbit_id')";
+const SYNCED_SQL = "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = " + T_LIT + " AND column_name = '_orbit_id')";
+const ROW_JSON = "to_jsonb(t) - '_orbit_id'";
 const VERSION_SQL = "(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM " + T + ' t)';
 const CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';
 // The Google Sheet header expected above each database column (a few long headers are stored shorter).
@@ -94,7 +102,7 @@ const VIEW_SQL = String.raw`"(SELECT coalesce(view->'tables'->" + T_LIT + ", CAS
 
 const loadSqlCode = HELPERS + String.raw`return [{ json: { sql:
   'SELECT ' + COLS_SQL + ' AS columns, ' +
-  "(SELECT coalesce(json_agg(t ORDER BY t), '[]'::json) FROM " + T + " t) AS rows, " +
+  "(SELECT coalesce(json_agg(" + ROW_JSON + " ORDER BY t), '[]'::json) FROM " + T + " t) AS rows, " +
   VERSION_SQL + ' AS version, ' + CHECKED_SQL + ' AS sheet_checked_at, now() AS server_time, ' +
   ${VIEW_SQL} + ' AS view'
 } }];`;
@@ -105,7 +113,7 @@ const versionSqlCode = HELPERS + String.raw`return [{ json: { sql:
 
 const updateReadSqlCode = HELPERS + String.raw`const id = Number(req.body.id);
 return [{ json: { sql:
-  'SELECT ' + COLS_SQL + ' AS columns, (SELECT to_jsonb(t) FROM ' + T + ' t WHERE to_jsonb(t) -> (' +
+  'SELECT ' + COLS_SQL + ' AS columns, ' + SYNCED_SQL + ' AS synced, (SELECT ' + ROW_JSON + ' FROM ' + T + ' t WHERE to_jsonb(t) -> (' +
   COLS_SQL + " ->> 0) = to_jsonb(" + id + '::bigint)) AS row'
 } }];`;
 
@@ -114,6 +122,19 @@ const id = Number(req.body.id);
 const sheetCols = columns.slice(1);
 if (!row) return conflict('This row is no longer in the sheet. The view has been refreshed.');
 if (!sheetCols.includes(req.body.column)) return conflict('That column no longer exists in the sheet. The view has been refreshed.');
+if ($json.synced) {
+  // Two-way synced sheet: the database is the source; the sync workflow copies the change to the Google Sheet.
+  const column = req.body.column;
+  const value = String(req.body.value ?? '');
+  const current = row[column] === null || row[column] === undefined ? '' : String(row[column]);
+  if (current.trim() !== String(req.body.expected ?? '').trim()) {
+    return conflict('Someone else changed this cell to "' + current + '". The view has been refreshed.');
+  }
+  return [{ json: { ok: true, synced: true, sql:
+    'WITH u AS (UPDATE ' + T + ' t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(columns[0]) + ' = ' + id +
+    ' RETURNING ' + ROW_JSON + ' AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row'
+  } }];
+}
 return [{ json: { ok: true, columns, row, url: SHEETS + '/values:batchGet?valueRenderOption=FORMATTED_VALUE&ranges=' + range('1:1') + '&ranges=' + range(id + ':' + id) } }];`;
 
 // Columns that identify a row's person, used to confirm the sheet row still holds the same record.
@@ -159,7 +180,9 @@ return [{ json: {
 const ROWS_OF_REQUEST = String.raw`const newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];
 `;
 
-const columnsSqlCode = HELPERS + String.raw`return [{ json: { sql: 'SELECT ' + COLS_SQL + ' AS columns' } }];`;
+// For a synced sheet, also every existing row, to match new rows against (no duplicates).
+const columnsSqlCode = HELPERS + String.raw`return [{ json: { sql: 'SELECT ' + COLS_SQL + ' AS columns, ' + SYNCED_SQL + ' AS synced, ' +
+  'CASE WHEN ' + SYNCED_SQL + " THEN (SELECT coalesce(json_agg(" + ROW_JSON + "), '[]'::json) FROM " + T + ' t) END AS existing' } }];`;
 
 const appendPlanCode = HELPERS + ROWS_OF_REQUEST + String.raw`const columns = $json.columns;
 const sheetCols = columns.slice(1);
@@ -167,6 +190,53 @@ const unknown = [...new Set(newRows.flatMap(r => Object.keys(r)))].filter(k => !
 if (unknown.length) return conflict('These columns are not in the sheet: ' + unknown.join(', ') + '. The view has been refreshed.');
 const emptyAt = newRows.findIndex(r => !sheetCols.some(c => String(r[c] ?? '').trim()));
 if (emptyAt >= 0) return conflict(newRows.length > 1 ? 'Row ' + (emptyAt + 1) + ' is empty.' : 'Fill in at least one field.');
+if ($json.synced) {
+  // Two-way synced sheet: rows go to the database (the sync workflow adds them to the Google Sheet). A row
+  // matching an existing record by the sheet's key (planner.js KEYS, e.g. ATS: phone + position) fills in that
+  // record instead of adding a duplicate; so does a repeat within the same paste.
+  const KEYS = ${bundle('./planner')}.KEYS;
+  const keyOf = KEYS[TABLE] || (() => '');
+  const pk = columns[0];
+  const str = (v) => (v === null || v === undefined ? '' : String(v));
+  const byKey = new Map();
+  for (const r of $json.existing || []) { const k = keyOf(r); if (k && !byKey.has(k)) byKey.set(k, r); }
+  const inserts = [], merges = new Map(), pending = new Map();
+  let merged = 0;
+  for (const r of newRows) {
+    const vals = Object.fromEntries(sheetCols.map(c => [c, str(r[c])]));
+    const k = keyOf(vals);
+    const hit = k ? byKey.get(k) : null;
+    if (hit) {
+      const set = merges.get(hit[pk]) || {};
+      for (const c of sheetCols) if (vals[c].trim() && vals[c] !== str(hit[c])) set[c] = vals[c];
+      merges.set(hit[pk], set);
+      merged++;
+    } else if (k && pending.has(k)) {
+      const p = pending.get(k);
+      for (const c of sheetCols) if (vals[c].trim()) p[c] = vals[c];
+      merged++;
+    } else {
+      inserts.push(vals);
+      if (k) pending.set(k, vals);
+    }
+  }
+  const ctes = [];
+  if (inserts.length) {
+    ctes.push('i AS (INSERT INTO ' + T + ' AS z (' + sheetCols.map(q).join(', ') + ') VALUES ' +
+      inserts.map(r => '(' + sheetCols.map(c => textOrNull(r[c])).join(', ') + ')').join(', ') +
+      ' RETURNING z.' + q(pk) + " AS id, (to_jsonb(z) - '_orbit_id')::text AS j)");
+    ctes.push("li AS (INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, new_value) SELECT " +
+      [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64('add')].join(', ') + ', i.id, i.j FROM i)');
+  }
+  [...merges].filter(([, set]) => Object.keys(set).length).forEach(([id, set], n) => {
+    ctes.push('m' + n + ' AS (UPDATE ' + T + ' AS z SET ' + Object.entries(set).map(([c, v]) => q(c) + ' = ' + textOrNull(v)).join(', ') +
+      ' WHERE z.' + q(pk) + ' = ' + Number(id) + ' RETURNING 1)');
+    ctes.push('lm' + n + ' AS (' + logSql('merge', id, null, null, JSON.stringify(set)) + ')');
+  });
+  return [{ json: { ok: true, synced: true, sql: (ctes.length ? 'WITH ' + ctes.join(', ') + ' ' : '') +
+    'SELECT ' + (inserts.length ? '(SELECT count(*) FROM i)::int' : '0') + ' AS added, ' + merged + ' AS merged, NULL::int AS first_row, NULL::int AS last_row'
+  } }];
+}
 return [{ json: { ok: true, columns, url: SHEETS + '/values/' + range('1:1') + '?valueRenderOption=FORMATTED_VALUE' } }];`;
 
 const appendVerifyCode = HELPERS + ROWS_OF_REQUEST + String.raw`const { columns } = $('Plan new row').first().json;
@@ -223,14 +293,17 @@ const google = (name, pos, method) => node(name, 'n8n-nodes-base.httpRequest', 4
 }, { credentials: SHEETS_CRED, retryOnFail: true, maxTries: 3, waitBetweenTries: 2000 });
 const respond = (name, pos, body, status = 200) => node(name, 'n8n-nodes-base.respondToWebhook', 1.1, pos,
   { respondWith: 'json', responseBody: body, options: { responseCode: status } });
-const isOk = (name, pos) => node(name, 'n8n-nodes-base.if', 2.2, pos, {
+const ifTrue = (name, pos, expr) => node(name, 'n8n-nodes-base.if', 2.2, pos, {
   conditions: {
     options: { caseSensitive: true, leftValue: '', typeValidation: 'loose', version: 2 },
-    conditions: [{ id: 'ok', leftValue: '={{ $json.ok }}', rightValue: true, operator: { type: 'boolean', operation: 'true', singleValue: true } }],
+    conditions: [{ id: 'ok', leftValue: expr, rightValue: true, operator: { type: 'boolean', operation: 'true', singleValue: true } }],
     combinator: 'and',
   },
   options: {},
 });
+const isOk = (name, pos) => ifTrue(name, pos, '={{ $json.ok }}');
+// Sheets not yet in two-way sync still write to the Google Sheet first.
+const sheetFirst = (name, pos) => ifTrue(name, pos, '={{ !$json.synced }}');
 const ACTIONS = ['load', 'version', 'update', 'append', 'saveView', 'tables'];
 const sw = node('Route action', 'n8n-nodes-base.switch', 3.2, [660, 600], {
   rules: { values: ACTIONS.map(a => ({
@@ -265,24 +338,26 @@ const nodes = [
   pg('Read row', [1120, 600], '={{ $json.sql }}'),
   code('Plan edit', [1340, 600], updatePlanCode),
   isOk('Row found?', [1560, 600]),
+  sheetFirst('Edit sheet first?', [1670, 680]),
   google('Read sheet row', [1780, 560], 'GET'),
   code('Check sheet row', [2000, 560], updateVerifyCode),
   isOk('Safe to write?', [2220, 560]),
   google('Write cell to sheet', [2440, 520], 'PUT'),
-  pg('Save edit to DB', [2660, 520], "={{ $('Check sheet row').first().json.sql }}"),
+  pg('Save edit to DB', [2660, 520], "={{ $('Check sheet row').isExecuted ? $('Check sheet row').first().json.sql : $('Plan edit').first().json.sql }}"),
   respond('Send edited row', [2880, 520], OK('{ row: $json.row }')),
   // append
   code('Columns SQL', [900, 860], columnsSqlCode),
   pg('Read columns', [1120, 860], '={{ $json.sql }}'),
   code('Plan new row', [1340, 860], appendPlanCode),
   isOk('Row valid?', [1560, 860]),
+  sheetFirst('Add to sheet first?', [1670, 940]),
   google('Read sheet header', [1780, 820], 'GET'),
   code('Check header', [2000, 820], appendVerifyCode),
   isOk('Header matches?', [2220, 820]),
   google('Append row to sheet', [2440, 780], 'POST'),
   code('New row SQL', [2660, 780], appendSaveSqlCode),
   pg('Save new row to DB', [2880, 780], '={{ $json.sql }}'),
-  respond('Send new row', [3100, 780], OK('{ added: $json.added, firstRow: $json.first_row, lastRow: $json.last_row }')),
+  respond('Send new row', [3100, 780], OK('{ added: $json.added, merged: $json.merged || 0, firstRow: $json.first_row, lastRow: $json.last_row }')),
   // saveView
   code('View SQL', [900, 1080], saveViewSqlCode),
   pg('Save view', [1120, 1080], '={{ $json.sql }}'),
@@ -308,7 +383,8 @@ const connections = {
   'Edit SQL': { main: [link('Read row')] },
   'Read row': { main: [link('Plan edit')] },
   'Plan edit': { main: [link('Row found?')] },
-  'Row found?': { main: [link('Read sheet row'), link('Send conflict')] },
+  'Row found?': { main: [link('Edit sheet first?'), link('Send conflict')] },
+  'Edit sheet first?': { main: [link('Read sheet row'), link('Save edit to DB')] },
   'Read sheet row': { main: [link('Check sheet row')] },
   'Check sheet row': { main: [link('Safe to write?')] },
   'Safe to write?': { main: [link('Write cell to sheet'), link('Send conflict')] },
@@ -317,7 +393,8 @@ const connections = {
   'Columns SQL': { main: [link('Read columns')] },
   'Read columns': { main: [link('Plan new row')] },
   'Plan new row': { main: [link('Row valid?')] },
-  'Row valid?': { main: [link('Read sheet header'), link('Send conflict')] },
+  'Row valid?': { main: [link('Add to sheet first?'), link('Send conflict')] },
+  'Add to sheet first?': { main: [link('Read sheet header'), link('Save new row to DB')] },
   'Read sheet header': { main: [link('Check header')] },
   'Check header': { main: [link('Header matches?')] },
   'Header matches?': { main: [link('Append row to sheet'), link('Send conflict')] },

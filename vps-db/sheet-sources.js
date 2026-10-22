@@ -34,7 +34,16 @@ const LONG_HEADER_NAMES = {
 const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) =>
   ({ table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {} }));
 
+// Tabs kept in two-way sync with the database by the sync workflow (the rest are still mirrored one way).
+// Not yet: the lead tabs (Leads -> ATS watches them with "any update" triggers, which would replay every lead
+// when the hidden ID column appears) and Email Sheet6 (the email run updates it by row number while sending).
+// Both move to the database in phase 3, then join this list.
+const SYNC_TABLES = ['ats', 'crm_sync_state', 'ats_errors', 'report_health_care', 'report_blank', 'report_migration',
+  'report_organic_migration', 'report_scania', 'report_toyota', 'whatsapp_errors', 'email_summary'];
+
 const SHEETS_CRED = { googleSheetsOAuth2Api: { id: '0cnpxUKUB0Clt7xV', name: 'Google Sheets account' } };
 const PG_CRED = { postgres: { id: '', name: 'Orbit DB' } };
 
-module.exports = { jobs, SHEETS_CRED, PG_CRED };
+const DRIVE_CRED = { googleDriveOAuth2Api: { id: '1hWoRofNsIXb1a3C', name: 'Google Drive account' } };
+
+module.exports = { jobs, SYNC_TABLES, SHEETS_CRED, DRIVE_CRED, PG_CRED };

@@ -1,15 +1,19 @@
-// Generates mirror-sheets-workflow.json: every 20 seconds for ATS (the other tabs take turns), makes each Postgres table an exact copy of its
-// Google Sheet tab (same columns, same rows, id = sheet row number). Sheets stay the source until cutover.
+// Generates mirror-sheets-workflow.json: makes each Postgres table an exact copy of its Google Sheet tab (same columns,
+// same rows, id = sheet row number), one way. Tabs in two-way sync (SYNC_TABLES, see build-sync-workflow.js) are
+// left out: the sync workflow owns those tables.
 // A tab with no changes is skipped. If a tab comes back empty or with under half its rows, the table is
 // kept as it was and the run is marked failed, so an accidentally cleared sheet can't wipe the database.
 const fs = require('fs');
 const path = require('path');
-const { jobs, SHEETS_CRED, PG_CRED } = require('./sheet-sources');
+const { jobs: allJobs, SYNC_TABLES, SHEETS_CRED, PG_CRED } = require('./sheet-sources');
 
-// ATS is what the dashboard sheet shows, so it is checked on every run (every FAST_SECONDS). The other tabs take
-// turns, OTHER_TABS_PER_RUN per run, so Google reads stay steady instead of bursting (all n8n workflows share one
-// Google account's ~60 reads/minute). An unchanged tab costs one Google read and no database writes.
-const FAST_TABLES = ['ats'];
+const jobs = allJobs.filter(j => !SYNC_TABLES.includes(j.table));
+
+// Tables in FAST_TABLES are checked on every run (every FAST_SECONDS). The other tabs take turns, OTHER_TABS_PER_RUN
+// per run, so Google reads stay steady instead of bursting (all n8n workflows share one Google account's
+// ~60 reads/minute). An unchanged tab costs one Google read and no database writes. (ATS used to be fast here; it is
+// now in two-way sync.)
+const FAST_TABLES = [];
 const FAST_SECONDS = 20;
 const OTHER_TABS_PER_RUN = 1;
 

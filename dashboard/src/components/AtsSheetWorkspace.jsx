@@ -36,6 +36,18 @@ function readSheetSync(payload) {
   return { lagMs: Number.isNaN(checked) || Number.isNaN(server) ? null : Math.max(0, server - checked), at: Date.now() };
 }
 
+// e.g. "Added 248 rows to ATS (2 matched existing candidates and filled them in). They appear in the Google Sheet within a minute."
+function addedMessage({ added, merged = 0, firstRow, lastRow }, sheetLabel) {
+  const rows = (n) => (n === 1 ? '1 row' : `${n} rows`);
+  if (firstRow) {
+    return added === 1 ? `Added to the ${sheetLabel} Google Sheet as row ${firstRow}.` : `Added ${added} rows to the ${sheetLabel} Google Sheet (rows ${firstRow}–${lastRow}).`;
+  }
+  const parts = [];
+  if (added) parts.push(`Added ${rows(added)} to ${sheetLabel}`);
+  if (merged) parts.push(`${added ? '' : `Nothing new for ${sheetLabel}: `}${rows(merged)} matched existing records and ${merged === 1 ? 'was' : 'were'} filled in instead of duplicated`);
+  return parts.join('; ') + '. Changes appear in the Google Sheet within a minute.';
+}
+
 function formatAge(ms) {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s ago`;
@@ -412,8 +424,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
           </button>
         )}
         <div style={{ flex: 1 }} />
-        <span style={{ fontSize: '11.5px', color: sheetStale ? '#b45309' : 'var(--wa-text-muted)', whiteSpace: 'nowrap' }} title="Changes made in the Google Sheet are copied here every 20 seconds">
-          {pending.size > 0 ? 'Saving to Google Sheet…' : sheetAge !== null ? `Google Sheet checked ${formatAge(sheetAge)}` : ''}
+        <span style={{ fontSize: '11.5px', color: sheetStale ? '#b45309' : 'var(--wa-text-muted)', whiteSpace: 'nowrap' }} title="This screen and the Google Sheet are kept in step about once a minute">
+          {pending.size > 0 ? 'Saving…' : sheetAge !== null ? `Google Sheet checked ${formatAge(sheetAge)}` : ''}
         </span>
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
           <RefreshCw size={14} style={isRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />Refresh
@@ -432,7 +444,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
                 ? 'This screen has not been synced from the Google Sheet yet.'
                 : `Changes made directly in the ${sheetLabel} Google Sheet have not been copied here for ${formatAge(sheetAge).replace(' ago', '')}.`}
             </strong>{' '}
-            Edits made on this screen still go to the sheet. To fix it, check in n8n that “Mirror Google Sheets into Orbit DB” is active and its latest executions succeeded.
+            Edits made on this screen are saved and will reach the sheet once it catches up. To fix it, check in n8n that “Sync Google Sheets &lt;-&gt; Orbit DB (two-way)” (or, for sheets not yet in two-way sync, “Mirror Google Sheets into Orbit DB”) is active and its latest executions succeeded.
           </span>
         </div>
       )}
@@ -558,11 +570,9 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
           columns={columns}
           initialPaste={addPanel.paste}
           onClose={() => setAddPanel(null)}
-          onAdded={({ added, firstRow, lastRow }) => {
+          onAdded={(result) => {
             setAddPanel(null);
-            showToast('success', added === 1
-              ? `Added to the ${sheetLabel} Google Sheet as row ${firstRow}.`
-              : `Added ${added} rows to the ${sheetLabel} Google Sheet (rows ${firstRow}–${lastRow}).`);
+            showToast('success', addedMessage(result, sheetLabel));
             refresh({ quiet: true });
             listSheets().then(res => setSheets(res.tables || [])).catch(() => {});
           }}
