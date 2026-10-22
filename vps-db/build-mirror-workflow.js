@@ -119,8 +119,9 @@ const workflow = {
         `const fast = ${JSON.stringify(FAST_TABLES)};\n` +
         `if ($('Run now').isExecuted) return jobs.map(json => ({ json }));\n` +
         `const others = jobs.filter(j => !fast.includes(j.table));\n` +
-        `// Which turn this is, from the clock: consecutive ${FAST_SECONDS}-second runs pick consecutive tabs.\n` +
-        `const turn = Math.round(Date.now() / ${FAST_SECONDS * 1000}) * ${OTHER_TABS_PER_RUN};\n` +
+        `// Whose turn it is: a counter n8n keeps between runs, so every tab gets its turn however often the schedule fires.\n` +
+        `const state = $getWorkflowStaticData('global');\n` +
+        `const turn = state.turn = ((state.turn || 0) + ${OTHER_TABS_PER_RUN}) % others.length;\n` +
         `const picked = Array.from({ length: Math.min(${OTHER_TABS_PER_RUN}, others.length) }, (_, i) => others[(turn + i) % others.length]);\n` +
         `return [...jobs.filter(j => fast.includes(j.table)), ...picked].map(json => ({ json }));`,
     }),

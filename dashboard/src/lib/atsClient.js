@@ -30,20 +30,23 @@ async function callAts(body) {
   return payload;
 }
 
-export const loadAts = () => callAts({ action: 'load' });
+// The sheets this person can open (Reports are never listed): [{ table_name, label, row_count, sheet_checked_at }].
+export const listSheets = () => callAts({ action: 'tables' });
+// Every other call works on one sheet; table defaults to 'ats' on the server.
+export const loadAts = (table) => callAts({ action: 'load', table });
 // { version, sheet_checked_at, server_time }: version changes whenever the data does.
-export const getAtsVersion = () => callAts({ action: 'version' });
-export const updateAtsCell = (id, column, value, expected) => callAts({ action: 'update', id, column, value, expected });
+export const getAtsVersion = (table) => callAts({ action: 'version', table });
+export const updateAtsCell = (table, id, column, value, expected) => callAts({ action: 'update', table, id, column, value, expected });
 // Adds rows to the bottom of the sheet, in batches so a large paste stays within request limits.
 // Resolves to { added, firstRow, lastRow }; on failure the error says how many rows were already added.
 export const APPEND_BATCH = 500;
-export async function appendAtsRows(rows, onProgress) {
+export async function appendAtsRows(table, rows, onProgress) {
   let added = 0;
   let firstRow = null;
   let lastRow = null;
   for (let i = 0; i < rows.length; i += APPEND_BATCH) {
     try {
-      const res = await callAts({ action: 'append', rows: rows.slice(i, i + APPEND_BATCH) });
+      const res = await callAts({ action: 'append', table, rows: rows.slice(i, i + APPEND_BATCH) });
       added += res.added;
       firstRow ??= res.firstRow;
       lastRow = res.lastRow;
@@ -55,4 +58,4 @@ export async function appendAtsRows(rows, onProgress) {
   }
   return { added, firstRow, lastRow };
 }
-export const saveAtsView = (view) => callAts({ action: 'saveView', view });
+export const saveAtsView = (table, view) => callAts({ action: 'saveView', table, view });

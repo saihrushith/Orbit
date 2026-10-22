@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Check, FileSpreadsheet, Filter, LoaderCircle, LogOut, Plus, RefreshCw, Search, TriangleAlert, X
+  ArrowDown, ArrowLeft, ArrowUp, Check, FileSpreadsheet, Filter, LoaderCircle, LogOut, Pin, Plus, RefreshCw, Search, TriangleAlert, X
 } from 'lucide-react';
 import SheetsColumnFilterPopover from './SheetsColumnFilterPopover';
 import useIsMobile from '../hooks/useIsMobile';
@@ -8,19 +8,26 @@ import {
   applyColumnFilter, buildPastedRows, cellText, defaultMapping, detectHeaderRow, distinctValues, filterRows, isDateColumn,
   normalizeView, parseClipboardTable, sortRows
 } from '../lib/atsGrid';
-import { appendAtsRows, getAtsVersion, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
+import { appendAtsRows, getAtsVersion, listSheets, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
 
-// The ATS Google Sheet as a shared grid. Data lives in the Orbit database (mirrored from the sheet every
-// minute); edits and new rows are written to the Google Sheet and the database together by the server.
-// Each person's filters, sort and column widths are their own and are saved to their account.
+// The Google Sheets (ATS pinned first, Reports never listed) as shared grids. Data lives in the Orbit database,
+// mirrored from each sheet; edits and new rows are written to the Google Sheet and the database together by
+// the server. Each person's filters, sort and column widths are their own, per sheet, saved to their account.
 
 const ROW_H = 32;
 const HEADER_H = 36;
 const NUM_W = 56;
 const OVERSCAN = 12;
 const POLL_MS = 10_000;
-// The mirror checks the ATS Google Sheet every 20 seconds; longer than this without a check means it stopped.
-const SHEET_STALE_MS = 2 * 60_000;
+// The mirror checks the ATS Google Sheet every 20 seconds and each other sheet about every 7 minutes;
+// longer than this without a check means it stopped.
+const staleAfterMs = (sheet) => (sheet === 'ats' ? 2 * 60_000 : 20 * 60_000);
+const PINNED_SHEET = 'ats';
+const LAST_SHEET_KEY = 'orbit_last_sheet';
+
+function rememberedSheet() {
+  try { return localStorage.getItem(LAST_SHEET_KEY) || PINNED_SHEET; } catch { return PINNED_SHEET; }
+}
 
 // How long ago the mirror last confirmed this data matches the Google Sheet, using the server's clock.
 function readSheetSync(payload) {
@@ -51,7 +58,9 @@ const toolbarButton = {
 };
 
 export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) {
-  const [data, setData] = useState(null); // { pk, columns, rows }
+  const [sheet, setSheet] = useState(rememberedSheet); // table name of the open sheet
+  const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
+  const [data, setData] = useState(null); // { pk, columns, rows } of the open sheet
   const [view, setView] = useState({ filters: {}, sort: null, widths: {} });
   const [search, setSearch] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -92,10 +101,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
     return () => clearTimeout(t);
   }, [toast]);
 
+  // The open sheet for async work (a load or poll that returns after the person switched sheets is ignored).
+  // Set in openSheet, the only place the sheet changes.
+  const sheetRef = useRef(sheet);
+
   const refresh = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setIsRefreshing(true);
     try {
-      const payload = await loadAts();
+      const payload = await loadAts(sheet);
+      if (sheetRef.current !== sheet) return; // the person opened another sheet meanwhile
       const [pk, ...columns] = payload.columns || [];
       setData({ pk, columns, rows: payload.rows || [] });
       versionRef.current = payload.version;
@@ -106,10 +120,34 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
       setSheetSync(readSheetSync(payload));
       setLoadError('');
     } catch (err) {
-      if (!quiet) setLoadError(err.message);
+      if (!quiet && sheetRef.current === sheet) setLoadError(err.message);
     } finally {
       if (!quiet) setIsRefreshing(false);
     }
+  }, [sheet]);
+
+  useEffect(() => {
+    listSheets().then(res => setSheets(res.tables || [])).catch(() => { /* the open sheet still works */ });
+  }, []);
+
+  // Opening another sheet starts it fresh: its own data, saved view and selection.
+  const openSheet = useCallback((next) => {
+    if (next === sheetRef.current) return;
+    try { localStorage.setItem(LAST_SHEET_KEY, next); } catch { /* remembering is optional */ }
+    sheetRef.current = next;
+    viewLoadedRef.current = false;
+    versionRef.current = null;
+    setData(null);
+    setLoadError('');
+    setSheetSync(null);
+    setSelected(null);
+    setEditing(null);
+    setFilterColumn(null);
+    setAddPanel(null);
+    setSearch('');
+    setKeepVisible(new Set());
+    setView({ filters: {}, sort: null, widths: {} });
+    setSheet(next);
   }, []);
 
   useEffect(() => {
@@ -122,7 +160,9 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
     const id = setInterval(async () => {
       if (document.hidden || busyRef.current || !versionRef.current) return;
       try {
-        const status = await getAtsVersion();
+        const polled = sheetRef.current;
+        const status = await getAtsVersion(polled);
+        if (sheetRef.current !== polled) return;
         setSheetSync(readSheetSync(status));
         if (status.version !== versionRef.current && !busyRef.current) await refresh({ quiet: true });
       } catch { /* the next poll retries */ }
@@ -136,14 +176,16 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
     return () => clearInterval(id);
   }, []);
   const sheetAge = sheetSync?.lagMs == null ? null : sheetSync.lagMs + Math.max(0, now - sheetSync.at);
-  const sheetStale = Boolean(sheetSync) && (sheetAge === null || sheetAge > SHEET_STALE_MS);
+  const sheetStale = Boolean(sheetSync) && (sheetAge === null || sheetAge > staleAfterMs(sheet));
+  const sheetLabel = sheets.find(s => s.table_name === sheet)?.label || (sheet === PINNED_SHEET ? 'ATS' : sheet);
 
   const updateView = useCallback((next) => {
     setView(next);
     setKeepVisible(new Set());
     clearTimeout(saveTimerRef.current);
+    const savedFor = sheetRef.current;
     saveTimerRef.current = setTimeout(() => {
-      saveAtsView(next).catch(() => showToast('error', 'Your filters could not be saved to your account. They still apply on this screen.'));
+      saveAtsView(savedFor, next).catch(() => showToast('error', 'Your filters could not be saved to your account. They still apply on this screen.'));
     }, 800);
   }, [showToast]);
 
@@ -227,7 +269,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
     setPending(prev => new Set(prev).add(key));
     setCellLocally(rowId, column, value);
     try {
-      const { row } = await updateAtsCell(rowId, column, value, original);
+      const { row } = await updateAtsCell(sheetRef.current, rowId, column, value, original);
       if (row) setData(prev => prev && ({ ...prev, rows: prev.rows.map(r => (Number(r[prev.pk]) === rowId ? row : r)) }));
     } catch (err) {
       setCellLocally(rowId, column, original);
@@ -318,20 +360,22 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
     return distinctValues(filterRows(data.rows, columns, view, search, filterColumn), filterColumn);
   }, [filterColumn, data, columns, view, search]);
 
+  const shellProps = { member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet: openSheet };
+
   if (!data) {
     return (
-      <Shell member={member} onSwitchPortal={onSwitchPortal} onLogout={onLogout}>
+      <Shell {...shellProps}>
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '12px', color: 'var(--wa-text-secondary)', padding: '24px', textAlign: 'center' }}>
           {loadError ? (
             <>
               <TriangleAlert size={28} color="#ef4444" />
-              <div style={{ fontSize: '14px', maxWidth: '420px' }}>The ATS sheet could not be loaded. {loadError}</div>
+              <div style={{ fontSize: '14px', maxWidth: '420px' }}>The {sheetLabel} sheet could not be loaded. {loadError}</div>
               <button style={toolbarButton} onClick={() => refresh()}><RefreshCw size={14} />Try again</button>
             </>
           ) : (
             <>
               <LoaderCircle size={26} style={{ animation: 'spin 1s linear infinite' }} />
-              <div style={{ fontSize: '14px' }}>Loading the ATS sheet…</div>
+              <div style={{ fontSize: '14px' }}>Loading {sheetLabel}…</div>
             </>
           )}
         </div>
@@ -343,7 +387,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
   const editingCol = editing ? columns.indexOf(editing.column) : -1;
 
   return (
-    <Shell member={member} onSwitchPortal={onSwitchPortal} onLogout={onLogout}>
+    <Shell {...shellProps}>
       {/* Toolbar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 16px', borderBottom: '1px solid var(--wa-border)', flexWrap: 'wrap', backgroundColor: 'var(--wa-header-bg)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: 'var(--wa-sidebar-bg)', border: '1px solid var(--wa-border)', borderRadius: '8px', padding: '6px 10px', minWidth: '220px', flex: '0 1 320px' }}>
@@ -386,7 +430,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
             <strong>
               {sheetAge === null
                 ? 'This screen has not been synced from the Google Sheet yet.'
-                : `Changes made directly in the Google Sheet have not been copied here for ${formatAge(sheetAge).replace(' ago', '')}.`}
+                : `Changes made directly in the ${sheetLabel} Google Sheet have not been copied here for ${formatAge(sheetAge).replace(' ago', '')}.`}
             </strong>{' '}
             Edits made on this screen still go to the sheet. To fix it, check in n8n that “Mirror Google Sheets into Orbit DB” is active and its latest executions succeeded.
           </span>
@@ -398,7 +442,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
         ref={scrollRef}
         tabIndex={0}
         role="grid"
-        aria-label="ATS sheet"
+        aria-label={`${sheetLabel} sheet`}
         aria-rowcount={visibleRows.length}
         onKeyDown={handleGridKeyDown}
         onPaste={handleGridPaste}
@@ -509,15 +553,18 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
 
       {addPanel && (
         <AddRowsPanel
+          sheet={sheet}
+          sheetLabel={sheetLabel}
           columns={columns}
           initialPaste={addPanel.paste}
           onClose={() => setAddPanel(null)}
           onAdded={({ added, firstRow, lastRow }) => {
             setAddPanel(null);
             showToast('success', added === 1
-              ? `Added to the Google Sheet as row ${firstRow}.`
-              : `Added ${added} rows to the Google Sheet (rows ${firstRow}–${lastRow}).`);
+              ? `Added to the ${sheetLabel} Google Sheet as row ${firstRow}.`
+              : `Added ${added} rows to the ${sheetLabel} Google Sheet (rows ${firstRow}–${lastRow}).`);
             refresh({ quiet: true });
+            listSheets().then(res => setSheets(res.tables || [])).catch(() => {});
           }}
         />
       )}
@@ -533,7 +580,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
   );
 }
 
-function Shell({ member, onSwitchPortal, onLogout, children }) {
+function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, children }) {
   const isMobile = useIsMobile();
   return (
     <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: 'var(--wa-app-bg)' }}>
@@ -543,14 +590,53 @@ function Shell({ member, onSwitchPortal, onLogout, children }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
           <FileSpreadsheet size={20} color="var(--wa-green)" style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>ATS</div>
-            {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Synced with the ATS Google Sheet</div>}
+            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>Sheets</div>
+            {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Synced with Google Sheets</div>}
           </div>
         </div>
         {member?.name && !isMobile && <span style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)', whiteSpace: 'nowrap' }}>{member.name}</span>}
         <button style={toolbarButton} onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={14} />{!isMobile && 'Sign out'}</button>
       </div>
+      <SheetTabs sheets={sheets} sheet={sheet} onOpenSheet={onOpenSheet} />
       {children}
+    </div>
+  );
+}
+
+// One tab per sheet, like the tabs along the bottom of Google Sheets. ATS is pinned first; the rest are A–Z.
+function SheetTabs({ sheets, sheet, onOpenSheet }) {
+  const ordered = useMemo(() => {
+    const pinned = sheets.filter(s => s.table_name === PINNED_SHEET);
+    const rest = sheets.filter(s => s.table_name !== PINNED_SHEET).sort((a, b) => a.label.localeCompare(b.label));
+    return [...pinned, ...rest];
+  }, [sheets]);
+  if (!ordered.length) return null;
+  return (
+    <div role="tablist" aria-label="Sheets" style={{ display: 'flex', gap: '2px', padding: '6px 12px 0', overflowX: 'auto', borderBottom: '1px solid var(--wa-border)', backgroundColor: 'var(--wa-header-bg)', flexShrink: 0 }}>
+      {ordered.map(s => {
+        const active = s.table_name === sheet;
+        const pinned = s.table_name === PINNED_SHEET;
+        return (
+          <button
+            key={s.table_name}
+            role="tab"
+            aria-selected={active}
+            onClick={() => onOpenSheet(s.table_name)}
+            title={`${s.label} · ${s.row_count} rows`}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0, padding: '7px 12px', cursor: 'pointer',
+              border: '1px solid var(--wa-border)', borderBottom: active ? '1px solid var(--wa-sidebar-bg)' : '1px solid var(--wa-border)',
+              borderRadius: '8px 8px 0 0', marginBottom: '-1px', fontSize: '12.5px', fontWeight: active ? 700 : 500,
+              backgroundColor: active ? 'var(--wa-sidebar-bg)' : 'transparent',
+              color: active ? 'var(--wa-text-primary)' : 'var(--wa-text-secondary)'
+            }}
+          >
+            {pinned && <Pin size={12} color="var(--wa-green)" aria-label="Pinned" />}
+            <span>{s.label}</span>
+            <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)', fontVariantNumeric: 'tabular-nums' }}>{s.row_count}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -598,9 +684,9 @@ const PREVIEW_ROWS = 5;
 const fieldStyle = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--input-border, var(--wa-border))', backgroundColor: 'var(--input-bg, var(--wa-header-bg))', color: 'var(--wa-text-primary)', fontSize: '13px', fontFamily: 'inherit', resize: 'vertical' };
 const tabStyle = (active) => ({ flex: 1, padding: '7px 12px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700, backgroundColor: active ? 'var(--wa-sidebar-bg)' : 'transparent', color: active ? 'var(--wa-text-primary)' : 'var(--wa-text-secondary)', boxShadow: active ? '0 1px 4px rgba(0,0,0,0.12)' : 'none' });
 
-// Adds rows to the bottom of the ATS Google Sheet: paste many rows copied from Excel / Google Sheets,
+// Adds rows to the bottom of the open sheet's Google Sheet tab: paste many rows copied from Excel / Google Sheets,
 // or fill in one row. Pasted columns are matched to sheet columns, and the person can adjust the match.
-function AddRowsPanel({ columns, initialPaste, onClose, onAdded }) {
+function AddRowsPanel({ sheet, sheetLabel, columns, initialPaste, onClose, onAdded }) {
   const [mode, setMode] = useState('paste');
   const [pasteText, setPasteText] = useState(initialPaste || '');
   const [headerChoice, setHeaderChoice] = useState(null); // null = detected automatically
@@ -640,7 +726,7 @@ function AddRowsPanel({ columns, initialPaste, onClose, onAdded }) {
       const rows = mode === 'paste'
         ? pasted.rows
         : [Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''))];
-      const result = await appendAtsRows(rows, (done, total) => setProgress(`${done} of ${total} added…`));
+      const result = await appendAtsRows(sheet, rows, (done, total) => setProgress(`${done} of ${total} added…`));
       onAdded(result);
     } catch (err) {
       setError(err.message);
@@ -660,7 +746,7 @@ function AddRowsPanel({ columns, initialPaste, onClose, onAdded }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', borderBottom: '1px solid var(--wa-border)' }}>
           <div>
             <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>Add rows</div>
-            <div style={{ fontSize: '12px', color: 'var(--wa-text-muted)' }}>Added to the bottom of the ATS Google Sheet</div>
+            <div style={{ fontSize: '12px', color: 'var(--wa-text-muted)' }}>Added to the bottom of the {sheetLabel} Google Sheet</div>
           </div>
           <button type="button" onClick={onClose} disabled={isSaving} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wa-text-muted)', display: 'flex' }}><X size={18} /></button>
         </div>

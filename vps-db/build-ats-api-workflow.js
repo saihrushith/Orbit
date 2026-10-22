@@ -1,67 +1,112 @@
-// Generates ats-api-workflow.json: the private n8n webhook behind the dashboard's ATS sheet.
-// The dashboard server (api/ats.js) calls it with the X-Orbit-Key secret and the signed-in user.
+// Generates ats-api-workflow.json: the private n8n webhook behind the dashboard's Sheets screen.
+// The dashboard server (api/ats.js) calls it with the X-Orbit-Key secret, the signed-in user and the sheet
+// (table) to work on. Every mirrored sheet is available except the Reports tabs, which stay private.
 // Edits and new rows go to the Google Sheet first, then to Postgres, so the two never disagree:
 // if Google rejects the write, nothing is saved. Before an edit, the sheet row is re-read to confirm
-// it is still the same candidate and that the cell wasn't changed by someone else.
+// it is still the same row and that the cell wasn't changed by someone else.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { jobs, SHEETS_CRED, PG_CRED } = require('./sheet-sources');
 
-const ats = jobs.find(j => j.table === 'ats');
 const HEADER_CRED = { httpHeaderAuth: { id: '', name: 'Orbit ATS key' } };
 
-// Shared by every Code node: safe SQL literals (base64, so no quoting or "$" issues) and sheet ranges.
-const HELPERS = String.raw`const SHEET_ID = ${JSON.stringify(ats.doc)};
-const TAB = ${JSON.stringify(ats.tab)};
-const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;
+// What people see in the sheet list. Tabs with generic names get a clearer label.
+const LABELS = {
+  ats: 'ATS', crm_sync_state: 'CRM sync state', ats_errors: 'ATS errors', visa_189: '189 visa', visa_485: '485 visa',
+  visitor_visa: 'Visitor Visa', working_holiday_visa: 'Working Holiday Visa', leads: 'WhatsApp Leads',
+  radiographer: 'Radiographer', scania_technician: 'Scania Technician', toyota_technician: 'Toyota Technician',
+  raw_data: 'Raw data', whatsapp_errors: 'WhatsApp errors', meta_leads: 'Meta leads', email_contacts: 'Email contacts',
+  email_summary: 'Email summary',
+};
+const PRIVATE = (table) => table.startsWith('report_');
+
+// table -> where its Google Sheet tab is, and how renamed (over-long) headers map back to the sheet.
+const SHEET_MAP = Object.fromEntries(jobs.filter(j => !PRIVATE(j.table)).map(j => [j.table, {
+  doc: j.doc,
+  tab: j.tab,
+  label: LABELS[j.table] || j.tab,
+  headerFor: Object.fromEntries(Object.entries(j.longHeaderNames).map(([header, col]) => [col, header])),
+}]));
+const missingLabels = Object.keys(SHEET_MAP).filter(t => !LABELS[t]);
+if (missingLabels.length) throw new Error('Add a label for: ' + missingLabels.join(', '));
+const ORDER = ['ats', ...Object.keys(SHEET_MAP).filter(t => t !== 'ats')];
+
+// Shared by every Code node: the sheet this request is about, safe SQL literals (base64, so no quoting or "$"
+// issues) and sheet ranges.
+const HELPERS = String.raw`const req = $('Check request').first().json;
+const TABLE = req.table;
+const SHEET = req.sheet;
+const TAB = SHEET.tab;
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;
 const b64 = (v) => "convert_from(decode('" + Buffer.from(String(v), 'utf8').toString('base64') + "', 'base64'), 'UTF8')";
 const textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));
 const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+const T = 'public.' + q(TABLE);
+const T_LIT = "'" + TABLE + "'";
+const COLS_SQL = "(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = " + T_LIT + ')';
+const VERSION_SQL = "(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM " + T + ' t)';
+const CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';
+// The Google Sheet header expected above each database column (a few long headers are stored shorter).
+const headerOf = (col) => SHEET.headerFor[col] || col;
 const range = (r) => encodeURIComponent(TAB + '!' + r);
 const letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 const conflict = (error) => [{ json: { ok: false, error } }];
-const req = $('Check request').first().json;
 const logSql = (action, rowId, column, oldValue, newValue) =>
-  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +
-  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),
+  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +
+  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),
    textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';
 `;
 
-const COLS_SQL = "(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns " +
-  "WHERE table_schema = 'public' AND table_name = 'ats')";
-const VERSION_SQL = "(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM public.ats t)";
-
-const checkRequestCode = String.raw`const body = $json.body || {};
+// The one place that knows every sheet: later steps get the open sheet's details from here (req.sheet).
+const checkRequestCode = String.raw`const SHEET_MAP = ${JSON.stringify(SHEET_MAP)};
+const ORDER = ${JSON.stringify(ORDER)};
+const body = $json.body || {};
 const user = body.user || {};
 if (!user.id || !user.email) throw new Error('Missing user');
-if (!['load', 'version', 'update', 'append', 'saveView'].includes(body.action)) throw new Error('Unknown action');
-return [{ json: { action: body.action, user, body } }];`;
+if (!['tables', 'load', 'version', 'update', 'append', 'saveView'].includes(body.action)) throw new Error('Unknown action');
+const table = body.table || 'ats';
+if (!SHEET_MAP[table]) throw new Error('Unknown sheet');
+return [{ json: { action: body.action, table, sheet: SHEET_MAP[table], user, body,
+  sheets: ORDER.map(t => ({ table: t, label: SHEET_MAP[t].label })) } }];`;
 
 const setupSql = 'DO ' + "'" + [
   'BEGIN',
   'CREATE TABLE IF NOT EXISTS public.ats_user_views (user_id text PRIMARY KEY, user_email text, view jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());',
   'CREATE TABLE IF NOT EXISTS public.ats_edit_log (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), user_email text, user_name text, action text NOT NULL, row_id bigint, column_name text, old_value text, new_value text);',
+  'ALTER TABLE public.ats_edit_log ADD COLUMN IF NOT EXISTS table_name text;',
   // Written by the mirror workflow each time it checks a tab against its Google Sheet.
   'CREATE TABLE IF NOT EXISTS public.sync_status (table_name text PRIMARY KEY, checked_at timestamptz NOT NULL, sheet_rows int);',
   'END',
 ].join(' ') + "'";
 
-// When the mirror last confirmed the ats table matches the Google Sheet (null if it never has).
-const SHEET_CHECKED_SQL = "(SELECT checked_at FROM public.sync_status WHERE table_name = 'ats')";
+// The sheet list: every non-private sheet with its row count and when the mirror last checked it.
+const tablesSqlCode = String.raw`const sheets = $('Check request').first().json.sheets;
+const parts = sheets.map((s, i) => "SELECT " + i + " AS pos, '" + s.table + "' AS table_name, (SELECT count(*) FROM public.\"" + s.table + "\")::int AS row_count, " +
+  "(SELECT checked_at FROM public.sync_status WHERE table_name = '" + s.table + "') AS sheet_checked_at");
+return [{ json: { labels: Object.fromEntries(sheets.map(s => [s.table, s.label])), sql:
+  "SELECT coalesce(json_agg(x ORDER BY x.pos), '[]'::json) AS tables, now() AS server_time FROM (" + parts.join(' UNION ALL ') + ') x'
+} }];`;
+
+// Per-person views are kept per sheet under view.tables.<table>. Older ATS-only views (saved before this)
+// sit at the top level and are read as the ATS view.
+const VIEW_SQL = String.raw`"(SELECT coalesce(view->'tables'->" + T_LIT + ", CASE WHEN " + T_LIT + " = 'ats' AND view ? 'filters' THEN view END) FROM public.ats_user_views WHERE user_id = " + b64(req.user.id) + ')'`;
 
 const loadSqlCode = HELPERS + String.raw`return [{ json: { sql:
-  'SELECT ' + ${JSON.stringify(COLS_SQL)} + ' AS columns, ' +
-  "(SELECT coalesce(json_agg(t ORDER BY t), '[]'::json) FROM public.ats t) AS rows, " +
-  ${JSON.stringify(VERSION_SQL)} + ' AS version, ' +
-  ${JSON.stringify(SHEET_CHECKED_SQL)} + ' AS sheet_checked_at, now() AS server_time, ' +
-  '(SELECT view FROM public.ats_user_views WHERE user_id = ' + b64(req.user.id) + ') AS view'
+  'SELECT ' + COLS_SQL + ' AS columns, ' +
+  "(SELECT coalesce(json_agg(t ORDER BY t), '[]'::json) FROM " + T + " t) AS rows, " +
+  VERSION_SQL + ' AS version, ' + CHECKED_SQL + ' AS sheet_checked_at, now() AS server_time, ' +
+  ${VIEW_SQL} + ' AS view'
+} }];`;
+
+const versionSqlCode = HELPERS + String.raw`return [{ json: { sql:
+  'SELECT ' + VERSION_SQL + ' AS version, ' + CHECKED_SQL + ' AS sheet_checked_at, now() AS server_time'
 } }];`;
 
 const updateReadSqlCode = HELPERS + String.raw`const id = Number(req.body.id);
 return [{ json: { sql:
-  'SELECT ' + ${JSON.stringify(COLS_SQL)} + ' AS columns, (SELECT to_jsonb(t) FROM public.ats t WHERE to_jsonb(t) -> (' +
-  ${JSON.stringify(COLS_SQL)} + " ->> 0) = to_jsonb(" + id + '::bigint)) AS row'
+  'SELECT ' + COLS_SQL + ' AS columns, (SELECT to_jsonb(t) FROM ' + T + ' t WHERE to_jsonb(t) -> (' +
+  COLS_SQL + " ->> 0) = to_jsonb(" + id + '::bigint)) AS row'
 } }];`;
 
 const updatePlanCode = HELPERS + String.raw`const { columns, row } = $json;
@@ -71,7 +116,11 @@ if (!row) return conflict('This row is no longer in the sheet. The view has been
 if (!sheetCols.includes(req.body.column)) return conflict('That column no longer exists in the sheet. The view has been refreshed.');
 return [{ json: { ok: true, columns, row, url: SHEETS + '/values:batchGet?valueRenderOption=FORMATTED_VALUE&ranges=' + range('1:1') + '&ranges=' + range(id + ':' + id) } }];`;
 
-const updateVerifyCode = HELPERS + String.raw`const plan = $('Plan edit').first().json;
+// Columns that identify a row's person, used to confirm the sheet row still holds the same record.
+const IDENTITY_COLUMNS = ['Full Name', 'PhoneNumber', 'Email', 'Name', 'Phone', 'full_name', 'phone_number', 'email', 'Full name ', 'Company Name', 'Date'];
+
+const updateVerifyCode = HELPERS + String.raw`const IDENTITY_COLUMNS = ${JSON.stringify(IDENTITY_COLUMNS)};
+const plan = $('Plan edit').first().json;
 const { columns, row } = plan;
 const pk = columns[0];
 const sheetCols = columns.slice(1);
@@ -84,13 +133,13 @@ const sheetRow = (ranges[1] && ranges[1].values && ranges[1].values[0]) || [];
 const at = (arr, i) => (arr[i] === undefined || arr[i] === null ? '' : String(arr[i]));
 const same = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
 
-if (sheetCols.some((c, i) => at(header, i) !== c)) {
-  return conflict('The Google Sheet columns changed. The view will update within a minute; please try again then.');
+if (sheetCols.some((c, i) => at(header, i) !== headerOf(c))) {
+  return conflict('The Google Sheet columns changed. The view will update shortly; please try again then.');
 }
-// Same candidate still on this sheet row? (rows can move if someone inserts or deletes rows in the sheet)
-const identity = ['Full Name', 'PhoneNumber', 'Email'].filter(c => c !== column && sheetCols.includes(c));
+// Same record still on this sheet row? (rows can move if someone inserts or deletes rows in the sheet)
+const identity = IDENTITY_COLUMNS.filter(c => c !== column && sheetCols.includes(c)).slice(0, 3);
 if (identity.some(c => !same(at(sheetRow, sheetCols.indexOf(c)), row[c]))) {
-  return conflict('This row moved in the Google Sheet. The view will update within a minute; please try again then.');
+  return conflict('This row moved in the Google Sheet. The view will update shortly; please try again then.');
 }
 const idx = sheetCols.indexOf(column);
 const current = at(sheetRow, idx);
@@ -102,13 +151,15 @@ return [{ json: {
   ok: true,
   url: SHEETS + '/values/' + encodeURIComponent(target) + '?valueInputOption=RAW',
   payload: { range: target, majorDimension: 'ROWS', values: [[value]] },
-  sql: 'WITH u AS (UPDATE public.ats t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(pk) + ' = ' + id +
+  sql: 'WITH u AS (UPDATE ' + T + ' t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(pk) + ' = ' + id +
     ' RETURNING to_jsonb(t) AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row'
 } }];`;
 
 // New rows: one row ({ values }) or many pasted rows ({ rows }), appended to the sheet in a single write.
 const ROWS_OF_REQUEST = String.raw`const newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];
 `;
+
+const columnsSqlCode = HELPERS + String.raw`return [{ json: { sql: 'SELECT ' + COLS_SQL + ' AS columns' } }];`;
 
 const appendPlanCode = HELPERS + ROWS_OF_REQUEST + String.raw`const columns = $json.columns;
 const sheetCols = columns.slice(1);
@@ -121,8 +172,8 @@ return [{ json: { ok: true, columns, url: SHEETS + '/values/' + range('1:1') + '
 const appendVerifyCode = HELPERS + ROWS_OF_REQUEST + String.raw`const { columns } = $('Plan new row').first().json;
 const sheetCols = columns.slice(1);
 const header = ($json.values && $json.values[0]) || [];
-if (sheetCols.some((c, i) => String(header[i] ?? '') !== c)) {
-  return conflict('The Google Sheet columns changed. The view will update within a minute; please try again then.');
+if (sheetCols.some((c, i) => String(header[i] ?? '') !== headerOf(c))) {
+  return conflict('The Google Sheet columns changed. The view will update shortly; please try again then.');
 }
 return [{ json: {
   ok: true,
@@ -143,16 +194,22 @@ if (last - first + 1 !== newRows.length) throw new Error('Google added ' + (last
 const cols = [pk, ...sheetCols].map(q).join(', ');
 const values = newRows.map((r, i) => '(' + [first + i, ...sheetCols.map(c => textOrNull(r[c]))].join(', ') + ')').join(', ');
 const set = sheetCols.map(c => q(c) + ' = EXCLUDED.' + q(c)).join(', ');
-const log = 'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, new_value) VALUES ' +
-  newRows.map((r, i) => '(' + [b64(req.user.email), b64(req.user.name || ''), b64('add'), first + i, b64(JSON.stringify(r))].join(', ') + ')').join(', ');
+const log = 'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, new_value) VALUES ' +
+  newRows.map((r, i) => '(' + [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64('add'), first + i, b64(JSON.stringify(r))].join(', ') + ')').join(', ');
 return [{ json: { sql:
-  'WITH i AS (INSERT INTO public.ats (' + cols + ') OVERRIDING SYSTEM VALUE VALUES ' + values + ' ON CONFLICT (' + q(pk) + ') DO UPDATE SET ' + set +
+  'WITH i AS (INSERT INTO ' + T + ' (' + cols + ') OVERRIDING SYSTEM VALUE VALUES ' + values + ' ON CONFLICT (' + q(pk) + ') DO UPDATE SET ' + set +
   ' RETURNING 1), l AS (' + log + ') SELECT (SELECT count(*) FROM i)::int AS added, ' + first + ' AS first_row, ' + last + ' AS last_row'
 } }];`;
 
-const saveViewSqlCode = HELPERS + String.raw`return [{ json: { sql:
+const saveViewSqlCode = HELPERS + String.raw`const v = b64(JSON.stringify(req.body.view || {})) + '::jsonb';
+const path = "ARRAY['tables', " + T_LIT + "]";
+// Older ATS-only views (top level) are moved under tables.ats the first time anything is saved.
+const existing = "CASE WHEN ats_user_views.view ? 'tables' THEN ats_user_views.view " +
+  "ELSE jsonb_build_object('tables', CASE WHEN ats_user_views.view ? 'filters' THEN jsonb_build_object('ats', ats_user_views.view) ELSE '{}'::jsonb END) END";
+return [{ json: { sql:
   'INSERT INTO public.ats_user_views (user_id, user_email, view, updated_at) VALUES (' + b64(req.user.id) + ', ' + b64(req.user.email) + ', ' +
-  b64(JSON.stringify(req.body.view || {})) + '::jsonb, now()) ON CONFLICT (user_id) DO UPDATE SET view = EXCLUDED.view, user_email = EXCLUDED.user_email, updated_at = now() RETURNING true AS saved'
+  "jsonb_build_object('tables', jsonb_build_object(" + T_LIT + ', ' + v + ')), now()) ON CONFLICT (user_id) DO UPDATE SET view = jsonb_set(' +
+  existing + ', ' + path + ', ' + v + ', true), user_email = EXCLUDED.user_email, updated_at = now() RETURNING true AS saved'
 } }];`;
 
 const node = (name, type, typeVersion, position, parameters, extra = {}) =>
@@ -174,7 +231,7 @@ const isOk = (name, pos) => node(name, 'n8n-nodes-base.if', 2.2, pos, {
   },
   options: {},
 });
-const ACTIONS = ['load', 'version', 'update', 'append', 'saveView'];
+const ACTIONS = ['load', 'version', 'update', 'append', 'saveView', 'tables'];
 const sw = node('Route action', 'n8n-nodes-base.switch', 3.2, [660, 600], {
   rules: { values: ACTIONS.map(a => ({
     conditions: {
@@ -200,8 +257,9 @@ const nodes = [
   pg('Load rows', [1120, 200], '={{ $json.sql }}'),
   respond('Send rows', [1340, 200], OK('$json')),
   // version
-  pg('Read version', [900, 400], `SELECT ${VERSION_SQL} AS version, ${SHEET_CHECKED_SQL} AS sheet_checked_at, now() AS server_time`),
-  respond('Send version', [1120, 400], OK('{ version: $json.version, sheet_checked_at: $json.sheet_checked_at, server_time: $json.server_time }')),
+  code('Version SQL', [900, 400], versionSqlCode),
+  pg('Read version', [1120, 400], '={{ $json.sql }}'),
+  respond('Send version', [1340, 400], OK('{ version: $json.version, sheet_checked_at: $json.sheet_checked_at, server_time: $json.server_time }')),
   // update
   code('Edit SQL', [900, 600], updateReadSqlCode),
   pg('Read row', [1120, 600], '={{ $json.sql }}'),
@@ -214,20 +272,25 @@ const nodes = [
   pg('Save edit to DB', [2660, 520], "={{ $('Check sheet row').first().json.sql }}"),
   respond('Send edited row', [2880, 520], OK('{ row: $json.row }')),
   // append
-  pg('Read columns', [900, 860], `SELECT ${COLS_SQL} AS columns`),
-  code('Plan new row', [1120, 860], appendPlanCode),
-  isOk('Row valid?', [1340, 860]),
-  google('Read sheet header', [1560, 820], 'GET'),
-  code('Check header', [1780, 820], appendVerifyCode),
-  isOk('Header matches?', [2000, 820]),
-  google('Append row to sheet', [2220, 780], 'POST'),
-  code('New row SQL', [2440, 780], appendSaveSqlCode),
-  pg('Save new row to DB', [2660, 780], '={{ $json.sql }}'),
-  respond('Send new row', [2880, 780], OK('{ added: $json.added, firstRow: $json.first_row, lastRow: $json.last_row }')),
+  code('Columns SQL', [900, 860], columnsSqlCode),
+  pg('Read columns', [1120, 860], '={{ $json.sql }}'),
+  code('Plan new row', [1340, 860], appendPlanCode),
+  isOk('Row valid?', [1560, 860]),
+  google('Read sheet header', [1780, 820], 'GET'),
+  code('Check header', [2000, 820], appendVerifyCode),
+  isOk('Header matches?', [2220, 820]),
+  google('Append row to sheet', [2440, 780], 'POST'),
+  code('New row SQL', [2660, 780], appendSaveSqlCode),
+  pg('Save new row to DB', [2880, 780], '={{ $json.sql }}'),
+  respond('Send new row', [3100, 780], OK('{ added: $json.added, firstRow: $json.first_row, lastRow: $json.last_row }')),
   // saveView
   code('View SQL', [900, 1080], saveViewSqlCode),
   pg('Save view', [1120, 1080], '={{ $json.sql }}'),
   respond('Send saved', [1340, 1080], OK('{}')),
+  // tables
+  code('Tables SQL', [900, 1260], tablesSqlCode),
+  pg('Read tables', [1120, 1260], '={{ $json.sql }}'),
+  respond('Send tables', [1340, 1260], OK("{ tables: $json.tables.map(t => Object.assign({ label: $('Tables SQL').first().json.labels[t.table_name] }, t)), server_time: $json.server_time }")),
   // conflicts from any check
   respond('Send conflict', [2440, 1000], '={{ JSON.stringify({ success: false, conflict: true, error: $json.error }) }}', 409),
 ];
@@ -237,9 +300,10 @@ const connections = {
   Webhook: { main: [link('Check request')] },
   'Check request': { main: [link('Ensure support tables')] },
   'Ensure support tables': { main: [link('Route action')] },
-  'Route action': { main: [link('Load SQL'), link('Read version'), link('Edit SQL'), link('Read columns'), link('View SQL')] },
+  'Route action': { main: [link('Load SQL'), link('Version SQL'), link('Edit SQL'), link('Columns SQL'), link('View SQL'), link('Tables SQL')] },
   'Load SQL': { main: [link('Load rows')] },
   'Load rows': { main: [link('Send rows')] },
+  'Version SQL': { main: [link('Read version')] },
   'Read version': { main: [link('Send version')] },
   'Edit SQL': { main: [link('Read row')] },
   'Read row': { main: [link('Plan edit')] },
@@ -250,6 +314,7 @@ const connections = {
   'Safe to write?': { main: [link('Write cell to sheet'), link('Send conflict')] },
   'Write cell to sheet': { main: [link('Save edit to DB')] },
   'Save edit to DB': { main: [link('Send edited row')] },
+  'Columns SQL': { main: [link('Read columns')] },
   'Read columns': { main: [link('Plan new row')] },
   'Plan new row': { main: [link('Row valid?')] },
   'Row valid?': { main: [link('Read sheet header'), link('Send conflict')] },
@@ -261,8 +326,10 @@ const connections = {
   'Save new row to DB': { main: [link('Send new row')] },
   'View SQL': { main: [link('Save view')] },
   'Save view': { main: [link('Send saved')] },
+  'Tables SQL': { main: [link('Read tables')] },
+  'Read tables': { main: [link('Send tables')] },
 };
 
-const workflow = { name: 'Orbit ATS API (dashboard sheet)', nodes, connections, settings: { executionOrder: 'v1', saveDataSuccessExecution: 'none' } };
+const workflow = { name: 'Orbit Sheets API (dashboard)', nodes, connections, settings: { executionOrder: 'v1', saveDataSuccessExecution: 'none' } };
 fs.writeFileSync(path.join(__dirname, 'ats-api-workflow.json'), JSON.stringify(workflow, null, 2));
-console.log('ats-api-workflow.json written');
+console.log(`ats-api-workflow.json written (${Object.keys(SHEET_MAP).length} sheets available; reports private)`);

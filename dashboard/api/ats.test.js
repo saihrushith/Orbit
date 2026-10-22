@@ -11,9 +11,9 @@ const fakeRes = () => {
 
 describe('validateAtsRequest', () => {
   it('passes through only the fields each action needs', () => {
-    expect(validateAtsRequest({ action: 'load', user: { id: 'spoofed' } })).toEqual({ action: 'load' });
+    expect(validateAtsRequest({ action: 'load', user: { id: 'spoofed' } })).toEqual({ action: 'load', table: 'ats' });
     expect(validateAtsRequest({ action: 'update', id: 12, column: 'Status', value: 'Placed', expected: 'Sourced', extra: 1 }))
-      .toEqual({ action: 'update', id: 12, column: 'Status', value: 'Placed', expected: 'Sourced' });
+      .toEqual({ action: 'update', id: 12, column: 'Status', value: 'Placed', expected: 'Sourced', table: 'ats' });
     expect(validateAtsRequest({ action: 'update', id: 12, column: 'Status', value: '' }).expected).toBe('');
   });
 
@@ -36,6 +36,14 @@ describe('validateAtsRequest', () => {
     expect(() => validateAtsRequest({ action: 'append', rows: [{ A: 'x' }, { A: ' ' }] })).toThrow(/row 2/);
     expect(() => validateAtsRequest({ action: 'append', rows: [] })).toThrow(/between 1 and/);
     expect(() => validateAtsRequest({ action: 'append', rows: Array.from({ length: 2001 }, () => ({ A: 'x' })) })).toThrow(/between 1 and/);
+  });
+
+  it('takes the sheet to work on, but never a Reports tab or anything that is not a plain table name', () => {
+    expect(validateAtsRequest({ action: 'load', table: 'visa_189' }).table).toBe('visa_189');
+    expect(validateAtsRequest({ action: 'tables', table: 'x' })).toEqual({ action: 'tables' });
+    expect(() => validateAtsRequest({ action: 'load', table: 'report_migration' })).toThrow(/Unknown sheet/);
+    expect(() => validateAtsRequest({ action: 'load', table: 'ats; drop table ats' })).toThrow(/Unknown sheet/);
+    expect(() => validateAtsRequest({ action: 'load', table: 5 })).toThrow(/Unknown sheet/);
   });
 
   it('rejects unknown actions and oversized views', () => {

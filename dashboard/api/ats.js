@@ -21,10 +21,22 @@ const MAX_APPEND_CHARS = 3_500_000; // stays under Vercel's 4.5 MB request limit
 
 const isText = (v, max) => typeof v === 'string' && v.length <= max;
 
-// Returns only the fields each action needs, or throws a 400 describing what is wrong.
+// Returns only the fields each action needs, plus the sheet (table) it is about, or throws a 400.
+// Report tabs are private: they never leave the database. n8n also checks the sheet against its own list.
 export function validateAtsRequest(body) {
+  const request = validateAction(body);
+  if (request.action === 'tables') return request;
+  const table = body?.table ?? 'ats';
+  if (typeof table !== 'string' || !/^[a-z0-9_]{1,63}$/.test(table) || table.startsWith('report_')) {
+    throw new HttpError(400, 'Unknown sheet');
+  }
+  return { ...request, table };
+}
+
+function validateAction(body) {
   const { action } = body || {};
   switch (action) {
+    case 'tables':
     case 'load':
     case 'version':
       return { action };
@@ -114,7 +126,7 @@ export default async function handler(req, res) {
 
     if (request.action === 'update' || request.action === 'append') {
       const detail = request.action === 'update' ? ` on row ${request.id} (${request.column})` : ` of ${request.rows.length} row(s)`;
-      console.log(`ATS ${request.action} by ${member.email}${detail}`);
+      console.log(`Sheet ${request.table}: ${request.action} by ${member.email}${detail}`);
     }
     return res.status(200).json(payload);
   } catch (err) {

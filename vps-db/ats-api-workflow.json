@@ -1,5 +1,5 @@
 {
-  "name": "Orbit ATS API (dashboard sheet)",
+  "name": "Orbit Sheets API (dashboard)",
   "nodes": [
     {
       "id": "150c7abf-ca6c-489f-ee5c-b82fbb7a9bc4",
@@ -35,7 +35,7 @@
         600
       ],
       "parameters": {
-        "jsCode": "const body = $json.body || {};\nconst user = body.user || {};\nif (!user.id || !user.email) throw new Error('Missing user');\nif (!['load', 'version', 'update', 'append', 'saveView'].includes(body.action)) throw new Error('Unknown action');\nreturn [{ json: { action: body.action, user, body } }];"
+        "jsCode": "const SHEET_MAP = {\"ats\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"ATS\",\"label\":\"ATS\",\"headerFor\":{}},\"crm_sync_state\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"CRM_Sync_State\",\"label\":\"CRM sync state\",\"headerFor\":{}},\"ats_errors\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"Error\",\"label\":\"ATS errors\",\"headerFor\":{}},\"visa_189\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"189 visa\",\"label\":\"189 visa\",\"headerFor\":{}},\"visitor_visa\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"Visitor Visa\",\"label\":\"Visitor Visa\",\"headerFor\":{}},\"working_holiday_visa\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"Working Holiday Visa\",\"label\":\"Working Holiday Visa\",\"headerFor\":{}},\"visa_485\":{\"doc\":\"1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY\",\"tab\":\"485 visa\",\"label\":\"485 visa\",\"headerFor\":{}},\"leads\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Leads\",\"label\":\"WhatsApp Leads\",\"headerFor\":{}},\"radiographer\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Radiographer\",\"label\":\"Radiographer\",\"headerFor\":{}},\"scania_technician\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Scania Technician\",\"label\":\"Scania Technician\",\"headerFor\":{}},\"toyota_technician\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Toyota Technician\",\"label\":\"Toyota Technician\",\"headerFor\":{}},\"raw_data\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Raw data\",\"label\":\"Raw data\",\"headerFor\":{}},\"whatsapp_errors\":{\"doc\":\"1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow\",\"tab\":\"Errors\",\"label\":\"WhatsApp errors\",\"headerFor\":{}},\"meta_leads\":{\"doc\":\"1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww\",\"tab\":\"Sheet1\",\"label\":\"Meta leads\",\"headerFor\":{\"are_you_registered_with_ahpra_otbnz_spa_or_asar?\":\"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\",\"are_you_open_to_an_australian_work_visa_if_offered_a_role?\":\"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\"}},\"email_contacts\":{\"doc\":\"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\"tab\":\"Sheet6\",\"label\":\"Email contacts\",\"headerFor\":{}},\"email_summary\":{\"doc\":\"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\"tab\":\"Summary\",\"label\":\"Email summary\",\"headerFor\":{}}};\nconst ORDER = [\"ats\",\"crm_sync_state\",\"ats_errors\",\"visa_189\",\"visitor_visa\",\"working_holiday_visa\",\"visa_485\",\"leads\",\"radiographer\",\"scania_technician\",\"toyota_technician\",\"raw_data\",\"whatsapp_errors\",\"meta_leads\",\"email_contacts\",\"email_summary\"];\nconst body = $json.body || {};\nconst user = body.user || {};\nif (!user.id || !user.email) throw new Error('Missing user');\nif (!['tables', 'load', 'version', 'update', 'append', 'saveView'].includes(body.action)) throw new Error('Unknown action');\nconst table = body.table || 'ats';\nif (!SHEET_MAP[table]) throw new Error('Unknown sheet');\nreturn [{ json: { action: body.action, table, sheet: SHEET_MAP[table], user, body,\n  sheets: ORDER.map(t => ({ table: t, label: SHEET_MAP[t].label })) } }];"
       }
     },
     {
@@ -49,7 +49,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "DO 'BEGIN CREATE TABLE IF NOT EXISTS public.ats_user_views (user_id text PRIMARY KEY, user_email text, view jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE IF NOT EXISTS public.ats_edit_log (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), user_email text, user_name text, action text NOT NULL, row_id bigint, column_name text, old_value text, new_value text); CREATE TABLE IF NOT EXISTS public.sync_status (table_name text PRIMARY KEY, checked_at timestamptz NOT NULL, sheet_rows int); END'",
+        "query": "DO 'BEGIN CREATE TABLE IF NOT EXISTS public.ats_user_views (user_id text PRIMARY KEY, user_email text, view jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE IF NOT EXISTS public.ats_edit_log (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), user_email text, user_name text, action text NOT NULL, row_id bigint, column_name text, old_value text, new_value text); ALTER TABLE public.ats_edit_log ADD COLUMN IF NOT EXISTS table_name text; CREATE TABLE IF NOT EXISTS public.sync_status (table_name text PRIMARY KEY, checked_at timestamptz NOT NULL, sheet_rows int); END'",
         "options": {}
       },
       "credentials": {
@@ -190,6 +190,30 @@
               },
               "renameOutput": true,
               "outputKey": "saveView"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "tables",
+                    "leftValue": "={{ $('Check request').first().json.action }}",
+                    "rightValue": "tables",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "tables"
             }
           ]
         },
@@ -206,7 +230,7 @@
         200
       ],
       "parameters": {
-        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nreturn [{ json: { sql:\n  'SELECT ' + \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ats')\" + ' AS columns, ' +\n  \"(SELECT coalesce(json_agg(t ORDER BY t), '[]'::json) FROM public.ats t) AS rows, \" +\n  \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM public.ats t)\" + ' AS version, ' +\n  \"(SELECT checked_at FROM public.sync_status WHERE table_name = 'ats')\" + ' AS sheet_checked_at, now() AS server_time, ' +\n  '(SELECT view FROM public.ats_user_views WHERE user_id = ' + b64(req.user.id) + ') AS view'\n} }];"
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nreturn [{ json: { sql:\n  'SELECT ' + COLS_SQL + ' AS columns, ' +\n  \"(SELECT coalesce(json_agg(t ORDER BY t), '[]'::json) FROM \" + T + \" t) AS rows, \" +\n  VERSION_SQL + ' AS version, ' + CHECKED_SQL + ' AS sheet_checked_at, now() AS server_time, ' +\n  \"(SELECT coalesce(view->'tables'->\" + T_LIT + \", CASE WHEN \" + T_LIT + \" = 'ats' AND view ? 'filters' THEN view END) FROM public.ats_user_views WHERE user_id = \" + b64(req.user.id) + ')' + ' AS view'\n} }];"
       }
     },
     {
@@ -248,17 +272,30 @@
       }
     },
     {
-      "id": "463ffc80-5d5f-5eac-9307-ab16f7cb3561",
-      "name": "Read version",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.5,
+      "id": "480fef63-07e9-ee5a-3fc5-e4f3b2cf0004",
+      "name": "Version SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         900,
         400
       ],
       "parameters": {
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nreturn [{ json: { sql:\n  'SELECT ' + VERSION_SQL + ' AS version, ' + CHECKED_SQL + ' AS sheet_checked_at, now() AS server_time'\n} }];"
+      }
+    },
+    {
+      "id": "463ffc80-5d5f-5eac-9307-ab16f7cb3561",
+      "name": "Read version",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        400
+      ],
+      "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT (SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM public.ats t) AS version, (SELECT checked_at FROM public.sync_status WHERE table_name = 'ats') AS sheet_checked_at, now() AS server_time",
+        "query": "={{ $json.sql }}",
         "options": {}
       },
       "credentials": {
@@ -274,7 +311,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1120,
+        1340,
         400
       ],
       "parameters": {
@@ -295,7 +332,7 @@
         600
       ],
       "parameters": {
-        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst id = Number(req.body.id);\nreturn [{ json: { sql:\n  'SELECT ' + \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ats')\" + ' AS columns, (SELECT to_jsonb(t) FROM public.ats t WHERE to_jsonb(t) -> (' +\n  \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ats')\" + \" ->> 0) = to_jsonb(\" + id + '::bigint)) AS row'\n} }];"
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst id = Number(req.body.id);\nreturn [{ json: { sql:\n  'SELECT ' + COLS_SQL + ' AS columns, (SELECT to_jsonb(t) FROM ' + T + ' t WHERE to_jsonb(t) -> (' +\n  COLS_SQL + \" ->> 0) = to_jsonb(\" + id + '::bigint)) AS row'\n} }];"
       }
     },
     {
@@ -329,7 +366,7 @@
         600
       ],
       "parameters": {
-        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst { columns, row } = $json;\nconst id = Number(req.body.id);\nconst sheetCols = columns.slice(1);\nif (!row) return conflict('This row is no longer in the sheet. The view has been refreshed.');\nif (!sheetCols.includes(req.body.column)) return conflict('That column no longer exists in the sheet. The view has been refreshed.');\nreturn [{ json: { ok: true, columns, row, url: SHEETS + '/values:batchGet?valueRenderOption=FORMATTED_VALUE&ranges=' + range('1:1') + '&ranges=' + range(id + ':' + id) } }];"
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst { columns, row } = $json;\nconst id = Number(req.body.id);\nconst sheetCols = columns.slice(1);\nif (!row) return conflict('This row is no longer in the sheet. The view has been refreshed.');\nif (!sheetCols.includes(req.body.column)) return conflict('That column no longer exists in the sheet. The view has been refreshed.');\nreturn [{ json: { ok: true, columns, row, url: SHEETS + '/values:batchGet?valueRenderOption=FORMATTED_VALUE&ranges=' + range('1:1') + '&ranges=' + range(id + ':' + id) } }];"
       }
     },
     {
@@ -402,7 +439,7 @@
         560
       ],
       "parameters": {
-        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst plan = $('Plan edit').first().json;\nconst { columns, row } = plan;\nconst pk = columns[0];\nconst sheetCols = columns.slice(1);\nconst id = Number(req.body.id);\nconst column = req.body.column;\nconst value = String(req.body.value ?? '');\nconst ranges = $json.valueRanges || [];\nconst header = (ranges[0] && ranges[0].values && ranges[0].values[0]) || [];\nconst sheetRow = (ranges[1] && ranges[1].values && ranges[1].values[0]) || [];\nconst at = (arr, i) => (arr[i] === undefined || arr[i] === null ? '' : String(arr[i]));\nconst same = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();\n\nif (sheetCols.some((c, i) => at(header, i) !== c)) {\n  return conflict('The Google Sheet columns changed. The view will update within a minute; please try again then.');\n}\n// Same candidate still on this sheet row? (rows can move if someone inserts or deletes rows in the sheet)\nconst identity = ['Full Name', 'PhoneNumber', 'Email'].filter(c => c !== column && sheetCols.includes(c));\nif (identity.some(c => !same(at(sheetRow, sheetCols.indexOf(c)), row[c]))) {\n  return conflict('This row moved in the Google Sheet. The view will update within a minute; please try again then.');\n}\nconst idx = sheetCols.indexOf(column);\nconst current = at(sheetRow, idx);\nif (!same(current, req.body.expected)) {\n  return conflict('Someone else changed this cell to \"' + current + '\". The view has been refreshed.');\n}\nconst target = TAB + '!' + letter(idx) + id;\nreturn [{ json: {\n  ok: true,\n  url: SHEETS + '/values/' + encodeURIComponent(target) + '?valueInputOption=RAW',\n  payload: { range: target, majorDimension: 'ROWS', values: [[value]] },\n  sql: 'WITH u AS (UPDATE public.ats t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(pk) + ' = ' + id +\n    ' RETURNING to_jsonb(t) AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row'\n} }];"
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst IDENTITY_COLUMNS = [\"Full Name\",\"PhoneNumber\",\"Email\",\"Name\",\"Phone\",\"full_name\",\"phone_number\",\"email\",\"Full name \",\"Company Name\",\"Date\"];\nconst plan = $('Plan edit').first().json;\nconst { columns, row } = plan;\nconst pk = columns[0];\nconst sheetCols = columns.slice(1);\nconst id = Number(req.body.id);\nconst column = req.body.column;\nconst value = String(req.body.value ?? '');\nconst ranges = $json.valueRanges || [];\nconst header = (ranges[0] && ranges[0].values && ranges[0].values[0]) || [];\nconst sheetRow = (ranges[1] && ranges[1].values && ranges[1].values[0]) || [];\nconst at = (arr, i) => (arr[i] === undefined || arr[i] === null ? '' : String(arr[i]));\nconst same = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();\n\nif (sheetCols.some((c, i) => at(header, i) !== headerOf(c))) {\n  return conflict('The Google Sheet columns changed. The view will update shortly; please try again then.');\n}\n// Same record still on this sheet row? (rows can move if someone inserts or deletes rows in the sheet)\nconst identity = IDENTITY_COLUMNS.filter(c => c !== column && sheetCols.includes(c)).slice(0, 3);\nif (identity.some(c => !same(at(sheetRow, sheetCols.indexOf(c)), row[c]))) {\n  return conflict('This row moved in the Google Sheet. The view will update shortly; please try again then.');\n}\nconst idx = sheetCols.indexOf(column);\nconst current = at(sheetRow, idx);\nif (!same(current, req.body.expected)) {\n  return conflict('Someone else changed this cell to \"' + current + '\". The view has been refreshed.');\n}\nconst target = TAB + '!' + letter(idx) + id;\nreturn [{ json: {\n  ok: true,\n  url: SHEETS + '/values/' + encodeURIComponent(target) + '?valueInputOption=RAW',\n  payload: { range: target, majorDimension: 'ROWS', values: [[value]] },\n  sql: 'WITH u AS (UPDATE ' + T + ' t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(pk) + ' = ' + id +\n    ' RETURNING to_jsonb(t) AS row), l AS (' + logSql('edit', id, column, current, value) + ') SELECT (SELECT row FROM u) AS row'\n} }];"
       }
     },
     {
@@ -507,17 +544,30 @@
       }
     },
     {
-      "id": "a3f4d9fb-af1f-ca3c-2b15-c65c206c7a9b",
-      "name": "Read columns",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.5,
+      "id": "2b4062d3-739a-796f-8539-c5ff90ef3f2f",
+      "name": "Columns SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         900,
         860
       ],
       "parameters": {
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nreturn [{ json: { sql: 'SELECT ' + COLS_SQL + ' AS columns' } }];"
+      }
+    },
+    {
+      "id": "a3f4d9fb-af1f-ca3c-2b15-c65c206c7a9b",
+      "name": "Read columns",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        860
+      ],
+      "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT (SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ats') AS columns",
+        "query": "={{ $json.sql }}",
         "options": {}
       },
       "credentials": {
@@ -533,11 +583,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1120,
+        1340,
         860
       ],
       "parameters": {
-        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];\nconst columns = $json.columns;\nconst sheetCols = columns.slice(1);\nconst unknown = [...new Set(newRows.flatMap(r => Object.keys(r)))].filter(k => !sheetCols.includes(k));\nif (unknown.length) return conflict('These columns are not in the sheet: ' + unknown.join(', ') + '. The view has been refreshed.');\nconst emptyAt = newRows.findIndex(r => !sheetCols.some(c => String(r[c] ?? '').trim()));\nif (emptyAt >= 0) return conflict(newRows.length > 1 ? 'Row ' + (emptyAt + 1) + ' is empty.' : 'Fill in at least one field.');\nreturn [{ json: { ok: true, columns, url: SHEETS + '/values/' + range('1:1') + '?valueRenderOption=FORMATTED_VALUE' } }];"
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];\nconst columns = $json.columns;\nconst sheetCols = columns.slice(1);\nconst unknown = [...new Set(newRows.flatMap(r => Object.keys(r)))].filter(k => !sheetCols.includes(k));\nif (unknown.length) return conflict('These columns are not in the sheet: ' + unknown.join(', ') + '. The view has been refreshed.');\nconst emptyAt = newRows.findIndex(r => !sheetCols.some(c => String(r[c] ?? '').trim()));\nif (emptyAt >= 0) return conflict(newRows.length > 1 ? 'Row ' + (emptyAt + 1) + ' is empty.' : 'Fill in at least one field.');\nreturn [{ json: { ok: true, columns, url: SHEETS + '/values/' + range('1:1') + '?valueRenderOption=FORMATTED_VALUE' } }];"
       }
     },
     {
@@ -546,7 +596,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1340,
+        1560,
         860
       ],
       "parameters": {
@@ -580,7 +630,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1560,
+        1780,
         820
       ],
       "parameters": {
@@ -606,11 +656,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1780,
+        2000,
         820
       ],
       "parameters": {
-        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];\nconst { columns } = $('Plan new row').first().json;\nconst sheetCols = columns.slice(1);\nconst header = ($json.values && $json.values[0]) || [];\nif (sheetCols.some((c, i) => String(header[i] ?? '') !== c)) {\n  return conflict('The Google Sheet columns changed. The view will update within a minute; please try again then.');\n}\nreturn [{ json: {\n  ok: true,\n  url: SHEETS + '/values/' + range('A:' + letter(sheetCols.length - 1)) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',\n  payload: { majorDimension: 'ROWS', values: newRows.map(r => sheetCols.map(c => String(r[c] ?? ''))) },\n} }];"
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];\nconst { columns } = $('Plan new row').first().json;\nconst sheetCols = columns.slice(1);\nconst header = ($json.values && $json.values[0]) || [];\nif (sheetCols.some((c, i) => String(header[i] ?? '') !== headerOf(c))) {\n  return conflict('The Google Sheet columns changed. The view will update shortly; please try again then.');\n}\nreturn [{ json: {\n  ok: true,\n  url: SHEETS + '/values/' + range('A:' + letter(sheetCols.length - 1)) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',\n  payload: { majorDimension: 'ROWS', values: newRows.map(r => sheetCols.map(c => String(r[c] ?? ''))) },\n} }];"
       }
     },
     {
@@ -619,7 +669,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2000,
+        2220,
         820
       ],
       "parameters": {
@@ -653,7 +703,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2220,
+        2440,
         780
       ],
       "parameters": {
@@ -682,11 +732,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2440,
+        2660,
         780
       ],
       "parameters": {
-        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];\nconst { columns } = $('Plan new row').first().json;\nconst pk = columns[0];\nconst sheetCols = columns.slice(1);\n// Google reports the block it wrote, e.g. \"ATS!A1310:N1559\"; the rows are in that order.\nconst updated = ($json.updates && $json.updates.updatedRange) || '';\nconst m = updated.match(/![A-Z]+(\\d+)(?::[A-Z]+(\\d+))?/);\nif (!m) throw new Error('Google did not report where the rows were added: ' + updated);\nconst first = Number(m[1]);\nconst last = Number(m[2] || m[1]);\nif (last - first + 1 !== newRows.length) throw new Error('Google added ' + (last - first + 1) + ' rows but ' + newRows.length + ' were sent: ' + updated);\nconst cols = [pk, ...sheetCols].map(q).join(', ');\nconst values = newRows.map((r, i) => '(' + [first + i, ...sheetCols.map(c => textOrNull(r[c]))].join(', ') + ')').join(', ');\nconst set = sheetCols.map(c => q(c) + ' = EXCLUDED.' + q(c)).join(', ');\nconst log = 'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, new_value) VALUES ' +\n  newRows.map((r, i) => '(' + [b64(req.user.email), b64(req.user.name || ''), b64('add'), first + i, b64(JSON.stringify(r))].join(', ') + ')').join(', ');\nreturn [{ json: { sql:\n  'WITH i AS (INSERT INTO public.ats (' + cols + ') OVERRIDING SYSTEM VALUE VALUES ' + values + ' ON CONFLICT (' + q(pk) + ') DO UPDATE SET ' + set +\n  ' RETURNING 1), l AS (' + log + ') SELECT (SELECT count(*) FROM i)::int AS added, ' + first + ' AS first_row, ' + last + ' AS last_row'\n} }];"
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst newRows = Array.isArray(req.body.rows) ? req.body.rows : [req.body.values || {}];\nconst { columns } = $('Plan new row').first().json;\nconst pk = columns[0];\nconst sheetCols = columns.slice(1);\n// Google reports the block it wrote, e.g. \"ATS!A1310:N1559\"; the rows are in that order.\nconst updated = ($json.updates && $json.updates.updatedRange) || '';\nconst m = updated.match(/![A-Z]+(\\d+)(?::[A-Z]+(\\d+))?/);\nif (!m) throw new Error('Google did not report where the rows were added: ' + updated);\nconst first = Number(m[1]);\nconst last = Number(m[2] || m[1]);\nif (last - first + 1 !== newRows.length) throw new Error('Google added ' + (last - first + 1) + ' rows but ' + newRows.length + ' were sent: ' + updated);\nconst cols = [pk, ...sheetCols].map(q).join(', ');\nconst values = newRows.map((r, i) => '(' + [first + i, ...sheetCols.map(c => textOrNull(r[c]))].join(', ') + ')').join(', ');\nconst set = sheetCols.map(c => q(c) + ' = EXCLUDED.' + q(c)).join(', ');\nconst log = 'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, new_value) VALUES ' +\n  newRows.map((r, i) => '(' + [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64('add'), first + i, b64(JSON.stringify(r))].join(', ') + ')').join(', ');\nreturn [{ json: { sql:\n  'WITH i AS (INSERT INTO ' + T + ' (' + cols + ') OVERRIDING SYSTEM VALUE VALUES ' + values + ' ON CONFLICT (' + q(pk) + ') DO UPDATE SET ' + set +\n  ' RETURNING 1), l AS (' + log + ') SELECT (SELECT count(*) FROM i)::int AS added, ' + first + ' AS first_row, ' + last + ' AS last_row'\n} }];"
       }
     },
     {
@@ -695,7 +745,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        2660,
+        2880,
         780
       ],
       "parameters": {
@@ -716,7 +766,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        2880,
+        3100,
         780
       ],
       "parameters": {
@@ -737,7 +787,7 @@
         1080
       ],
       "parameters": {
-        "jsCode": "const SHEET_ID = \"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\";\nconst TAB = \"ATS\";\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst req = $('Check request').first().json;\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nreturn [{ json: { sql:\n  'INSERT INTO public.ats_user_views (user_id, user_email, view, updated_at) VALUES (' + b64(req.user.id) + ', ' + b64(req.user.email) + ', ' +\n  b64(JSON.stringify(req.body.view || {})) + '::jsonb, now()) ON CONFLICT (user_id) DO UPDATE SET view = EXCLUDED.view, user_email = EXCLUDED.user_email, updated_at = now() RETURNING true AS saved'\n} }];"
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + ')';\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\nconst logSql = (action, rowId, column, oldValue, newValue) =>\n  'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) VALUES (' +\n  [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n   textOrNull(oldValue), textOrNull(newValue)].join(', ') + ')';\nconst v = b64(JSON.stringify(req.body.view || {})) + '::jsonb';\nconst path = \"ARRAY['tables', \" + T_LIT + \"]\";\n// Older ATS-only views (top level) are moved under tables.ats the first time anything is saved.\nconst existing = \"CASE WHEN ats_user_views.view ? 'tables' THEN ats_user_views.view \" +\n  \"ELSE jsonb_build_object('tables', CASE WHEN ats_user_views.view ? 'filters' THEN jsonb_build_object('ats', ats_user_views.view) ELSE '{}'::jsonb END) END\";\nreturn [{ json: { sql:\n  'INSERT INTO public.ats_user_views (user_id, user_email, view, updated_at) VALUES (' + b64(req.user.id) + ', ' + b64(req.user.email) + ', ' +\n  \"jsonb_build_object('tables', jsonb_build_object(\" + T_LIT + ', ' + v + ')), now()) ON CONFLICT (user_id) DO UPDATE SET view = jsonb_set(' +\n  existing + ', ' + path + ', ' + v + ', true), user_email = EXCLUDED.user_email, updated_at = now() RETURNING true AS saved'\n} }];"
       }
     },
     {
@@ -773,6 +823,57 @@
       "parameters": {
         "respondWith": "json",
         "responseBody": "={{ JSON.stringify(Object.assign({ success: true }, {})) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "bda39a14-8f5a-a2ae-1344-b4d6a5f88a9e",
+      "name": "Tables SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        1260
+      ],
+      "parameters": {
+        "jsCode": "const sheets = $('Check request').first().json.sheets;\nconst parts = sheets.map((s, i) => \"SELECT \" + i + \" AS pos, '\" + s.table + \"' AS table_name, (SELECT count(*) FROM public.\\\"\" + s.table + \"\\\")::int AS row_count, \" +\n  \"(SELECT checked_at FROM public.sync_status WHERE table_name = '\" + s.table + \"') AS sheet_checked_at\");\nreturn [{ json: { labels: Object.fromEntries(sheets.map(s => [s.table, s.label])), sql:\n  \"SELECT coalesce(json_agg(x ORDER BY x.pos), '[]'::json) AS tables, now() AS server_time FROM (\" + parts.join(' UNION ALL ') + ') x'\n} }];"
+      }
+    },
+    {
+      "id": "65080647-850f-f5a7-213a-ffda97a2eca2",
+      "name": "Read tables",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        1260
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "ec7c47ab-495b-b2bd-bc97-0fc5a45469cc",
+      "name": "Send tables",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        1260
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({ success: true }, { tables: $json.tables.map(t => Object.assign({ label: $('Tables SQL').first().json.labels[t.table_name] }, t)), server_time: $json.server_time })) }}",
         "options": {
           "responseCode": 200
         }
@@ -841,7 +942,7 @@
         ],
         [
           {
-            "node": "Read version",
+            "node": "Version SQL",
             "type": "main",
             "index": 0
           }
@@ -855,7 +956,7 @@
         ],
         [
           {
-            "node": "Read columns",
+            "node": "Columns SQL",
             "type": "main",
             "index": 0
           }
@@ -863,6 +964,13 @@
         [
           {
             "node": "View SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tables SQL",
             "type": "main",
             "index": 0
           }
@@ -885,6 +993,17 @@
         [
           {
             "node": "Send rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Version SQL": {
+      "main": [
+        [
+          {
+            "node": "Read version",
             "type": "main",
             "index": 0
           }
@@ -1009,6 +1128,17 @@
         [
           {
             "node": "Send edited row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Columns SQL": {
+      "main": [
+        [
+          {
+            "node": "Read columns",
             "type": "main",
             "index": 0
           }
@@ -1144,6 +1274,28 @@
         [
           {
             "node": "Send saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tables SQL": {
+      "main": [
+        [
+          {
+            "node": "Read tables",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read tables": {
+      "main": [
+        [
+          {
+            "node": "Send tables",
             "type": "main",
             "index": 0
           }
