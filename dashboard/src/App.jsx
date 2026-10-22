@@ -20,7 +20,7 @@ import NotFoundPage from './components/NotFoundPage';
 import EmailAuthModal from './components/EmailAuthModal';
 
 // The largest views load on demand so each portal only downloads what it uses
-const AnalyticsView = lazy(() => import('./components/AnalyticsView'));
+const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
 const SalesWorkspace = lazy(() => import('./components/SalesWorkspace'));
 const OutlookEmailWorkspace = lazy(() => import('./components/OutlookEmailWorkspace'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
@@ -829,7 +829,7 @@ export default function App() {
           {/* Main Content Area based on Tab */}
           {currentTab === 'analytics' ? (
             <Suspense fallback={null}>
-              <AnalyticsView
+              <AnalyticsHub
                 conversations={conversations}
                 onSelectConversation={(id) => {
                   handleSelectConversation(id);
