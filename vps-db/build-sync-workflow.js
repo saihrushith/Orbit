@@ -9,21 +9,33 @@ const { jobs, SYNC_TABLES, SHEETS_CRED, DRIVE_CRED, PG_CRED } = require('./sheet
 const E = require('./sync/engine');
 const { bundle } = require('./sync/bundle');
 
-const syncJobs = jobs.filter(j => SYNC_TABLES.includes(j.table));
+// Rehearsal mode: SYNC_TEST='{"docs":{"<real spreadsheet id>":"<copy id>"}}' builds a separate workflow on copies of
+// the spreadsheets and test_ tables (duplicate matching still follows the real table's rules).
+const TEST = process.env.SYNC_TEST ? JSON.parse(process.env.SYNC_TEST) : null;
+const syncJobs = jobs.filter(j => SYNC_TABLES.includes(j.table) && (!TEST || TEST.docs[j.doc]))
+  .map(j => (TEST ? { ...j, doc: TEST.docs[j.doc], table: 'test_' + j.table, keyTable: j.table } : j));
 const MAX_DOCS_PER_RUN = 4;
 
-const ENGINE = `const E = ${bundle('./engine')};
-const JOBS = ${JSON.stringify(syncJobs)};
-const errText = (e) => (typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e)).slice(0, 300);
+// The tab list is only in "Docs"; every later node gets its tabs from the items (so a rehearsal workflow becomes
+// the real one by changing "Docs" alone).
+const JOBS = `const JOBS = ${JSON.stringify(syncJobs)};
 `;
+const COMMON = `const errText = (e) => (typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e)).slice(0, 300);
+`;
+// Only "Plan" carries the whole engine; the other Code nodes get just the engine functions they call, copied from
+// the same tested source (so nothing is maintained twice).
+// (Line endings normalised: a Windows checkout would otherwise put \r\n in the stored code.)
+const lf = (src) => src.replace(/\r\n/g, '\n');
+const full = (body) => lf('const E = ' + bundle('./engine') + ';\n' + COMMON + '\n' + body);
+const lite = (names, body) => lf(names.map(n => 'const ' + n + ' = ' + (typeof E[n] === 'function' ? E[n].toString() : JSON.stringify(E[n])) + ';').join('\n') +
+  '\nconst E = { ' + names.join(', ') + ' };\n' + COMMON + '\n' + body);
+const NOTES = ['uq', 'lit', 'statusSql', 'tabsSql', 'notesSql'];
 
-const code = (body) => ENGINE + '\n' + body;
-
-const docsCode = code(`// Runs only when this run got its turn ("Take turn" returned a row).
+const docsCode = JOBS + lite(['groupDocs'], `// Runs only when this run got its turn ("Take turn" returned a row).
 if (!$input.all().some(i => i.json && i.json.tabs)) return [];
 return E.groupDocs(JOBS).map(json => ({ json }));`);
 
-const dueCode = code(`const turn = $('Take turn').first().json;
+const dueCode = lite(['uq', 'lit', 'SHEET_FIELDS', 'dueDocs', 'confirmedSql', 'readUrl', 'stateSql'], `const turn = $('Take turn').first().json;
 const docs = $('Docs').all().map(i => i.json);
 // One Drive answer per spreadsheet, in order; a failed answer just means "unknown", the other checks still apply.
 const modified = $input.all().map(i => (i.json && typeof i.json.modifiedTime === 'string' ? i.json.modifiedTime : null));
@@ -33,7 +45,7 @@ if (!due.length) return [{ json: { none: true, confirmed_sql } }];
 return due.map(d => ({ json: { doc: d.doc, tabs: d.tabs, modified_time: d.modified_time, confirmed_sql,
   read_url: E.readUrl(d.doc, d.tabs), state_sql: E.stateSql(d.tabs.map(t => t.table)) } }));`);
 
-const planCode = code(`const d = $('Each doc').first().json;
+const planCode = full(`const d = $('Each doc').first().json;
 const db = $('Read DB').first().json;
 const sheet = $('Read sheet').first().json;
 const out = (o) => [{ json: { doc: d.doc, write: false, ...o } }];
@@ -45,14 +57,14 @@ return out({ write: p.requests.length > 0, requests: p.requests, verify_hash: p.
 
 // Re-reads right before writing: if anyone changed these tabs since the plan was made, nothing is written this
 // run (row numbers may have moved) and the next run plans again from the new state.
-const unchangedCode = code(`const plan = $('Plan').first().json;
+const unchangedCode = lite(['clean', 'hash', 'extractTabs', 'tabsHash', ...NOTES], `const plan = $('Plan').first().json;
 const d = $('Each doc').first().json;
 const now = $('Verify sheet').first().json;
 if (!now || now.error || !now.sheets) return [{ json: { ...plan, write: false, apply_sql: E.notesSql(d.doc, d.tabs, 'Could not re-check the Google Sheet: ' + errText(now && now.error)) } }];
 const same = E.tabsHash(E.extractTabs(now), plan.write_titles) === plan.verify_hash;
 return [{ json: same ? plan : { ...plan, write: false, apply_sql: 'SELECT 1', summary: { skipped: 'the sheet changed while syncing, retrying next run' } } }];`);
 
-const afterWriteCode = code(`const plan = $('Unchanged?').first().json;
+const afterWriteCode = lite(NOTES, `const plan = $('Unchanged?').first().json;
 const d = $('Each doc').first().json;
 const r = $input.first().json;
 if (r && r.error) return [{ json: { ...plan, apply_sql: E.notesSql(d.doc, d.tabs, 'Could not write to the Google Sheet: ' + errText(r.error)), summary: { error: 'sheet write' } } }];
@@ -88,7 +100,7 @@ const ifTrue = (name, position, expr) => node(name, 'n8n-nodes-base.if', 2.2, po
 const to = (...targets) => ({ main: targets.map(t => (Array.isArray(t) ? t : [t]).map(n => ({ node: n, type: 'main', index: 0 }))) });
 
 const workflow = {
-  name: 'Sync Google Sheets <-> Orbit DB (two-way)',
+  name: TEST ? 'TEST - Sync on sheet copies (delete after testing)' : 'Sync Google Sheets <-> Orbit DB (two-way)',
   nodes: [
     node('Every minute', 'n8n-nodes-base.scheduleTrigger', 1.2, [0, 200], { rule: { interval: [{ field: 'minutes', minutesInterval: 1 }] } }),
     node('Run now', 'n8n-nodes-base.manualTrigger', 1, [0, 400], {}),
@@ -149,6 +161,6 @@ const workflow = {
   settings: { executionOrder: 'v1', saveDataSuccessExecution: 'none', executionTimeout: 300 },
 };
 
-fs.writeFileSync(path.join(__dirname, 'sync-sheets-workflow.json'), JSON.stringify(workflow, null, 2));
+fs.writeFileSync(TEST ? TEST.out : path.join(__dirname, 'sync-sheets-workflow.json'), JSON.stringify(workflow, null, 2));
 const docs = E.groupDocs(syncJobs);
 console.log(`sync-sheets-workflow.json written: ${syncJobs.length} tabs in ${docs.length} spreadsheets (${syncJobs.map(j => j.table).join(', ')})`);

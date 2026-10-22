@@ -42,7 +42,7 @@ const SYNC_TABLES = ['ats', 'crm_sync_state', 'ats_errors', 'report_health_care'
   'report_organic_migration', 'report_scania', 'report_toyota', 'whatsapp_errors', 'email_summary'];
 
 const SHEETS_CRED = { googleSheetsOAuth2Api: { id: '0cnpxUKUB0Clt7xV', name: 'Google Sheets account' } };
-const PG_CRED = { postgres: { id: '', name: 'Orbit DB' } };
+const PG_CRED = { postgres: { id: 'OjaCgTrMLtNRd2ca', name: 'Orbit DB' } };
 
 const DRIVE_CRED = { googleDriveOAuth2Api: { id: '1hWoRofNsIXb1a3C', name: 'Google Drive account' } };
 

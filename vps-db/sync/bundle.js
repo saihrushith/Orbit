@@ -4,7 +4,11 @@ const fs = require('fs');
 const path = require('path');
 
 function bundle(entry) {
-  const file = (name) => fs.readFileSync(path.join(__dirname, name + '.js'), 'utf8');
+  // Comment-only lines and /** */ blocks are dropped from the bundled copy (the source files keep them).
+  const file = (name) => fs.readFileSync(path.join(__dirname, name + '.js'), 'utf8').replace(/\r\n/g, '\n')
+    .replace(/^[ \t]*\/\*\*[\s\S]*?\*\/[ \t]*\n/gm, '')
+    .split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n')
+    .replace(/\n{3,}/g, '\n\n');
   return `(() => {
   const files = {
     './planner': function (module, exports, require) {\n${file('planner')}\n},

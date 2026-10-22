@@ -287,7 +287,7 @@ function planTab({ job, sheet, state, newOid: makeOid = newOid, massDeleteMin = 
       return { note: 'The sheet has ' + plan.dbInsert.length + ' rows but the table has ' + dbRows.length + ', not syncing (was the sheet cleared?)' };
     }
   } else {
-    plan = planSync({ table: job.table, columns, colIndex, oidIndex, rows, dbRows, base, newOid: makeOid });
+    plan = planSync({ table: job.keyTable || job.table, columns, colIndex, oidIndex, rows, dbRows, base, newOid: makeOid });
     const live = dbRows.length;
     if (plan.dbDelete.length > massDeleteMin && plan.dbDelete.length > live / 2) {
       return { note: plan.dbDelete.length + ' of ' + live + ' rows are gone from the sheet, not syncing (was the sheet cleared?)' };
@@ -440,4 +440,5 @@ function planDoc({ doc, tabs, response, state, modifiedTime, newOid: makeOid = n
 module.exports = {
   ensureSql, takeTurnSql, releaseTurnSql, stateSql, groupDocs, dueDocs, confirmedSql, readUrl, extractTabs, tabsHash,
   sheetColumns, sheetRequests, planTab, planDoc, notesSql, newOid, lit, q, hash,
+  clean, uq, statusSql, tabsSql, SHEET_FIELDS,
 };
