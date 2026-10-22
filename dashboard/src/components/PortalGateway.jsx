@@ -21,19 +21,30 @@ export default function PortalGateway({
   atsSession
 }) {
   return (
+    // The app locks page scrolling (html/body overflow: hidden), so the gateway scrolls itself.
+    // The auto margins on the first and last children centre the content when it fits, and let
+    // it start at the top (instead of being cut off) when it is taller than the window.
     <div style={{
-      width: '100vw',
-      minHeight: '100vh',
+      width: '100%',
+      height: '100vh',
+      boxSizing: 'border-box',
       backgroundColor: 'var(--wa-app-bg)',
       display: 'flex',
       flexDirection: 'column',
       alignItems: 'center',
-      justifyContent: 'center',
       padding: '40px 20px',
       position: 'relative',
-      overflow: 'hidden',
+      overflowX: 'hidden',
+      overflowY: 'auto',
       fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
     }}>
+      {/* Four portals: one row on wide screens, 2 x 2 on laptops/tablets, stacked on phones */}
+      <style>{`
+        .portal-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        @media (max-width: 1279px) { .portal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 820px; } }
+        @media (max-width: 719px) { .portal-grid { grid-template-columns: minmax(0, 1fr); max-width: 420px; } }
+      `}</style>
+
       {/* Decorative Radial Background Luminance */}
       <div style={{
         position: 'absolute',
@@ -50,6 +61,7 @@ export default function PortalGateway({
         flexDirection: 'column',
         alignItems: 'center',
         textAlign: 'center',
+        marginTop: 'auto',
         marginBottom: '36px',
         zIndex: 2
       }}>
@@ -108,14 +120,12 @@ export default function PortalGateway({
         </p>
       </div>
 
-      {/* 3 Dedicated Branch Selection Cards (Grid) */}
-      <div style={{
+      {/* Portal Selection Cards (Grid) */}
+      <div className="portal-grid" style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 390px))',
         gap: '24px',
         width: '100%',
-        maxWidth: '1260px',
-        justifyContent: 'center',
+        maxWidth: '1640px',
         zIndex: 2
       }}>
         {/* CARD 0: ATS SHEET (EVERY APPROVED TEAM MEMBER) */}
@@ -657,6 +667,7 @@ export default function PortalGateway({
       {/* Branch Architecture Information Footer */}
       <div style={{
         marginTop: '36px',
+        marginBottom: 'auto',
         display: 'flex',
         alignItems: 'center',
         gap: '24px',
