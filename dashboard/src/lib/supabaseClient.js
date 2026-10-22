@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { splitConversationUpdate } from './conversationFields.js';
 import { getConversationSortTime, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
 
 // LocalStorage Keys for credentials and settings
@@ -795,10 +796,8 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
     ? changedOnlyFields
     : updatedFields;
 
-  const payload = {
-    ...delta,
-    updated_at: now
-  };
+  // Fields the table has no column for go into custom_fields (one unknown column makes Supabase refuse the whole save).
+  const { columns: payload, custom } = splitConversationUpdate({ ...delta, updated_at: now });
 
   // 1. Update Supabase
   let dbSuccess = false;
@@ -807,14 +806,15 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
     try {
       const validUUID = isUUID(conversationId);
       const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
-      let query = supabaseInstance.from('conversations').update(payload);
-      if (validUUID) {
-        query = query.eq('id', conversationId);
-      } else if (cleanPhone) {
-        query = query.eq('phone', cleanPhone);
-      } else {
-        query = null;
+      const target = (q) => (validUUID ? q.eq('id', conversationId) : cleanPhone ? q.eq('phone', cleanPhone) : null);
+      if (Object.keys(custom).length) {
+        const current = target(supabaseInstance.from('conversations').select('custom_fields'));
+        if (current) {
+          const { data } = await current.limit(1).maybeSingle();
+          payload.custom_fields = { ...(data?.custom_fields || {}), ...custom };
+        }
       }
+      const query = target(supabaseInstance.from('conversations').update(payload));
       if (query) {
         const { error } = await query;
         if (error) {
