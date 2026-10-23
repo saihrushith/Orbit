@@ -14,13 +14,23 @@ export function outboundKind(m) {
   return n >= 1 && n <= 4 ? n : 'fresh';
 }
 
-const isHuman = (m, leadEmails) => m.direction === 'inbound' && m.folder === 'inbox'
-  && (leadEmails.size === 0 || leadEmails.has(String(m.sender_email || '').trim().toLowerCase()));
+// People the system emailed: whoever has a sent mail in the log, plus the campaign leads. Mail from anyone else (a
+// hand-sent Outlook mail's bounce, Hostinger notices, a forward) stays in the inbox but is not a result of the campaign.
+const lower = (v) => String(v || '').trim().toLowerCase();
+const contactedOf = (messages, leads) => new Set([
+  ...messages.filter(isOutbound).map(m => lower(m.recipient_email)),
+  ...leads.map(l => lower(l.email))
+].filter(Boolean));
+const ADDRESS = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+const isOurs = (m, contacted, fromSender) => contacted.size === 0 || (fromSender
+  ? contacted.has(lower(m.sender_email))
+  : [m.sender_email, ...(`${m.subject || ''} ${m.body_text || ''}`.match(ADDRESS) || [])].some(a => contacted.has(lower(a))));
+const isHuman = (m, contacted) => m.direction === 'inbound' && m.folder === 'inbox' && isOurs(m, contacted, true);
 const CLASSES = ['Hot', 'Warm', 'Cold'];
 const time = (m) => { const t = Date.parse(m.date); return Number.isNaN(t) ? 0 : t; };
 
 export function computeEmailKpis({ messages, leads = [] }) {
-  const leadEmails = new Set(leads.map(l => String(l.email || '').trim().toLowerCase()).filter(Boolean));
+  const contacted = contactedOf(messages, leads);
   const out = messages.filter(isOutbound);
   const kinds = out.map(outboundKind);
   const count = (k) => kinds.filter(x => x === k).length;
@@ -28,12 +38,12 @@ export function computeEmailKpis({ messages, leads = [] }) {
   const followup1Sent = count(1); const followup2Sent = count(2); const followup3Sent = count(3); const followup4Sent = count(4);
   const totalFollowups = followup1Sent + followup2Sent + followup3Sent + followup4Sent;
   const totalSent = out.length;
-  const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced').length;
-  const totalAutoReply = messages.filter(m => !isOutbound(m) && m.folder === 'auto_reply').length;
+  const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced' && isOurs(m, contacted, false)).length;
+  const totalAutoReply = messages.filter(m => !isOutbound(m) && m.folder === 'auto_reply' && isOurs(m, contacted, true)).length;
 
   // one reply per prospect, however many times they wrote; their latest classified reply sets Hot / Warm / Cold
   const byLead = new Map();
-  for (const m of messages.filter(x => isHuman(x, leadEmails)).sort((a, b) => time(a) - time(b))) {
+  for (const m of messages.filter(x => isHuman(x, contacted)).sort((a, b) => time(a) - time(b))) {
     const key = String(m.sender_email || '').trim().toLowerCase();
     const prev = byLead.get(key) || { cls: null };
     byLead.set(key, { cls: CLASSES.includes(m.lead_class) ? m.lead_class : prev.cls });
@@ -52,7 +62,7 @@ export function computeEmailKpis({ messages, leads = [] }) {
 
 // One row per Melbourne day (the team's business day), newest first, built from the real mails of that day.
 export function computeDailyBatches({ messages, leads = [] }) {
-  const leadEmails = new Set(leads.map(l => String(l.email || '').trim().toLowerCase()).filter(Boolean));
+  const contacted = contactedOf(messages, leads);
   const days = new Map();
   for (const m of messages) {
     const t = Date.parse(m.date);
@@ -64,9 +74,9 @@ export function computeDailyBatches({ messages, leads = [] }) {
       b.total_sent += 1;
       if (k === 'fresh') b.fresh_sent += 1;
       else if (k !== 'reply') b[`fu${k}_sent`] += 1;
-    } else if (m.folder === 'bounced') b.bounced += 1;
-    else if (m.folder === 'auto_reply') b.automated_reply += 1;
-    else if (isHuman(m, leadEmails)) {
+    } else if (m.folder === 'bounced') { if (isOurs(m, contacted, false)) b.bounced += 1; }
+    else if (m.folder === 'auto_reply') { if (isOurs(m, contacted, true)) b.automated_reply += 1; }
+    else if (isHuman(m, contacted)) {
       b.replies += 1;
       if (m.lead_class === 'Hot') b.hot += 1; else if (m.lead_class === 'Warm') b.warm += 1; else if (m.lead_class === 'Cold') b.cold += 1;
     }

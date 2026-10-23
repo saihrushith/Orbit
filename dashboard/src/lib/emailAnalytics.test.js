@@ -24,13 +24,19 @@ describe('computeEmailKpis', () => {
     inn({ id: 'h', sender_email: 'raj@beyondcare.com.au', lead_class: 'Hot', date: '2026-10-22T05:00:00Z' }),
     inn({ id: 'i', sender_email: 'gemma@plena.com.au', lead_class: 'Warm' }),
     inn({ id: 'j', sender_email: 'no-reply@razorpay.com', lead_class: 'Neutral' }),
-    inn({ id: 'k', folder: 'bounced', sender_email: 'mailer-daemon@x.net', lead_class: 'Bounced' }),
+    inn({ id: 'k', folder: 'bounced', sender_email: 'mailer-daemon@x.net', lead_class: 'Bounced', body_text: 'Your message to raj@beyondcare.com.au could not be delivered' }),
+    inn({ id: 'k2', folder: 'bounced', sender_email: 'postmaster@y.org', lead_class: 'Bounced', body_text: 'Your message to stranger@nowhere.org could not be delivered (sent by hand from Outlook)' }),
     inn({ id: 'l', folder: 'auto_reply', sender_email: 'raj@beyondcare.com.au', lead_class: 'Auto Reply' })
   ];
   it('counts only the mails that exist', () => {
     const k = computeEmailKpis({ messages, leads });
     expect(k).toMatchObject({ totalSent: 6, freshSent: 3, followup1Sent: 1, followup2Sent: 1, followup3Sent: 0, followup4Sent: 0, totalFollowups: 2, directReplies: 1 });
     expect(k).toMatchObject({ totalBounced: 1, totalAutoReply: 1, totalDelivered: 5, deliveryRate: '83.3', bounceRate: '16.7' });
+  });
+  it('does not count a bounce or out-of-office for someone the system never emailed', () => {
+    const k = computeEmailKpis({ messages, leads });
+    expect(k.totalBounced).toBe(1);   // k2 is about stranger@nowhere.org
+    expect(computeEmailKpis({ messages: [...messages, out({ id: 'z', recipient_email: 'stranger@nowhere.org', sequence_stage: 'Fresh Outreach' })], leads }).totalBounced).toBe(2);
   });
   it('counts each replying prospect once, ignores mail from non-prospects, and uses their latest class', () => {
     const k = computeEmailKpis({ messages, leads });
@@ -52,7 +58,8 @@ describe('computeDailyBatches', () => {
     out({ date: '2026-10-22T01:00:00Z', sequence_stage: 'Follow-Up 1', followup_number: 1 }),
     out({ date: '2026-10-22T01:30:00Z', headers: { sequence_stage: 'Direct Reply' } }),
     inn({ date: '2026-10-22T03:00:00Z', sender_email: 'raj@beyondcare.com.au', lead_class: 'Hot' }),
-    inn({ date: '2026-10-22T03:30:00Z', folder: 'bounced', lead_class: 'Bounced' }),
+    inn({ date: '2026-10-22T03:30:00Z', folder: 'bounced', lead_class: 'Bounced', body_text: 'Your message to raj@beyondcare.com.au could not be delivered' }),
+    inn({ date: '2026-10-22T03:40:00Z', folder: 'bounced', lead_class: 'Bounced', body_text: 'Your message to someone@else.org could not be delivered' }),
     out({ date: '2026-10-20T10:00:00Z', sequence_stage: 'Fresh Outreach' }),
     { direction: 'outbound', folder: 'sent' }
   ];
