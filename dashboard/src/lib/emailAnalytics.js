@@ -1,0 +1,84 @@
+// The numbers on the email dashboard. Everything is counted from the mails that really exist (email_messages);
+// nothing is invented, guessed from lead statuses, or taken from the daily summary rows (those hold running totals,
+// so adding them up counts the same mail again and again).
+import { todayInMelbourne } from './leadAnalytics.js';
+
+export const isOutbound = (m) => m.direction === 'outbound' || m.folder === 'sent';
+
+// 'fresh' (first email), 1-4 (follow-up number) or 'reply' (answered by hand from the dashboard)
+export function outboundKind(m) {
+  const headerStage = String(m.headers?.sequence_stage || '');
+  const stage = String(m.sequence_stage || '');
+  if (/direct reply/i.test(headerStage) || /direct reply/i.test(stage) || String(m.id || '').startsWith('msg_reply_')) return 'reply';
+  const n = Number(m.followup_number) || Number((stage.match(/follow[- ]?up\s*(\d)/i) || [])[1]) || 0;
+  return n >= 1 && n <= 4 ? n : 'fresh';
+}
+
+const isHuman = (m, leadEmails) => m.direction === 'inbound' && m.folder === 'inbox'
+  && (leadEmails.size === 0 || leadEmails.has(String(m.sender_email || '').trim().toLowerCase()));
+const CLASSES = ['Hot', 'Warm', 'Cold'];
+const time = (m) => { const t = Date.parse(m.date); return Number.isNaN(t) ? 0 : t; };
+
+export function computeEmailKpis({ messages, leads = [] }) {
+  const leadEmails = new Set(leads.map(l => String(l.email || '').trim().toLowerCase()).filter(Boolean));
+  const out = messages.filter(isOutbound);
+  const kinds = out.map(outboundKind);
+  const count = (k) => kinds.filter(x => x === k).length;
+  const freshSent = count('fresh');
+  const followup1Sent = count(1); const followup2Sent = count(2); const followup3Sent = count(3); const followup4Sent = count(4);
+  const totalFollowups = followup1Sent + followup2Sent + followup3Sent + followup4Sent;
+  const totalSent = out.length;
+  const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced').length;
+  const totalAutoReply = messages.filter(m => !isOutbound(m) && m.folder === 'auto_reply').length;
+
+  // one reply per prospect, however many times they wrote; their latest classified reply sets Hot / Warm / Cold
+  const byLead = new Map();
+  for (const m of messages.filter(x => isHuman(x, leadEmails)).sort((a, b) => time(a) - time(b))) {
+    const key = String(m.sender_email || '').trim().toLowerCase();
+    const prev = byLead.get(key) || { cls: null };
+    byLead.set(key, { cls: CLASSES.includes(m.lead_class) ? m.lead_class : prev.cls });
+  }
+  const classOf = (c) => [...byLead.values()].filter(v => v.cls === c).length;
+  const totalDelivered = Math.max(0, totalSent - totalBounced);
+  const rate = (n) => (totalSent > 0 ? ((n / totalSent) * 100).toFixed(1) : '0.0');
+  return {
+    totalSent, freshSent, followup1Sent, followup2Sent, followup3Sent, followup4Sent, totalFollowups,
+    directReplies: count('reply'),
+    totalDelivered, deliveryRate: rate(totalDelivered), totalBounced, bounceRate: rate(totalBounced),
+    totalAutoReply, totalResponses: byLead.size, responseRate: rate(byLead.size),
+    totalHot: classOf('Hot'), totalWarm: classOf('Warm'), totalCold: classOf('Cold')
+  };
+}
+
+// One row per Melbourne day (the team's business day), newest first, built from the real mails of that day.
+export function computeDailyBatches({ messages, leads = [] }) {
+  const leadEmails = new Set(leads.map(l => String(l.email || '').trim().toLowerCase()).filter(Boolean));
+  const days = new Map();
+  for (const m of messages) {
+    const t = Date.parse(m.date);
+    if (Number.isNaN(t)) continue;
+    const key = todayInMelbourne(new Date(t));
+    const b = days.get(key) || { summary_date: key, fresh_sent: 0, fu1_sent: 0, fu2_sent: 0, fu3_sent: 0, fu4_sent: 0, total_sent: 0, bounced: 0, automated_reply: 0, hot: 0, warm: 0, cold: 0, replies: 0, notes: 'Automated Outreach Batch' };
+    if (isOutbound(m)) {
+      const k = outboundKind(m);
+      b.total_sent += 1;
+      if (k === 'fresh') b.fresh_sent += 1;
+      else if (k !== 'reply') b[`fu${k}_sent`] += 1;
+    } else if (m.folder === 'bounced') b.bounced += 1;
+    else if (m.folder === 'auto_reply') b.automated_reply += 1;
+    else if (isHuman(m, leadEmails)) {
+      b.replies += 1;
+      if (m.lead_class === 'Hot') b.hot += 1; else if (m.lead_class === 'Warm') b.warm += 1; else if (m.lead_class === 'Cold') b.cold += 1;
+    }
+    days.set(key, b);
+  }
+  return [...days.values()].map(b => {
+    const total_followups = b.fu1_sent + b.fu2_sent + b.fu3_sent + b.fu4_sent;
+    const delivered = Math.max(0, b.total_sent - b.bounced);
+    return {
+      ...b, total_followups,
+      delivery_rate: b.total_sent > 0 ? Number(((delivered / b.total_sent) * 100).toFixed(1)) : 100,
+      response_rate: b.total_sent > 0 ? Number(((b.replies / b.total_sent) * 100).toFixed(1)) : 0
+    };
+  }).sort((a, b) => b.summary_date.localeCompare(a.summary_date));
+}

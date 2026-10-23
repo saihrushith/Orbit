@@ -34,14 +34,12 @@ import {
 
 import {
   HOSTINGER_ACCOUNT_CONFIG,
-  INITIAL_EMAIL_LEADS,
-  INITIAL_EMAIL_SUMMARIES
+  INITIAL_EMAIL_LEADS
 } from '../lib/emailMockData';
 
 import {
   fetchEmailMessages,
   fetchEmailLeads,
-  fetchEmailSummaries,
   sendEmailReply,
   composeNewEmail,
   updateMessageClassification,
@@ -53,6 +51,7 @@ import {
 } from '../lib/emailClient';
 import { sanitizeEmailHtml, escapeHtml } from '../lib/security';
 import { sortNewestFirst } from '../lib/emailSort';
+import { computeDailyBatches, computeEmailKpis } from '../lib/emailAnalytics';
 
 export default function OutlookEmailWorkspace({
   onSwitchPortal,
@@ -72,7 +71,6 @@ export default function OutlookEmailWorkspace({
   // Data states (hydrates immediately from localStorage so read status never flashes or resets on refresh)
   const [messages, setMessages] = useState(() => getLocalEmailMessages());
   const [leads, setLeads] = useState(INITIAL_EMAIL_LEADS);
-  const [summaries, setSummaries] = useState(INITIAL_EMAIL_SUMMARIES);
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [selectedMessageId, setSelectedMessageId] = useState(() => {
@@ -225,12 +223,11 @@ export default function OutlookEmailWorkspace({
   const loadAllData = async () => {
     setIsLoading(true);
     try {
-      const [fetchedMsgs, fetchedLeads, fetchedSums] = await Promise.all([
+      const [fetchedMsgs, fetchedLeads] = await Promise.all([
         fetchEmailMessages('all'),
-        fetchEmailLeads(),
-        fetchEmailSummaries()
+        fetchEmailLeads()
       ]);
-      if (fetchedMsgs && fetchedMsgs.length > 0) {
+      if (Array.isArray(fetchedMsgs)) {
         setMessages(fetchedMsgs);
         // If current inbox is empty but sent items has messages, smartly display Sent Items
         const inboxCount = fetchedMsgs.filter(m => m.folder === 'inbox' || m.direction === 'inbound').length;
@@ -240,7 +237,6 @@ export default function OutlookEmailWorkspace({
         }
       }
       if (fetchedLeads && fetchedLeads.length > 0) setLeads(fetchedLeads);
-      if (fetchedSums && fetchedSums.length > 0) setSummaries(fetchedSums);
 
     } catch (e) {
       console.warn('Error fetching email data:', e);
@@ -606,321 +602,11 @@ export default function OutlookEmailWorkspace({
     });
   }, [leads, contactsSearch, contactsFilter]);
 
-  // Dynamic Telemetry: Computed directly from Live Application State & Supabase (Zero reliance on Google Sheets)
-  const analyticsKpis = useMemo(() => {
-    // 1. Direct counts from live messages in application/Supabase
-    const sentFromMsgs = messages.filter(m => m.direction === 'outbound' || m.folder === 'sent').length;
-    const bouncedFromMsgs = messages.filter(m => m.folder === 'bounced' || m.lead_class === 'Bounced').length;
-    const autoReplyFromMsgs = messages.filter(m => m.folder === 'auto_reply' || m.lead_class === 'Auto Reply').length;
-    const hotFromMsgs = messages.filter(m => m.lead_class === 'Hot').length;
-    const warmFromMsgs = messages.filter(m => m.lead_class === 'Warm').length;
-    const coldFromMsgs = messages.filter(m => m.lead_class === 'Cold').length;
-    const inboundReplies = messages.filter(m => m.direction === 'inbound' && m.folder === 'inbox').length;
+  // Analytics: counted from the mails that really exist (see lib/emailAnalytics.js)
+  const analyticsKpis = useMemo(() => computeEmailKpis({ messages, leads }), [messages, leads]);
 
-    // 2. Direct sequence counts from live leads and sent messages via getLeadSequenceInfo
-    let fu1SentFromLeads = 0;
-    let fu2SentFromLeads = 0;
-    let fu3SentFromLeads = 0;
-    let fu4SentFromLeads = 0;
-    let freshSentFromLeads = 0;
-
-    leads.forEach(l => {
-      const info = getLeadSequenceInfo(l, messages);
-      if (info.number === 4) fu4SentFromLeads++;
-      else if (info.number === 3) fu3SentFromLeads++;
-      else if (info.number === 2) fu2SentFromLeads++;
-      else if (info.number === 1) fu1SentFromLeads++;
-      else if (info.number === 0) freshSentFromLeads++;
-    });
-
-    // Direct sequence counts from messages sent through our email
-    const outboundMessages = messages.filter(m => m.direction === 'outbound' || m.folder === 'sent');
-    let freshSentFromMsgs = 0;
-    let fu1SentFromMsgs = 0;
-    let fu2SentFromMsgs = 0;
-    let fu3SentFromMsgs = 0;
-    let fu4SentFromMsgs = 0;
-
-    outboundMessages.forEach(m => {
-      const stage = String(m.sequence_stage || '').toLowerCase();
-      const subj = String(m.subject || '').toLowerCase();
-      const isDirectReply = stage.includes('direct reply') || stage.includes('reply');
-      const isFU4 = m.sequence_stage === 'Follow-Up 4' || m.followup_number === 4 || stage.includes('follow-up 4') || stage.includes('follow up 4') || subj.includes('close the loop');
-      const isFU3 = m.sequence_stage === 'Follow-Up 3' || m.followup_number === 3 || stage.includes('follow-up 3') || stage.includes('follow up 3');
-      const isFU2 = m.sequence_stage === 'Follow-Up 2' || m.followup_number === 2 || stage.includes('follow-up 2') || stage.includes('follow up 2');
-      const isFU1 = m.sequence_stage === 'Follow-Up 1' || m.followup_number === 1 || stage.includes('follow-up 1') || stage.includes('follow up 1');
-
-      if (isFU4) {
-        fu4SentFromMsgs++;
-      } else if (isFU3) {
-        fu3SentFromMsgs++;
-      } else if (isFU2) {
-        fu2SentFromMsgs++;
-      } else if (isFU1) {
-        fu1SentFromMsgs++;
-      } else if (!isDirectReply) {
-        freshSentFromMsgs++;
-      }
-    });
-
-    const freshSent = Math.max(freshSentFromLeads, freshSentFromMsgs);
-    const followup1Sent = Math.max(fu1SentFromLeads, fu1SentFromMsgs);
-    const followup2Sent = Math.max(fu2SentFromLeads, fu2SentFromMsgs);
-    const followup3Sent = Math.max(fu3SentFromLeads, fu3SentFromMsgs);
-    const followup4Sent = Math.max(fu4SentFromLeads, fu4SentFromMsgs);
-    const totalFollowups = followup1Sent + followup2Sent + followup3Sent + followup4Sent;
-
-    const sentFromLeads = Math.max(freshSent + totalFollowups, leads.filter(l => l.status === 'Main Sent' || l.status === 'Follow Up Sent' || l.main_sent_date).length);
-    const bouncedFromLeads = leads.filter(l => l.status === 'Bounced' || l.bounce_date).length;
-    const autoReplyFromLeads = leads.filter(l => l.status === 'Auto Reply' || l.auto_reply_date).length;
-    const hotFromLeads = leads.filter(l => l.lead_class === 'Hot').length;
-    const warmFromLeads = leads.filter(l => l.lead_class === 'Warm').length;
-    const coldFromLeads = leads.filter(l => l.lead_class === 'Cold').length;
-    const respondedFromLeads = leads.filter(l => l.status === 'Responded' || l.responded_date).length;
-
-    // 3. Direct counts from daily summaries in Supabase
-    let sumSent = 0;
-    let sumBounced = 0;
-    let sumAutoReply = 0;
-    let sumHot = 0;
-    let sumWarm = 0;
-    let sumCold = 0;
-
-    summaries.forEach(s => {
-      sumSent += Number(s.total_sent || 0);
-      sumBounced += Number(s.bounced || 0);
-      sumAutoReply += Number(s.automated_reply || 0);
-      sumHot += Number(s.hot || 0);
-      sumWarm += Number(s.warm || 0);
-      sumCold += Number(s.cold || 0);
-    });
-
-    // Dynamically resolve true counts across all database entities
-    const totalSent = Math.max(freshSent + totalFollowups, sentFromMsgs, sentFromLeads, sumSent);
-    const totalBounced = Math.max(bouncedFromMsgs, bouncedFromLeads, sumBounced);
-    const totalAutoReply = Math.max(autoReplyFromMsgs, autoReplyFromLeads, sumAutoReply);
-    const totalHot = Math.max(hotFromMsgs, hotFromLeads, sumHot);
-    const totalWarm = Math.max(warmFromMsgs, warmFromLeads, sumWarm);
-    const totalCold = Math.max(coldFromMsgs, coldFromLeads, sumCold);
-    const totalResponses = Math.max(inboundReplies, respondedFromLeads, totalHot + totalWarm + totalCold);
-
-    const totalDelivered = Math.max(0, totalSent - totalBounced);
-    const deliveryRate = totalSent > 0 ? ((totalDelivered / totalSent) * 100).toFixed(1) : '0.0';
-    const bounceRate = totalSent > 0 ? ((totalBounced / totalSent) * 100).toFixed(1) : '0.0';
-    const responseRate = totalSent > 0 ? ((totalResponses / totalSent) * 100).toFixed(1) : '0.0';
-
-    return {
-      totalSent,
-      freshSent,
-      followup1Sent,
-      followup2Sent,
-      followup3Sent,
-      followup4Sent,
-      totalFollowups,
-      totalDelivered,
-      deliveryRate,
-      totalBounced,
-      bounceRate,
-      totalAutoReply,
-      totalResponses,
-      responseRate,
-      totalHot,
-      totalWarm,
-      totalCold
-    };
-  }, [messages, leads, summaries]);
-
-  // Dynamic Batch Aggregation: Merges Supabase summaries with live messages & leads for full Day-Wise Analytics
-  const allDailyBatches = useMemo(() => {
-    const batchMap = new Map();
-
-    // 1. Pre-seed with existing historical batches from summaries
-    summaries.forEach(s => {
-      if (s.summary_date) {
-        batchMap.set(s.summary_date, {
-          summary_date: s.summary_date,
-          fresh_sent: Number(s.total_sent || 0),
-          fu1_sent: 0,
-          fu2_sent: 0,
-          fu3_sent: 0,
-          fu4_sent: 0,
-          total_followups: 0,
-          total_sent: Number(s.total_sent || 0),
-          bounced: Number(s.bounced || 0),
-          automated_reply: Number(s.automated_reply || 0),
-          hot: Number(s.hot || 0),
-          warm: Number(s.warm || 0),
-          cold: Number(s.cold || 0),
-          delivery_rate: s.delivery_rate != null ? Number(s.delivery_rate) : null,
-          response_rate: s.response_rate != null ? Number(s.response_rate) : null,
-          notes: s.notes || 'Automated Outreach Batch'
-        });
-      }
-    });
-
-    // 2. Aggregate from live messages (grouped day-by-day)
-    messages.forEach(m => {
-      if (!m.date) return;
-      const d = new Date(m.date);
-      if (isNaN(d.getTime())) return;
-      const dateKey = d.toISOString().slice(0, 10);
-
-      const existing = batchMap.get(dateKey) || {
-        summary_date: dateKey,
-        fresh_sent: 0,
-        fu1_sent: 0,
-        fu2_sent: 0,
-        fu3_sent: 0,
-        fu4_sent: 0,
-        total_followups: 0,
-        total_sent: 0,
-        bounced: 0,
-        automated_reply: 0,
-        hot: 0,
-        warm: 0,
-        cold: 0,
-        delivery_rate: null,
-        response_rate: null,
-        notes: 'Live Application Outbox'
-      };
-
-      const isOutbound = m.direction === 'outbound' || 
-                         m.folder === 'sent' || 
-                         (m.sender_email && m.sender_email.toLowerCase().includes('maria@orbit'));
-
-      if (isOutbound) {
-        const stageStr = (m.sequence_stage || '').toLowerCase();
-        const subjectStr = (m.subject || '').toLowerCase();
-        const isDirectReply = stageStr.includes('direct reply') || stageStr.includes('reply') || m.id?.startsWith('msg_reply_');
-
-        const isExplicitFU4 = stageStr.includes('follow-up 4') || stageStr.includes('follow up 4') || m.followup_number === 4 || subjectStr.includes('close the loop') || subjectStr.includes('final');
-        const isExplicitFU3 = stageStr.includes('follow-up 3') || stageStr.includes('follow up 3') || m.followup_number === 3 || subjectStr.includes('managing migration');
-        const isExplicitFU2 = stageStr.includes('follow-up 2') || stageStr.includes('follow up 2') || m.followup_number === 2 || subjectStr.includes('visa pathways');
-        const isExplicitFU1 = stageStr.includes('follow-up 1') || stageStr.includes('follow up 1') || m.followup_number === 1 || subjectStr.includes('employer sponsorship support');
-        
-        const isGeneralFU = !isDirectReply && (
-          m.is_followup === true || 
-          subjectStr.startsWith('re:') || 
-          subjectStr.includes('follow up') || 
-          subjectStr.includes('follow-up') || 
-          m.id?.startsWith('msg_fu')
-        );
-
-        if (isExplicitFU4) {
-          existing.fu4_sent = (existing.fu4_sent || 0) + 1;
-        } else if (isExplicitFU3) {
-          existing.fu3_sent = (existing.fu3_sent || 0) + 1;
-        } else if (isExplicitFU2) {
-          existing.fu2_sent = (existing.fu2_sent || 0) + 1;
-        } else if (isExplicitFU1 || isGeneralFU) {
-          existing.fu1_sent = (existing.fu1_sent || 0) + 1;
-        } else if (!isDirectReply) {
-          existing.fresh_sent_from_msgs = (existing.fresh_sent_from_msgs || 0) + 1;
-        }
-      }
-
-      if (m.folder === 'bounced' || m.lead_class === 'Bounced') existing.bounced = (existing.bounced || 0) + 1;
-      if (m.folder === 'auto_reply' || m.lead_class === 'Auto Reply') existing.automated_reply = (existing.automated_reply || 0) + 1;
-      if (m.lead_class === 'Hot') existing.hot = (existing.hot || 0) + 1;
-      if (m.lead_class === 'Warm') existing.warm = (existing.warm || 0) + 1;
-      if (m.lead_class === 'Cold') existing.cold = (existing.cold || 0) + 1;
-
-      batchMap.set(dateKey, existing);
-    });
-
-    // 3. Reconcile with leads sent dates
-    leads.forEach(l => {
-      if (l.main_sent_date) {
-        const d = new Date(l.main_sent_date);
-        if (!isNaN(d.getTime())) {
-          const dKey = d.toISOString().slice(0, 10);
-          const b = batchMap.get(dKey) || {
-            summary_date: dKey,
-            fresh_sent: 0,
-            fu1_sent: 0,
-            fu2_sent: 0,
-            fu3_sent: 0,
-            fu4_sent: 0,
-            total_followups: 0,
-            total_sent: 0,
-            bounced: 0,
-            automated_reply: 0,
-            hot: 0,
-            warm: 0,
-            cold: 0,
-            delivery_rate: null,
-            response_rate: null,
-            notes: 'Fresh Outreach Batch'
-          };
-          const leadsOnDate = leads.filter(x => x.main_sent_date && new Date(x.main_sent_date).toISOString().slice(0, 10) === dKey).length;
-          b.fresh_sent = Math.max(b.fresh_sent || 0, leadsOnDate, b.fresh_sent_from_msgs || 0);
-          batchMap.set(dKey, b);
-        }
-      }
-
-      [1, 2, 3, 4].forEach(n => {
-        const dateVal = l[`followup_${n}_sent_date`] || (n === 1 && l.status === 'Follow Up Sent' ? l.followup_sent_date : null);
-        if (dateVal) {
-          const d = new Date(dateVal);
-          if (!isNaN(d.getTime())) {
-            const dKey = d.toISOString().slice(0, 10);
-            const b = batchMap.get(dKey) || {
-              summary_date: dKey,
-              fresh_sent: 0,
-              fu1_sent: 0,
-              fu2_sent: 0,
-              fu3_sent: 0,
-              fu4_sent: 0,
-              total_followups: 0,
-              total_sent: 0,
-              bounced: 0,
-              automated_reply: 0,
-              hot: 0,
-              warm: 0,
-              cold: 0,
-              delivery_rate: null,
-              response_rate: null,
-              notes: `Follow-Up ${n} Campaign Activity`
-            };
-            const fuOnDate = leads.filter(x => {
-              const xVal = x[`followup_${n}_sent_date`] || (n === 1 && x.status === 'Follow Up Sent' ? x.followup_sent_date : null);
-              return xVal && new Date(xVal).toISOString().slice(0, 10) === dKey;
-            }).length;
-            b[`fu${n}_sent`] = Math.max(b[`fu${n}_sent`] || 0, fuOnDate);
-            batchMap.set(dKey, b);
-          }
-        }
-      });
-    });
-
-    // 4. Final calculations for rates and totals
-    const list = Array.from(batchMap.values()).map(b => {
-      const fu1 = b.fu1_sent || 0;
-      const fu2 = b.fu2_sent || 0;
-      const fu3 = b.fu3_sent || 0;
-      const fu4 = b.fu4_sent || 0;
-      const totalFollowups = fu1 + fu2 + fu3 + fu4;
-      const freshSent = Math.max(b.fresh_sent || 0, b.fresh_sent_from_msgs || 0);
-      const totalSent = Math.max(Number(b.total_sent || 0), freshSent + totalFollowups);
-      const bounced = Number(b.bounced || 0);
-      const delivered = Math.max(0, totalSent - bounced);
-      const responses = Number(b.hot || 0) + Number(b.warm || 0) + Number(b.cold || 0);
-      return {
-        ...b,
-        fresh_sent: freshSent,
-        fu1_sent: fu1,
-        fu2_sent: fu2,
-        fu3_sent: fu3,
-        fu4_sent: fu4,
-        total_followups: totalFollowups,
-        total_sent: totalSent,
-        delivery_rate: totalSent > 0 ? Number(((delivered / totalSent) * 100).toFixed(1)) : 100,
-        response_rate: totalSent > 0 ? Number(((responses / totalSent) * 100).toFixed(1)) : 0
-      };
-    });
-
-    return list.sort((a, b) => new Date(b.summary_date) - new Date(a.summary_date));
-  }, [summaries, messages, leads]);
+  // Day-by-day analytics: one row per Melbourne day, built from that day's real mails
+  const allDailyBatches = useMemo(() => computeDailyBatches({ messages, leads }), [messages, leads]);
 
   // Overall Totals for Day-Wise Batches Footer
   const batchTotals = useMemo(() => {

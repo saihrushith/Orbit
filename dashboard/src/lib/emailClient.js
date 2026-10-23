@@ -8,13 +8,12 @@
 import { getSupabaseInstance, getAccessToken, isUUID } from './supabaseClient';
 import { 
   HOSTINGER_ACCOUNT_CONFIG, 
-  INITIAL_EMAIL_MESSAGES, 
   INITIAL_EMAIL_LEADS, 
   INITIAL_EMAIL_SUMMARIES 
 } from './emailMockData';
 
 const STORAGE_KEYS = {
-  EMAIL_MESSAGES: 'orbit_email_messages_v5',
+  EMAIL_MESSAGES: 'orbit_email_messages_v6',   // v6: older copies held invented mails
   EMAIL_LEADS: 'orbit_email_leads_v5',
   EMAIL_SUMMARIES: 'orbit_email_summaries_v5',
   EMAIL_CONFIG: 'orbit_email_config_v5',
@@ -430,7 +429,7 @@ export function getLocalEmailMessages() {
   } catch (e) {
     console.warn('Error reading local email messages:', e);
   }
-  return INITIAL_EMAIL_MESSAGES.map(enrichEmailMessage).map(applyReadStatus);
+  return [];
 }
 
 export function saveLocalEmailMessages(messages) {
@@ -563,230 +562,40 @@ export async function fetchGoogleSheetLeads() {
 // --- Supabase / Live Fetching ---
 
 /**
- * Fetch all email messages with folder filtering
+ * Fetch email messages for a folder.
+ * Only mails that really exist (the email_messages table) are returned. The dashboard no longer invents sent mails
+ * from the lead sheet or adds sample mails, and the browser copy is only used when the database cannot be reached.
  */
+const PAGE_SIZE = 1000; // the API returns at most 1000 rows per request
+
+function inFolder(list, folder) {
+  if (!folder || folder === 'all') return list;
+  if (folder === 'sent') return list.filter(m => m.folder === 'sent' || m.direction === 'outbound');
+  if (folder === 'inbox') return list.filter(m => m.folder === 'inbox' || (m.direction === 'inbound' && m.folder !== 'bounced' && m.folder !== 'auto_reply' && m.folder !== 'trash'));
+  if (['hot', 'warm', 'cold'].includes(folder)) return list.filter(m => (m.lead_class || '').toLowerCase() === folder);
+  return list.filter(m => m.folder === folder);
+}
+
 export async function fetchEmailMessages(folder = 'inbox') {
-  let fetchedFromSupabase = null;
   const supabase = getSupabaseInstance();
   if (supabase) {
     try {
-      let query = supabase
-        .from('email_messages')
-        .select('*')
-        .order('date', { ascending: false });
-
-      if (folder && folder !== 'all') {
-        if (folder === 'hot') {
-          query = query.eq('lead_class', 'Hot');
-        } else if (folder === 'warm') {
-          query = query.eq('lead_class', 'Warm');
-        } else if (folder === 'cold') {
-          query = query.eq('lead_class', 'Cold');
-        } else {
-          query = query.eq('folder', folder);
-        }
+      const rows = [];
+      for (let from = 0; from < 50 * PAGE_SIZE; from += PAGE_SIZE) {
+        const { data, error } = await supabase.from('email_messages').select('*')
+          .order('date', { ascending: false }).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < PAGE_SIZE) break;
       }
-
-      const { data, error } = await query;
-      if (!error && Array.isArray(data) && data.length > 0) {
-        fetchedFromSupabase = data.map(enrichEmailMessage);
-      }
+      const messages = rows.map(enrichEmailMessage).map(applyReadStatus);
+      saveLocalEmailMessages(messages);   // the offline copy always mirrors the database
+      return inFolder(messages, folder);
     } catch (e) {
-      console.warn('Supabase email_messages fetch error, using fallback:', e);
+      console.warn('Supabase email_messages fetch error, using the last saved copy:', e);
     }
   }
-
-  // Derive sent messages directly from sheet leads where main_sent_date or followups exist
-  const sheetLeads = await fetchGoogleSheetLeads();
-  const derivedSent = [];
-  
-  sheetLeads.forEach(l => {
-    const contactName = l.contact_name || l.email.split('@')[0];
-    const company = l.company || 'Beyond Care';
-
-    // 1. Fresh Main Email
-    if (l.main_sent_date) {
-      derivedSent.push(enrichEmailMessage({
-        id: 'msg_main_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        direction: 'outbound',
-        folder: 'sent',
-        sequence_stage: 'Fresh Outreach',
-        sender_email: 'maria@orbitmigrationadvisory.com',
-        sender_name: 'Maria | Business Development Executive',
-        recipient_email: l.email,
-        recipient_name: contactName,
-        subject: `Employer Sponsorship Support | ${company}`,
-        snippet: `Hi ${contactName.split(' ')[0]}, I’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers...`,
-        body_html: buildMainEmailHtml(contactName, company),
-        body_text: buildMainEmailText(contactName, company),
-        lead_class: l.lead_class || 'Neutral',
-        lead_reason: 'Main outreach email sent via n8n batch (Hostinger SMTP)',
-        company: company,
-        contact_name: contactName,
-        is_read: true,
-        date: l.main_sent_date
-      }));
-    }
-
-    // 2. Follow-Up 1
-    const fu1Date = l.followup_1_sent_date || (l.status === 'Follow Up 1 Sent' || l.status === 'Follow Up Sent' ? l.followup_sent_date || l.updated_at || l.main_sent_date : null);
-    if (fu1Date) {
-      derivedSent.push(enrichEmailMessage({
-        id: 'msg_fu1_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        direction: 'outbound',
-        folder: 'sent',
-        sequence_stage: 'Follow-Up 1',
-        is_followup: true,
-        followup_number: 1,
-        sender_email: 'maria@orbitmigrationadvisory.com',
-        sender_name: 'Maria | Business Development Executive',
-        recipient_email: l.email,
-        recipient_name: contactName,
-        subject: `Re: Employer Sponsorship Support | ${company}`,
-        snippet: `Hi ${contactName.split(' ')[0]}, I wanted to follow up on my earlier email...`,
-        body_html: buildFollowupEmailHtml(contactName, company, 1, l.main_sent_date, l.email),
-        body_text: buildFollowupEmailText(contactName, company, 1),
-        lead_class: l.lead_class || 'Neutral',
-        lead_reason: 'Follow-up 1 sent through Maria via Hostinger SMTP',
-        company: company,
-        contact_name: contactName,
-        is_read: true,
-        date: fu1Date
-      }));
-    }
-
-    // 3. Follow-Up 2
-    const fu2Date = l.followup_2_sent_date || (l.status === 'Follow Up 2 Sent' ? l.followup_sent_date || l.updated_at : null);
-    if (fu2Date) {
-      derivedSent.push(enrichEmailMessage({
-        id: 'msg_fu2_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        direction: 'outbound',
-        folder: 'sent',
-        sequence_stage: 'Follow-Up 2',
-        is_followup: true,
-        followup_number: 2,
-        sender_email: 'maria@orbitmigrationadvisory.com',
-        sender_name: 'Maria | Business Development Executive',
-        recipient_email: l.email,
-        recipient_name: contactName,
-        subject: `Re: Visa pathways for your overseas employees`,
-        snippet: `Hi ${contactName.split(' ')[0]}, I wanted to touch base on another aspect of employer-sponsored migration...`,
-        body_html: buildFollowupEmailHtml(contactName, company, 2, l.main_sent_date, l.email),
-        body_text: buildFollowupEmailText(contactName, company, 2),
-        lead_class: l.lead_class || 'Neutral',
-        lead_reason: 'Follow-up 2 sent through Maria via Hostinger SMTP',
-        company: company,
-        contact_name: contactName,
-        is_read: true,
-        date: fu2Date
-      }));
-    }
-
-    // 4. Follow-Up 3
-    const fu3Date = l.followup_3_sent_date || (l.status === 'Follow Up 3 Sent' ? l.followup_sent_date || l.updated_at : null);
-    if (fu3Date) {
-      derivedSent.push(enrichEmailMessage({
-        id: 'msg_fu3_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        direction: 'outbound',
-        folder: 'sent',
-        sequence_stage: 'Follow-Up 3',
-        is_followup: true,
-        followup_number: 3,
-        sender_email: 'maria@orbitmigrationadvisory.com',
-        sender_name: 'Maria | Business Development Executive',
-        recipient_email: l.email,
-        recipient_name: contactName,
-        subject: `Re: Managing migration requirements at ${company}`,
-        snippet: `Hi ${contactName.split(' ')[0]}, I appreciate that employer-sponsored migration involves more than the initial visa application...`,
-        body_html: buildFollowupEmailHtml(contactName, company, 3, l.main_sent_date, l.email),
-        body_text: buildFollowupEmailText(contactName, company, 3),
-        lead_class: l.lead_class || 'Neutral',
-        lead_reason: 'Follow-up 3 sent through Maria via Hostinger SMTP',
-        company: company,
-        contact_name: contactName,
-        is_read: true,
-        date: fu3Date
-      }));
-    }
-
-    // 5. Follow-Up 4
-    const fu4Date = l.followup_4_sent_date || (l.status === 'Follow Up 4 Sent' ? l.followup_sent_date || l.updated_at : null);
-    if (fu4Date) {
-      derivedSent.push(enrichEmailMessage({
-        id: 'msg_fu4_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        thread_id: 'thread_' + l.email.replace(/[^a-zA-Z0-9]/g, '_'),
-        direction: 'outbound',
-        folder: 'sent',
-        sequence_stage: 'Follow-Up 4',
-        is_followup: true,
-        followup_number: 4,
-        sender_email: 'maria@orbitmigrationadvisory.com',
-        sender_name: 'Maria | Business Development Executive',
-        recipient_email: l.email,
-        recipient_name: contactName,
-        subject: `RE: Should I close the loop, ${contactName}?`,
-        snippet: `Hi ${contactName.split(' ')[0]}, I haven't been able to connect with you, so I'll make this my final follow-up...`,
-        body_html: buildFollowupEmailHtml(contactName, company, 4, l.main_sent_date, l.email),
-        body_text: buildFollowupEmailText(contactName, company, 4),
-        lead_class: l.lead_class || 'Neutral',
-        lead_reason: 'Follow-up 4 (Final) sent through Maria via Hostinger SMTP',
-        company: company,
-        contact_name: contactName,
-        is_read: true,
-        date: fu4Date
-      }));
-    }
-  });
-
-  // Combine live Supabase, local cache, and derivedSent without dropping local read state
-  const localMessages = getLocalEmailMessages() || [];
-  const combinedMap = new Map();
-
-  // 1. First add derived sent emails from Google Sheets
-  derivedSent.forEach(m => combinedMap.set(m.id, applyReadStatus(m)));
-
-  // 2. Add live Supabase messages
-  if (Array.isArray(fetchedFromSupabase)) {
-    fetchedFromSupabase.forEach(m => {
-      combinedMap.set(m.id, applyReadStatus(m));
-    });
-  }
-
-  // 3. Merge local cached messages (preserves read status, manual replies, custom drafts)
-  localMessages.forEach(m => {
-    if (combinedMap.has(m.id) && m.id.startsWith('msg_main_')) return;
-    const existing = combinedMap.get(m.id);
-    const isRead = m.is_read || (existing && existing.is_read);
-    const mergedMsg = existing ? { ...existing, ...m, is_read: isRead } : m;
-    const enriched = applyReadStatus(enrichEmailMessage(mergedMsg));
-    combinedMap.set(enriched.id, enriched);
-  });
-
-  // 4. Always ensure seed inbound prospect replies (INITIAL_EMAIL_MESSAGES) are in the pool
-  INITIAL_EMAIL_MESSAGES.forEach(seed => {
-    if (!combinedMap.has(seed.id)) {
-      const enriched = applyReadStatus(enrichEmailMessage(seed));
-      combinedMap.set(enriched.id, enriched);
-    } else {
-      const existing = combinedMap.get(seed.id);
-      combinedMap.set(seed.id, applyReadStatus(existing));
-    }
-  });
-
-  const merged = Array.from(combinedMap.values()).map(applyReadStatus);
-  saveLocalEmailMessages(merged);
-
-  if (folder === 'all') return merged;
-  if (folder === 'sent') return merged.filter(m => m.folder === 'sent' || m.direction === 'outbound');
-  if (folder === 'inbox') return merged.filter(m => m.folder === 'inbox' || (m.direction === 'inbound' && m.folder !== 'bounced' && m.folder !== 'auto_reply' && m.folder !== 'trash'));
-  if (['hot', 'warm', 'cold'].includes(folder)) {
-    return merged.filter(m => (m.lead_class || '').toLowerCase() === folder);
-  }
-  return merged.filter(m => m.folder === folder);
+  return inFolder(getLocalEmailMessages(), folder);
 }
 
 /**

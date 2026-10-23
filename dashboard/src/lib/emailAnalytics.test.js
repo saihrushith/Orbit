@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { computeDailyBatches, computeEmailKpis, outboundKind } from './emailAnalytics.js';
+
+const out = (o) => ({ direction: 'outbound', folder: 'sent', date: '2026-10-22T02:00:00Z', ...o });
+const inn = (o) => ({ direction: 'inbound', folder: 'inbox', date: '2026-10-22T03:00:00Z', ...o });
+const leads = [{ email: 'raj@beyondcare.com.au' }, { email: 'gemma@plena.com.au' }];
+
+describe('outboundKind', () => {
+  it('tells first emails, follow-ups and hand-written replies apart', () => {
+    expect(outboundKind(out({ subject: 'Employer Sponsorship Support | Beyond Care', sequence_stage: 'Fresh Outreach', followup_number: 0 }))).toBe('fresh');
+    expect(outboundKind(out({ sequence_stage: 'Follow-Up 2', followup_number: 2 }))).toBe(2);
+    expect(outboundKind(out({ sequence_stage: 'Follow-Up 4' }))).toBe(4);
+    expect(outboundKind(out({ headers: { sequence_stage: 'Direct Reply' }, sequence_stage: 'Follow-Up 4', followup_number: 4 }))).toBe('reply');
+    expect(outboundKind(out({ id: 'msg_reply_17', sequence_stage: 'Follow-Up 1' }))).toBe('reply');
+  });
+});
+
+describe('computeEmailKpis', () => {
+  const messages = [
+    out({ id: 'a', sequence_stage: 'Fresh Outreach' }), out({ id: 'b', sequence_stage: 'Fresh Outreach' }), out({ id: 'c', sequence_stage: 'Fresh Outreach' }),
+    out({ id: 'd', sequence_stage: 'Follow-Up 1', followup_number: 1 }), out({ id: 'e', sequence_stage: 'Follow-Up 2', followup_number: 2 }),
+    out({ id: 'f', headers: { sequence_stage: 'Direct Reply' } }),
+    inn({ id: 'g', sender_email: 'raj@beyondcare.com.au', lead_class: 'Neutral', date: '2026-10-22T03:00:00Z' }),
+    inn({ id: 'h', sender_email: 'raj@beyondcare.com.au', lead_class: 'Hot', date: '2026-10-22T05:00:00Z' }),
+    inn({ id: 'i', sender_email: 'gemma@plena.com.au', lead_class: 'Warm' }),
+    inn({ id: 'j', sender_email: 'no-reply@razorpay.com', lead_class: 'Neutral' }),
+    inn({ id: 'k', folder: 'bounced', sender_email: 'mailer-daemon@x.net', lead_class: 'Bounced' }),
+    inn({ id: 'l', folder: 'auto_reply', sender_email: 'raj@beyondcare.com.au', lead_class: 'Auto Reply' })
+  ];
+  it('counts only the mails that exist', () => {
+    const k = computeEmailKpis({ messages, leads });
+    expect(k).toMatchObject({ totalSent: 6, freshSent: 3, followup1Sent: 1, followup2Sent: 1, followup3Sent: 0, followup4Sent: 0, totalFollowups: 2, directReplies: 1 });
+    expect(k).toMatchObject({ totalBounced: 1, totalAutoReply: 1, totalDelivered: 5, deliveryRate: '83.3', bounceRate: '16.7' });
+  });
+  it('counts each replying prospect once, ignores mail from non-prospects, and uses their latest class', () => {
+    const k = computeEmailKpis({ messages, leads });
+    expect(k).toMatchObject({ totalResponses: 2, totalHot: 1, totalWarm: 1, totalCold: 0, responseRate: '33.3' });
+  });
+  it('is not inflated by running totals or extra sources: nothing but the messages matters', () => {
+    expect(computeEmailKpis({ messages: [], leads }).totalSent).toBe(0);
+    expect(computeEmailKpis({ messages: [], leads })).toMatchObject({ deliveryRate: '0.0', responseRate: '0.0' });
+  });
+  it('counts every inbound inbox mail when the lead list could not be loaded', () => {
+    expect(computeEmailKpis({ messages, leads: [] }).totalResponses).toBe(3);
+  });
+});
+
+describe('computeDailyBatches', () => {
+  const messages = [
+    out({ date: '2026-10-21T18:30:00Z', sequence_stage: 'Fresh Outreach', subject: 'Employer Sponsorship Support | A' }), // 22 Oct 05:30 in Melbourne
+    out({ date: '2026-10-22T00:10:00Z', sequence_stage: 'Fresh Outreach', subject: 'Employer Sponsorship Support | B' }),
+    out({ date: '2026-10-22T01:00:00Z', sequence_stage: 'Follow-Up 1', followup_number: 1 }),
+    out({ date: '2026-10-22T01:30:00Z', headers: { sequence_stage: 'Direct Reply' } }),
+    inn({ date: '2026-10-22T03:00:00Z', sender_email: 'raj@beyondcare.com.au', lead_class: 'Hot' }),
+    inn({ date: '2026-10-22T03:30:00Z', folder: 'bounced', lead_class: 'Bounced' }),
+    out({ date: '2026-10-20T10:00:00Z', sequence_stage: 'Fresh Outreach' }),
+    { direction: 'outbound', folder: 'sent' }
+  ];
+  const days = computeDailyBatches({ messages, leads });
+  it('groups by Melbourne day, newest first, and skips mails with no date', () => {
+    expect(days.map(d => d.summary_date)).toEqual(['2026-10-22', '2026-10-20']);
+  });
+  it('counts a first email once, as a first email (never as follow-up 1)', () => {
+    expect(days[0]).toMatchObject({ fresh_sent: 2, fu1_sent: 1, total_followups: 1, total_sent: 4, bounced: 1, hot: 1, replies: 1 });
+  });
+  it('works out delivery and response rates from that day only', () => {
+    expect(days[0]).toMatchObject({ delivery_rate: 75, response_rate: 25 });
+    expect(days[1]).toMatchObject({ total_sent: 1, delivery_rate: 100, response_rate: 0 });
+  });
+});
