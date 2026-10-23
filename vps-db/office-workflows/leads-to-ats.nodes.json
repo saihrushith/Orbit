@@ -21,7 +21,8 @@
   "WhatsApp Leads: row added or updated",
   "Radiographer row added or updated",
   "Annie lead row added or updated",
-  "DurgaPrasad: row added or updated"
+  "DurgaPrasad: row added or updated",
+  "Australia Visa 417: row added or updated"
  ],
  "added": [
   {
@@ -106,7 +107,7 @@
    ],
    "parameters": {
     "operation": "executeQuery",
-    "query": "SELECT jsonb_build_object('visa_189', public.orbit_changes('leads_to_ats', 'visa_189'), 'visa_485', public.orbit_changes('leads_to_ats', 'visa_485'), 'visitor_visa', public.orbit_changes('leads_to_ats', 'visitor_visa'), 'working_holiday_visa', public.orbit_changes('leads_to_ats', 'working_holiday_visa'), 'meta_leads', public.orbit_changes('leads_to_ats', 'meta_leads'), 'scania_technician', public.orbit_changes('leads_to_ats', 'scania_technician'), 'toyota_technician', public.orbit_changes('leads_to_ats', 'toyota_technician'), 'raw_data', public.orbit_changes('leads_to_ats', 'raw_data'), 'leads', public.orbit_changes('leads_to_ats', 'leads'), 'radiographer', public.orbit_changes('leads_to_ats', 'radiographer'), 'annie_leads', public.orbit_changes('leads_to_ats', 'annie_leads'), 'durgaprasad_leads', public.orbit_changes('leads_to_ats', 'durgaprasad_leads')) AS changes",
+    "query": "SELECT jsonb_build_object('visa_189', public.orbit_changes('leads_to_ats', 'visa_189'), 'visa_485', public.orbit_changes('leads_to_ats', 'visa_485'), 'visitor_visa', public.orbit_changes('leads_to_ats', 'visitor_visa'), 'working_holiday_visa', public.orbit_changes('leads_to_ats', 'working_holiday_visa'), 'meta_leads', public.orbit_changes('leads_to_ats', 'meta_leads'), 'scania_technician', public.orbit_changes('leads_to_ats', 'scania_technician'), 'toyota_technician', public.orbit_changes('leads_to_ats', 'toyota_technician'), 'raw_data', public.orbit_changes('leads_to_ats', 'raw_data'), 'leads', public.orbit_changes('leads_to_ats', 'leads'), 'radiographer', public.orbit_changes('leads_to_ats', 'radiographer'), 'annie_leads', public.orbit_changes('leads_to_ats', 'annie_leads'), 'durgaprasad_leads', public.orbit_changes('leads_to_ats', 'durgaprasad_leads'), 'working_holiday_417', public.orbit_changes('leads_to_ats', 'working_holiday_417')) AS changes",
     "options": {}
    },
    "credentials": {
@@ -427,6 +428,30 @@
        },
        "renameOutput": true,
        "outputKey": "durgaprasad_leads"
+      },
+      {
+       "conditions": {
+        "options": {
+         "caseSensitive": true,
+         "leftValue": "",
+         "typeValidation": "strict",
+         "version": 2
+        },
+        "conditions": [
+         {
+          "id": "t-working_holiday_417",
+          "leftValue": "={{ $json.table }}",
+          "rightValue": "working_holiday_417",
+          "operator": {
+           "type": "string",
+           "operation": "equals"
+          }
+         }
+        ],
+        "combinator": "and"
+       },
+       "renameOutput": true,
+       "outputKey": "working_holiday_417"
       }
      ]
     },
@@ -578,12 +603,24 @@
    }
   },
   {
+   "name": "Australia Visa 417: row added or updated",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    1200
+   ],
+   "parameters": {
+    "jsCode": "// New and changed rows of the working_holiday_417 table since the last run, as the Google Sheets trigger gave them.\nconst triggerRows = function triggerRows(change, headerOf = {}) {\n  if (!change || !change.exists || change.baseline) return [];\n  return change.rows.map(r => {\n    const out = {};\n    for (const [k, v] of Object.entries(r)) if (k !== '__pk' && k !== '__hash') out[headerOf[k] || k] = v;\n    out.row_number = r.__pk;\n    return out;\n  });\n};\nconst change = $('Lead changes').first().json.changes[\"working_holiday_417\"];\nreturn triggerRows(change, {\"previously_held_working_holiday_visa_417_or_462?\":\"have_you_previously_held_an_australian_working_holiday_visa_(subclass_417_or_462)?\",\"do_you_have_sufficient_funds_for_stay_and_visa?\":\"do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?\"}).map(json => ({ json }));"
+   }
+  },
+  {
    "name": "Read ATS rows",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.5,
    "position": [
     0,
-    1300
+    1400
    ],
    "parameters": {
     "operation": "executeQuery",
@@ -597,6 +634,19 @@
     }
    },
    "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "name": "Australia Visa 417 to ATS",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    1300
+   ],
+   "parameters": {
+    "jsCode": "// Australia Visa 417 (Meta lead form) -> ATS. Runs after \"Map rows to ATS\" and adds its own appends / updates to that\n// node's output, so the shared mapper and \"Write to DB\" stay as they are.\n// Matching key: phone (last 9 digits) + position + references, like the other Migration Leads sources.\nconst DEFAULT_ALT_EMAIL = 'mkleads@gmail.com';\nconst DEFAULT_REFERENCE = 'Migration Leads';\nconst DEFAULT_POSITION = 'Working Holiday visa';\nconst DEFAULT_REGION = 'Australia';\nconst DEFAULT_STATUS = 'Sourced';\nconst MARKER = 'Source: Australia Visa 417 (Meta form)';\n\nconst clean = (v) => (v === null || v === undefined) ? '' : String(v).trim();\nconst digits = (v) => clean(v).replace(/\\D/g, '');\nconst normKey = (k) => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');\nconst pick = (row, name) => {\n  if (Object.prototype.hasOwnProperty.call(row, name)) return clean(row[name]);\n  const k = Object.keys(row).find(x => normKey(x) === normKey(name));\n  return k ? clean(row[k]) : '';\n};\nconst isEmail = (s) => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(s);\nconst keyPhone = (v) => { const d = digits(v); return d.length > 9 ? d.slice(-9) : d; };\nconst norm = (v) => clean(v).toLowerCase().replace(/\\s+/g, ' ');\n// created_time like 2026-10-11T08:50:04-05:00 -> 11/10/2026 (date as written in the source)\nconst dateOnly = (v) => {\n  const m = clean(v).match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})/);\n  return m ? `${m[3].padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[1]}` : clean(v).split(/[T,\\s]/)[0];\n};\n\nconst commentFields = [\n  ['do_you_hold_a_valid_passport?', 'Valid Passport'],\n  ['what_is_your_age?', 'Age'],\n  ['when_are_you_planning_to_travel_to_australia?', 'Travel Timeline'],\n  ['have_you_previously_held_an_australian_working_holiday_visa_(subclass_417_or_462)?', 'Previous Working Holiday Visa'],\n  ['do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?', 'Sufficient Funds'],\n  ['country', 'Country'],\n  ['campaign_name', 'Campaign'],\n  ['form_name', 'Form'],\n  ['platform', 'Platform'],\n  ['inbox_url', 'Inbox URL'],\n  ['lead_status', 'Lead Status'],\n];\nconst commentBlock = (row) => [MARKER, ...commentFields.map(([f, label]) => [label, pick(row, f)]).filter(([, v]) => v !== '').map(([label, v]) => `${label}: ${v}`)].join('\\n');\n\nconst passed = $input.all();\nlet leadRows = [];\ntry { leadRows = $('Australia Visa 417: row added or updated').all().map(i => i.json).filter(r => r && Object.keys(r).length); } catch (e) { leadRows = []; }\n\nconst atsByKey = new Map();\nfor (const r of $('Read ATS rows').all().map(i => i.json)) {\n  const k = [keyPhone(pick(r, 'PhoneNumber')), norm(pick(r, 'Position')), norm(pick(r, 'References'))].join('|');\n  if (keyPhone(pick(r, 'PhoneNumber')) && !atsByKey.has(k)) atsByKey.set(k, r);\n}\n\n// The latest row per phone number; the same phone can come twice in one run.\nconst latest = new Map();\nfor (const row of leadRows) {\n  const p = digits(pick(row, 'phone_number'));\n  if (p.length >= 8) latest.set(keyPhone(p), { row, p });\n}\n\nconst mine = [];\nfor (const { row, p } of latest.values()) {\n  const name = pick(row, 'full_name');\n  const rawEmail = pick(row, 'email');\n  const email = isEmail(rawEmail) ? rawEmail : '';\n  const block = commentBlock(row);\n  const ex = atsByKey.get([keyPhone(p), norm(DEFAULT_POSITION), norm(DEFAULT_REFERENCE)].join('|'));\n  if (!ex) {\n    mine.push({ json: { op: 'append', 'Created Date': dateOnly(pick(row, 'created_time')), 'Full Name': name, 'Email': email,\n      'AlternateEmail': DEFAULT_ALT_EMAIL, 'PhoneNumber': '+' + p, 'Region': DEFAULT_REGION, 'Position': DEFAULT_POSITION,\n      'References': DEFAULT_REFERENCE, 'Status': DEFAULT_STATUS, 'New Comments': block, 'Latest Comments': '',\n      'Screening Date': '', 'Candidate Follow-up Date': '', __source: 'Australia Visa 417', __update: 'phone_position' } });\n    continue;\n  }\n  // An existing ATS row (for example from the WhatsApp bot): fill blanks and add this form's answers once, never overwrite.\n  const current = { name: pick(ex, 'Full Name'), email: pick(ex, 'Email'), comments: pick(ex, 'New Comments') };\n  const changed = {};\n  if (!current.name && name) changed['Full Name'] = name;\n  if (!current.email && email) changed['Email'] = email;\n  if (!current.comments.includes(MARKER)) changed['New Comments'] = current.comments ? current.comments + '\\n\\n' + block : block;\n  if (!Object.keys(changed).length) continue;\n  mine.push({ json: { op: 'update', __source: 'Australia Visa 417', __update: 'phone_position', ...changed,\n    'PhoneNumber': pick(ex, 'PhoneNumber'), 'Position': pick(ex, 'Position') } });\n}\nreturn [...passed, ...mine];\n"
+   },
    "alwaysOutputData": true
   },
   {
@@ -758,6 +808,11 @@
    11
   ],
   [
+   "Which lead tables?",
+   "Australia Visa 417: row added or updated",
+   12
+  ],
+  [
    "485 Landing Page Webhook",
    "Read ATS rows"
   ],
@@ -767,6 +822,10 @@
   ],
   [
    "Map rows to ATS",
+   "Australia Visa 417 to ATS"
+  ],
+  [
+   "Australia Visa 417 to ATS",
    "Write to DB"
   ],
   [

@@ -6,6 +6,7 @@ const VISA_485 = '1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY';
 const WHATSAPP = '1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8';
 const WA_ERRORS = '1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow';
 const META = '1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww';
+const WHV_417 = '1NzM3BgfaAW3qrDIZ-FCzQHatEpvje0QExriFTUx77FY';
 const EMAIL = '1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0';
 // Lead sheets kept by two people outside the team spreadsheets (read by Leads -> ATS).
 const ANNIE = '1a79V2t2I4JeUMnm-0RC_Ra-AVytXZmnbeIBoTxoorv4';
@@ -22,13 +23,17 @@ const SOURCES = {
   leads: [WHATSAPP, 'Leads'], radiographer: [WHATSAPP, 'Radiographer'],
   scania_technician: [WHATSAPP, 'Scania Technician'], toyota_technician: [WHATSAPP, 'Toyota Technician'],
   raw_data: [WHATSAPP, 'Raw data'], whatsapp_errors: [WA_ERRORS, 'Errors'],
-  meta_leads: [META, 'Sheet1'], email_contacts: [EMAIL, 'Sheet6'], email_summary: [EMAIL, 'Summary'],
+  meta_leads: [META, 'Sheet1'], working_holiday_417: [WHV_417, 'Australia Visa 417'], email_contacts: [EMAIL, 'Sheet6'], email_summary: [EMAIL, 'Summary'],
   annie_leads: [ANNIE, 'Leads'], durgaprasad_leads: [DURGAPRASAD, 'Sheet1'],
 };
 
 // Postgres column names max out at 63 bytes. Meta's question headers are longer, so they need a shorter name.
 // Any other header over the limit stops that tab with the header named, instead of being cut.
 const LONG_HEADER_NAMES = {
+  working_holiday_417: {
+    'have_you_previously_held_an_australian_working_holiday_visa_(subclass_417_or_462)?': 'previously_held_working_holiday_visa_417_or_462?',
+    'do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?': 'do_you_have_sufficient_funds_for_stay_and_visa?',
+  },
   meta_leads: {
     'are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?': 'are_you_registered_with_ahpra_otbnz_spa_or_asar?',
     'are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?': 'are_you_open_to_an_australian_work_visa_if_offered_a_role?',
@@ -45,7 +50,7 @@ const SYNC_TABLES = Object.keys(SOURCES);
 // (matching on Phone), so merging could be switched on for them; it is left off because merging deletes rows.
 // The email run still marks Sheet6 rows by sheet row number, so that tab must stay off.
 // (Leads -> ATS still keeps duplicates out of ATS.)
-const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts'];
+const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417'];
 
 const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) => ({
   table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror',
