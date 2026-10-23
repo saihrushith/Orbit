@@ -351,7 +351,7 @@ export function mapRowToLead(rowObj, sourceName, rowIndex = 0) {
 
   // Comments & Notes
   const newComments = exact('newcomments', 'comments', 'recruiternotes', 'notes') || get('newcomments');
-  const latestComments = exact('latestcomments', 'lastmessage') || get('latestcomments');
+  const latestComments = exact('latestcomments') || get('latestcomments');
 
   // Lead Entry / Sourced Date (Column 0 in ATS Sheet: 'Date', or 'Timestamp' in other sheets)
   const sheetDate = exact('date', 'timestamp', 'createdat', 'sourceddate', 'entrydate');

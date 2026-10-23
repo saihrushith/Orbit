@@ -1,4 +1,8 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
+
+// The email automation's contacts sheet (Google-Sheets style), kept in this dashboard instead of the WhatsApp one.
+const AtsSheetWorkspace = lazy(() => import('./AtsSheetWorkspace'));
+const EMAIL_SHEET_TABLES = ['email_contacts'];
 import {
   Mail,
   Send,
@@ -20,6 +24,7 @@ import {
   Calendar,
   ShieldCheck,
   Users,
+  Table,
   BarChart3,
   Settings,
   Plus,
@@ -1147,6 +1152,19 @@ export default function OutlookEmailWorkspace({
             }}
           >
             <BarChart3 size={19} />
+          </button>
+
+          {/* Email automation sheet */}
+          <button
+            title="Email automation sheet (contacts the automation sends to)"
+            onClick={() => setActiveView('sheet')}
+            style={{
+              width: '38px', height: '38px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              backgroundColor: activeView === 'sheet' ? '#ffffff' : 'transparent', color: activeView === 'sheet' ? '#0078d4' : '#605e5c',
+              border: 'none', cursor: 'pointer', boxShadow: activeView === 'sheet' ? '0 1px 4px rgba(0,0,0,0.1)' : 'none'
+            }}
+          >
+            <Table size={19} />
           </button>
 
           <div style={{ flex: 1 }} />
@@ -2384,6 +2402,19 @@ export default function OutlookEmailWorkspace({
                 </div>
               )}
             </main>
+          </div>
+        )}
+
+        {activeView === 'sheet' && (
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <Suspense fallback={null}>
+              <AtsSheetWorkspace
+                member={{ name: 'Email team' }}
+                allowedTables={EMAIL_SHEET_TABLES}
+                onSwitchPortal={() => setActiveView('mail')}
+                onLogout={onLogout}
+              />
+            </Suspense>
           </div>
         )}
 

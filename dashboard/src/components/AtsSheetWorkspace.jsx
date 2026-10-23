@@ -69,8 +69,9 @@ const toolbarButton = {
   fontSize: '12.5px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap'
 };
 
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) {
-  const [sheet, setSheet] = useState(rememberedSheet); // table name of the open sheet
+// allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET] }) {
+  const [sheet, setSheet] = useState(() => { const last = rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [data, setData] = useState(null); // { pk, columns, rows } of the open sheet
   const [view, setView] = useState({ filters: {}, sort: null, widths: {} });
@@ -139,7 +140,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
   }, [sheet]);
 
   useEffect(() => {
-    listSheets().then(res => setSheets(res.tables || [])).catch(() => { /* the open sheet still works */ });
+    listSheets().then(res => setSheets((res.tables || []).filter(t => allowedTables.includes(t.table_name)))).catch(() => { /* the open sheet still works */ });
   }, []);
 
   // Opening another sheet starts it fresh: its own data, saved view and selection.
@@ -582,7 +583,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout }) 
             setAddPanel(null);
             showToast('success', addedMessage(result, sheetLabel));
             refresh({ quiet: true });
-            listSheets().then(res => setSheets(res.tables || [])).catch(() => {});
+            listSheets().then(res => setSheets((res.tables || []).filter(t => allowedTables.includes(t.table_name)))).catch(() => {});
           }}
         />
       )}
@@ -628,7 +629,7 @@ function SheetTabs({ sheets, sheet, onOpenSheet }) {
     const rest = sheets.filter(s => s.table_name !== PINNED_SHEET).sort((a, b) => a.label.localeCompare(b.label));
     return [...pinned, ...rest];
   }, [sheets]);
-  if (!ordered.length) return null;
+  if (ordered.length < 2) return null; // a single sheet needs no tab bar
   return (
     <div role="tablist" aria-label="Sheets" style={{ display: 'flex', gap: '2px', padding: '6px 12px 0', overflowX: 'auto', borderBottom: '1px solid var(--wa-border)', backgroundColor: 'var(--wa-header-bg)', flexShrink: 0 }}>
       {ordered.map(s => {
