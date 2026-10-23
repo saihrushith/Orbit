@@ -70,7 +70,7 @@ const toolbarButton = {
 };
 
 // allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET] }) {
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false }) {
   const [sheet, setSheet] = useState(() => { const last = rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [data, setData] = useState(null); // { pk, columns, rows } of the open sheet
@@ -381,7 +381,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     return distinctValues(filterRows(data.rows, columns, view, search, filterColumn), filterColumn);
   }, [filterColumn, data, columns, view, search]);
 
-  const shellProps = { member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet: openSheet };
+  const shellProps = { member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet: openSheet, embedded };
 
   if (!data) {
     return (
@@ -599,22 +599,22 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   );
 }
 
-function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, children }) {
+function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, embedded, children }) {
   const isMobile = useIsMobile();
   return (
-    <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: 'var(--wa-app-bg)' }}>
+    <div style={{ width: embedded ? '100%' : '100vw', height: embedded ? '100%' : '100vh', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: 'var(--wa-app-bg)' }}>
       <style>{'@keyframes spin { to { transform: rotate(360deg); } }'}</style>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 16px', borderBottom: '1px solid var(--wa-border)', backgroundColor: 'var(--wa-sidebar-bg)' }}>
-        <button style={toolbarButton} onClick={onSwitchPortal} title="Back to portals"><ArrowLeft size={14} />Portals</button>
+        {!embedded && <button style={toolbarButton} onClick={onSwitchPortal} title="Back to portals"><ArrowLeft size={14} />Portals</button>}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
           <FileSpreadsheet size={20} color="var(--wa-green)" style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>Sheets</div>
+            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>{embedded ? 'Email contacts' : 'Sheets'}</div>
             {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Synced with Google Sheets</div>}
           </div>
         </div>
-        {member?.name && !isMobile && <span style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)', whiteSpace: 'nowrap' }}>{member.name}</span>}
-        <button style={toolbarButton} onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={14} />{!isMobile && 'Sign out'}</button>
+        {!embedded && member?.name && !isMobile && <span style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)', whiteSpace: 'nowrap' }}>{member.name}</span>}
+        {!embedded && <button style={toolbarButton} onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={14} />{!isMobile && 'Sign out'}</button>}
       </div>
       <SheetTabs sheets={sheets} sheet={sheet} onOpenSheet={onOpenSheet} />
       {children}

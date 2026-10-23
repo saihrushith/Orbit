@@ -2409,7 +2409,7 @@ export default function OutlookEmailWorkspace({
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <Suspense fallback={null}>
               <AtsSheetWorkspace
-                member={{ name: 'Email team' }}
+                embedded
                 allowedTables={EMAIL_SHEET_TABLES}
                 onSwitchPortal={() => setActiveView('mail')}
                 onLogout={onLogout}
