@@ -53,3 +53,16 @@ In Vercel set `ORBIT_ATS_WEBHOOK_KEY` to the same value and redeploy.
 - `build-import-workflow.js` / `build-mirror-workflow.js` / `build-ats-api-workflow.js`: regenerate
   `import-sheets-workflow.json` / `mirror-sheets-workflow.json` / `ats-api-workflow.json` (run with `node`).
 - `docker-compose.yml`: what is deployed. The starting schema runs only on the first start (empty volume).
+
+## Dashboard, WhatsApp bot and email data (replaces Supabase)
+
+The chat, email-log and team tables that used to live in Supabase are now in Orbit DB (`data-api/tables.sql`, functions and
+triggers in `data-api/functions.sql`).
+
+- **Dashboard:** the browser talks to Vercel (`/api/auth` for sign-in, `/api/db` for data); Vercel talks to the private n8n
+  webhook `orbit-data` ("Orbit Data API" workflow, built from `data-api/query.js` + `data-api/prepare.js` by `data-api/build.js`),
+  which runs one checked statement through `orbit_exec`. Only whitelisted tables/columns are reachable; `password_hash` never is.
+- **WhatsApp bot / email workflow:** their Postgres nodes call `orbit_insert` (messages) and `orbit_save` (email tables) directly.
+- **Logins:** `team_members.password_hash` (bcrypt via pgcrypto). Someone with no password yet gets a one-time setup code:
+  `SELECT public.orbit_auth_make_setup_code('person@example.com')`, then uses "I have a setup code" on the sign-in screen.
+- **Live screens** poll every few seconds instead of using a realtime socket.

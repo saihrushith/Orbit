@@ -19,8 +19,6 @@ import {
 import { GOOGLE_APPS_SCRIPT_CODE } from './SheetsSyncModal';
 
 export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
-  const [supabaseUrl, setSupabaseUrl] = useState('');
-  const [supabaseKey, setSupabaseKey] = useState('');
   const [waPhoneId1, setWaPhoneId1] = useState('1332437583293252');
   const [waPhoneId2, setWaPhoneId2] = useState('1326541553874195');
   const [n8nSheetsWebhook, setN8nSheetsWebhook] = useState('');
@@ -34,8 +32,6 @@ export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
   useEffect(() => {
     if (isOpen) {
       const creds = getStoredCredentials();
-      setSupabaseUrl(creds.supabaseUrl);
-      setSupabaseKey(creds.supabaseKey);
       setWaPhoneId1(creds.waPhoneId1 || '1332437583293252');
       setWaPhoneId2(creds.waPhoneId2 || '1326541553874195');
       setN8nSheetsWebhook(creds.n8nSheetsWebhook || '');
@@ -47,8 +43,6 @@ export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
 
   const handleSaveCreds = () => {
     saveStoredCredentials({
-      supabaseUrl,
-      supabaseKey,
       waPhoneId1,
       waPhoneId2,
       waToken,
@@ -64,8 +58,6 @@ export default function SettingsModal({ isOpen, onClose, onRefreshData }) {
     setIsTesting(true);
     setTestResult(null);
     saveStoredCredentials({ 
-      supabaseUrl, 
-      supabaseKey, 
       waPhoneId1, 
       waPhoneId2,
       n8nSheetsWebhook
@@ -211,7 +203,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
           overflowX: 'auto'
         }}>
           {[
-            { id: 'supabase', label: '1. Supabase' },
+            { id: 'supabase', label: '1. Database' },
             { id: 'sheets', label: '2. Google Sheets & ATS' },
             { id: 'n8n', label: '3. n8n Push Node' },
             { id: 'whatsapp', label: '4. WhatsApp API' }
@@ -254,53 +246,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                 color: 'var(--wa-text-primary)',
                 lineHeight: '1.5'
               }}>
-                <strong>How it works:</strong> The dashboard communicates directly with your Supabase PostgreSQL database using Supabase JS client with Realtime WebSockets. When n8n pushes messages, the dashboard updates instantaneously without page refresh.
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--wa-text-primary)' }}>
-                  Supabase Project URL
-                </label>
-                <input
-                  type="text"
-                  placeholder="https://xyzabcdefghijklm.supabase.co"
-                  value={supabaseUrl}
-                  onChange={(e) => setSupabaseUrl(e.target.value)}
-                  style={{
-                    backgroundColor: 'var(--wa-header-bg)',
-                    border: '1px solid var(--wa-border)',
-                    borderRadius: '8px',
-                    padding: '9px 12px',
-                    fontSize: '13.5px',
-                    color: 'var(--wa-text-primary)'
-                  }}
-                />
-                <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-                  Found in your Supabase Dashboard → Settings → API → Project URL.
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--wa-text-primary)' }}>
-                  Supabase Public Anon API Key
-                </label>
-                <input
-                  type="password"
-                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                  value={supabaseKey}
-                  onChange={(e) => setSupabaseKey(e.target.value)}
-                  style={{
-                    backgroundColor: 'var(--wa-header-bg)',
-                    border: '1px solid var(--wa-border)',
-                    borderRadius: '8px',
-                    padding: '9px 12px',
-                    fontSize: '13.5px',
-                    color: 'var(--wa-text-primary)'
-                  }}
-                />
-                <span style={{ fontSize: '11.5px', color: 'var(--wa-text-muted)' }}>
-                  Found in your Supabase Dashboard → Settings → API → Project API Keys (anon public).
-                </span>
+                <strong>How it works:</strong> The dashboard reads and writes the Orbit database through its own secure API. When the WhatsApp bot saves a message, the dashboard picks it up within a few seconds without a page refresh.
               </div>
 
               {/* Test Connection Button & Result */}
@@ -320,7 +266,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                     cursor: 'pointer'
                   }}
                 >
-                  {isTesting ? 'Testing...' : 'Test Supabase Connection'}
+                  {isTesting ? 'Testing...' : 'Test Database Connection'}
                 </button>
 
                 <button
@@ -360,7 +306,7 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
                   {testResult.success ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
                   <span>
                     {testResult.success 
-                      ? 'Connected successfully to Supabase! Conversations and Realtime are active.' 
+                      ? 'Connected to the Orbit database. Conversations are loading live.' 
                       : `Connection error: ${testResult.error}`}
                   </span>
                 </div>

@@ -1,7 +1,6 @@
 // Server-side WhatsApp auto follow-up job.
 // Trigger it on a schedule (n8n Schedule node, Vercel Cron on Pro, or any cron
 // service) with:  Authorization: Bearer <CRON_SECRET>
-// (scheduled runs also need SUPABASE_SERVICE_ROLE_KEY, since no user is signed in).
 // Signed-in admins can run it from the dashboard with their own login; no setup needed.
 import { timingSafeEqual } from 'node:crypto';
 import { BRANCHES, determineLeadBranch } from '../src/lib/branches.js';
@@ -26,9 +25,7 @@ function hasCronSecret(req) {
 // Returns the database client to run the job with
 async function authorize(req) {
   if (hasCronSecret(req)) {
-    const admin = getAdminClient();
-    if (!admin) throw new HttpError(503, 'Scheduled runs need SUPABASE_SERVICE_ROLE_KEY. Use "Scan & Send Now" in the dashboard instead.');
-    return admin;
+    return getAdminClient();
   }
   const { db } = await requireTeamMember(req, ['admin']);
   return db;

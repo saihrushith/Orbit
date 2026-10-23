@@ -2,9 +2,8 @@
 // ORBIT AU: Team Authentication, Approvals, Round-Robin & Sales Activity Tracker
 // Dual Branches: Recruitment (Toyota, Scania, Healthcare) & Migration (Visas)
 //
-// Accounts are Supabase Auth users with a matching row in public.team_members
-// (role, branch, approval status). Access to data is enforced by Row Level
-// Security in the database, not by this file: everything here is UX.
+// Accounts are rows in team_members (role, branch, approval status, password hash).
+// Access to data is enforced on the server (api/db.js), not by this file: everything here is UX.
 // ============================================================================
 
 import { getSupabaseInstance, getAccessToken } from './supabaseClient.js';
@@ -138,20 +137,15 @@ export async function loginTeamMember({ email, password, portal = 'sales' }) {
     } else if (error?.code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) {
       reason = 'Invalid email or password.';
     } else if (!error?.status || error?.name === 'AuthRetryableFetchError' || /fetch|network/i.test(msg)) {
-      reason = 'Could not reach the login server. Check your connection, or that the site is deployed on Vercel (the /supabase-proxy route is required).';
+      reason = 'Could not reach the login server. Check your connection and try again.';
     } else {
       reason = `Sign-in failed: ${msg || 'unknown error'}`;
     }
     return { success: false, error: reason };
   }
 
-  let member;
-  try {
-    member = await loadMember(client, data.user.id);
-  } catch (e) {
-    await client.auth.signOut();
-    return { success: false, error: e.message };
-  }
+  // The sign-in answer already carries the profile, so a pending account can be told why it cannot enter.
+  const member = data.user;
 
   if (!member) {
     await client.auth.signOut();
@@ -197,6 +191,24 @@ export async function loginTeamMember({ email, password, portal = 'sales' }) {
   });
 
   return { success: true, user: member, portal };
+}
+
+// First-time password for an account that has none yet, using the one-time code an admin handed out.
+export async function setPasswordWithCode({ email, code, password }) {
+  if (!email?.trim() || !code?.trim() || !password) return { success: false, error: 'Enter your email, the setup code and a new password.' };
+  if (password.length < 8) return { success: false, error: 'Password must be at least 8 characters.' };
+  try {
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'setup', email: email.trim().toLowerCase(), code: code.trim(), password })
+    });
+    const payload = await res.json().catch(() => null);
+    if (!payload?.success) return { success: false, error: payload?.error || 'Could not set the password.' };
+    return { success: true };
+  } catch {
+    return { success: false, error: 'Could not reach the login server. Check your connection and try again.' };
+  }
 }
 
 // Register a new sales team member (starts as "pending" until an admin approves)

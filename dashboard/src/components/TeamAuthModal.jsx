@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import { 
   loginTeamMember, 
-  registerSalesRep 
+  registerSalesRep,
+  setPasswordWithCode 
 } from '../lib/teamAuth';
 
 export default function TeamAuthModal({ 
@@ -20,7 +21,10 @@ export default function TeamAuthModal({
   onLoginSuccess, 
   onBackToGateway 
 }) {
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'setup'
+  const [setupEmail, setSetupEmail] = useState('');
+  const [setupCode, setSetupCode] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
   
   // Login fields
   const [email, setEmail] = useState('');
@@ -70,6 +74,30 @@ export default function TeamAuthModal({
       }
     } catch (err) {
       setError(err?.message || 'Login error');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // First-time password with a setup code
+  const handleSetup = async (e) => {
+    e?.preventDefault();
+    setError('');
+    setIsLoading(true);
+    try {
+      const res = await setPasswordWithCode({ email: setupEmail, code: setupCode, password: setupPassword });
+      if (res.success) {
+        setEmail(setupEmail.trim());
+        setSetupCode('');
+        setSetupPassword('');
+        setMode('login');
+        setRegSuccessMessage('');
+        setError('');
+        setPendingNotice(false);
+        window.alert('Your password is set. Sign in with it now.');
+      } else {
+        setError(res.error);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -411,6 +439,47 @@ export default function TeamAuthModal({
               >
                 <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : isAts ? 'ATS Sheet' : 'Sales Workspace'}`}</span>
                 <ArrowRight size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setError(''); setMode('setup'); }}
+                style={{ background: 'none', border: 'none', color: 'var(--wa-text-secondary)', fontSize: '12.5px', cursor: 'pointer', textDecoration: 'underline' }}
+              >
+                I have a setup code from my administrator
+              </button>
+            </form>
+          )}
+
+          {/* FORM: FIRST-TIME PASSWORD */}
+          {mode === 'setup' && (
+            <form onSubmit={handleSetup} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {[['Work Email ID', 'email', setupEmail, setSetupEmail, 'team-setup-email'], ['Setup code', 'text', setupCode, setSetupCode, 'team-setup-code'], ['New password (at least 8 characters)', 'password', setupPassword, setSetupPassword, 'team-setup-password']].map(([label, type, value, set, id]) => (
+                <div key={id} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>{label}</label>
+                  <input
+                    id={id}
+                    type={type}
+                    value={value}
+                    onChange={(e) => set(e.target.value)}
+                    autoComplete={type === 'password' ? 'new-password' : 'off'}
+                    style={{ width: '100%', backgroundColor: 'var(--input-bg)', border: '1px solid var(--wa-border)', borderRadius: '10px', padding: '10px 14px', fontSize: '13.5px', color: 'var(--wa-text-primary)', outline: 'none' }}
+                  />
+                </div>
+              ))}
+              <button
+                type="submit"
+                id="team-setup-btn"
+                disabled={isLoading}
+                style={{ width: '100%', marginTop: '6px', backgroundColor: '#3b82f6', color: '#ffffff', padding: '12px', borderRadius: '10px', fontSize: '14px', fontWeight: 700, cursor: isLoading ? 'default' : 'pointer', border: 'none' }}
+              >
+                {isLoading ? 'Saving...' : 'Set my password'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setError(''); setMode('login'); }}
+                style={{ background: 'none', border: 'none', color: 'var(--wa-text-secondary)', fontSize: '12.5px', cursor: 'pointer', textDecoration: 'underline' }}
+              >
+                Back to sign in
               </button>
             </form>
           )}

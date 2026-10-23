@@ -1,0 +1,60 @@
+// The dashboard's database access. Every call needs a signed-in, approved team member; the rules below decide
+// which tables each person may change. The query itself is checked again by the private n8n data API.
+import { HttpError } from './_lib/errors.js';
+import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
+import { callData } from './_lib/orbitData.js';
+
+const WHATSAPP_TOKEN_KEY = 'whatsapp_access_token';
+const SECRET_SETTINGS = new Set([WHATSAPP_TOKEN_KEY, 'master_password']);
+
+// Returns a message when this member may not run this request.
+export function denied(member, request) {
+  const write = request.op !== 'select';
+  const admin = member.role === 'admin';
+  switch (request.table) {
+    case 'team_members':
+      if (request.op === 'insert' || request.op === 'upsert') return 'Accounts are created at sign-up';
+      if (write && !admin) return 'Only an admin can change team members';
+      if (request.op === 'delete' && (request.filters || []).some(f => f.col === 'id' && f.op === 'eq' && f.value === member.id)) return 'You cannot remove your own account';
+      return null;
+    case 'app_settings':
+      if (write && !admin) return 'Only an admin can change settings';
+      return null;
+    default:
+      return null;
+  }
+}
+
+// Secrets (the WhatsApp token) are only ever used by the server, never sent to a browser.
+export function redact(request, data) {
+  if (request.table !== 'app_settings' || !data?.rows) return data;
+  return { ...data, rows: data.rows.map(r => (SECRET_SETTINGS.has(r.key) ? { ...r, value: r.value ? '••••••••' : '' } : r)) };
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+  try {
+    assertSameOrigin(req);
+    const { member } = await requireTeamMember(req);
+    rateLimit(`db:${member.id}`, 900, 60_000);
+    const request = req.body?.request;
+    if (!request || typeof request !== 'object') throw new HttpError(400, 'Invalid request');
+    const reason = denied(member, request);
+    if (reason) throw new HttpError(403, reason);
+    // Saving an empty placeholder over the real token would lock the WhatsApp line out.
+    if (request.table === 'app_settings' && request.op !== 'select') {
+      const rows = Array.isArray(request.values) ? request.values : request.values ? [request.values] : [];
+      if (rows.some(r => SECRET_SETTINGS.has(r?.key) && /^•+$/.test(String(r.value || '')))) {
+        request.values = rows.filter(r => !(SECRET_SETTINGS.has(r?.key) && /^•+$/.test(String(r.value || ''))));
+        if (!request.values.length) return res.status(200).json({ success: true, data: { rows: [] } });
+      }
+    }
+    const data = await callData({ op: 'query', request });
+    return res.status(200).json({ success: true, data: redact(request, data) });
+  } catch (err) {
+    return sendError(res, err);
+  }
+}

@@ -1,0 +1,161 @@
+// Turns a structured request from the dashboard / Vercel API into one SQL statement for Orbit DB.
+// Nothing here trusts its input: tables and columns come from the fixed lists below, every value is a quoted literal.
+//
+// request = { op: 'select'|'insert'|'upsert'|'update'|'delete', table, columns: ['a','b'] | '*',
+//   filters: [{ col, op: 'eq'|'neq'|'gt'|'gte'|'lt'|'lte'|'in'|'is'|'like'|'ilike'|'contains', value }],
+//   order: [{ col, ascending, nullsFirst }], limit, offset, values: {...}|[...], onConflict: 'col', ignoreDuplicates,
+//   returning: true|false, count: true }
+// Result of the statement (one jsonb): { rows: [...], count?: n }
+
+const COLUMNS = {
+  app_settings: ['key', 'value', 'description', 'updated_at'],
+  conversations: ['id', 'phone', 'business_phone_number_id', 'business_phone_label', 'name', 'email', 'profession', 'registration_status',
+    'registration_eta', 'english_test_type', 'english_scores', 'english_eta', 'relocation_preference', 'lead_status', 'lead_source', 'campaign',
+    'ai_qualification', 'human_handover_required', 'recruiter_notes', 'outcome', 'alternate_email', 'region', 'position', 'ats_references',
+    'ats_status', 'screening_date', 'candidate_followup_date', 'latest_comments', 'new_comments', 'salesforce_id', 'current_country',
+    'current_city', 'qualification', 'experience_years', 'skills_assessment', 'current_visa', 'visa_expiry', 'meeting_time_melbourne',
+    'custom_fields', 'last_message', 'last_message_at', 'unread_count', 'created_at', 'updated_at', 'last_inbound_at', 'auto_followup_count',
+    'last_auto_followup_at'],
+  messages: ['id', 'conversation_id', 'business_phone_number_id', 'sender_phone', 'sender_type', 'sender_name', 'body', 'message_id', 'status', 'created_at'],
+  email_account_config: ['id', 'email', 'display_name', 'company_name', 'imap_server', 'imap_port', 'imap_encryption', 'smtp_server', 'smtp_port',
+    'smtp_encryption', 'smtp_auth_required', 'status', 'daily_quota', 'daily_sent_count', 'last_sync_at', 'created_at', 'updated_at'],
+  email_campaign_leads: ['id', 'row_number', 'email', 'company', 'contact_name', 'role', 'status', 'main_sent_date', 'followup_sent_date',
+    'responded_date', 'reply_type', 'reply_snippet', 'auto_reply_date', 'bounce_date', 'lead_class', 'lead_reason', 'assigned_to', 'industry',
+    'state', 'created_at', 'updated_at'],
+  email_messages: ['id', 'thread_id', 'lead_id', 'direction', 'folder', 'sender_email', 'sender_name', 'recipient_email', 'recipient_name',
+    'subject', 'body_html', 'body_text', 'lead_class', 'lead_reason', 'company', 'contact_name', 'is_read', 'is_flagged', 'message_id',
+    'in_reply_to', 'headers', 'date', 'created_at'],
+  email_daily_summaries: ['id', 'summary_date', 'total_sent', 'bounced', 'automated_reply', 'hot', 'warm', 'cold', 'delivery_rate', 'response_rate',
+    'notes', 'created_at', 'updated_at'],
+  // password_hash is never readable or writable through this path (see auth.js)
+  team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],
+};
+
+const MAX_LIMIT = 5000;
+const MAX_FILTERS = 20;
+const MAX_ROWS_WRITE = 2000;
+
+const fail = (m) => { const e = new Error(m); e.status = 400; throw e; };
+const lit = (v) => {
+  const s = String(v);
+  if (s.includes('\0')) fail('Invalid value');
+  return "'" + s.split("'").join("''") + "'";
+};
+const q = (c, alias = '') => alias + '"' + c + '"';
+const jsonLit = (v) => lit(JSON.stringify(v)) + '::jsonb';
+
+function tableOf(r) {
+  if (typeof r.table !== 'string' || !Object.prototype.hasOwnProperty.call(COLUMNS, r.table)) fail('Unknown table');
+  return r.table;
+}
+function colOf(table, c, alias = '') {
+  if (typeof c !== 'string' || !COLUMNS[table].includes(c)) fail('Unknown column: ' + String(c).slice(0, 60));
+  return q(c, alias);
+}
+
+function selectList(table, columns, alias = '') {
+  if (columns === undefined || columns === null || columns === '*') return COLUMNS[table].map(c => q(c, alias)).join(', ');
+  const list = Array.isArray(columns) ? columns : String(columns).split(',');
+  const clean = list.map(c => String(c).trim()).filter(Boolean);
+  if (!clean.length || clean.includes('*')) return COLUMNS[table].map(c => q(c, alias)).join(', ');
+  return clean.map(c => colOf(table, c, alias)).join(', ');
+}
+
+function where(table, filters, alias = '') {
+  if (!filters || !filters.length) return '';
+  if (!Array.isArray(filters) || filters.length > MAX_FILTERS) fail('Too many filters');
+  return ' WHERE ' + filters.map((f) => {
+    const col = colOf(table, f && f.col, alias);
+    switch (f.op) {
+      case 'eq': return col + ' = ' + lit(f.value);
+      case 'neq': return col + ' <> ' + lit(f.value);
+      case 'gt': return col + ' > ' + lit(f.value);
+      case 'gte': return col + ' >= ' + lit(f.value);
+      case 'lt': return col + ' < ' + lit(f.value);
+      case 'lte': return col + ' <= ' + lit(f.value);
+      case 'like': return col + '::text LIKE ' + lit(f.value);
+      case 'ilike': return col + '::text ILIKE ' + lit(f.value);
+      case 'in': {
+        if (!Array.isArray(f.value) || f.value.length > 1000) fail('Invalid list');
+        return f.value.length ? col + ' IN (' + f.value.map(lit).join(', ') + ')' : 'false';
+      }
+      case 'is': {
+        const v = f.value === null ? 'null' : String(f.value).toLowerCase();
+        if (!['null', 'true', 'false'].includes(v)) fail('Invalid is-filter');
+        return col + ' IS ' + (v === 'null' ? 'NULL' : v.toUpperCase());
+      }
+      case 'contains': return col + ' @> ' + jsonLit(f.value);
+      case 'notnull': return col + ' IS NOT NULL';
+      default: return fail('Unknown filter');
+    }
+  }).join(' AND ');
+}
+
+function orderBy(table, order) {
+  if (!order || !order.length) return '';
+  return ' ORDER BY ' + order.map(o => colOf(table, o.col) + (o.ascending === false ? ' DESC' : ' ASC') +
+    (o.nullsFirst === true ? ' NULLS FIRST' : o.nullsFirst === false ? ' NULLS LAST' : '')).join(', ');
+}
+
+const rowsOf = (v) => {
+  const rows = Array.isArray(v) ? v : [v];
+  if (!rows.length || rows.length > MAX_ROWS_WRITE) fail('Between 1 and ' + MAX_ROWS_WRITE + ' rows per write');
+  for (const r of rows) if (!r || typeof r !== 'object' || Array.isArray(r)) fail('Invalid row');
+  return rows;
+};
+const keysOf = (table, rows) => {
+  const keys = [...new Set(rows.flatMap(r => Object.keys(r)))];
+  if (!keys.length) fail('Nothing to write');
+  keys.forEach(k => colOf(table, k));
+  return keys;
+};
+
+// One statement returning one jsonb value: { rows, count }
+function buildQuery(request) {
+  const r = request || {};
+  const table = tableOf(r);
+  const t = 'public.' + q(table);
+  const returning = r.returning === false ? ' RETURNING 1 AS ok' : ' RETURNING ' + selectList(table, r.columns);
+  const wrap = (inner) => 'WITH x AS (' + inner + ') SELECT jsonb_build_object(\'rows\', coalesce((SELECT jsonb_agg(to_jsonb(x)) FROM x), \'[]\'::jsonb))';
+
+  switch (r.op) {
+    case 'select': {
+      const limit = Math.min(Math.max(Number(r.limit) || MAX_LIMIT, 0), MAX_LIMIT);
+      const offset = Math.max(Number(r.offset) || 0, 0);
+      const w = where(table, r.filters);
+      const body = 'SELECT ' + selectList(table, r.columns) + ' FROM ' + t + w + orderBy(table, r.order) + ' LIMIT ' + limit + ' OFFSET ' + offset;
+      const count = r.count ? ', \'count\', (SELECT count(*) FROM ' + t + w + ')' : '';
+      return 'WITH x AS (' + body + ') SELECT jsonb_build_object(\'rows\', coalesce((SELECT jsonb_agg(to_jsonb(x)) FROM x), \'[]\'::jsonb)' + count + ')';
+    }
+    case 'insert':
+    case 'upsert': {
+      const rows = rowsOf(r.values);
+      const keys = keysOf(table, rows);
+      const cols = keys.map(k => q(k)).join(', ');
+      let conflict = '';
+      if (r.op === 'upsert') {
+        const target = r.onConflict ? String(r.onConflict).split(',').map(c => colOf(table, c.trim())) : null;
+        if (!target) fail('upsert needs onConflict');
+        const sets = keys.filter(k => !r.onConflict.split(',').map(s => s.trim()).includes(k));
+        conflict = ' ON CONFLICT (' + target.join(', ') + ')' + (r.ignoreDuplicates || !sets.length ? ' DO NOTHING'
+          : ' DO UPDATE SET ' + sets.map(k => q(k) + ' = EXCLUDED.' + q(k)).join(', '));
+      }
+      return wrap('INSERT INTO ' + t + ' (' + cols + ') SELECT ' + cols + ' FROM jsonb_populate_recordset(NULL::' + t + ', ' + jsonLit(rows) + ')' + conflict + returning);
+    }
+    case 'update': {
+      if (!r.values || typeof r.values !== 'object' || Array.isArray(r.values)) fail('Invalid values');
+      const keys = keysOf(table, [r.values]);
+      if (!(r.filters && r.filters.length)) fail('An update needs a filter');
+      return wrap('UPDATE ' + t + ' AS z SET ' + keys.map(k => q(k) + ' = v.' + q(k)).join(', ') + ' FROM jsonb_populate_record(NULL::' + t + ', ' + jsonLit(r.values) + ') v' +
+        where(table, r.filters, 'z.') + (r.returning === false ? ' RETURNING 1 AS ok' : ' RETURNING ' + selectList(table, r.columns, 'z.')));
+    }
+    case 'delete': {
+      if (!(r.filters && r.filters.length)) fail('A delete needs a filter');
+      return wrap('DELETE FROM ' + t + where(table, r.filters) + returning);
+    }
+    default:
+      return fail('Unknown operation');
+  }
+}
+
+module.exports = { buildQuery, COLUMNS };

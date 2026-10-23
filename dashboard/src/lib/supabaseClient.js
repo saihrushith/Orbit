@@ -1,11 +1,9 @@
-import { createClient } from '@supabase/supabase-js';
+import { createOrbitClient } from './orbitClient.js';
 import { splitConversationUpdate } from './conversationFields.js';
 import { getConversationSortTime, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
 
 // LocalStorage Keys for credentials and settings
 const STORAGE_KEYS = {
-  SUPABASE_URL: 'orbit_supabase_url',
-  SUPABASE_KEY: 'orbit_supabase_key',
   WA_PHONE_ID_1: 'orbit_wa_phone_id_1',
   WA_PHONE_ID_2: 'orbit_wa_phone_id_2',
   N8N_SHEETS_WEBHOOK: 'orbit_n8n_sheets_webhook_url',
@@ -19,39 +17,18 @@ export const isUUID = (str) => Boolean(str && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]
 
 export const getStoredCredentials = () => {
   const env = (typeof import.meta !== 'undefined' && import.meta.env) ? import.meta.env : {};
-  let defaultUrl = env.VITE_SUPABASE_URL || 'https://xpgmplgbqxmzphawhrnv.supabase.co';
-  // Use /supabase-proxy in browser (both localhost and deployed on Vercel) to completely bypass ISP DNS sinkholes
-  if (typeof window !== 'undefined') {
-    defaultUrl = `${window.location.origin}/supabase-proxy`;
-  }
-
-  let storedUrl = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SUPABASE_URL) : null;
-  // Automatically migrate stored URL to proxy if empty or pointing to blocked supabase.co domain
-  if (!storedUrl || (typeof window !== 'undefined' && storedUrl.includes('xpgmplgbqxmzphawhrnv.supabase.co'))) {
-    storedUrl = defaultUrl;
-    if (typeof localStorage !== 'undefined') {
-      try { localStorage.setItem(STORAGE_KEYS.SUPABASE_URL, defaultUrl); } catch {}
-    }
-  }
-
   return {
-    supabaseUrl: storedUrl,
-    supabaseKey: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.SUPABASE_KEY) : null) || env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwZ21wbGdicXhtenBoYXdocm52Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE1MDU2OTMsImV4cCI6MjEwNzA4MTY5M30.O7wQSz6xQlSRFpq8DWScLr6S5ix0ZDLj5poagCHVfQI',
     waPhoneId1: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_1) : null) || env.VITE_WA_PHONE_ID_1 || '1332437583293252', // Main (+61 420 746 737)
     waPhoneId2: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_2) : null) || env.VITE_WA_PHONE_ID_2 || '1326541553874195', // Second (+61 424 035 081)
     n8nSheetsWebhook: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK) : null) || env.VITE_N8N_SHEETS_WEBHOOK_URL || 'https://script.google.com/macros/s/AKfycbw5LgX5XqvVDr34fOdeiJdTTbu1m40t1pf2AhKkfeIAI86SoG9yXdjj4LylovpADMU/exec'
   };
 };
 
-export const saveStoredCredentials = ({ supabaseUrl, supabaseKey, waPhoneId1, waPhoneId2, waToken, n8nSheetsWebhook }) => {
-  if (supabaseUrl !== undefined) localStorage.setItem(STORAGE_KEYS.SUPABASE_URL, supabaseUrl.trim());
-  if (supabaseKey !== undefined) localStorage.setItem(STORAGE_KEYS.SUPABASE_KEY, supabaseKey.trim());
+export const saveStoredCredentials = ({ waPhoneId1, waPhoneId2, waToken, n8nSheetsWebhook }) => {
   if (waPhoneId1 !== undefined) localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_1, waPhoneId1.trim());
   if (waPhoneId2 !== undefined) localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_2, waPhoneId2.trim());
   if (n8nSheetsWebhook !== undefined) localStorage.setItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK, n8nSheetsWebhook.trim());
-  initClient();
-
-  // Also sync to Supabase app_settings so all company teammates automatically inherit them
+  // Also keep them in the shared app_settings so all company teammates automatically inherit them
   // (the database only accepts this from admins). The WhatsApp token is stored only
   // in app_settings, where /api/send-whatsapp reads it; it is never kept in the browser.
   if (supabaseInstance) {
@@ -112,42 +89,27 @@ export const loadRemoteAppSettings = async () => {
 };
 
 export const initClient = () => {
-  const { supabaseUrl, supabaseKey } = getStoredCredentials();
-  if (supabaseUrl && supabaseKey) {
-    try {
-      supabaseInstance = createClient(supabaseUrl, supabaseKey, {
-        auth: { persistSession: true },
-        realtime: { params: { eventsPerSecond: 10 } }
-      });
-      // Asynchronously fetch team credentials from database
-      loadRemoteAppSettings();
-      return supabaseInstance;
-    } catch (err) {
-      console.warn('Could not initialize Supabase client:', err);
-      supabaseInstance = null;
-    }
+  if (!supabaseInstance) {
+    supabaseInstance = createOrbitClient();
+    // Asynchronously fetch the shared settings from the database
+    loadRemoteAppSettings();
   }
-  supabaseInstance = null;
-  return null;
+  return supabaseInstance;
 };
 
 // Initialize immediately
 initClient();
 
-export const isSupabaseConfigured = () => {
-  const { supabaseUrl, supabaseKey } = getStoredCredentials();
-  return Boolean(supabaseUrl && supabaseKey);
-};
+export const isSupabaseConfigured = () => true;
 
 export const testSupabaseConnection = async () => {
   const client = initClient();
-  if (!client) return { success: false, error: 'Please enter both Supabase Project URL and Public Anon Key.' };
   try {
     const { data, error } = await client.from('conversations').select('id').limit(1);
     if (error) throw error;
     return { success: true, count: data ? data.length : 0 };
   } catch (err) {
-    return { success: false, error: err.message || 'Failed to connect to Supabase.' };
+    return { success: false, error: err.message || 'Failed to connect to the database.' };
   }
 };
 
