@@ -52,6 +52,7 @@ import {
   buildFollowupEmailHtml,
 } from '../lib/emailClient';
 import { sanitizeEmailHtml, escapeHtml } from '../lib/security';
+import { sortNewestFirst } from '../lib/emailSort';
 
 export default function OutlookEmailWorkspace({
   onSwitchPortal,
@@ -318,6 +319,9 @@ export default function OutlookEmailWorkspace({
     } else if (listFilter === 'hot') {
       list = list.filter(m => m.lead_class === 'Hot');
     }
+
+    // Newest first in every folder (Sent Items used to show the messages grouped by lead, not by date)
+    list = sortNewestFirst(list);
 
     if (!searchQuery.trim()) return list;
 
