@@ -41,9 +41,9 @@ const LONG_HEADER_NAMES = {
 // (The engine still supports mode 'mirror', sheet -> table only, for a tab that must never be written.)
 const SYNC_TABLES = Object.keys(SOURCES);
 
-// Tabs that other workflows still write by sheet row number (the WhatsApp bot appends to and cleans up the lead
-// tabs; the email run marks Sheet6 rows while sending). Duplicate merging deletes sheet rows, which would shift
-// those row numbers under them, so it is off for these tabs until those workflows write to the database.
+// Tabs where duplicate merging stays off. The WhatsApp bot now reads and writes the lead tabs in the database
+// (matching on Phone), so merging could be switched on for them; it is left off because merging deletes rows.
+// The email run still marks Sheet6 rows by sheet row number, so that tab must stay off.
 // (Leads -> ATS still keeps duplicates out of ATS.)
 const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts'];
 

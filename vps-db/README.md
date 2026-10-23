@@ -63,6 +63,7 @@ triggers in `data-api/functions.sql`).
   webhook `orbit-data` ("Orbit Data API" workflow, built from `data-api/query.js` + `data-api/prepare.js` by `data-api/build.js`),
   which runs one checked statement through `orbit_exec`. Only whitelisted tables/columns are reachable; `password_hash` never is.
 - **WhatsApp bot / email workflow:** their Postgres nodes call `orbit_insert` (messages) and `orbit_save` (email tables) directly.
+  The bot also reads and writes its lead tabs in the database: reads select the whole table with blanks as `''` and the row's `_orbit_id` as `row_number`; writes call `orbit_lead_save` (update by Phone, else insert) and `orbit_row_update` (by `_orbit_id`); errors go to `whatsapp_errors` through `orbit_insert`. The sync copies those tables to the sheets. Only "Lookup Candidate in Sheet" still reads a sheet (the AU Candidates Google Form).
 - **Logins:** `team_members.password_hash` (bcrypt via pgcrypto). Someone with no password yet gets a one-time setup code:
   `SELECT public.orbit_auth_make_setup_code('person@example.com')`, then uses "I have a setup code" on the sign-in screen.
 - **Live screens** poll every few seconds instead of using a realtime socket.

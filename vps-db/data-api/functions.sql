@@ -126,3 +126,36 @@ BEGIN
   EXECUTE format(''INSERT INTO public.%I (%s) SELECT %s FROM jsonb_populate_recordset(NULL::public.%I, %L) ON CONFLICT (%I) %s'',
     tbl, cols, cols, tbl, rows, keycol, CASE WHEN merge AND sets IS NOT NULL THEN ''DO UPDATE SET '' || sets ELSE ''DO NOTHING'' END);
 END';
+
+-- The WhatsApp bot writes its lead tabs here instead of to Google Sheets (the sync copies them to the sheets).
+-- orbit_lead_save: update the row with this Phone (only the keys given), or add one (columns not given become '').
+CREATE OR REPLACE FUNCTION public.orbit_lead_save(tbl text, input jsonb) RETURNS integer LANGUAGE plpgsql AS $f$
+DECLARE given text[]; every text[]; sets text; n integer; phone text := coalesce(input ->> 'Phone', '');
+BEGIN
+  SELECT array_agg(c.column_name::text ORDER BY c.ordinal_position) INTO every FROM information_schema.columns c
+    WHERE c.table_schema = 'public' AND c.table_name = tbl AND c.data_type = 'text' AND c.column_name NOT IN ('_orbit_id');
+  SELECT array_agg(k) INTO given FROM jsonb_object_keys(input) k WHERE k = ANY (every);
+  IF given IS NULL THEN RETURN 0; END IF;
+  IF phone <> '' THEN
+    SELECT string_agg(format('%I = %L', k, input ->> k), ', ') INTO sets FROM unnest(given) k;
+    EXECUTE format('UPDATE public.%I SET %s WHERE "Phone" = %L', tbl, sets, phone);
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n > 0 THEN RETURN n; END IF;
+  END IF;
+  EXECUTE format('INSERT INTO public.%I (%s) SELECT %s', tbl,
+    (SELECT string_agg(quote_ident(c), ', ') FROM unnest(every) c),
+    (SELECT string_agg(format('%L', coalesce(input ->> c, '')), ', ') FROM unnest(every) c));
+  RETURN 1;
+END $f$;
+
+-- orbit_row_update: change the given columns of one row, found by its _orbit_id (what the bot reads as row_number).
+CREATE OR REPLACE FUNCTION public.orbit_row_update(tbl text, oid text, input jsonb) RETURNS integer LANGUAGE plpgsql AS $f$
+DECLARE sets text; n integer;
+BEGIN
+  SELECT string_agg(format('%I = %L', k, input ->> k), ', ') INTO sets FROM jsonb_object_keys(input) k
+    WHERE EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = tbl AND c.column_name = k AND c.data_type = 'text' AND k <> '_orbit_id');
+  IF sets IS NULL THEN RETURN 0; END IF;
+  EXECUTE format('UPDATE public.%I SET %s WHERE "_orbit_id" = %L', tbl, sets, oid);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $f$;
