@@ -58,7 +58,7 @@ return out({ write: p.requests.length > 0, requests: p.requests, verify_hash: p.
 
 // Re-reads right before writing: if anyone changed these tabs since the plan was made, nothing is written this
 // run (row numbers may have moved) and the next run plans again from the new state.
-const unchangedCode = lite(['clean', 'hash', 'extractTabs', 'tabsHash', ...NOTES], `const plan = $('Plan').first().json;
+const unchangedCode = lite(['clean', 'hash', 'toIst', 'extractTabs', 'tabsHash', ...NOTES], `const plan = $('Plan').first().json;
 const d = $('Each doc').first().json;
 const now = $('Verify sheet').first().json;
 if (!now || now.error || !now.sheets) return [{ json: { ...plan, write: false, apply_sql: E.notesSql(d.doc, d.tabs, 'Could not re-check the Google Sheet: ' + errText(now && now.error)) } }];

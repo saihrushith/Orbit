@@ -51,3 +51,19 @@ test('keyTable "" turns duplicate merging off: a repeated phone becomes its own 
   const kept = planTab({ job: { table: 'leads', tab: 'Leads', keyTable: '' }, sheet, state, newOid: () => 'n' });
   assert.deepEqual([kept.changes.merged_duplicates, kept.changes.sheet_rows_removed, kept.changes.db_inserted], [0, 0, 1]);
 });
+
+test('a UTC time found in a sheet becomes the same moment in IST, in the sheet and the database', () => {
+  const { extractTabs, planTab } = require('./engine');
+  const cell = (v) => ({ formattedValue: v });
+  const row = (...v) => ({ values: v.map(cell) });
+  const sheet = extractTabs({ sheets: [{ properties: { title: 'T', sheetId: 1, gridProperties: { rowCount: 5, columnCount: 3 } },
+    data: [{ rowData: [row('Phone', 'Last_Updated', '_orbit_id'), row('61400000001', '2026-10-23T05:30:00.123Z', 'a'), row('61400000002', '23/10/2026', 'b'), row('61400000003', '2026-10-23T11:00:00.000+05:30', 'c')] }] }] }).T;
+  assert.deepEqual(sheet.istFixes, [{ row: 2, col: 1, value: '2026-10-23T11:00:00.123+05:30' }]);
+  const state = { exists: true, pk: 'id', columns: ['Phone', 'Last_Updated'], has_oid: true, synced: true, base: {},
+    rows: [{ _orbit_id: 'a', Phone: '61400000001', Last_Updated: '2026-10-23T05:30:00.123Z' }, { _orbit_id: 'b', Phone: '61400000002', Last_Updated: '23/10/2026' }, { _orbit_id: 'c', Phone: '61400000003', Last_Updated: '2026-10-23T11:00:00.000+05:30' }] };
+  state.base = Object.fromEntries(state.rows.map(r => [r._orbit_id, { Phone: r.Phone, Last_Updated: r.Last_Updated }]));
+  const p = planTab({ job: { table: 't', tab: 'T', keyTable: '' }, sheet, state, newOid: () => 'n' });
+  assert.equal(p.data.upd.length, 1);
+  assert.equal(p.data.upd[0].s.Last_Updated, '2026-10-23T11:00:00.123+05:30');
+  assert.ok(JSON.stringify(p.requests).includes('2026-10-23T11:00:00.123+05:30'), 'written back to the sheet');
+});

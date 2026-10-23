@@ -167,20 +167,31 @@ const readUrl = (doc, tabs) =>
   tabs.map(t => 'ranges=' + encodeURIComponent("'" + t.tab.replace(/'/g, "''") + "'")).join('&') +
   '&fields=' + encodeURIComponent(SHEET_FIELDS);
 
-// title -> { sheetId, rowCount, columnCount, values } from a spreadsheets.get response.
+// Every date and time in the sheets is Indian time. Workflows that stamp a row with a UTC time (2026-10-23T05:30:00.000Z)
+// get it rewritten as the same moment in IST (2026-10-23T11:00:00.000+05:30), in the sheet and the database alike.
+const toIst = (v) => (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/.test(v) && !Number.isNaN(Date.parse(v))
+  ? new Date(Date.parse(v) + 19800000).toISOString().replace('Z', '+05:30') : v);
+
+// title -> { sheetId, rowCount, columnCount, values, istFixes } from a spreadsheets.get response.
 function extractTabs(response) {
   const out = {};
   for (const s of (response && response.sheets) || []) {
     const p = s.properties || {};
     const rowData = (s.data && s.data[0] && s.data[0].rowData) || [];
-    const values = rowData.map(r => {
-      const cells = (r.values || []).map(c => clean(c.formattedValue));
+    const istFixes = [];
+    const values = rowData.map((r, ri) => {
+      const cells = (r.values || []).map((c, ci) => {
+        const raw = clean(c.formattedValue);
+        const v = toIst(raw);
+        if (v !== raw) istFixes.push({ row: ri + 1, col: ci, value: v });
+        return v;
+      });
       while (cells.length && cells[cells.length - 1] === '') cells.pop();
       return cells;
     });
     while (values.length && !values[values.length - 1].length) values.pop();
     out[p.title] = { sheetId: p.sheetId, rowCount: (p.gridProperties || {}).rowCount || 0,
-      columnCount: (p.gridProperties || {}).columnCount || 0, values };
+      columnCount: (p.gridProperties || {}).columnCount || 0, values, istFixes };
   }
   return out;
 }
@@ -305,8 +316,11 @@ function planTab({ job, sheet, state, newOid: makeOid = newOid, massDeleteMin = 
     }
   }
 
+  // UTC stamps found in the sheet are rewritten as IST there too (unless this run already writes that cell).
+  const written = new Set(plan.cellWrites.map(w => w.row + ':' + w.col));
+  const istWrites = (sheet.istFixes || []).filter(f => f.row > 1 && !written.has(f.row + ':' + f.col));
   const requests = sheetRequests({ sheetId: sheet.sheetId, columnCount: sheet.columnCount, oidIndex, setup, colIndex, columns,
-    cellWrites: plan.cellWrites, deleteRows: plan.deleteRows, appendRows: plan.appendRows });
+    cellWrites: [...plan.cellWrites, ...istWrites], deleteRows: plan.deleteRows, appendRows: plan.appendRows });
 
   // ---- database: one PL/pgSQL block, run inside its own savepoint by the caller
   const t = 'public.' + q(job.table);
@@ -510,7 +524,7 @@ function planDoc({ doc, tabs, response, state, modifiedTime, newOid: makeOid = n
 }
 
 module.exports = {
-  ensureSql, takeTurnSql, releaseTurnSql, stateSql, groupDocs, dueDocs, confirmedSql, readUrl, extractTabs, tabsHash,
+  ensureSql, takeTurnSql, releaseTurnSql, stateSql, groupDocs, dueDocs, confirmedSql, readUrl, extractTabs, toIst, tabsHash,
   sheetColumns, sheetRequests, planTab, planMirror, planDoc, notesSql, newOid, lit, q, hash,
   clean, uq, statusSql, tabsSql, SHEET_FIELDS,
 };
