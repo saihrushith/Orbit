@@ -1,4 +1,4 @@
-// The columns of the Supabase `conversations` table. A PATCH that names any other column is rejected as a whole
+// The columns of the Orbit DB `conversations` table. A PATCH that names any other column is rejected as a whole
 // (PGRST204), so lead details the table has no column for are stored inside its `custom_fields` JSON instead,
 // which is where the lead drawer already reads them back from.
 export const CONVERSATION_COLUMNS = new Set([

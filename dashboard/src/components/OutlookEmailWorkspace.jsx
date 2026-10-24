@@ -220,7 +220,7 @@ export default function OutlookEmailWorkspace({
     setEmailViewMode('rich');
   }, [selectedMessageId]);
 
-  // Load live data from Supabase / Local storage on mount
+  // Load live data from Orbit DB / Local storage on mount
   useEffect(() => {
     loadAllData();
   }, []);
@@ -255,7 +255,7 @@ export default function OutlookEmailWorkspace({
     await loadAllData();
     setTimeout(() => {
       setIsSyncing(false);
-      showToast('Synced with Hostinger IMAP & Supabase successfully!');
+      showToast('Synced with Hostinger IMAP & Orbit DB successfully!');
     }, 600);
   };
 
@@ -2093,7 +2093,7 @@ export default function OutlookEmailWorkspace({
                         </div>
 
                         <div style={{ padding: '12px', backgroundColor: '#f1f5f9', borderRadius: '6px', fontSize: '12px', color: '#475569' }}>
-                          <strong>Delivery Status:</strong> Outbound dispatch confirmed. Recorded in Hostinger Sent mailbox via IMAP APPEND and synced with Supabase <code>email_messages</code>.
+                          <strong>Delivery Status:</strong> Outbound dispatch confirmed. Recorded in Hostinger Sent mailbox via IMAP APPEND and synced with Orbit DB <code>email_messages</code>.
                         </div>
                       </div>
                     )}
@@ -2604,7 +2604,7 @@ export default function OutlookEmailWorkspace({
                   Email Marketing Telemetry & Performance Dashboard
                 </h2>
                 <div style={{ fontSize: '13px', color: '#605e5c' }}>
-                  Live metrics computed dynamically from Supabase database tables and Hostinger SMTP delivery logs.
+                  Live metrics computed dynamically from Orbit DB database tables and Hostinger SMTP delivery logs.
                 </div>
               </div>
 
@@ -3427,7 +3427,7 @@ export default function OutlookEmailWorkspace({
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
                 <Zap size={20} color="#38bdf8" />
                 <h3 style={{ fontSize: '16px', fontWeight: 800, margin: 0, color: '#ffffff' }}>
-                  Orbit Email Automation Engine Architecture (Hostinger + n8n + Supabase)
+                  Orbit Email Automation Engine Architecture (Hostinger + n8n + Orbit DB)
                 </h3>
               </div>
 
@@ -3451,7 +3451,7 @@ export default function OutlookEmailWorkspace({
                 </div>
 
                 <div style={{ backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: '6px', padding: '12px 14px' }}>
-                  <div style={{ color: '#38bdf8', fontWeight: 700, marginBottom: '4px' }}>⚡ 4. Supabase Real-Time Sync</div>
+                  <div style={{ color: '#38bdf8', fontWeight: 700, marginBottom: '4px' }}>⚡ 4. Orbit DB Real-Time Sync</div>
                   <div>Tables: <code>email_messages</code>, <code>email_campaign_leads</code></div>
                   <div>Realtime publication: Enabled for instant Outlook push</div>
                 </div>

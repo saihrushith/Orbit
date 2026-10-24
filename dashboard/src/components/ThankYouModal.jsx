@@ -5,7 +5,7 @@ export default function ThankYouModal({
   isOpen, 
   onClose,
   title = "Action Completed Successfully!",
-  message = "Your update has been processed and synced live across Supabase and Google Sheets.",
+  message = "Your update has been processed and synced live across Orbit DB and Google Sheets.",
   actionLabel = "Return to Dashboard"
 }) {
   if (!isOpen) return null;

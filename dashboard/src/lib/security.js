@@ -1,5 +1,5 @@
 // HTML safety helpers for content that is rendered with dangerouslySetInnerHTML.
-// (Authentication lives in teamAuth.js and is enforced by Supabase RLS.)
+// (Authentication lives in teamAuth.js and is enforced by Orbit DB RLS.)
 import DOMPurify from 'dompurify';
 
 /**

@@ -25,9 +25,7 @@ import {
 } from 'lucide-react';
 import { fetchCandidateFromSheets } from '../lib/sheetsClient';
 import { computeLeadIntelligenceScore } from '../lib/formatters';
-import { getStoredCredentials } from '../lib/supabaseClient';
 import CvParserModal from './CvParserModal';
-import SheetsSyncModal from './SheetsSyncModal';
 
 export default function LeadDetailsDrawer({
   conversation,
@@ -49,8 +47,6 @@ export default function LeadDetailsDrawer({
   const [sheetStatus, setSheetStatus] = useState(null);
   const [activeSection, setActiveSection] = useState('ats'); // 'ats' | 'qualification' | 'visa' | 'notes'
   const [showCvParserModal, setShowCvParserModal] = useState(false);
-  const [showSheetsSyncModal, setShowSheetsSyncModal] = useState(false);
-  const [configuredWebhook, setConfiguredWebhook] = useState(() => getStoredCredentials()?.n8nSheetsWebhook || '');
   const currentConvIdRef = useRef(null);
 
   const handleApplyExtractedData = (extractedData) => {
@@ -202,7 +198,7 @@ export default function LeadDetailsDrawer({
         setFormData(prev => ({ ...prev, ...updated }));
         setInitialData(prev => ({ ...prev, ...updated }));
 
-        // Persist fetched fields into Supabase (skip outbound webhook loop)
+        // Persist fetched fields into Orbit DB (skip outbound webhook loop)
         if (onUpdateLead) {
           onUpdateLead(conv.id, conv.phone, updated, updated, true);
         }
@@ -316,19 +312,14 @@ export default function LeadDetailsDrawer({
       setInitialData({ ...formData });
       setSaveSuccess(true);
 
-      if (result && result.sheetsSynced) {
+      if (result && result.atsSynced) {
         setSheetStatus({
-          message: '✓ Saved to Database & Google Sheets updated successfully!',
+          message: '✓ Saved to the database and the ATS updated!',
           type: 'success'
         });
-      } else if (result && result.webhookMissing) {
+      } else if (result && result.atsError) {
         setSheetStatus({
-          message: '✓ Saved to DB! (Google Sheets Webhook not configured — click "Connect Webhook" to enable live sheet updates)',
-          type: 'info'
-        });
-      } else if (result && result.webhookError) {
-        setSheetStatus({
-          message: `Saved to DB (Sheets Webhook note: ${result.webhookError})`,
+          message: `Saved to the database (ATS note: ${result.atsError})`,
           type: 'info'
         });
       } else {
@@ -881,15 +872,6 @@ export default function LeadDetailsDrawer({
           onClose={() => setShowCvParserModal(false)}
           conversation={conversation}
           onApplyExtractedData={handleApplyExtractedData}
-        />
-      )}
-
-      {/* 5. Google Sheets 2-Way Sync Webhook Modal */}
-      {showSheetsSyncModal && (
-        <SheetsSyncModal
-          isOpen={showSheetsSyncModal}
-          onClose={() => setShowSheetsSyncModal(false)}
-          onWebhookUpdated={(url) => setConfiguredWebhook(url)}
         />
       )}
     </div>

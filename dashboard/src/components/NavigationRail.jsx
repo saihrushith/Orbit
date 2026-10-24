@@ -18,7 +18,7 @@ export default function NavigationRail({
   setCurrentTab, 
   openSettings, 
   onLogout,
-  isLiveSupabase,
+  isLiveDb,
   unreadCount = 0,
   theme = 'light',
   onToggleTheme,
@@ -180,7 +180,7 @@ export default function NavigationRail({
           <span style={{ fontSize: '10px', fontWeight: 500 }}>Theme</span>
         </button>
 
-        {/* Settings & Supabase Configuration */}
+        {/* Settings & Orbit DB Configuration */}
         <button
           onClick={openSettings}
           title="Settings"
@@ -454,10 +454,10 @@ export default function NavigationRail({
 
       {/* Bottom Actions */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', width: '100%' }}>
-        {/* Supabase Connection Status Dot */}
+        {/* Orbit DB Connection Status Dot */}
         <button
-          id="nav-supabase-status-btn"
-          title={isLiveSupabase ? "Supabase Live Connected (Realtime Broadcaster Active)" : "Local Storage Mode (Click to configure Supabase)"}
+          id="nav-db-status-btn"
+          title={isLiveDb ? "Orbit DB Live Connected (Realtime Broadcaster Active)" : "Local Storage Mode (Click to configure Orbit DB)"}
           onClick={openSettings}
           className="hover-scale"
           style={{
@@ -468,8 +468,8 @@ export default function NavigationRail({
             alignItems: 'center',
             justifyContent: 'center',
             position: 'relative',
-            color: isLiveSupabase ? '#34d399' : '#fbbf24',
-            backgroundColor: isLiveSupabase ? 'rgba(52, 211, 153, 0.12)' : 'rgba(251, 191, 36, 0.12)',
+            color: isLiveDb ? '#34d399' : '#fbbf24',
+            backgroundColor: isLiveDb ? 'rgba(52, 211, 153, 0.12)' : 'rgba(251, 191, 36, 0.12)',
             transition: 'all 0.15s ease'
           }}
         >
@@ -481,8 +481,8 @@ export default function NavigationRail({
             width: '8px',
             height: '8px',
             borderRadius: '50%',
-            backgroundColor: isLiveSupabase ? '#10b981' : '#f59e0b',
-            boxShadow: isLiveSupabase ? '0 0 6px #10b981' : 'none'
+            backgroundColor: isLiveDb ? '#10b981' : '#f59e0b',
+            boxShadow: isLiveDb ? '0 0 6px #10b981' : 'none'
           }} />
         </button>
 
@@ -508,7 +508,7 @@ export default function NavigationRail({
         {/* Settings Button */}
         <button
           id="nav-settings-btn"
-          title="Settings & Supabase Configuration"
+          title="Settings & Orbit DB Configuration"
           onClick={openSettings}
           style={{
             width: '44px',

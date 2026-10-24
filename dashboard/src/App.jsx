@@ -26,7 +26,7 @@ const OutlookEmailWorkspace = lazy(() => import('./components/OutlookEmailWorksp
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
 import {
-  isSupabaseConfigured,
+  isDbConfigured,
   fetchConversations,
   fetchMessages,
   sendHumanMessage,
@@ -38,10 +38,10 @@ import {
   toggleHumanHandover,
   updateLeadDetails,
   subscribeToRealtimeUpdates,
-  getSupabaseInstance,
+  getDb,
   mergeConversations,
   getLocalMessages
-} from './lib/supabaseClient';
+} from './lib/dbClient';
 import {
   syncAllPreviousChatsFromSheets,
   fetchAllGoogleSheetsCandidates,
@@ -105,7 +105,7 @@ export default function App() {
     return 'gateway';
   });
 
-  // One Supabase Auth session; each portal is available if the member's role allows it
+  // One Orbit DB Auth session; each portal is available if the member's role allows it
   const [member, setMember] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
@@ -176,7 +176,7 @@ export default function App() {
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [thankYouConfig, setThankYouConfig] = useState(null);
-  const [isLiveSupabase, setIsLiveSupabase] = useState(false);
+  const [isLiveDb, setIsLiveDb] = useState(false);
 
   // Theme
   const [theme, setTheme] = useState(() => localStorage.getItem('orbit_theme') || 'light');
@@ -184,7 +184,7 @@ export default function App() {
   // Dynamic Pending Approvals Count for Admin Badge
   const [teamUsers, setTeamUsers] = useState(() => getTeamUsers());
 
-  // Restore an existing Supabase session on load, and react to sign-out / expiry
+  // Restore an existing Orbit DB session on load, and react to sign-out / expiry
   useEffect(() => {
     let cancelled = false;
     getCurrentMember()
@@ -288,7 +288,7 @@ export default function App() {
   const handleSyncPreviousChats = useCallback(async () => {
     setIsSyncingSheets(true);
     try {
-      const client = getSupabaseInstance();
+      const client = getDb();
       const res = await syncAllPreviousChatsFromSheets(client);
       if (res && res.conversations && res.conversations.length > 0) {
         const allocated = autoAssignConversations(res.conversations);
@@ -358,7 +358,7 @@ export default function App() {
     if (!memberId) return;
     // Team list first: round-robin assignment inside loadConversations needs it
     refreshTeamUsers().finally(() => loadConversationsRef.current());
-    setIsLiveSupabase(isSupabaseConfigured());
+    setIsLiveDb(isDbConfigured());
   }, [memberId]);
 
   // Load messages when conversation changes
@@ -584,7 +584,7 @@ export default function App() {
     setMember(user);
   };
 
-  // Signing out of any portal ends the Supabase session and clears cached candidate data
+  // Signing out of any portal ends the Orbit DB session and clears cached candidate data
   const handleLogout = async () => {
     await signOutTeamMember();
     setMember(null);
@@ -814,7 +814,7 @@ export default function App() {
               }}
               openSettings={() => setIsSettingsOpen(true)}
               onLogout={handleLogout}
-              isLiveSupabase={isLiveSupabase}
+              isLiveDb={isLiveDb}
               unreadCount={totalUnread}
               theme={theme}
               onToggleTheme={handleToggleTheme}
@@ -944,7 +944,7 @@ export default function App() {
           isOpen={isSettingsOpen}
           onClose={() => {
             setIsSettingsOpen(false);
-            setIsLiveSupabase(isSupabaseConfigured());
+            setIsLiveDb(isDbConfigured());
           }}
           onRefreshData={loadConversations}
         />

@@ -1,5 +1,5 @@
 // Browser client for /api/ats (the ATS sheet). Every call carries the signed-in user's token.
-import { getAccessToken } from './supabaseClient.js';
+import { getAccessToken } from './dbClient.js';
 
 export class AtsError extends Error {
   constructor(message, { conflict = false, status = 0 } = {}) {
@@ -63,5 +63,41 @@ export async function appendAtsRows(table, rows, onProgress) {
     }
   }
   return { added, merged, firstRow, lastRow };
+}
+// Saves a lead's fields into the ATS table (the Google Sheet is only its backup). Same rule the old sheet webhook used:
+// the newest ATS row with this phone gets every non-empty field that differs; with no such row a new one is added.
+// The phone and the entry date of an existing row are never rewritten.
+const ATS_TODAY = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date());
+export async function pushLeadToAts(phone, rowData) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) throw new AtsError('This lead has no phone number, so it cannot be matched in the ATS.');
+  const { columns, rows } = await loadAts('ats');
+  const [pk, ...cols] = columns;
+  const suffix = digits.length >= 8 ? digits.slice(-8) : digits;
+  let row = null;
+  for (let i = rows.length - 1; i >= 0 && !row; i--) {
+    const cell = String(rows[i].PhoneNumber ?? '').replace(/\D/g, '');
+    if (cell && (cell === digits || cell.slice(-8) === suffix || digits.endsWith(cell))) row = rows[i];
+  }
+  const known = new Map(cols.map(c => [c.trim().toLowerCase(), c]));
+  const values = {};
+  for (const [key, value] of Object.entries(rowData || {})) {
+    const col = known.get(key.trim().toLowerCase());
+    if (col && value !== undefined && value !== null && value !== '') values[col] = String(value);
+  }
+  if (!row) {
+    if (known.has('date')) values[known.get('date')] = ATS_TODAY();
+    await appendAtsRows('ats', [values]);
+    return { action: 'added', changed: Object.keys(values).length };
+  }
+  let changed = 0;
+  for (const [col, value] of Object.entries(values)) {
+    if (['date', 'phonenumber'].includes(col.trim().toLowerCase())) continue;
+    const current = String(row[col] ?? '');
+    if (current === value) continue;
+    await updateAtsCell('ats', row[pk], col, value, current);
+    changed++;
+  }
+  return { action: 'updated', changed };
 }
 export const saveAtsView = (table, view) => callAts({ action: 'saveView', table, view });

@@ -1,11 +1,12 @@
 // ============================================================================
 // ORBIT AU • EMAIL AUTOMATION CLIENT
-// Interacts with Supabase (email_messages, email_campaign_leads, email_daily_summaries)
+// Interacts with Orbit DB (email_messages, email_campaign_leads, email_daily_summaries)
 // with seamless LocalStorage fallback and real-time syncing.
 // Hostinger Account: maria@orbitmigrationadvisory.com
 // ============================================================================
 
-import { getSupabaseInstance, getAccessToken, isUUID } from './supabaseClient';
+import { getDb, getAccessToken, isUUID } from './dbClient';
+import { loadAts } from './atsClient';
 import { 
   HOSTINGER_ACCOUNT_CONFIG, 
   INITIAL_EMAIL_LEADS, 
@@ -482,84 +483,69 @@ export function saveLocalEmailSummaries(summaries) {
   }
 }
 
-// --- Google Sheets Live Synchronizer (Matches n8n Google Sheet) ---
-const GOOGLE_SHEET_ID = '1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0';
+// --- Email contacts and daily totals, read from Orbit DB (the Google Sheet is only the backup) ---
+const num = (v) => Number(v) || 0;
 
-export async function fetchGoogleSheetSummaries() {
+export async function fetchSummaryTotals() {
   try {
-    const url = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:json&sheet=Summary`;
-    const res = await fetch(url);
-    if (!res.ok) return [];
-    const text = await res.text();
-    const json = JSON.parse(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    const rows = json.table.rows.map(r => {
-      const c = r.c;
-      if (!c || !c[0]) return null;
-      return {
-        summary_date: c[0] ? (c[0].f || c[0].v) : '',
-        total_sent: Number(c[1] ? (c[1].f || c[1].v) : 0),
-        bounced: Number(c[2] ? (c[2].f || c[2].v) : 0),
-        automated_reply: Number(c[3] ? (c[3].f || c[3].v) : 0),
-        hot: Number(c[4] ? (c[4].f || c[4].v) : 0),
-        warm: Number(c[5] ? (c[5].f || c[5].v) : 0),
-        cold: Number(c[6] ? (c[6].f || c[6].v) : 0),
-        notes: c[7] ? (c[7].f || c[7].v) : ''
-      };
-    }).filter(Boolean).filter(s => s.summary_date);
-    return rows;
+    const { rows } = await loadAts('email_summary');
+    return rows.map(r => ({
+      summary_date: r['Date'] || '',
+      total_sent: num(r['Total Mails Sent']),
+      bounced: num(r['Bounced']),
+      automated_reply: num(r['Automated Reply']),
+      hot: num(r['Hot']),
+      warm: num(r['Warm']),
+      cold: num(r['Cold']),
+      notes: r['Last Updated'] || ''
+    })).filter(s => s.summary_date);
   } catch (e) {
-    console.warn('Error fetching Google Sheet summaries:', e);
+    console.warn('Error fetching email summaries:', e);
     return [];
   }
 }
 
-export async function fetchGoogleSheetLeads() {
+export async function fetchEmailContacts() {
   try {
-    const url = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:json&sheet=Raw%20Data`;
-    const res = await fetch(url);
-    if (!res.ok) return [];
-    const text = await res.text();
-    const json = JSON.parse(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    const leads = json.table.rows.map((r, idx) => {
-      const c = r.c;
-      const getVal = (index) => (c && c[index] ? (c[index].f || c[index].v) : '');
-      const email = String(getVal(6) || '').trim().toLowerCase();
+    const { rows } = await loadAts('email_contacts');
+    return rows.map((r, idx) => {
+      const email = String(r['Email'] || '').trim().toLowerCase();
       if (!email || !email.includes('@')) return null;
+      const name = r['Full name '] ?? r['Full name'] ?? '';
       return {
         id: 'lead_' + idx,
         row_number: idx + 2,
-        email: email,
-        contact_name: getVal(1) || (getVal(2) + ' ' + getVal(3)).trim(),
-        role: getVal(4) || getVal(13) || 'Director Of Operations',
-        company: getVal(7) || 'Beyond Care',
-        industry: getVal(10) || 'Hospitals and Health Care',
-        state: getVal(20) || 'NSW',
-        status: getVal(23) || 'Not Responded',
-        main_sent_date: getVal(24) || null,
-        followup_1_sent_date: getVal(25) || null,
-        followup_2_sent_date: getVal(26) || null,
-        followup_3_sent_date: getVal(27) || null,
-        followup_4_sent_date: getVal(28) || null,
-        followup_sent_date: getVal(25) || getVal(26) || getVal(27) || getVal(28) || null,
-        responded_date: getVal(29) || null,
-        original_message_id: getVal(30) || '',
-        last_message_id: getVal(31) || '',
-        reply_type: getVal(32) || null,
-        reply_snippet: getVal(33) || '',
-        auto_reply_date: getVal(34) || null,
-        bounce_date: getVal(35) || null,
-        lead_class: getVal(36) || 'Neutral',
-        lead_reason: getVal(37) || 'Outreach sent'
+        email,
+        contact_name: name || ((r['First Name'] || '') + ' ' + (r['Last Name'] || '')).trim(),
+        role: r['Designation'] || r['Job Title'] || 'Director Of Operations',
+        company: r['Company Name'] || 'Beyond Care',
+        industry: r['Industry'] || 'Hospitals and Health Care',
+        state: r['State'] || 'NSW',
+        status: r['Status'] || 'Not Responded',
+        main_sent_date: r['Main Sent Date'] || null,
+        followup_1_sent_date: r['Follow-up 1 Sent Date'] || null,
+        followup_2_sent_date: r['Follow-up 2 Sent Date'] || null,
+        followup_3_sent_date: r['Follow-up 3 Sent Date'] || null,
+        followup_4_sent_date: r['Follow-up 4 Sent Date'] || null,
+        followup_sent_date: r['Follow-up 1 Sent Date'] || r['Follow-up 2 Sent Date'] || r['Follow-up 3 Sent Date'] || r['Follow-up 4 Sent Date'] || null,
+        responded_date: r['Responded Date'] || null,
+        original_message_id: r['Original Message ID'] || '',
+        last_message_id: r['Last Message ID'] || '',
+        reply_type: r['Reply Type'] || null,
+        reply_snippet: r['Reply Snippet'] || '',
+        auto_reply_date: r['Auto Reply Date'] || null,
+        bounce_date: r['Bounce Date'] || null,
+        lead_class: r['Lead Class'] || 'Neutral',
+        lead_reason: r['Lead Reason'] || 'Outreach sent'
       };
     }).filter(Boolean);
-    return leads;
   } catch (e) {
-    console.warn('Error fetching Google Sheet leads:', e);
+    console.warn('Error fetching email contacts:', e);
     return [];
   }
 }
 
-// --- Supabase / Live Fetching ---
+// --- Orbit DB / Live Fetching ---
 
 /**
  * Fetch email messages for a folder.
@@ -577,12 +563,12 @@ function inFolder(list, folder) {
 }
 
 export async function fetchEmailMessages(folder = 'inbox') {
-  const supabase = getSupabaseInstance();
-  if (supabase) {
+  const orbitDb = getDb();
+  if (orbitDb) {
     try {
       const rows = [];
       for (let from = 0; from < 50 * PAGE_SIZE; from += PAGE_SIZE) {
-        const { data, error } = await supabase.from('email_messages').select('*')
+        const { data, error } = await orbitDb.from('email_messages').select('*')
           .order('date', { ascending: false }).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
         if (error) throw error;
         rows.push(...data);
@@ -592,7 +578,7 @@ export async function fetchEmailMessages(folder = 'inbox') {
       saveLocalEmailMessages(messages);   // the offline copy always mirrors the database
       return inFolder(messages, folder);
     } catch (e) {
-      console.warn('Supabase email_messages fetch error, using the last saved copy:', e);
+      console.warn('Orbit DB email_messages fetch error, using the last saved copy:', e);
     }
   }
   return inFolder(getLocalEmailMessages(), folder);
@@ -602,10 +588,10 @@ export async function fetchEmailMessages(folder = 'inbox') {
  * Fetch all leads from the email campaign (matches Raw Data sheet)
  */
 export async function fetchEmailLeads() {
-  const supabase = getSupabaseInstance();
-  if (supabase) {
+  const orbitDb = getDb();
+  if (orbitDb) {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await orbitDb
         .from('email_campaign_leads')
         .select('*')
         .order('row_number', { ascending: true });
@@ -615,12 +601,12 @@ export async function fetchEmailLeads() {
         return data;
       }
     } catch (e) {
-      console.warn('Supabase email_campaign_leads fetch error, using fallback:', e);
+      console.warn('Orbit DB email_campaign_leads fetch error, using fallback:', e);
     }
   }
 
-  // Fallback: Synchronize with Live Google Sheet "Raw Data" tab
-  const sheetLeads = await fetchGoogleSheetLeads();
+  // Fallback: the email contacts table
+  const sheetLeads = await fetchEmailContacts();
   if (sheetLeads && sheetLeads.length > 0) {
     saveLocalEmailLeads(sheetLeads);
     return sheetLeads;
@@ -633,10 +619,10 @@ export async function fetchEmailLeads() {
  * Fetch daily summaries and rollups (matches Summary sheet)
  */
 export async function fetchEmailSummaries() {
-  const supabase = getSupabaseInstance();
-  if (supabase) {
+  const orbitDb = getDb();
+  if (orbitDb) {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await orbitDb
         .from('email_daily_summaries')
         .select('*')
         .order('summary_date', { ascending: false });
@@ -646,12 +632,12 @@ export async function fetchEmailSummaries() {
         return data;
       }
     } catch (e) {
-      console.warn('Supabase email_daily_summaries fetch error, using fallback:', e);
+      console.warn('Orbit DB email_daily_summaries fetch error, using fallback:', e);
     }
   }
 
-  // Fallback: Synchronize with Live Google Sheet "Summary" tab
-  const sheetSummaries = await fetchGoogleSheetSummaries();
+  // Fallback: the daily totals table
+  const sheetSummaries = await fetchSummaryTotals();
   if (sheetSummaries && sheetSummaries.length > 0) {
     saveLocalEmailSummaries(sheetSummaries);
     return sheetSummaries;
@@ -689,7 +675,7 @@ async function dispatchEmail({ to, subject, html, text, inReplyTo, cc }) {
 
 /**
  * Send an email reply from Outlook interface:
- * Saves to Sent Items folder, persists to Supabase if connected,
+ * Saves to Sent Items folder, persists to Orbit DB if connected,
  * dispatches via Hostinger SMTP, and updates local cache.
  */
 export async function sendEmailReply({
@@ -773,9 +759,9 @@ export async function sendEmailReply({
     saveLocalEmailLeads(updatedLeads);
   }
 
-  // 4. Persist to Supabase database so sent emails appear on all devices/refreshes
-  const supabase = getSupabaseInstance();
-  if (supabase) {
+  // 4. Persist to Orbit DB database so sent emails appear on all devices/refreshes
+  const orbitDb = getDb();
+  if (orbitDb) {
     try {
       const payload = {
         thread_id: newMsg.thread_id,
@@ -800,9 +786,9 @@ export async function sendEmailReply({
         date: now
       };
 
-      const { data: inserted, error: insertErr } = await supabase.from('email_messages').insert([payload]).select();
+      const { data: inserted, error: insertErr } = await orbitDb.from('email_messages').insert([payload]).select();
       if (insertErr) {
-        console.error('Supabase email_messages insert error:', insertErr);
+        console.error('Orbit DB email_messages insert error:', insertErr);
       } else if (inserted && inserted[0]) {
         newMsg.id = inserted[0].id;
         // Update local cache with real database ID
@@ -812,7 +798,7 @@ export async function sendEmailReply({
       }
 
       if (isFollowup) {
-        await supabase
+        await orbitDb
           .from('email_campaign_leads')
           .update({
             status: effectiveStage.includes('Follow-Up') ? `${effectiveStage} Sent` : 'Follow Up Sent',
@@ -822,7 +808,7 @@ export async function sendEmailReply({
           .eq('email', recipientEmail);
       }
     } catch (e) {
-      console.error('Error saving sent reply to Supabase:', e);
+      console.error('Error saving sent reply to Orbit DB:', e);
     }
   }
 
@@ -910,8 +896,8 @@ export async function composeNewEmail({
     saveLocalEmailLeads(updatedLeads);
   }
 
-  const supabase = getSupabaseInstance();
-  if (supabase) {
+  const orbitDb = getDb();
+  if (orbitDb) {
     try {
       const payload = {
         thread_id: newMsg.thread_id,
@@ -936,9 +922,9 @@ export async function composeNewEmail({
         date: now
       };
 
-      const { data: inserted, error: insertErr } = await supabase.from('email_messages').insert([payload]).select();
+      const { data: inserted, error: insertErr } = await orbitDb.from('email_messages').insert([payload]).select();
       if (insertErr) {
-        console.error('Supabase compose insert error:', insertErr);
+        console.error('Orbit DB compose insert error:', insertErr);
       } else if (inserted && inserted[0]) {
         newMsg.id = inserted[0].id;
         const cached = getLocalEmailMessages();
@@ -948,7 +934,7 @@ export async function composeNewEmail({
 
       if (isFollowup) {
         const stageNum = fuNum >= 1 && fuNum <= 4 ? fuNum : 1;
-        await supabase
+        await orbitDb
           .from('email_campaign_leads')
           .update({
             status: `Follow Up ${stageNum} Sent`,
@@ -959,7 +945,7 @@ export async function composeNewEmail({
           .eq('email', recipientEmail);
       }
     } catch (e) {
-      console.error('Error saving composed email to Supabase:', e);
+      console.error('Error saving composed email to Orbit DB:', e);
     }
   }
 
@@ -980,15 +966,15 @@ export async function updateMessageClassification(messageId, newClass, reason = 
   });
   saveLocalEmailMessages(updated);
 
-  const supabase = getSupabaseInstance();
-  if (supabase) {
+  const orbitDb = getDb();
+  if (orbitDb) {
     try {
-      await supabase
+      await orbitDb
         .from('email_messages')
         .update({ lead_class: newClass, lead_reason: reason })
         .eq('id', messageId);
     } catch (e) {
-      console.warn('Error updating message classification on Supabase:', e);
+      console.warn('Error updating message classification on Orbit DB:', e);
     }
   }
 
@@ -1041,21 +1027,21 @@ export async function markEmailReadStatus(messageId, isRead = true, threadId = n
   });
   saveLocalEmailMessages(updated);
 
-  // Sync to Supabase in background across multiple matching keys
-  const supabase = getSupabaseInstance();
-  if (supabase) {
+  // Sync to Orbit DB in background across multiple matching keys
+  const orbitDb = getDb();
+  if (orbitDb) {
     try {
       if (isUUID(messageId)) {
-        await supabase.from('email_messages').update({ is_read: isRead }).eq('id', messageId);
+        await orbitDb.from('email_messages').update({ is_read: isRead }).eq('id', messageId);
       }
       if (threadId) {
-        await supabase.from('email_messages').update({ is_read: isRead }).eq('thread_id', threadId);
+        await orbitDb.from('email_messages').update({ is_read: isRead }).eq('thread_id', threadId);
       }
       if (senderEmail) {
-        await supabase.from('email_messages').update({ is_read: isRead }).eq('sender_email', senderEmail);
+        await orbitDb.from('email_messages').update({ is_read: isRead }).eq('sender_email', senderEmail);
       }
     } catch (e) {
-      console.warn('Error syncing read status to Supabase:', e);
+      console.warn('Error syncing read status to Orbit DB:', e);
     }
   }
   return updated;
@@ -1074,10 +1060,10 @@ export async function deleteEmailMessage(messageId) {
   });
   saveLocalEmailMessages(updated);
 
-  const supabase = getSupabaseInstance();
-  if (supabase) {
+  const orbitDb = getDb();
+  if (orbitDb) {
     try {
-      await supabase
+      await orbitDb
         .from('email_messages')
         .update({ folder: 'trash' })
         .eq('id', messageId);

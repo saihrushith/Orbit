@@ -129,7 +129,7 @@ export default function PrivacyPolicyModal({ isOpen, onClose }) {
               3. WhatsApp Business Cloud API & Encryption Standards
             </h3>
             <p style={{ margin: 0 }}>
-              All incoming and outbound communications utilize Meta's verified WhatsApp Cloud API endpoints with TLS 1.3 transit encryption. Database snapshots on Supabase are protected with AES-256 encryption-at-rest and Row-Level Security (RLS) policies isolating Branch 1 (Melbourne HQ) and Branch 2 (Sydney) data.
+              All incoming and outbound communications utilize Meta's verified WhatsApp Cloud API endpoints with TLS 1.3 transit encryption. Database snapshots on Orbit DB are protected with AES-256 encryption-at-rest and Row-Level Security (RLS) policies isolating Branch 1 (Melbourne HQ) and Branch 2 (Sydney) data.
             </p>
           </div>
 

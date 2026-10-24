@@ -6,7 +6,7 @@
 // Access to data is enforced on the server (api/db.js), not by this file: everything here is UX.
 // ============================================================================
 
-import { getSupabaseInstance, getAccessToken } from './supabaseClient.js';
+import { getDb, getAccessToken } from './dbClient.js';
 import { BRANCHES, determineLeadBranch } from './branches.js';
 
 export { BRANCHES, determineLeadBranch, getAccessToken };
@@ -27,9 +27,7 @@ export function canAccessPortal(member, portal) {
 // localStorage keys that are UI preferences rather than candidate data
 const PRESERVED_STORAGE_KEYS = new Set([
   'orbit_theme',
-  'orbit_cookie_consent',
-  'orbit_supabase_url',
-  'orbit_supabase_key'
+  'orbit_cookie_consent'
 ]);
 
 // Candidate data is cached in localStorage for speed; wipe it on sign-out so
@@ -48,14 +46,14 @@ function clearCachedTeamData() {
 }
 
 function requireClient() {
-  const client = getSupabaseInstance();
+  const client = getDb();
   if (!client) throw new Error('Database connection is not configured.');
   return client;
 }
 
 // --- TEAM DIRECTORY CACHE ---
 // Many components read the team list synchronously during render, so the
-// latest copy from Supabase is cached in memory and refreshed on demand.
+// latest copy from Orbit DB is cached in memory and refreshed on demand.
 let teamUsersCache = [];
 
 export function getTeamUsers() {
@@ -63,7 +61,7 @@ export function getTeamUsers() {
 }
 
 export async function refreshTeamUsers() {
-  const client = getSupabaseInstance();
+  const client = getDb();
   if (!client) return teamUsersCache;
   const { data, error } = await client
     .from('team_members')
@@ -92,7 +90,7 @@ async function loadMember(client, userId) {
 
 // Returns the signed-in, approved team member, or null.
 export async function getCurrentMember() {
-  const client = getSupabaseInstance();
+  const client = getDb();
   if (!client) return null;
   const { data } = await client.auth.getSession();
   const user = data?.session?.user;
@@ -107,14 +105,14 @@ export async function getCurrentMember() {
 }
 
 export function onAuthStateChange(callback) {
-  const client = getSupabaseInstance();
+  const client = getDb();
   if (!client) return () => {};
   const { data } = client.auth.onAuthStateChange((event) => callback(event));
   return () => data?.subscription?.unsubscribe();
 }
 
 export async function signOutTeamMember() {
-  const client = getSupabaseInstance();
+  const client = getDb();
   clearCachedTeamData();
   teamUsersCache = [];
   if (client) await client.auth.signOut();
@@ -345,8 +343,8 @@ export async function updateUserBranch(userId, newBranch) {
   return res;
 }
 
-// Removes the team profile, which revokes all data access. The Supabase Auth
-// login itself can be deleted from the Supabase dashboard (Authentication > Users).
+// Removes the team profile, which revokes all data access. The Orbit DB Auth
+// login itself can be deleted from the Orbit DB dashboard (Authentication > Users).
 export async function deleteTeamMember(userId, actingAdmin = null) {
   const client = requireClient();
   const target = teamUsersCache.find(u => u.id === userId);

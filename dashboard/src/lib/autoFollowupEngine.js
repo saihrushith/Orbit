@@ -8,7 +8,7 @@
 // The eligibility rules live in followupRules.js (shared with the server).
 // ============================================================================
 
-import { getSupabaseInstance, getAccessToken } from './supabaseClient.js';
+import { getDb, getAccessToken } from './dbClient.js';
 import { evaluateConversationFollowup } from './followupRules.js';
 
 export {
@@ -27,7 +27,7 @@ export function isAutoFollowupEnabled() {
 
 // Reads the shared switch from app_settings
 export async function loadAutoFollowupEnabled() {
-  const client = getSupabaseInstance();
+  const client = getDb();
   if (!client) return enabledCache;
   const { data, error } = await client
     .from('app_settings')
@@ -40,7 +40,7 @@ export async function loadAutoFollowupEnabled() {
 
 // Only admins can change the switch (enforced by RLS on app_settings)
 export async function setAutoFollowupEnabled(enabled) {
-  const client = getSupabaseInstance();
+  const client = getDb();
   if (!client) return { success: false, error: 'Database connection is not configured.' };
   const { error } = await client
     .from('app_settings')

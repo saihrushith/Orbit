@@ -1,7 +1,7 @@
 // ============================================================================
 // ORBIT AU: Email Marketing Automation • Hostinger Configuration & Schema Types
 // Replicates Hostinger Account: maria@orbitmigrationadvisory.com
-// Zero Dummy Data • Connected to Live Supabase & Hostinger IMAP/SMTP
+// Zero Dummy Data • Connected to Live Orbit DB & Hostinger IMAP/SMTP
 // ============================================================================
 
 export const HOSTINGER_ACCOUNT_CONFIG = {

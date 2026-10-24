@@ -288,7 +288,7 @@ export default function ChatView({
                 Realtime ATS
               </div>
               <div style={{ fontSize: '11px', color: 'var(--wa-text-secondary)', lineHeight: 1.4 }}>
-                Direct Google Sheets & Supabase updates.
+                Direct Google Sheets & Orbit DB updates.
               </div>
             </div>
           </div>
@@ -666,7 +666,7 @@ export default function ChatView({
           {/* Delete Chat Action */}
           <button
             id="chat-delete-conv-btn"
-            title="Delete this chat from Supabase"
+            title="Delete this chat from Orbit DB"
             onClick={() => setShowDeleteModal(true)}
             className="btn-icon"
             style={{
@@ -707,7 +707,7 @@ export default function ChatView({
             maxWidth: '520px',
             lineHeight: '1.4'
           }}>
-            🔒 Messages between candidate, Shelly AI, and the recruitment team are automatically synced to Supabase & Sheets.
+            🔒 Messages between candidate, Shelly AI, and the recruitment team are automatically synced to Orbit DB & Sheets.
           </div>
         </div>
 
@@ -884,7 +884,7 @@ export default function ChatView({
 
                         <button
                           id={`delete-msg-btn-${msg.id}`}
-                          title="Delete message from Supabase"
+                          title="Delete message from Orbit DB"
                           onClick={() => onDeleteMessage(msg.id, conversation.id)}
                           style={{
                             background: 'none',
@@ -1114,7 +1114,7 @@ export default function ChatView({
               Delete chat with {conversation.name || conversation.phone}?
             </h3>
             <p style={{ fontSize: '13.5px', color: 'var(--wa-text-secondary)', lineHeight: '1.5', margin: 0 }}>
-              This will permanently delete this conversation and all its messages from Supabase. This action cannot be undone.
+              This will permanently delete this conversation and all its messages from Orbit DB. This action cannot be undone.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
               <button
@@ -1145,7 +1145,7 @@ export default function ChatView({
                   fontWeight: 600
                 }}
               >
-                Delete from Supabase
+                Delete from Orbit DB
               </button>
             </div>
           </div>

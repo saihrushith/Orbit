@@ -1,4 +1,5 @@
 import { createOrbitClient } from './orbitClient.js';
+import { pushLeadToAts } from './atsClient.js';
 import { splitConversationUpdate } from './conversationFields.js';
 import { getConversationSortTime, resolveLeadStatus, getManualStatusOverrides, setManualStatusOverride, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
 
@@ -6,7 +7,6 @@ import { getConversationSortTime, resolveLeadStatus, getManualStatusOverrides, s
 const STORAGE_KEYS = {
   WA_PHONE_ID_1: 'orbit_wa_phone_id_1',
   WA_PHONE_ID_2: 'orbit_wa_phone_id_2',
-  N8N_SHEETS_WEBHOOK: 'orbit_n8n_sheets_webhook_url',
   THEME: 'orbit_theme',
   MASTER_AUTH: 'orbit_auth_session',
   LOCAL_CONVERSATIONS: 'orbit_local_conversations',
@@ -20,30 +20,27 @@ export const getStoredCredentials = () => {
   return {
     waPhoneId1: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_1) : null) || env.VITE_WA_PHONE_ID_1 || '1332437583293252', // Main (+61 420 746 737)
     waPhoneId2: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.WA_PHONE_ID_2) : null) || env.VITE_WA_PHONE_ID_2 || '1326541553874195', // Second (+61 424 035 081)
-    n8nSheetsWebhook: (typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK) : null) || env.VITE_N8N_SHEETS_WEBHOOK_URL || 'https://script.google.com/macros/s/AKfycbw5LgX5XqvVDr34fOdeiJdTTbu1m40t1pf2AhKkfeIAI86SoG9yXdjj4LylovpADMU/exec'
   };
 };
 
-export const saveStoredCredentials = ({ waPhoneId1, waPhoneId2, waToken, n8nSheetsWebhook }) => {
+export const saveStoredCredentials = ({ waPhoneId1, waPhoneId2, waToken }) => {
   if (waPhoneId1 !== undefined) localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_1, waPhoneId1.trim());
   if (waPhoneId2 !== undefined) localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_2, waPhoneId2.trim());
-  if (n8nSheetsWebhook !== undefined) localStorage.setItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK, n8nSheetsWebhook.trim());
   // Also keep them in the shared app_settings so all company teammates automatically inherit them
   // (the database only accepts this from admins). The WhatsApp token is stored only
   // in app_settings, where /api/send-whatsapp reads it; it is never kept in the browser.
-  if (supabaseInstance) {
+  if (dbInstance) {
     const upserts = [];
     if (waToken && waToken.trim()) upserts.push({ key: 'whatsapp_access_token', value: waToken.trim(), description: 'Meta WhatsApp Permanent System User Access Token' });
     if (waPhoneId1 && waPhoneId1.trim()) upserts.push({ key: 'whatsapp_phone_number_id', value: waPhoneId1.trim(), description: 'Meta WhatsApp Line 1 Phone Number ID' });
     if (waPhoneId2 && waPhoneId2.trim()) upserts.push({ key: 'whatsapp_phone_number_id_2', value: waPhoneId2.trim(), description: 'Meta WhatsApp Line 2 Phone Number ID' });
-    if (n8nSheetsWebhook && n8nSheetsWebhook.trim()) upserts.push({ key: 'n8n_sheets_webhook_url', value: n8nSheetsWebhook.trim(), description: 'n8n Webhook for Google Sheets CRM sync' });
     if (upserts.length > 0) {
-      supabaseInstance.from('app_settings').upsert(upserts, { onConflict: 'key' }).then(() => {});
+      dbInstance.from('app_settings').upsert(upserts, { onConflict: 'key' }).then(() => {});
     }
   }
 };
 
-let supabaseInstance = null;
+let dbInstance = null;
 
 // Older versions cached the WhatsApp access token in the browser; purge it.
 try {
@@ -56,18 +53,18 @@ try {
 
 // Bearer token of the signed-in team member, for calls to our own /api endpoints
 export const getAccessToken = async () => {
-  if (!supabaseInstance) return null;
-  const { data } = await supabaseInstance.auth.getSession();
+  if (!dbInstance) return null;
+  const { data } = await dbInstance.auth.getSession();
   return data?.session?.access_token || null;
 };
 
-export const getSupabaseInstance = () => supabaseInstance;
+export const getDb = () => dbInstance;
 
-// Automatically load company credentials stored in Supabase app_settings table
+// Automatically load company credentials stored in Orbit DB app_settings table
 export const loadRemoteAppSettings = async () => {
-  if (!supabaseInstance) return;
+  if (!dbInstance) return;
   try {
-    const { data, error } = await supabaseInstance
+    const { data, error } = await dbInstance
       .from('app_settings')
       .select('*');
     if (!error && data && data.length > 0) {
@@ -78,31 +75,28 @@ export const loadRemoteAppSettings = async () => {
         if (item.key === 'whatsapp_phone_number_id_2' && item.value) {
           localStorage.setItem(STORAGE_KEYS.WA_PHONE_ID_2, item.value.trim());
         }
-        if (item.key === 'n8n_sheets_webhook_url' && item.value) {
-          localStorage.setItem(STORAGE_KEYS.N8N_SHEETS_WEBHOOK, item.value.trim());
-        }
       });
     }
   } catch (err) {
-    console.warn('Could not load remote app_settings from Supabase:', err);
+    console.warn('Could not load remote app_settings from Orbit DB:', err);
   }
 };
 
 export const initClient = () => {
-  if (!supabaseInstance) {
-    supabaseInstance = createOrbitClient();
+  if (!dbInstance) {
+    dbInstance = createOrbitClient();
     // Asynchronously fetch the shared settings from the database
     loadRemoteAppSettings();
   }
-  return supabaseInstance;
+  return dbInstance;
 };
 
 // Initialize immediately
 initClient();
 
-export const isSupabaseConfigured = () => true;
+export const isDbConfigured = () => true;
 
-export const testSupabaseConnection = async () => {
+export const testDbConnection = async () => {
   const client = initClient();
   try {
     const { data, error } = await client.from('conversations').select('id').limit(1);
@@ -222,7 +216,7 @@ export const saveStoredReadConversationIds = (set) => {
 
 // --- DATA ACCESS LAYER ---
 
-export const mergeConversations = (supabaseRows = [], localRows = []) => {
+export const mergeConversations = (dbRows = [], localRows = []) => {
   const map = new Map();
   const getKey = c => {
     if (!c) return '';
@@ -282,8 +276,8 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
     }
   });
 
-  // 2. Overlay live updates from Supabase / cached local rows
-  (supabaseRows || []).forEach(c => {
+  // 2. Overlay live updates from Orbit DB / cached local rows
+  (dbRows || []).forEach(c => {
     if (!c) return;
     const key = getKey(c);
     if (!key) return;
@@ -334,15 +328,15 @@ export const mergeConversations = (supabaseRows = [], localRows = []) => {
 
 export const fetchConversations = async () => {
   let list = getLocalConversations();
-  if (isSupabaseConfigured() && supabaseInstance) {
+  if (isDbConfigured() && dbInstance) {
     try {
       const [{ data, error }, { data: candidateMsgs }] = await Promise.all([
-        supabaseInstance
+        dbInstance
           .from('conversations')
           .select('*')
           .order('last_message_at', { ascending: false })
           .limit(2000),
-        supabaseInstance
+        dbInstance
           .from('messages')
           .select('conversation_id, sender_phone')
           .eq('sender_type', 'candidate')
@@ -368,7 +362,7 @@ export const fetchConversations = async () => {
         const storedMsgs = getLocalMessages() || {};
 
         // Intelligent lead evaluation respecting recruiter manual lock
-        const enhancedSupabase = data.map(conv => {
+        const enhancedDb = data.map(conv => {
           const cleanP = conv.phone ? String(conv.phone).replace(/\D/g, '') : '';
           const key9 = cleanP.length >= 8 ? cleanP.slice(-9) : cleanP;
           const msgCountFromDB = countsMap.get(conv.id) || countsMap.get(cleanP) || countsMap.get(key9) || 0;
@@ -409,11 +403,11 @@ export const fetchConversations = async () => {
           };
         });
 
-        list = mergeConversations(enhancedSupabase, list);
+        list = mergeConversations(enhancedDb, list);
         saveLocalConversations(list);
       }
     } catch (err) {
-      console.warn('Falling back to local data due to Supabase query error:', err);
+      console.warn('Falling back to local data due to Orbit DB query error:', err);
     }
   }
   return list;
@@ -424,9 +418,9 @@ export const fetchMessages = async (conversationId, phone) => {
   const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
   const validUUID = isUUID(conversationId);
 
-  if (isSupabaseConfigured() && supabaseInstance) {
+  if (isDbConfigured() && dbInstance) {
     try {
-      let query = supabaseInstance.from('messages').select('*');
+      let query = dbInstance.from('messages').select('*');
       if (validUUID) {
         query = query.eq('conversation_id', conversationId);
       } else if (cleanPhone) {
@@ -531,10 +525,10 @@ export const sendHumanMessage = async ({
       created_at: new Date().toISOString()
     };
 
-    if (isSupabaseConfigured() && supabaseInstance) {
+    if (isDbConfigured() && dbInstance) {
       let dbConvId = isUUID(conversationId) ? conversationId : null;
       if (!dbConvId && cleanPhone) {
-        const { data: convData } = await supabaseInstance
+        const { data: convData } = await dbInstance
           .from('conversations')
           .select('id')
           .eq('phone', cleanPhone)
@@ -542,7 +536,7 @@ export const sendHumanMessage = async ({
         dbConvId = convData?.id || null;
       }
 
-      const { data, error } = await supabaseInstance
+      const { data, error } = await dbInstance
         .from('messages')
         .insert([{
           conversation_id: dbConvId,
@@ -560,7 +554,7 @@ export const sendHumanMessage = async ({
       note.created_at = data.created_at;
 
       if (dbConvId) {
-        await supabaseInstance
+        await dbInstance
           .from('conversations')
           .update({ last_message: `[🔒 Team Note] ${body}`, last_message_at: note.created_at, unread_count: 0 })
           .eq('id', dbConvId);
@@ -615,11 +609,11 @@ export const sendHumanMessage = async ({
 };
 
 export const deleteMessage = async (messageId, conversationId) => {
-  if (isSupabaseConfigured() && supabaseInstance && isUUID(messageId)) {
+  if (isDbConfigured() && dbInstance && isUUID(messageId)) {
     try {
-      await supabaseInstance.from('messages').delete().eq('id', messageId);
+      await dbInstance.from('messages').delete().eq('id', messageId);
     } catch (err) {
-      console.error('Supabase delete message error:', err);
+      console.error('Orbit DB delete message error:', err);
     }
   }
 
@@ -633,11 +627,11 @@ export const deleteMessage = async (messageId, conversationId) => {
 };
 
 export const deleteConversation = async (conversationId) => {
-  if (isSupabaseConfigured() && supabaseInstance && isUUID(conversationId)) {
+  if (isDbConfigured() && dbInstance && isUUID(conversationId)) {
     try {
-      await supabaseInstance.from('conversations').delete().eq('id', conversationId);
+      await dbInstance.from('conversations').delete().eq('id', conversationId);
     } catch (err) {
-      console.error('Supabase delete conversation error:', err);
+      console.error('Orbit DB delete conversation error:', err);
     }
   }
 
@@ -668,7 +662,7 @@ export const updateLeadStatus = async (conversationId, leadStatus, phone, isManu
     if (phone9) setManualStatusOverride(phone9, null);
   }
 
-  if (isSupabaseConfigured() && supabaseInstance) {
+  if (isDbConfigured() && dbInstance) {
     try {
       const payload = { 
         lead_status: leadStatus, 
@@ -677,12 +671,12 @@ export const updateLeadStatus = async (conversationId, leadStatus, phone, isManu
         updated_at: new Date().toISOString() 
       };
       if (validUUID) {
-        await supabaseInstance.from('conversations').update(payload).eq('id', conversationId);
+        await dbInstance.from('conversations').update(payload).eq('id', conversationId);
       } else if (cleanPhone) {
-        await supabaseInstance.from('conversations').update(payload).eq('phone', cleanPhone);
+        await dbInstance.from('conversations').update(payload).eq('phone', cleanPhone);
       }
     } catch (err) {
-      console.error('Supabase update status error:', err);
+      console.error('Orbit DB update status error:', err);
     }
   }
 
@@ -705,16 +699,16 @@ export const updateRecruiterNotes = async (conversationId, recruiterNotes, phone
   const validUUID = isUUID(conversationId);
   const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
 
-  if (isSupabaseConfigured() && supabaseInstance) {
+  if (isDbConfigured() && dbInstance) {
     try {
       const payload = { recruiter_notes: recruiterNotes, updated_at: new Date().toISOString() };
       if (validUUID) {
-        await supabaseInstance.from('conversations').update(payload).eq('id', conversationId);
+        await dbInstance.from('conversations').update(payload).eq('id', conversationId);
       } else if (cleanPhone) {
-        await supabaseInstance.from('conversations').update(payload).eq('phone', cleanPhone);
+        await dbInstance.from('conversations').update(payload).eq('phone', cleanPhone);
       }
     } catch (err) {
-      console.error('Supabase update notes error:', err);
+      console.error('Orbit DB update notes error:', err);
     }
   }
 
@@ -729,16 +723,16 @@ export const toggleHumanHandover = async (conversationId, isRequired, phone) => 
   const validUUID = isUUID(conversationId);
   const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
 
-  if (isSupabaseConfigured() && supabaseInstance) {
+  if (isDbConfigured() && dbInstance) {
     try {
       const payload = { human_handover_required: isRequired, updated_at: new Date().toISOString() };
       if (validUUID) {
-        await supabaseInstance.from('conversations').update(payload).eq('id', conversationId);
+        await dbInstance.from('conversations').update(payload).eq('id', conversationId);
       } else if (cleanPhone) {
-        await supabaseInstance.from('conversations').update(payload).eq('phone', cleanPhone);
+        await dbInstance.from('conversations').update(payload).eq('phone', cleanPhone);
       }
     } catch (err) {
-      console.error('Supabase update handover error:', err);
+      console.error('Orbit DB update handover error:', err);
     }
   }
 
@@ -749,7 +743,7 @@ export const toggleHumanHandover = async (conversationId, isRequired, phone) => 
   return true;
 };
 
-// Comprehensive lead details update that syncs to Supabase and Google Sheets / ATS
+// Comprehensive lead details update that syncs to Orbit DB and Google Sheets / ATS
 export const updateLeadDetails = async (conversationId, phone, updatedFields, changedOnlyFields = null, skipSheetsSync = false) => {
   if (!conversationId) return { success: false, error: 'No conversation ID' };
 
@@ -758,36 +752,36 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
     ? changedOnlyFields
     : updatedFields;
 
-  // Fields the table has no column for go into custom_fields (one unknown column makes Supabase refuse the whole save).
+  // Fields the table has no column for go into custom_fields (one unknown column makes Orbit DB refuse the whole save).
   const { columns: payload, custom } = splitConversationUpdate({ ...delta, updated_at: now });
 
-  // 1. Update Supabase
+  // 1. Update Orbit DB
   let dbSuccess = false;
   let dbError = null;
-  if (isSupabaseConfigured() && supabaseInstance) {
+  if (isDbConfigured() && dbInstance) {
     try {
       const validUUID = isUUID(conversationId);
       const cleanPhone = phone ? String(phone).replace(/\D/g, '') : '';
       const target = (q) => (validUUID ? q.eq('id', conversationId) : cleanPhone ? q.eq('phone', cleanPhone) : null);
       if (Object.keys(custom).length) {
-        const current = target(supabaseInstance.from('conversations').select('custom_fields'));
+        const current = target(dbInstance.from('conversations').select('custom_fields'));
         if (current) {
           const { data } = await current.limit(1).maybeSingle();
           payload.custom_fields = { ...(data?.custom_fields || {}), ...custom };
         }
       }
-      const query = target(supabaseInstance.from('conversations').update(payload));
+      const query = target(dbInstance.from('conversations').update(payload));
       if (query) {
         const { error } = await query;
         if (error) {
-          console.warn('Supabase updateLeadDetails notice:', error);
+          console.warn('Orbit DB updateLeadDetails notice:', error);
           dbError = error.message;
         } else {
           dbSuccess = true;
         }
       }
     } catch (err) {
-      console.error('Supabase updateLeadDetails error:', err);
+      console.error('Orbit DB updateLeadDetails error:', err);
       dbError = err.message;
     }
   }
@@ -798,94 +792,39 @@ export const updateLeadDetails = async (conversationId, phone, updatedFields, ch
   );
   saveLocalConversations(allConvs);
 
-  // 3. Auto-sync changed fields to Google Sheets & ATS via Webhook (Apps Script Web App or n8n)
-  let sheetsSynced = false;
-  let webhookMissing = false;
-  let webhookError = null;
+  // 3. Save the changed fields into the ATS table (Orbit DB; the sync keeps the Google Sheet as its backup)
+  let atsSynced = false;
+  let atsError = null;
 
   if (!skipSheetsSync) {
-    const { n8nSheetsWebhook } = getStoredCredentials();
-    if (n8nSheetsWebhook && n8nSheetsWebhook.trim()) {
-      try {
-        const cleanPhone = String(phone || '').replace(/\D/g, '');
-        const webhookUrl = n8nSheetsWebhook.trim();
-
-        const sheetRowData = {
-          'Full Name': updatedFields.name || '',
-          'Email': updatedFields.email || '',
-          'AlternateEmail': updatedFields.alternate_email || 'mkleads@gmail.com',
-          'PhoneNumber': cleanPhone ? ('+' + cleanPhone) : '',
-          'Region': updatedFields.region || 'Australia',
-          'Position': updatedFields.position || updatedFields.profession || '',
-          'References': updatedFields.ats_references || 'Marketing Leads',
-          'Status': updatedFields.ats_status || 'Sourced',
-          'Screening Date': updatedFields.screening_date || '',
-          'Candidate Follow-up Date': updatedFields.candidate_followup_date || '',
-          'New Comments': updatedFields.new_comments || updatedFields.recruiter_notes || '',
-          'Latest Comments': updatedFields.latest_comments || '',
-          'Current_Country': updatedFields.current_country || '',
-          'Current_City': updatedFields.current_city || '',
-          'Qualification': updatedFields.qualification || '',
-          'Registration_Status': updatedFields.registration_status || '',
-          'Skills_Assessment': updatedFields.skills_assessment || '',
-          'English_Test_Type': updatedFields.english_test_type || '',
-          'Current_Visa': updatedFields.current_visa || '',
-          'Relocation_Preference': updatedFields.relocation_preference || '',
-          'Lead_Source': updatedFields.lead_source || '',
-          'Campaign': updatedFields.campaign || '',
-          'AI_Qualification': updatedFields.ai_qualification || '',
-          'Outcome': updatedFields.outcome || '',
-          'Meeting_Time_Melbourne': updatedFields.meeting_time_melbourne || ''
-        };
-
-        const postBody = JSON.stringify({
-          phone: cleanPhone,
-          timestamp: now,
-          action: 'update_lead_fields',
-          changed_fields: delta,
-          all_fields: updatedFields,
-          sheet_row_data: sheetRowData
-        });
-
-        const isGoogleScript = webhookUrl.includes('script.google.com');
-        let res;
-        if (isGoogleScript) {
-          // Google Apps Script requires text/plain and mode: 'no-cors' from browser to avoid CORS/preflight blocks
-          res = await fetch(webhookUrl, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: postBody
-          });
-          sheetsSynced = true; // In no-cors mode, completion of fetch without throw confirms delivery
-        } else {
-          // Standard webhook (e.g. n8n)
-          res = await fetch(webhookUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: postBody
-          });
-          if (res.ok || res.type === 'opaque') {
-            sheetsSynced = true;
-          } else {
-            webhookError = `HTTP ${res.status}`;
-          }
-        }
-      } catch (webhookErr) {
-        console.warn('Google Sheets sync webhook notice:', webhookErr);
-        webhookError = webhookErr.message || 'Network request failed';
-      }
-    } else {
-      webhookMissing = true;
+    try {
+      const cleanPhone = String(phone || '').replace(/\D/g, '');
+      await pushLeadToAts(cleanPhone, {
+        'Full Name': updatedFields.name || '',
+        'Email': updatedFields.email || '',
+        'AlternateEmail': updatedFields.alternate_email || 'mkleads@gmail.com',
+        'PhoneNumber': cleanPhone ? ('+' + cleanPhone) : '',
+        'Region': updatedFields.region || 'Australia',
+        'Position': updatedFields.position || updatedFields.profession || '',
+        'References': updatedFields.ats_references || 'Marketing Leads',
+        'Status': updatedFields.ats_status || 'Sourced',
+        'Screening Date': updatedFields.screening_date || '',
+        'Candidate Follow-up Date': updatedFields.candidate_followup_date || '',
+        'New Comments': updatedFields.new_comments || updatedFields.recruiter_notes || '',
+        'Latest Comments': updatedFields.latest_comments || ''
+      });
+      atsSynced = true;
+    } catch (atsErr) {
+      console.warn('ATS save notice:', atsErr);
+      atsError = atsErr.message || 'Network request failed';
     }
   }
 
   return {
     success: true,
     dbSuccess,
-    sheetsSynced,
-    webhookMissing,
-    webhookError
+    atsSynced,
+    atsError
   };
 };
 
@@ -935,11 +874,11 @@ export const markConversationAsRead = async (conversationId, phone) => {
   });
   saveLocalConversations(updatedConvs);
 
-  // 3. Sync to Supabase in background
-  if (isSupabaseConfigured() && supabaseInstance) {
+  // 3. Sync to Orbit DB in background
+  if (isDbConfigured() && dbInstance) {
     try {
       const validUUID = isUUID(conversationId);
-      let query = supabaseInstance.from('conversations').update({ unread_count: 0 });
+      let query = dbInstance.from('conversations').update({ unread_count: 0 });
       if (validUUID) {
         query = query.eq('id', conversationId);
       } else if (cleanPhone) {
@@ -951,18 +890,18 @@ export const markConversationAsRead = async (conversationId, phone) => {
         await query.gt('unread_count', 0);
       }
     } catch (err) {
-      console.warn('Supabase mark as read notice:', err);
+      console.warn('Orbit DB mark as read notice:', err);
     }
   }
 
   return true;
 };
 
-// Supabase Realtime Subscriptions
+// Orbit DB Realtime Subscriptions
 export const subscribeToRealtimeUpdates = ({ onNewMessage, onUpdatedConversation }) => {
-  if (!isSupabaseConfigured() || !supabaseInstance) return () => {};
+  if (!isDbConfigured() || !dbInstance) return () => {};
 
-  const channel = supabaseInstance
+  const channel = dbInstance
     .channel('orbit_live_changes')
     .on(
       'postgres_changes',
@@ -981,6 +920,6 @@ export const subscribeToRealtimeUpdates = ({ onNewMessage, onUpdatedConversation
     .subscribe();
 
   return () => {
-    supabaseInstance.removeChannel(channel);
+    dbInstance.removeChannel(channel);
   };
 };

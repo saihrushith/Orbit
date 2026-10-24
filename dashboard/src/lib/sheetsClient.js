@@ -1,103 +1,59 @@
-// Google Sheets Live Integration Client
-// Full sync and real-time lookup across Orbit AU Google Sheets ecosystem
+// Lead lookup across the Orbit lead tables (read from Orbit DB; the Google Sheets are the backup)
+// Full sync and real-time lookup across the ATS and the lead tables
 // Includes: ATS Central Sheet, Healthcare Leads, Toyota Technician, Scania Technician, 189 Visa, Visitor Visa, Working Holiday Visa
 
-import { mergeConversations, getLocalConversations, getLocalMessages } from './supabaseClient.js';
+import { mergeConversations, getLocalConversations, getLocalMessages } from './dbClient.js';
+import { loadAts } from './atsClient.js';
 import { resolveLeadStatus, getManualStatusOverrides, countCandidateAnswers, isRealScreeningDate } from './formatters.js';
 
+// The tables the dashboard reads its leads from. They live in Orbit DB; the Google Sheets are only the backup the
+// sync keeps in step, so nothing here talks to Google.
 export const SHEET_URLS = {
-  ATS: 'https://docs.google.com/spreadsheets/d/15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y/gviz/tq?tqx=out:json&sheet=ATS',
-  ATS_CSV: 'https://docs.google.com/spreadsheets/d/15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y/export?format=csv&sheet=ATS',
-  HEALTHCARE_LEADS: 'https://docs.google.com/spreadsheets/d/1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8/gviz/tq?tqx=out:json&gid=870458729',
-  SCANIA_LEADS: 'https://docs.google.com/spreadsheets/d/1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8/gviz/tq?tqx=out:json&sheet=Scania%20Technician',
-  TOYOTA_LEADS: 'https://docs.google.com/spreadsheets/d/1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8/gviz/tq?tqx=out:json&sheet=Toyota%20Technician',
-  VISA_485: 'https://docs.google.com/spreadsheets/d/1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY/gviz/tq?tqx=out:json',
-  VISA_189: 'https://docs.google.com/spreadsheets/d/1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic/gviz/tq?tqx=out:json&sheet=189%20visa',
-  VISA_VISITOR: 'https://docs.google.com/spreadsheets/d/1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic/gviz/tq?tqx=out:json&sheet=Visitor%20Visa',
-  VISA_WORKING_HOLIDAY: 'https://docs.google.com/spreadsheets/d/1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic/gviz/tq?tqx=out:json&sheet=Working%20Holiday%20Visa'
+  ATS: 'ats',
+  ATS_CSV: 'ats',
+  HEALTHCARE_LEADS: 'leads',
+  SCANIA_LEADS: 'scania_technician',
+  TOYOTA_LEADS: 'toyota_technician',
+  VISA_485: 'visa_485',
+  VISA_189: 'visa_189',
+  VISA_VISITOR: 'visitor_visa',
+  VISA_WORKING_HOLIDAY: 'working_holiday_visa'
 };
 
-// In-memory cache with 45-second TTL
-const sheetCache = {};
+// One shared read per table for 45 seconds (the ATS is asked for twice per refresh, as a table and as rows).
+const tableCache = {};
 const CACHE_TTL_MS = 45000;
 
-export function parseCSV(text) {
-  if (!text) return [];
-  const lines = [];
-  let row = [];
-  let inQuotes = false;
-  let cur = '';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    const next = text[i + 1];
-    if (c === '"') {
-      if (inQuotes && next === '"') {
-        cur += '"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (c === ',' && !inQuotes) {
-      row.push(cur);
-      cur = '';
-    } else if ((c === '\r' || c === '\n') && !inQuotes) {
-      if (c === '\r' && next === '\n') i++;
-      row.push(cur);
-      cur = '';
-      if (row.length > 1 || row[0] !== '') lines.push(row);
-      row = [];
-    } else {
-      cur += c;
+// { columns, rows: [{ column: value }] } for a table, or null when it cannot be read (signed out, offline).
+function readTable(table, bypassCache = false) {
+  const hit = tableCache[table];
+  if (!bypassCache && hit && Date.now() - hit.timestamp < CACHE_TTL_MS) return hit.promise;
+  const promise = loadAts(table).then(({ columns, rows }) => ({ columns, rows })).catch((err) => {
+    delete tableCache[table];
+    console.warn('Could not read table:', table, err);
+    return null;
+  });
+  tableCache[table] = { promise, timestamp: Date.now() };
+  return promise;
+}
+
+// The rows as a header row followed by one array per lead (what a CSV export gave).
+export async function fetchCsvSheet(table, bypassCache = false) {
+  const data = await readTable(table, bypassCache);
+  if (!data) return null;
+  return [data.columns, ...data.rows.map(r => data.columns.map(c => (r[c] == null ? '' : String(r[c]))))];
+}
+
+// The rows in the shape of a Google Visualization table (cols with labels, rows of cells with .v).
+export async function fetchGvizSheet(table, bypassCache = false) {
+  const data = await readTable(table, bypassCache);
+  if (!data) return null;
+  return {
+    table: {
+      cols: data.columns.map(label => ({ label })),
+      rows: data.rows.map(r => ({ c: data.columns.map(c => ({ v: r[c] == null ? '' : r[c] })) }))
     }
-  }
-  if (cur || row.length > 0) {
-    row.push(cur);
-    lines.push(row);
-  }
-  return lines;
-}
-
-export async function fetchCsvSheet(url, bypassCache = false) {
-  const now = Date.now();
-  if (!bypassCache && sheetCache[url] && now - sheetCache[url].timestamp < CACHE_TTL_MS) {
-    return sheetCache[url].data;
-  }
-
-  try {
-    const res = await fetch(url, { cache: bypassCache ? 'no-cache' : 'default' });
-    if (!res.ok) return null;
-    const text = await res.text();
-    const rows = parseCSV(text);
-    sheetCache[url] = { data: rows, timestamp: now };
-    return rows;
-  } catch (err) {
-    console.warn('Could not fetch CSV Sheet:', url, err);
-    return null;
-  }
-}
-
-export async function fetchGvizSheet(url, bypassCache = false) {
-  const now = Date.now();
-  if (!bypassCache && sheetCache[url] && now - sheetCache[url].timestamp < CACHE_TTL_MS) {
-    return sheetCache[url].data;
-  }
-
-  try {
-    const res = await fetch(url, { 
-      headers: { 'Accept': 'text/plain' },
-      cache: bypassCache ? 'no-cache' : 'default'
-    });
-    if (!res.ok) return null;
-    const text = await res.text();
-    // Parse Google Visualization JSON response: /*O_o*/ google.visualization.Query.setResponse({...});
-    const raw = text.replace(/^[^{]*/, '').replace(/[^}]*$/, '');
-    const json = JSON.parse(raw);
-    sheetCache[url] = { data: json, timestamp: now };
-    return json;
-  } catch (err) {
-    console.warn('Could not fetch Google Sheet:', url, err);
-    return null;
-  }
+  };
 }
 
 export function cleanDigits(val) {
@@ -1093,10 +1049,10 @@ export function enrichConversationsWithSheetData(conversations = [], sheetCandid
 
 /**
  * Syncs all candidates and their chats from Google Sheets into the app.
- * Fetches the live Google Sheets, merges with live Supabase & local state,
+ * Fetches the live Google Sheets, merges with live Orbit DB & local state,
  * and ensures all candidate profiles display real Google Sheet fields.
  */
-export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
+export async function syncAllPreviousChatsFromSheets(dbInstance = null) {
   try {
     console.log('[SheetsClient] Starting live multi-sheet synchronization...');
     
@@ -1168,10 +1124,10 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
     const mergedMsgs = { ...localMsgs, ...existingMsgs };
     localStorage.setItem('orbit_local_messages', JSON.stringify(mergedMsgs));
 
-    // 7. If Supabase client is connected, batch sync to Supabase conversations
-    if (supabaseInstance) {
+    // 7. If Orbit DB client is connected, batch sync to Orbit DB conversations
+    if (dbInstance) {
       try {
-        console.log('[SheetsClient] Syncing enriched leads to Supabase conversations table...');
+        console.log('[SheetsClient] Syncing enriched leads to Orbit DB conversations table...');
         const dbConvs = mergedConvs.map(c => {
           const cleanPhone = cleanDigits(c.phone);
           if (!cleanPhone) return null;
@@ -1199,12 +1155,12 @@ export async function syncAllPreviousChatsFromSheets(supabaseInstance = null) {
         const BATCH_SIZE = 50;
         for (let i = 0; i < dbConvs.length; i += BATCH_SIZE) {
           const batch = dbConvs.slice(i, i + BATCH_SIZE);
-          await supabaseInstance
+          await dbInstance
             .from('conversations')
             .upsert(batch, { onConflict: 'phone' });
         }
       } catch (dbErr) {
-        console.warn('[SheetsClient] Supabase sync background note:', dbErr);
+        console.warn('[SheetsClient] Orbit DB sync background note:', dbErr);
       }
     }
 

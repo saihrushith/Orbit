@@ -8,7 +8,7 @@ import {
   logTeamActivity,
   determineLeadBranch
 } from '../lib/teamAuth';
-import { fetchMessages, getLocalMessages } from '../lib/supabaseClient';
+import { fetchMessages, getLocalMessages } from '../lib/dbClient';
 import { 
   LogOut, 
   ArrowLeftRight, 
@@ -149,7 +149,7 @@ export default function SalesWorkspace({
       }
     } catch {}
 
-    // 2. Fetch live messages from Supabase
+    // 2. Fetch live messages from Orbit DB
     fetchMessages(activeConversation.id, activeConversation.phone).then(msgs => {
       if (isMounted && msgs && msgs.length > 0) {
         setWorkspaceMessages(msgs);
