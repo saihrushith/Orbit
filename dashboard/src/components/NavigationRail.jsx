@@ -6,8 +6,6 @@ import {
   LogOut, 
   Sparkles, 
   Database, 
-  Sun, 
-  Moon, 
   ShieldCheck, 
   ArrowLeftRight, 
   Zap
