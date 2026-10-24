@@ -159,3 +159,50 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
 END $f$;
+
+-- Merges duplicate ATS rows (run after every Leads -> ATS run). Same person = same phone (last 9 digits) and the same
+-- position; when both rows name the same position the Reference may differ (the same lead can arrive from two sources).
+-- When one row has no position, the References must also agree (or be blank). The removed row is archived in sync_archive.
+CREATE OR REPLACE FUNCTION public.orbit_ats_tidy(apply boolean DEFAULT false)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+AS $function$
+DECLARE r public.ats%ROWTYPE; kp public.ats%ROWTYPE; rk text; res jsonb := '[]'; n int := 0; nc text;
+BEGIN
+  FOR r IN SELECT * FROM public.ats ORDER BY id LOOP
+    rk := right(regexp_replace(coalesce(r."PhoneNumber", ''), '[^0-9]', '', 'g'), 9);
+    IF length(rk) < 8 THEN CONTINUE; END IF;
+    SELECT * INTO kp FROM public.ats k WHERE k.id < r.id
+      AND right(regexp_replace(coalesce(k."PhoneNumber", ''), '[^0-9]', '', 'g'), 9) = rk
+      AND (
+        (btrim(coalesce(k."Position", '')) <> '' AND lower(btrim(k."Position")) = lower(btrim(coalesce(r."Position", ''))))
+        OR ((btrim(coalesce(k."Position", '')) = '' OR btrim(coalesce(r."Position", '')) = '')
+            AND (lower(btrim(coalesce(k."References", ''))) = lower(btrim(coalesce(r."References", ''))) OR btrim(coalesce(k."References", '')) = '' OR btrim(coalesce(r."References", '')) = ''))
+      )
+      ORDER BY k.id LIMIT 1;
+    IF NOT FOUND THEN CONTINUE; END IF;
+    n := n + 1;
+    res := res || jsonb_build_array(jsonb_build_object('removed', r.id, 'kept', kp.id, 'name', r."Full Name", 'phone', r."PhoneNumber", 'position', r."Position", 'removed_ref', r."References", 'kept_ref', kp."References"));
+    IF apply THEN
+      nc := nullif(btrim(coalesce(kp."New Comments", '')), '');
+      IF nullif(btrim(coalesce(r."New Comments", '')), '') IS NOT NULL AND (nc IS NULL OR position(btrim(r."New Comments") in nc) = 0) THEN
+        nc := CASE WHEN nc IS NULL THEN btrim(r."New Comments") ELSE nc || chr(10) || btrim(r."New Comments") END;
+      END IF;
+      UPDATE public.ats SET
+        "Full Name" = coalesce(nullif(nullif(btrim("Full Name"), ''), '.'), r."Full Name"),
+        "Email" = coalesce(nullif(btrim("Email"), ''), r."Email"),
+        "Position" = coalesce(nullif(btrim("Position"), ''), r."Position"),
+        "References" = CASE WHEN lower(btrim(coalesce("References", ''))) IN ('', 'marketing leads') AND nullif(btrim(coalesce(r."References", '')), '') IS NOT NULL THEN r."References" ELSE "References" END,
+        "Region" = coalesce(nullif(btrim("Region"), ''), r."Region"),
+        "Status" = CASE WHEN coalesce(nullif(btrim("Status"), ''), 'Sourced') = 'Sourced' AND nullif(btrim(coalesce(r."Status", '')), '') IS NOT NULL THEN r."Status" ELSE "Status" END,
+        "New Comments" = nc,
+        "Latest Comments" = coalesce(nullif(btrim("Latest Comments"), ''), r."Latest Comments"),
+        "Screening Date" = coalesce(nullif(btrim("Screening Date"), ''), r."Screening Date"),
+        "Candidate Follow-up Date" = coalesce(nullif(btrim("Candidate Follow-up Date"), ''), r."Candidate Follow-up Date")
+      WHERE id = kp.id;
+      INSERT INTO public.sync_archive (table_name, orbit_id, row_data, reason) VALUES ('ats', r._orbit_id, to_jsonb(r) - 'id', 'duplicate of ATS row ' || kp._orbit_id);
+      DELETE FROM public.ats WHERE id = r.id;
+    END IF;
+  END LOOP;
+  RETURN jsonb_build_object('merged', n, 'rows', res);
+END$function$;
