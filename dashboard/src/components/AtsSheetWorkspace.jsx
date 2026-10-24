@@ -400,6 +400,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     scrollRef.current?.focus({ preventScroll: true });
   }, [saveCell, moveSelection]);
 
+  // Leaving the page (closing the tab, refreshing, switching away) while a cell is still being typed saves that cell too.
+  useEffect(() => {
+    const flush = () => { if (editingRef.current) commitEdit(); };
+    const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onHide);
+    return () => { window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', onHide); };
+  }, [commitEdit]);
+
   const cancelEdit = useCallback(() => {
     editingRef.current = null;
     setEditing(null);

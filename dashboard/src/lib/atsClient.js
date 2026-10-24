@@ -18,7 +18,8 @@ async function callAts(body) {
     res = await fetch('/api/ats', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      keepalive: body.action === 'update' // a cell saved while the tab is closing still goes through (keepalive bodies are limited to 64 KB, so not for pasted rows)
     });
   } catch (netErr) {
     throw new AtsError(`Could not reach the server. (${netErr.message})`);
