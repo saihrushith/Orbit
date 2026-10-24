@@ -76,6 +76,7 @@ const LEAD_TRIGGERS = {
   annie_leads: 'Annie lead row added or updated',
   durgaprasad_leads: 'DurgaPrasad: row added or updated',
   working_holiday_417: 'Australia Visa 417: row added or updated',
+  skilled_migration: 'Skilled Migration: row added or updated',
 };
 const LEAD_TABLES = Object.keys(LEAD_TRIGGERS);
 const headerOf = (table) => {
@@ -110,8 +111,8 @@ const leadsNew = [
     'return triggerRows(change, ' + JSON.stringify(headerOf(table)) + ').map(json => ({ json }));')),
   pg('Read ATS rows', [0, LEAD_TABLES.length * 100 + 100], 'SELECT *, id AS row_number FROM public.ats ORDER BY id',
     { executeOnce: true, alwaysOutputData: true }),
-  // The Australia Visa 417 form has its own mapping, added to the shared mapper's output (see australia-417.node.js).
-  code('Australia Visa 417 to ATS', [220, 1300], fs.readFileSync(path.join(OUT, 'australia-417.node.js'), 'utf8').replace(/\r\n/g, '\n'),
+  // The Meta lead forms of the Australia Visa 417 spreadsheet have their own mapping, added to the shared mapper's output (see meta-forms.node.js).
+  code('Meta forms to ATS', [220, 1300], fs.readFileSync(path.join(OUT, 'meta-forms.node.js'), 'utf8').replace(/\r\n/g, '\n'),
     { alwaysOutputData: true }),
   code('Write to DB', [440, 1300],
     '// The mapper\'s appends / updates as the former Google Sheets nodes did them, plus "these lead rows are done".\n' +
@@ -134,7 +135,7 @@ const leadsLinks = [
   ['Changed lead tables', 'Which lead tables?'], ['Changed lead tables', 'Read ATS rows'],
   ...LEAD_TABLES.map((t, i) => ['Which lead tables?', LEAD_TRIGGERS[t], i]),
   ['485 Landing Page Webhook', 'Read ATS rows'],
-  ['Read ATS rows', 'Map rows to ATS'], ['Map rows to ATS', 'Australia Visa 417 to ATS'], ['Australia Visa 417 to ATS', 'Write to DB'], ['Write to DB', 'Apply to DB'],
+  ['Read ATS rows', 'Map rows to ATS'], ['Map rows to ATS', 'Meta forms to ATS'], ['Meta forms to ATS', 'Write to DB'], ['Write to DB', 'Apply to DB'],
   ['Apply to DB', 'Release turn'], ['Release turn', 'Report'],
 ];
 
