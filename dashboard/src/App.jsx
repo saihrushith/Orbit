@@ -178,8 +178,7 @@ export default function App() {
   const [thankYouConfig, setThankYouConfig] = useState(null);
   const [isLiveDb, setIsLiveDb] = useState(false);
 
-  // Theme
-  const [theme, setTheme] = useState(() => localStorage.getItem('orbit_theme') || 'light');
+  // The app is light only; drop any dark choice an earlier version saved in this browser.
 
   // Dynamic Pending Approvals Count for Admin Badge
   const [teamUsers, setTeamUsers] = useState(() => getTeamUsers());
@@ -222,15 +221,10 @@ export default function App() {
     }
   }, [portalMode, adminSession, salesSession, conversations.length]);
 
-  // Apply Theme
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('orbit_theme', theme);
-  }, [theme]);
-
-  const handleToggleTheme = () => {
-    setTheme(prev => prev === 'light' ? 'dark' : 'light');
-  };
+    document.documentElement.setAttribute('data-theme', 'light');
+    try { localStorage.removeItem('orbit_theme'); } catch { /* private mode */ }
+  }, []);
 
   // Listen for team users update
   useEffect(() => {
@@ -816,8 +810,6 @@ export default function App() {
               onLogout={handleLogout}
               isLiveDb={isLiveDb}
               unreadCount={totalUnread}
-              theme={theme}
-              onToggleTheme={handleToggleTheme}
               onOpenTeamManagement={() => setIsTeamApprovalsOpen(true)}
               pendingApprovalsCount={pendingApprovalsCount}
               onSwitchPortal={() => switchPortalMode('gateway')}

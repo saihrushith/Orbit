@@ -20,8 +20,6 @@ export default function NavigationRail({
   onLogout,
   isLiveDb,
   unreadCount = 0,
-  theme = 'light',
-  onToggleTheme,
   onOpenTeamManagement,
   pendingApprovalsCount = 0,
   onSwitchPortal,
@@ -159,26 +157,6 @@ export default function NavigationRail({
             )}
           </button>
         )}
-
-        {/* Theme Toggle */}
-        <button
-          onClick={onToggleTheme}
-          title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-          style={{
-            background: 'none',
-            border: 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '2px',
-            color: 'var(--wa-icon-default)',
-            cursor: 'pointer',
-            padding: '4px 8px'
-          }}
-        >
-          {theme === 'light' ? <Moon size={19} /> : <Sun size={19} />}
-          <span style={{ fontSize: '10px', fontWeight: 500 }}>Theme</span>
-        </button>
 
         {/* Settings & Orbit DB Configuration */}
         <button
@@ -484,25 +462,6 @@ export default function NavigationRail({
             backgroundColor: isLiveDb ? '#10b981' : '#f59e0b',
             boxShadow: isLiveDb ? '0 0 6px #10b981' : 'none'
           }} />
-        </button>
-
-        {/* Theme Toggle (Light / Dark Mode) */}
-        <button
-          id="nav-theme-toggle-btn"
-          title={theme === 'light' ? "Switch to Dark Mode" : "Switch to Light Mode"}
-          onClick={onToggleTheme}
-          style={{
-            width: '44px',
-            height: '44px',
-            borderRadius: '12px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--wa-icon-default)',
-            transition: 'all 0.15s ease'
-          }}
-        >
-          {theme === 'light' ? <Moon size={20} /> : <Sun size={20} />}
         </button>
 
         {/* Settings Button */}
