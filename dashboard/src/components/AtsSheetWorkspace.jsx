@@ -655,6 +655,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
             <button style={{ ...toolbarButton, display: 'inline-flex', marginLeft: '6px' }} onClick={() => { setSearch(''); updateView({ ...view, filters: {}, sort: null }); }}>Clear filters</button>
           </div>
         )}
+
+        {/* How many rows and columns are selected, bottom right like Google Sheets */}
+        {range && multiCell && (
+          <div style={{ position: 'sticky', left: 0, bottom: 0, height: 0, zIndex: 6, pointerEvents: 'none' }}>
+            <div role="status" style={{ position: 'absolute', right: 14, bottom: 12, padding: '5px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: '#ffffff', backgroundColor: SEL_BLUE, boxShadow: '0 2px 8px rgba(0,0,0,0.25)', whiteSpace: 'nowrap' }}>
+              {range.r2 - range.r1 + 1} {range.r2 === range.r1 ? 'row' : 'rows'} × {range.c2 - range.c1 + 1} {range.c2 === range.c1 ? 'column' : 'columns'} selected
+            </div>
+          </div>
+        )}
       </div>
 
       {filterColumn && (
