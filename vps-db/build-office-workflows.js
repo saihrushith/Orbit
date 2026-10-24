@@ -77,6 +77,7 @@ const LEAD_TRIGGERS = {
   durgaprasad_leads: 'DurgaPrasad: row added or updated',
   working_holiday_417: 'Australia Visa 417: row added or updated',
   skilled_migration: 'Skilled Migration: row added or updated',
+  organic_form_leads: 'Organic Form Leads: row added or updated',
 };
 const LEAD_TABLES = Object.keys(LEAD_TRIGGERS);
 const headerOf = (table) => {
@@ -111,8 +112,8 @@ const leadsNew = [
     'return triggerRows(change, ' + JSON.stringify(headerOf(table)) + ').map(json => ({ json }));')),
   pg('Read ATS rows', [0, LEAD_TABLES.length * 100 + 100], 'SELECT *, id AS row_number FROM public.ats ORDER BY id',
     { executeOnce: true, alwaysOutputData: true }),
-  // The Meta lead forms of the Australia Visa 417 spreadsheet have their own mapping, added to the shared mapper's output (see meta-forms.node.js).
-  code('Meta forms to ATS', [220, 1300], fs.readFileSync(path.join(OUT, 'meta-forms.node.js'), 'utf8').replace(/\r\n/g, '\n'),
+  // The form tabs (Australia Visa 417, Skilled Migration, website contact form) have their own mapping, added to the shared mapper's output (see form-leads.node.js).
+  code('Meta forms to ATS', [220, 1300], fs.readFileSync(path.join(OUT, 'form-leads.node.js'), 'utf8').replace(/\r\n/g, '\n'),
     { alwaysOutputData: true }),
   code('Write to DB', [440, 1300],
     '// The mapper\'s appends / updates as the former Google Sheets nodes did them, plus "these lead rows are done".\n' +

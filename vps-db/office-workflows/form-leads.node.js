@@ -1,9 +1,9 @@
-// Meta lead-form tabs of the "Australia Visa 417" spreadsheet -> ATS. Runs after "Map rows to ATS" and adds its own
+// Form-lead tabs (the Meta forms of the "Australia Visa 417" spreadsheet and the website contact form) -> ATS. Runs after "Map rows to ATS" and adds its own
 // appends / updates to that node's output, so the shared mapper and "Write to DB" stay as they are.
 // Matching key: phone (last 9 digits) + position + references, like the other Migration Leads sources.
 // ("Skip leads already in the ATS" then stops a second row for a person who is already there under another Reference.)
 const DEFAULT_ALT_EMAIL = 'mkleads@gmail.com';
-const DEFAULT_REFERENCE = 'Migration Leads';
+const DEFAULT_REFERENCE = 'Migration Leads'; // a source can set its own `reference`
 const DEFAULT_REGION = 'Australia';
 const DEFAULT_STATUS = 'Sourced';
 
@@ -24,9 +24,14 @@ const dateOnly = (v) => {
   return m ? `${m[3].padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[1]}` : clean(v).split(/[T,\s]/)[0];
 };
 
+const todayIst = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
+// name / email / phone / date: the column each source keeps these in
+const META = { name: 'full_name', email: 'email', phone: 'phone_number', date: 'created_time' };
 const SOURCES = [
   {
     trigger: 'Australia Visa 417: row added or updated',
+    ...META,
     marker: 'Source: Australia Visa 417 (Meta form)',
     position: () => 'Working Holiday visa',
     fields: [
@@ -41,6 +46,7 @@ const SOURCES = [
   },
   {
     trigger: 'Skilled Migration: row added or updated',
+    ...META,
     marker: 'Source: Skilled Migration (Meta form)',
     // "189_–_skilled_independent" / "190_–_skilled_nominated" / "491_–_..." -> "189 visa" etc.; anything else stays "Skilled Migration"
     position: (row) => { const m = pick(row, 'which_australian_skilled_visa_are_you_interested_in?').match(/^(189|190|491)/); return m ? `${m[1]} visa` : 'Skilled Migration'; },
@@ -55,6 +61,17 @@ const SOURCES = [
       ['when_are_you_planning_to_start_your_migration_process?', 'Planned Start'],
       ['country', 'Country'], ['campaign_name', 'Campaign'], ['form_name', 'Form'], ['platform', 'Platform'],
       ['inbox_url', 'Inbox URL'], ['lead_status', 'Lead Status'], ['Priority', 'Priority']
+    ]
+  },
+  {
+    // The website contact form (Contact Form / Employer enquiries). Everyone is a general candidate under their own Reference.
+    trigger: 'Organic Form Leads: row added or updated',
+    marker: 'Source: Website contact form',
+    name: 'Full Name', email: 'Email Id', phone: 'Contact Number', date: '',
+    reference: 'Organic Form Leads',
+    position: () => 'General Candidate',
+    fields: [
+      ['Form Name', 'Form'], ['Are You An', 'Enquirer Type'], ['City', 'City'], ['How Can We Help You?', 'Message']
     ]
   }
 ];
@@ -75,21 +92,22 @@ for (const source of SOURCES) {
   // The latest row per phone number; the same phone can come twice in one run.
   const latest = new Map();
   for (const row of leadRows) {
-    const p = digits(pick(row, 'phone_number'));
+    const p = digits(pick(row, source.phone));
     if (p.length >= 8) latest.set(keyPhone(p), { row, p });
   }
 
   for (const { row, p } of latest.values()) {
-    const name = pick(row, 'full_name');
-    const rawEmail = pick(row, 'email');
+    const name = pick(row, source.name);
+    const rawEmail = pick(row, source.email);
     const email = isEmail(rawEmail) ? rawEmail : '';
     const position = source.position(row);
+    const reference = source.reference || DEFAULT_REFERENCE;
     const block = commentBlock(row);
-    const ex = atsByKey.get([keyPhone(p), norm(position), norm(DEFAULT_REFERENCE)].join('|'));
+    const ex = atsByKey.get([keyPhone(p), norm(position), norm(reference)].join('|'));
     if (!ex) {
-      mine.push({ json: { op: 'append', 'Created Date': dateOnly(pick(row, 'created_time')), 'Full Name': name, 'Email': email,
+      mine.push({ json: { op: 'append', 'Created Date': source.date ? dateOnly(pick(row, source.date)) : todayIst(), 'Full Name': name, 'Email': email,
         'AlternateEmail': DEFAULT_ALT_EMAIL, 'PhoneNumber': '+' + p, 'Region': DEFAULT_REGION, 'Position': position,
-        'References': DEFAULT_REFERENCE, 'Status': DEFAULT_STATUS, 'New Comments': block, 'Latest Comments': '',
+        'References': reference, 'Status': DEFAULT_STATUS, 'New Comments': block, 'Latest Comments': '',
         'Screening Date': '', 'Candidate Follow-up Date': '', __source: source.trigger, __update: 'phone_position' } });
       continue;
     }
