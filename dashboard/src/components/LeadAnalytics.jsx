@@ -4,7 +4,7 @@ import { getAtsVersion, loadAts } from '../lib/atsClient';
 import { parseTimestamp } from '../lib/formatters';
 import {
   PIPELINE_STAGES, PRESETS, REFERENCES, REFERENCE_GROUPS, bucketedSeries, bucketsFor, change, countBy, dataQuality, inRange,
-  previousRange, rangeFor, summarize, toCsv, toLeadRecords, todayInMelbourne, topWithOther, weekdayOf
+  previousRange, rangeFor, summarize, toChatLeadRecords, toCsv, todayInIst, istDayOf, topWithOther, weekdayOf
 } from '../lib/leadAnalytics';
 
 // Chart colours: validated categorical slots 1-3 plus a neutral for "everything else" (light and dark are stepped separately).
@@ -210,7 +210,7 @@ export default function LeadAnalytics({ conversations = [] }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadedAt, setLoadedAt] = useState(null);
-  const [today, setToday] = useState(() => todayInMelbourne());
+  const [today, setToday] = useState(() => todayInIst());
   const [preset, setPreset] = useState('last7');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [reference, setReference] = useState('all');
@@ -235,10 +235,10 @@ export default function LeadAnalytics({ conversations = [] }) {
 
   const refresh = useCallback(() => { setLoading(true); load(); }, [load]);
   useEffect(() => { load(); }, [load]);
-  // Refresh by itself when the leads change, and roll "today" over at midnight (Melbourne).
+  // Refresh by itself when the leads change, and roll "today" over at midnight (IST).
   useEffect(() => {
     const t = setInterval(async () => {
-      setToday(todayInMelbourne());
+      setToday(todayInIst());
       try {
         const v = (await getAtsVersion('ats')).version;
         if (version.current !== null && v !== version.current) load();
@@ -247,7 +247,7 @@ export default function LeadAnalytics({ conversations = [] }) {
     return () => clearInterval(t);
   }, [load]);
 
-  const all = useMemo(() => toLeadRecords(rows || []), [rows]);
+  const all = useMemo(() => toChatLeadRecords(conversations, rows || [], parseTimestamp), [conversations, rows]);
   const earliest = useMemo(() => all.reduce((m, r) => (r.date && (!m || r.date < m) ? r.date : m), null), [all]);
   const range = useMemo(() => rangeFor(preset, today, { custom, earliest }), [preset, today, custom, earliest]);
   const prev = useMemo(() => previousRange(range), [range]);
@@ -283,10 +283,10 @@ export default function LeadAnalytics({ conversations = [] }) {
   }, [inR]);
   const quality = useMemo(() => dataQuality(all), [all]);
 
-  // WhatsApp chats (from the chat list, by the day each chat started in Melbourne).
+  // WhatsApp chats (from the chat list, by the IST day of each chat's first message).
   const chats = useMemo(() => (conversations || []).map(c => {
     const t = parseTimestamp(c.created_at);
-    return { date: t ? todayInMelbourne(new Date(t)) : null, temp: c.lead_status || 'cold', handover: Boolean(c.human_handover_required), screening: Boolean(c.screening_date || c.meeting_time_melbourne) };
+    return { date: istDayOf(t), temp: c.lead_status || 'cold', handover: Boolean(c.human_handover_required), screening: Boolean(c.screening_date || c.meeting_time_melbourne) };
   }), [conversations]);
   const chatsIn = useMemo(() => inRange(chats, range), [chats, range]);
   const chatsPrev = useMemo(() => inRange(chats, prev), [chats, prev]);
@@ -313,7 +313,7 @@ export default function LeadAnalytics({ conversations = [] }) {
       <div className="la-head">
         <div>
           <h2>Lead analytics</h2>
-          <p>Every lead in the ATS, counted by the date it came in. Days follow Melbourne time. {loadedAt ? `Updated ${loadedAt.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' })}.` : ''}</p>
+          <p>Every WhatsApp lead, counted by the IST day of their first message. {loadedAt ? `Updated ${loadedAt.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' })}.` : ''}</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="la-btn" onClick={exportCsv} disabled={!rows}><Download size={14} aria-hidden="true" />Export CSV</button>

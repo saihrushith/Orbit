@@ -38,6 +38,46 @@ import { getCandidateTagline, formatPhoneNumber, parseTimestamp, formatMelbourne
 import { getCandidateCountryInfo, calculateMatchScore } from '../lib/aiCopilot';
 import { BRANCHES, getTeamUsers, determineLeadBranch } from '../lib/teamAuth';
 import SheetsColumnFilterPopover from './SheetsColumnFilterPopover';
+import { IST_TZ, addDays, istDayOf, rangeFor, todayInIst } from '../lib/leadAnalytics';
+
+// A lead's day is the IST day of their first message. Returns the inclusive ISO day range of a date preset (null = all time).
+const MONTHS = { month_oct: ['2026-10-01', '2026-10-31'], month_sep: ['2026-09-01', '2026-09-30'] };
+function presetDays(preset, today, customStart, customEnd) {
+  if (preset === 'today' || preset === '24h') return { from: today, to: today };
+  if (preset === 'yesterday') return rangeFor('yesterday', today);
+  if (preset === '7d') return rangeFor('last7', today);
+  if (preset === '30d') return rangeFor('last30', today);
+  if (MONTHS[preset]) return { from: MONTHS[preset][0], to: MONTHS[preset][1] };
+  if (preset === 'custom') return { from: customStart || '0000-00-00', to: customEnd || '9999-99-99' };
+  return null;
+}
+const inDays = (day, r) => !r || Boolean(day && day >= r.from && day <= r.to);
+
+// What each status tile counts.
+const STATUS_TESTS = {
+  hot: c => c.lead_status === 'hot',
+  warm: c => c.lead_status === 'warm',
+  cold: c => c.lead_status === 'cold',
+  handover: c => Boolean(c.human_handover_required),
+  scheduled: c => c.hasScreening,
+  stale_hot: c => c.isStaleHot,
+  active_hours: c => Boolean(c.countryInfo?.isBusinessHours),
+  engaged: c => c.computedMsgCount >= 2
+};
+
+const repMatches = (c, rep) => c.assigned_to_user_id === rep.id
+  || (rep.email && c.assigned_to_email && c.assigned_to_email.toLowerCase() === rep.email.toLowerCase())
+  || (rep.name && c.assigned_to_name && c.assigned_to_name.toLowerCase() === rep.name.toLowerCase());
+
+// Which sector tile a lead belongs to.
+function sectorKeyOf(lead) {
+  const tag = lead.sectorTag.toLowerCase();
+  if (tag.includes('toyota')) return 'toyota';
+  if (tag.includes('scania')) return 'scania';
+  if (['speech', 'therap', 'podiatr', 'health', 'medic'].some(w => tag.includes(w))) return 'healthcare';
+  if (['holiday', '189', '190', '485', 'visa'].some(w => tag.includes(w))) return 'visas';
+  return 'other';
+}
 
 function getPageNumbers(current, total) {
   if (total <= 7) {
@@ -106,7 +146,9 @@ export default function AnalyticsView({
   const [selectedCandidateId, setSelectedCandidateId] = useState(null);
   const [copiedPhones, setCopiedPhones] = useState(false);
 
-  const now = Date.now();
+  const now = useMemo(() => Date.now(), [conversations]);
+  const today = todayInIst();
+  const yesterday = addDays(today, -1);
 
   // 1. Process candidate stats with enrichments & Google Sheets fields
   const processedLeads = useMemo(() => {
@@ -120,23 +162,18 @@ export default function AnalyticsView({
       const hasScreening = Boolean(c.screening_date || c.meeting_time_melbourne);
       
       // Timestamp & Date Formatting for Master Pipeline Table & Sheets Filtering
-      const sortTimestamp = parseTimestamp(c.last_message_at) || parseTimestamp(c.created_at) || 0;
+      // The lead's day is the IST day of their first message (the chat's created_at).
+      const sortTimestamp = parseTimestamp(c.created_at) || parseTimestamp(c.last_message_at) || 0;
+      const leadDay = istDayOf(sortTimestamp);
       let dateStr = 'Unknown Date';
       let timeStr = '--:--';
       let relativeDateTag = '';
 
       if (sortTimestamp > 0) {
         const d = new Date(sortTimestamp);
-        dateStr = d.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' }); // "15 Oct 2026"
-        timeStr = d.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', hour12: true }); // "07:25 AM"
-        const diff = now - sortTimestamp;
-        if (diff <= 24 * 60 * 60 * 1000) {
-          relativeDateTag = 'Today';
-        } else if (diff <= 48 * 60 * 60 * 1000) {
-          relativeDateTag = 'Yesterday';
-        } else {
-          relativeDateTag = d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
-        }
+        dateStr = d.toLocaleDateString('en-AU', { timeZone: IST_TZ, day: '2-digit', month: 'short', year: 'numeric' }); // "15 Oct 2026"
+        timeStr = d.toLocaleTimeString('en-AU', { timeZone: IST_TZ, hour: '2-digit', minute: '2-digit', hour12: true }); // "07:25 AM"
+        relativeDateTag = leadDay === today ? 'Today' : leadDay === yesterday ? 'Yesterday' : d.toLocaleDateString('en-AU', { timeZone: IST_TZ, day: 'numeric', month: 'short' });
       }
 
       // Check if hot lead has been silent for > 24 hours
@@ -176,6 +213,7 @@ export default function AnalyticsView({
       return {
         ...c,
         sortTimestamp,
+        leadDay,
         dateStr,
         timeStr,
         relativeDateTag,
@@ -195,7 +233,7 @@ export default function AnalyticsView({
         matchData
       };
     });
-  }, [conversations, now]);
+  }, [conversations, now, today, yesterday]);
 
   // Dynamic Profession Counts (Extracted live from real candidate dataset with exact counts)
   const professionCounts = useMemo(() => {
@@ -211,29 +249,17 @@ export default function AnalyticsView({
 
   // Dynamic Date Presets Counts (Calculated live from candidate timestamps)
   const dateCounts = useMemo(() => {
-    let today = 0, yesterday = 0, d7 = 0, d30 = 0, mOct = 0, mSep = 0;
-    processedLeads.forEach(c => {
-      const ts = parseTimestamp(c.last_message_at || c.created_at);
-      if (!ts) return;
-      const diff = now - ts;
-      if (diff <= 24 * 60 * 60 * 1000) today++;
-      if (diff > 24 * 60 * 60 * 1000 && diff <= 48 * 60 * 60 * 1000) yesterday++;
-      if (diff <= 7 * 24 * 60 * 60 * 1000) d7++;
-      if (diff <= 30 * 24 * 60 * 60 * 1000) d30++;
-      const d = new Date(ts);
-      if (d.getFullYear() === 2026 && d.getMonth() === 9) mOct++;
-      if (d.getFullYear() === 2026 && d.getMonth() === 8) mSep++;
-    });
+    const count = (preset) => processedLeads.filter(c => c.leadDay && inDays(c.leadDay, presetDays(preset, today))).length;
     return {
       all: processedLeads.length,
-      today,
-      yesterday,
-      '7d': d7,
-      '30d': d30,
-      month_oct: mOct,
-      month_sep: mSep
+      today: count('today'),
+      yesterday: count('yesterday'),
+      '7d': count('7d'),
+      '30d': count('30d'),
+      month_oct: count('month_oct'),
+      month_sep: count('month_sep')
     };
-  }, [processedLeads, now]);
+  }, [processedLeads, today]);
 
   // Dynamic Country Options with Flags and Counts
   const countryFilterOptions = useMemo(() => {
@@ -364,38 +390,11 @@ export default function AnalyticsView({
   }, [processedLeads]);
 
   // 2. Comprehensive Filtered Baseline (Date + Profession + Country + ATS Status)
+  const days = useMemo(() => presetDays(timeRange, today, customStartDate, customEndDate), [timeRange, today, customStartDate, customEndDate]);
   const timeFilteredLeads = useMemo(() => {
     return processedLeads.filter(c => {
-      // Date Filter
-      if (timeRange !== 'all') {
-        const ts = parseTimestamp(c.last_message_at || c.created_at);
-        if (!ts) return false;
-        const diff = now - ts;
-        if (timeRange === 'today' || timeRange === '24h') {
-          if (diff > 24 * 60 * 60 * 1000) return false;
-        } else if (timeRange === 'yesterday') {
-          if (diff <= 24 * 60 * 60 * 1000 || diff > 48 * 60 * 60 * 1000) return false;
-        } else if (timeRange === '7d') {
-          if (diff > 7 * 24 * 60 * 60 * 1000) return false;
-        } else if (timeRange === '30d') {
-          if (diff > 30 * 24 * 60 * 60 * 1000) return false;
-        } else if (timeRange === 'month_oct') {
-          const d = new Date(ts);
-          if (d.getFullYear() !== 2026 || d.getMonth() !== 9) return false;
-        } else if (timeRange === 'month_sep') {
-          const d = new Date(ts);
-          if (d.getFullYear() !== 2026 || d.getMonth() !== 8) return false;
-        } else if (timeRange === 'custom') {
-          if (customStartDate) {
-            const startTs = new Date(customStartDate).getTime();
-            if (ts < startTs) return false;
-          }
-          if (customEndDate) {
-            const endTs = new Date(customEndDate + 'T23:59:59').getTime();
-            if (ts > endTs) return false;
-          }
-        }
-      }
+      // Date Filter (IST day of the first message)
+      if (!inDays(c.leadDay, days)) return false;
 
       // Profession Filter
       if (professionFilter !== 'all') {
@@ -417,26 +416,67 @@ export default function AnalyticsView({
 
       return true;
     });
-  }, [processedLeads, timeRange, customStartDate, customEndDate, professionFilter, countryFilter, atsStatusFilter, now]);
+  }, [processedLeads, days, professionFilter, countryFilter, atsStatusFilter]);
+
+  // Everything the filter bar, the search box, the column filters and the line filter narrow down. The tiles, funnel and
+  // branch cards count this set and the master table starts from it, so their numbers agree. Status, sector, branch and
+  // rep each pick one slice of it (the tile that sets them), so they only narrow the table.
+  const baseLeads = useMemo(() => timeFilteredLeads.filter(lead => {
+      // Fast Full-Text Search across name, phone, profession, sector, country, rep, date
+      const query = searchTerm.toLowerCase().trim();
+      if (query) {
+        const nameMatch = lead.name && lead.name.toLowerCase().includes(query);
+        const phoneMatch = lead.phone && lead.phone.includes(query);
+        const sectorMatch = lead.sectorTag && lead.sectorTag.toLowerCase().includes(query);
+        const profMatch = lead.professionDisplay && lead.professionDisplay.toLowerCase().includes(query);
+        const countryMatch = lead.countryName && lead.countryName.toLowerCase().includes(query);
+        const cityMatch = lead.current_city && lead.current_city.toLowerCase().includes(query);
+        const repMatch = lead.assigned_to_name && lead.assigned_to_name.toLowerCase().includes(query);
+        const dateMatch = (lead.dateStr && lead.dateStr.toLowerCase().includes(query)) || (lead.relativeDateTag && lead.relativeDateTag.toLowerCase().includes(query));
+        if (!nameMatch && !phoneMatch && !sectorMatch && !profMatch && !countryMatch && !cityMatch && !repMatch && !dateMatch) {
+          return false;
+        }
+      }
+
+      // Google Sheets Column Filters
+      if (sheetFilters.date && !sheetFilters.date.has(lead.dateStr)) return false;
+      if (sheetFilters.candidate && !sheetFilters.candidate.has(lead.name || lead.phone)) return false;
+      if (sheetFilters.branchRep && !sheetFilters.branchRep.has(lead.branchRepKey)) return false;
+      if (sheetFilters.country && !sheetFilters.country.has(lead.countryName)) return false;
+      if (sheetFilters.professionSector && !sheetFilters.professionSector.has(lead.professionKey)) return false;
+      if (sheetFilters.aiMatch && !sheetFilters.aiMatch.has(lead.aiMatchTier)) return false;
+      if (sheetFilters.messages && !sheetFilters.messages.has(lead.msgTier)) return false;
+      if (sheetFilters.temperature && !sheetFilters.temperature.has(lead.tempLabel)) return false;
+      if (sheetFilters.atsStatus && !sheetFilters.atsStatus.has(lead.ats_status || 'Sourced')) return false;
+
+      // Top-level Line filter (if selected in line cards)
+      if (lineFilter !== 'all') {
+        if (lineFilter === 'line1' && lead.business_phone_number_id !== '1326541553874195') return false;
+        if (lineFilter === 'line2' && lead.business_phone_number_id === '1326541553874195') return false;
+      }
+
+      return true;
+  }), [timeFilteredLeads, searchTerm, sheetFilters, lineFilter]);
+  const repObj = useMemo(() => getTeamUsers().find(u => u.id === repFilter) || null, [repFilter]);
 
   // 3. Core Metric Calculations
-  const totalLeads = timeFilteredLeads.length;
-  const hotLeads = timeFilteredLeads.filter(c => c.lead_status === 'hot');
-  const warmLeads = timeFilteredLeads.filter(c => c.lead_status === 'warm');
-  const coldLeads = timeFilteredLeads.filter(c => c.lead_status === 'cold');
-  const handoverLeads = timeFilteredLeads.filter(c => c.human_handover_required);
-  const scheduledLeads = timeFilteredLeads.filter(c => c.hasScreening);
-  const awakeNowLeads = timeFilteredLeads.filter(c => c.countryInfo?.isBusinessHours);
-  const staleHotLeads = timeFilteredLeads.filter(c => c.isStaleHot);
-  const engagedLeads = timeFilteredLeads.filter(c => c.computedMsgCount >= 2);
-  const sourcedLeads = timeFilteredLeads.filter(c => c.ats_status && c.ats_status !== 'Sourced');
+  const totalLeads = baseLeads.length;
+  const hotLeads = baseLeads.filter(c => c.lead_status === 'hot');
+  const warmLeads = baseLeads.filter(c => c.lead_status === 'warm');
+  const coldLeads = baseLeads.filter(c => c.lead_status === 'cold');
+  const handoverLeads = baseLeads.filter(c => c.human_handover_required);
+  const scheduledLeads = baseLeads.filter(c => c.hasScreening);
+  const awakeNowLeads = baseLeads.filter(c => c.countryInfo?.isBusinessHours);
+  const staleHotLeads = baseLeads.filter(c => c.isStaleHot);
+  const engagedLeads = baseLeads.filter(c => c.computedMsgCount >= 2);
+  const sourcedLeads = baseLeads.filter(c => c.ats_status && c.ats_status !== 'Sourced');
 
   // Average messages exchanged per lead
   const avgMessages = useMemo(() => {
     if (totalLeads === 0) return 0;
-    const totalMsgs = timeFilteredLeads.reduce((acc, c) => acc + (c.computedMsgCount || 1), 0);
+    const totalMsgs = baseLeads.reduce((acc, c) => acc + (c.computedMsgCount || 1), 0);
     return (totalMsgs / totalLeads).toFixed(1);
-  }, [timeFilteredLeads, totalLeads]);
+  }, [baseLeads, totalLeads]);
 
   // Funnel Steps
   const funnelSteps = [
@@ -497,37 +537,19 @@ export default function AnalyticsView({
       other: { label: 'General / Unassigned Applicants', icon: '📄', leads: [], hot: 0 }
     };
 
-    timeFilteredLeads.forEach(lead => {
-      const tag = lead.sectorTag.toLowerCase();
-      let key = 'other';
-      if (tag.includes('toyota')) key = 'toyota';
-      else if (tag.includes('scania')) key = 'scania';
-      else if (
-        tag.includes('speech') || 
-        tag.includes('therap') || 
-        tag.includes('podiatr') || 
-        tag.includes('health') || 
-        tag.includes('medic')
-      ) key = 'healthcare';
-      else if (
-        tag.includes('holiday') || 
-        tag.includes('189') || 
-        tag.includes('190') || 
-        tag.includes('485') || 
-        tag.includes('visa')
-      ) key = 'visas';
-
+    baseLeads.forEach(lead => {
+      const key = sectorKeyOf(lead);
       categories[key].leads.push(lead);
       if (lead.lead_status === 'hot') categories[key].hot += 1;
     });
 
     return categories;
-  }, [timeFilteredLeads]);
+  }, [baseLeads]);
 
   // Country Breakdown
   const countryCounts = useMemo(() => {
     const map = {};
-    timeFilteredLeads.forEach(lead => {
+    baseLeads.forEach(lead => {
       const c = lead.countryInfo?.name || 'International';
       const flag = lead.countryInfo?.flag || '🌏';
       if (!map[c]) {
@@ -538,12 +560,12 @@ export default function AnalyticsView({
       if (lead.lead_status === 'hot') map[c].hotCount += 1;
     });
     return Object.values(map).sort((a, b) => b.count - a.count);
-  }, [timeFilteredLeads]);
+  }, [baseLeads]);
 
   // Dual Line Telemetry (Line 1 = Recruitment / Line 2 = Migration)
   const lineStats = useMemo(() => {
-    const line1 = timeFilteredLeads.filter(c => c.business_phone_number_id === '1332437583293252' || (!c.business_phone_number_id && determineLeadBranch(c) === 'recruitment'));
-    const line2 = timeFilteredLeads.filter(c => c.business_phone_number_id === '1326541553874195' || (!c.business_phone_number_id && determineLeadBranch(c) === 'migration'));
+    const line1 = baseLeads.filter(c => c.business_phone_number_id === '1332437583293252' || (!c.business_phone_number_id && determineLeadBranch(c) === 'recruitment'));
+    const line2 = baseLeads.filter(c => c.business_phone_number_id === '1326541553874195' || (!c.business_phone_number_id && determineLeadBranch(c) === 'migration'));
     return {
       line1: {
         number: '+61 420 746 737',
@@ -560,7 +582,7 @@ export default function AnalyticsView({
         handover: line2.filter(c => c.human_handover_required).length
       }
     };
-  }, [timeFilteredLeads]);
+  }, [baseLeads]);
 
   const recruitmentRepsList = useMemo(() => {
     return getTeamUsers().filter(u => u.role === 'sales' && u.branch === 'recruitment' && u.status === 'approved');
@@ -572,12 +594,12 @@ export default function AnalyticsView({
 
   // Branch Specific Metrics & Dual-Branch Head-to-Head Comparison
   const recruitmentBranchLeads = useMemo(() => {
-    return timeFilteredLeads.filter(c => determineLeadBranch(c) === 'recruitment');
-  }, [timeFilteredLeads]);
+    return baseLeads.filter(c => determineLeadBranch(c) === 'recruitment');
+  }, [baseLeads]);
 
   const migrationBranchLeads = useMemo(() => {
-    return timeFilteredLeads.filter(c => determineLeadBranch(c) === 'migration');
-  }, [timeFilteredLeads]);
+    return baseLeads.filter(c => determineLeadBranch(c) === 'migration');
+  }, [baseLeads]);
 
   const branchComparison = useMemo(() => {
     const recHot = recruitmentBranchLeads.filter(c => c.lead_status === 'hot').length;
@@ -617,7 +639,7 @@ export default function AnalyticsView({
 
   const repLeaderboard = useMemo(() => {
     return teamUsers.map(rep => {
-      const repLeads = timeFilteredLeads.filter(c => 
+      const repLeads = baseLeads.filter(c => 
         c.assigned_to_user_id === rep.id || 
         (rep.email && c.assigned_to_email && c.assigned_to_email.toLowerCase() === rep.email.toLowerCase()) ||
         (rep.name && c.assigned_to_name && c.assigned_to_name.toLowerCase() === rep.name.toLowerCase())
@@ -634,43 +656,16 @@ export default function AnalyticsView({
         branchInfo: BRANCHES[rep.branch] || BRANCHES.recruitment
       };
     }).sort((a, b) => b.hot - a.hot || b.total - a.total);
-  }, [teamUsers, timeFilteredLeads]);
+  }, [teamUsers, baseLeads]);
 
   // Filter & Sort Master Table (Google Sheets Multi-Column Filtering + Multi-Field Sorting)
   const filteredLeads = useMemo(() => {
-    let list = timeFilteredLeads.filter(lead => {
-      // Fast Full-Text Search across name, phone, profession, sector, country, rep, date
-      const query = searchTerm.toLowerCase().trim();
-      if (query) {
-        const nameMatch = lead.name && lead.name.toLowerCase().includes(query);
-        const phoneMatch = lead.phone && lead.phone.includes(query);
-        const sectorMatch = lead.sectorTag && lead.sectorTag.toLowerCase().includes(query);
-        const profMatch = lead.professionDisplay && lead.professionDisplay.toLowerCase().includes(query);
-        const countryMatch = lead.countryName && lead.countryName.toLowerCase().includes(query);
-        const cityMatch = lead.current_city && lead.current_city.toLowerCase().includes(query);
-        const repMatch = lead.assigned_to_name && lead.assigned_to_name.toLowerCase().includes(query);
-        const dateMatch = (lead.dateStr && lead.dateStr.toLowerCase().includes(query)) || (lead.relativeDateTag && lead.relativeDateTag.toLowerCase().includes(query));
-        if (!nameMatch && !phoneMatch && !sectorMatch && !profMatch && !countryMatch && !cityMatch && !repMatch && !dateMatch) {
-          return false;
-        }
-      }
-
-      // Google Sheets Column Filters
-      if (sheetFilters.date && !sheetFilters.date.has(lead.dateStr)) return false;
-      if (sheetFilters.candidate && !sheetFilters.candidate.has(lead.name || lead.phone)) return false;
-      if (sheetFilters.branchRep && !sheetFilters.branchRep.has(lead.branchRepKey)) return false;
-      if (sheetFilters.country && !sheetFilters.country.has(lead.countryName)) return false;
-      if (sheetFilters.professionSector && !sheetFilters.professionSector.has(lead.professionKey)) return false;
-      if (sheetFilters.aiMatch && !sheetFilters.aiMatch.has(lead.aiMatchTier)) return false;
-      if (sheetFilters.messages && !sheetFilters.messages.has(lead.msgTier)) return false;
-      if (sheetFilters.temperature && !sheetFilters.temperature.has(lead.tempLabel)) return false;
-      if (sheetFilters.atsStatus && !sheetFilters.atsStatus.has(lead.ats_status || 'Sourced')) return false;
-
-      // Top-level Line filter (if selected in line cards)
-      if (lineFilter !== 'all') {
-        if (lineFilter === 'line1' && lead.business_phone_number_id !== '1326541553874195') return false;
-        if (lineFilter === 'line2' && lead.business_phone_number_id === '1326541553874195') return false;
-      }
+    let list = baseLeads.filter(lead => {
+      // Status / sector / branch / rep: the tiles and cards that pick one slice of the set above
+      if (statusFilter !== 'all' && !STATUS_TESTS[statusFilter]?.(lead)) return false;
+      if (sectorFilter !== 'all' && sectorKeyOf(lead) !== sectorFilter) return false;
+      if (branchFilter !== 'all' && lead.leadBranch !== branchFilter) return false;
+      if (repFilter !== 'all' && !(repObj && repMatches(lead, repObj))) return false;
 
       return true;
     });
@@ -705,7 +700,7 @@ export default function AnalyticsView({
     }
 
     return list;
-  }, [timeFilteredLeads, searchTerm, sheetFilters, lineFilter, sortConfig]);
+  }, [baseLeads, statusFilter, sectorFilter, branchFilter, repFilter, repObj, sortConfig]);
 
   // Master Table Pagination Computation
   const totalLeadsCount = filteredLeads.length;
@@ -3021,7 +3016,7 @@ export default function AnalyticsView({
               const count = profItem.count;
               const pct = totalLeads > 0 ? Math.round((count / totalLeads) * 100) : 0;
               const isSelected = professionFilter.toLowerCase() === profItem.profession.toLowerCase();
-              const hotInProf = timeFilteredLeads.filter(c => (c.professionDisplay || c.profession || '').toLowerCase() === profItem.profession.toLowerCase() && c.lead_status === 'hot').length;
+              const hotInProf = baseLeads.filter(c => (c.professionDisplay || c.profession || '').toLowerCase() === profItem.profession.toLowerCase() && c.lead_status === 'hot').length;
 
               return (
                 <div 

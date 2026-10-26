@@ -13,6 +13,14 @@ export function todayInMelbourne(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: MELBOURNE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
+// The lead's day is the IST day of the lead's first WhatsApp message (the chat's created_at), whatever the viewer's time zone.
+export const IST_TZ = 'Asia/Kolkata';
+const istDay = new Intl.DateTimeFormat('en-CA', { timeZone: IST_TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+export const todayInIst = (now = new Date()) => istDay.format(now);
+export const istDayOf = (ms) => (ms ? istDay.format(new Date(ms)) : null);
+export const istTimeOf = (ms) => new Intl.DateTimeFormat('en-AU', { timeZone: IST_TZ, hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(ms));
+const phoneKey = (v) => { const d = clean(v).replace(/\D/g, ''); return d.length > 9 ? d.slice(-9) : d; };
+
 const isoOf = (y, m, d) => {
   if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
   const t = new Date(Date.UTC(y, m - 1, d));
@@ -162,6 +170,26 @@ export function toLeadRecords(rows) {
       hasEmail: clean(r.Email) !== ''
     };
   });
+}
+
+// One record per WhatsApp chat (the lead), dated by the IST day of its first message. Source, position, stage and the
+// like come from the chat's ATS row (matched on the last 9 digits of the phone; the newest row wins).
+export function toChatLeadRecords(conversations, atsRows, parseTime) {
+  const byPhone = new Map();
+  for (const r of atsRows || []) { const k = phoneKey(r.PhoneNumber); if (k) byPhone.set(k, r); }
+  return toLeadRecords((conversations || []).map((c) => {
+    const a = byPhone.get(phoneKey(c.phone)) || {};
+    return {
+      Date: istDayOf(parseTime(c.created_at)) || '',
+      References: a.References,
+      Position: a.Position || c.position || c.profession,
+      Status: a.Status,
+      'New Comments': a['New Comments'],
+      'Screening Date': a['Screening Date'] || c.screening_date || c.meeting_time_melbourne,
+      'Candidate Follow-up Date': a['Candidate Follow-up Date'] || c.candidate_followup_date,
+      Email: a.Email || c.email
+    };
+  }));
 }
 
 // ---- counting ---------------------------------------------------------------------------------------------------

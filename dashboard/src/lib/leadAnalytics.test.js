@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays, bucketedSeries, bucketsFor, change, countBy, dataQuality, inRange, leadSourceOf, normalizePosition, normalizeReference,
-  normalizeStage, parseLeadDate, previousRange, rangeFor, summarize, toCsv, toLeadRecords, todayInMelbourne, topWithOther, REFERENCE_GROUPS
+  normalizeStage, parseLeadDate, previousRange, rangeFor, summarize, toChatLeadRecords, toCsv, toLeadRecords, todayInIst, todayInMelbourne, topWithOther, REFERENCE_GROUPS
 } from './leadAnalytics.js';
 
 describe('parseLeadDate', () => {
@@ -129,5 +129,21 @@ describe('toCsv', () => {
   it('quotes commas and quotes, and defuses spreadsheet formulas', () => {
     const csv = toCsv(['Day', 'Note'], [['2026-10-22', 'a, "b"'], ['2026-10-21', '=SUM(A1)'], ['2026-10-20', -3]]);
     expect(csv).toBe('Day,Note\r\n2026-10-22,"a, ""b"""\r\n2026-10-21,\'=SUM(A1)\r\n2026-10-20,-3');
+  });
+});
+
+describe('chat leads', () => {
+  const parse = (v) => Date.parse(v);
+  it('puts a lead on the IST day of their first message, with source and position from the ATS row', () => {
+    const chats = [
+      { phone: '+61 400 111 222', created_at: '2026-10-25T20:00:00Z' }, // 01:30 on the 26th in IST
+      { phone: '919999999999', created_at: '2026-10-25T17:00:00Z', email: 'a@b.co' } // 22:30 on the 25th in IST
+    ];
+    const ats = [{ PhoneNumber: '61400111222', References: 'Migration Leads', Position: '189 visa', Status: 'Sourced' }];
+    const recs = toChatLeadRecords(chats, ats, parse);
+    expect(recs.map(r => r.date)).toEqual(['2026-10-26', '2026-10-25']);
+    expect(recs[0]).toMatchObject({ reference: 'Migration Leads', position: '189 Visa' });
+    expect(recs[1]).toMatchObject({ reference: 'No reference', hasEmail: true });
+    expect(todayInIst(new Date('2026-10-25T20:00:00Z'))).toBe('2026-10-26');
   });
 });
