@@ -64,14 +64,14 @@ const SOURCES = [
     ]
   },
   {
-    // The website contact form (Contact Form / Employer enquiries). Everyone is a general candidate under their own Reference.
+    // The website contact form (Contact Form / Employer enquiries). The position is their "Are You An" answer (General Candidate when blank), under their own Reference.
     trigger: 'Organic Form Leads: row added or updated',
     marker: 'Source: Website contact form',
     name: 'Full Name', email: 'Email Id', phone: 'Contact Number', date: '',
     reference: 'Organic Form Leads',
-    position: () => 'General Candidate',
+    position: (row) => pick(row, 'Are You An') || 'General Candidate',
     fields: [
-      ['Form Name', 'Form'], ['Are You An', 'Enquirer Type'], ['City', 'City'], ['How Can We Help You?', 'Message']
+      ['Form Name', 'Form'], ['City', 'City'], ['How Can We Help You?', 'Message']
     ]
   }
 ];
