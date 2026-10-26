@@ -33,9 +33,13 @@ export default function SheetsColumnFilterPopover({
   const [localSort, setLocalSort] = useState(currentSort);
   const popoverRef = useRef(null);
 
-  // Sync state when popover opens
+  // Load the current filter when the popover opens only. A refresh of the data or a re-render of the page must not wipe
+  // what the person is ticking, so the latest props are read through a ref.
+  const latest = useRef({ selectedValues, allValues, currentSort });
+  useEffect(() => { latest.current = { selectedValues, allValues, currentSort }; });
   useEffect(() => {
     if (isOpen) {
+      const { selectedValues, allValues, currentSort } = latest.current;
       if (selectedValues instanceof Set) {
         setLocalSelected(new Set(selectedValues));
       } else {
@@ -44,7 +48,7 @@ export default function SheetsColumnFilterPopover({
       setLocalSort(currentSort);
       setSearchTerm('');
     }
-  }, [isOpen, selectedValues, allValues, currentSort]);
+  }, [isOpen]);
 
   // Handle click outside to close
   useEffect(() => {

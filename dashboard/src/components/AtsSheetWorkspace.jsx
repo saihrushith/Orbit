@@ -105,10 +105,10 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const editingRef = useRef(null);
   const viewRef = useRef(view);
   useEffect(() => {
-    busyRef.current = Boolean(editing) || pending.size > 0;
+    busyRef.current = Boolean(editing) || pending.size > 0 || Boolean(filterColumn);
     editingRef.current = editing;
     viewRef.current = view;
-  }, [editing, pending, view]);
+  }, [editing, pending, view, filterColumn]);
 
   const showToast = useCallback((kind, text) => {
     setToast({ kind, text, at: Date.now() });
