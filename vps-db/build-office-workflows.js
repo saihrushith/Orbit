@@ -78,6 +78,7 @@ const LEAD_TRIGGERS = {
   working_holiday_417: 'Australia Visa 417: row added or updated',
   skilled_migration: 'Skilled Migration: row added or updated',
   organic_form_leads: 'Organic Form Leads: row added or updated',
+  visa_417_form: '417 Visa: row added or updated',
 };
 const LEAD_TABLES = Object.keys(LEAD_TRIGGERS);
 const headerOf = (table) => {

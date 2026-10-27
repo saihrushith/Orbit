@@ -45,6 +45,21 @@ const SOURCES = [
     ]
   },
   {
+    trigger: '417 Visa: row added or updated',
+    ...META,
+    marker: 'Source: 417 Visa (Meta form)',
+    position: () => 'Working Holiday visa',
+    fields: [
+      ['do_you_currently_have_a_valid_passport?', 'Valid Passport'],
+      ['what_is_your_age?', 'Age'],
+      ['when_are_you_planning_to_travel_to_australia?', 'Travel Timeline'],
+      ['have_you_checked_the_eligibility_requirements_for_subclass_417?', 'Checked 417 Eligibility'],
+      ['do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?', 'Sufficient Funds'],
+      ['country', 'Country'], ['campaign_name', 'Campaign'], ['form_name', 'Form'], ['platform', 'Platform'],
+      ['inbox_url', 'Inbox URL'], ['lead_status', 'Lead Status'], ['Priority', 'Priority']
+    ]
+  },
+  {
     trigger: 'Skilled Migration: row added or updated',
     ...META,
     marker: 'Source: Skilled Migration (Meta form)',
