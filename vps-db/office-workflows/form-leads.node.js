@@ -63,8 +63,8 @@ const SOURCES = [
     trigger: 'Skilled Migration: row added or updated',
     ...META,
     marker: 'Source: Skilled Migration (Meta form)',
-    // "189_–_skilled_independent" / "190_–_skilled_nominated" / "491_–_..." -> "189 visa" etc.; anything else stays "Skilled Migration"
-    position: (row) => { const m = pick(row, 'which_australian_skilled_visa_are_you_interested_in?').match(/^(189|190|491)/); return m ? `${m[1]} visa` : 'Skilled Migration'; },
+    // Everyone from this form is one Position; the visa they asked about is kept in the comments ("Visa Interested").
+    position: () => 'Australia skilled migration',
     fields: [
       ['which_australian_skilled_visa_are_you_interested_in?', 'Visa Interested'],
       ['what_is_your_current_occupation?', 'Occupation'],
