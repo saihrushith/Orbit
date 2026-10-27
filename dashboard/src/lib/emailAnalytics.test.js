@@ -38,6 +38,11 @@ describe('computeEmailKpis', () => {
     expect(k.totalBounced).toBe(1);   // k2 is about stranger@nowhere.org
     expect(computeEmailKpis({ messages: [...messages, out({ id: 'z', recipient_email: 'stranger@nowhere.org', sequence_stage: 'Fresh Outreach' })], leads }).totalBounced).toBe(2);
   });
+  it('counts a lead the workflow marked Bounced (failed send or bad address) once, even if a notice also names them', () => {
+    const marked = [...leads, { email: 'new.bad@x.org', status: 'Bounced', bounce_date: '2026-10-22T03:00:00Z' }, { email: 'raj@beyondcare.com.au', status: 'Bounced', bounce_date: '2026-10-22T03:00:00Z' }];
+    expect(computeEmailKpis({ messages, leads: marked }).totalBounced).toBe(2);
+    expect(computeDailyBatches({ messages, leads: marked }).reduce((n, d) => n + d.bounced, 0)).toBe(2);
+  });
   it('counts each replying prospect once, ignores mail from non-prospects, and uses their latest class', () => {
     const k = computeEmailKpis({ messages, leads });
     expect(k).toMatchObject({ totalResponses: 2, totalHot: 1, totalWarm: 1, totalCold: 0, responseRate: '33.3' });

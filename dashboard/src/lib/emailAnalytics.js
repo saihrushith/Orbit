@@ -25,6 +25,13 @@ const ADDRESS = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
 const isOurs = (m, contacted, fromSender) => contacted.size === 0 || (fromSender
   ? contacted.has(lower(m.sender_email))
   : [m.sender_email, ...(`${m.subject || ''} ${m.body_text || ''}`.match(ADDRESS) || [])].some(a => contacted.has(lower(a))));
+// Leads the workflow marked Bounced (an address that failed the pre-send check, or a send that failed) have no bounce
+// notice in the inbox; the ones a notice already names are counted once, by the notice.
+const bouncedLeads = (messages, leads, contacted) => {
+  const named = new Set(messages.filter(m => !isOutbound(m) && m.folder === 'bounced' && isOurs(m, contacted, false))
+    .flatMap(m => [m.sender_email, ...(`${m.subject || ''} ${m.body_text || ''}`.match(ADDRESS) || [])].map(lower)));
+  return leads.filter(l => lower(l.status) === 'bounced' && !named.has(lower(l.email)));
+};
 const isHuman = (m, contacted) => m.direction === 'inbound' && m.folder === 'inbox' && isOurs(m, contacted, true);
 const CLASSES = ['Hot', 'Warm', 'Cold'];
 const time = (m) => { const t = Date.parse(m.date); return Number.isNaN(t) ? 0 : t; };
@@ -38,7 +45,8 @@ export function computeEmailKpis({ messages, leads = [] }) {
   const followup1Sent = count(1); const followup2Sent = count(2); const followup3Sent = count(3); const followup4Sent = count(4);
   const totalFollowups = followup1Sent + followup2Sent + followup3Sent + followup4Sent;
   const totalSent = out.length;
-  const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced' && isOurs(m, contacted, false)).length;
+  const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced' && isOurs(m, contacted, false)).length
+    + bouncedLeads(messages, leads, contacted).length;
   const totalAutoReply = messages.filter(m => !isOutbound(m) && m.folder === 'auto_reply' && isOurs(m, contacted, true)).length;
 
   // one reply per prospect, however many times they wrote; their latest classified reply sets Hot / Warm / Cold
@@ -60,15 +68,25 @@ export function computeEmailKpis({ messages, leads = [] }) {
   };
 }
 
+const blankDay = (key) => ({ summary_date: key, fresh_sent: 0, fu1_sent: 0, fu2_sent: 0, fu3_sent: 0, fu4_sent: 0, total_sent: 0, bounced: 0, automated_reply: 0, hot: 0, warm: 0, cold: 0, replies: 0, notes: 'Automated Outreach Batch' });
+
 // One row per Melbourne day (the team's business day), newest first, built from the real mails of that day.
 export function computeDailyBatches({ messages, leads = [] }) {
   const contacted = contactedOf(messages, leads);
   const days = new Map();
+  for (const l of bouncedLeads(messages, leads, contacted)) {
+    const t = Date.parse(l.bounce_date);
+    if (Number.isNaN(t)) continue;
+    const key = todayInMelbourne(new Date(t));
+    const b = days.get(key) || blankDay(key);
+    b.bounced += 1;
+    days.set(key, b);
+  }
   for (const m of messages) {
     const t = Date.parse(m.date);
     if (Number.isNaN(t)) continue;
     const key = todayInMelbourne(new Date(t));
-    const b = days.get(key) || { summary_date: key, fresh_sent: 0, fu1_sent: 0, fu2_sent: 0, fu3_sent: 0, fu4_sent: 0, total_sent: 0, bounced: 0, automated_reply: 0, hot: 0, warm: 0, cold: 0, replies: 0, notes: 'Automated Outreach Batch' };
+    const b = days.get(key) || blankDay(key);
     if (isOutbound(m)) {
       const k = outboundKind(m);
       b.total_sent += 1;
