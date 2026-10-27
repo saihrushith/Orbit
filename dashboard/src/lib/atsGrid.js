@@ -120,6 +120,17 @@ export function applyColumnFilter(view, column, selected, sortDirection) {
   return { ...view, filters, sort };
 }
 
+// What the copied cells put on the clipboard so Google Sheets and Excel paste them into separate cells: tab-separated
+// text (a cell holding a tab, line break or quote is wrapped in quotes) plus the same cells as an HTML table.
+export function toClipboardTable(rows) {
+  const quote = (v) => (/[\t\n\r"]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+  const esc = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>');
+  return {
+    text: rows.map(r => r.map(quote).join('\t')).join('\n'),
+    html: '<table>' + rows.map(r => '<tr>' + r.map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>').join('') + '</table>'
+  };
+}
+
 // Parses what Excel or Google Sheets put on the clipboard: tab-separated rows, where a cell holding a
 // tab, line break or quote is wrapped in quotes ("" inside means a literal quote).
 export function parseClipboardTable(text) {

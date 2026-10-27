@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Filter
 } from 'lucide-react';
+import { parseSheetDate } from '../lib/atsGrid';
 
 export default function SheetsColumnFilterPopover({
   isOpen,
@@ -24,6 +25,7 @@ export default function SheetsColumnFilterPopover({
   anchorRect = null
 }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [range, setRange] = useState({ from: '', to: '' }); // date columns: pick everything between two days
   const [localSelected, setLocalSelected] = useState(() => {
     if (selectedValues instanceof Set) {
       return new Set(selectedValues);
@@ -47,6 +49,7 @@ export default function SheetsColumnFilterPopover({
       }
       setLocalSort(currentSort);
       setSearchTerm('');
+      setRange({ from: '', to: '' });
     }
   }, [isOpen]);
 
@@ -110,6 +113,16 @@ export default function SheetsColumnFilterPopover({
       filteredItems.forEach(i => next.delete(i.value));
       return next;
     });
+  };
+
+  // Only for columns whose values are dates the grid can read (dd/mm/yyyy or yyyy-mm-dd).
+  const hasDates = isDateColumn && allValues.some(i => parseSheetDate(i.value) !== null);
+  const pickRange = (next) => {
+    setRange(next);
+    if (!next.from && !next.to) { setLocalSelected(new Set(allValues.map(v => v.value))); return; }
+    const lo = next.from ? Date.parse(next.from + 'T00:00:00Z') : -Infinity;
+    const hi = next.to ? Date.parse(next.to + 'T23:59:59Z') : Infinity;
+    setLocalSelected(new Set(allValues.filter(i => { const t = parseSheetDate(i.value); return t !== null && t >= lo && t <= hi; }).map(i => i.value)));
   };
 
   const handleApply = () => {
@@ -276,6 +289,16 @@ export default function SheetsColumnFilterPopover({
           flex: 1,
           overflow: 'hidden'
         }}>
+          {hasDates && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '11px', color: 'var(--wa-text-secondary)' }}>
+              <span style={{ fontWeight: 700, textTransform: 'uppercase', fontSize: '10.5px' }}>Date range</span>
+              <input type="date" aria-label="From date" value={range.from} max={range.to || undefined} onChange={(e) => pickRange({ ...range, from: e.target.value })} style={{ background: 'var(--wa-header-bg)', border: '1px solid var(--wa-border)', borderRadius: '6px', padding: '3px 6px', fontSize: '11px', color: 'var(--wa-text-primary)' }} />
+              <span>to</span>
+              <input type="date" aria-label="To date" value={range.to} min={range.from || undefined} onChange={(e) => pickRange({ ...range, to: e.target.value })} style={{ background: 'var(--wa-header-bg)', border: '1px solid var(--wa-border)', borderRadius: '6px', padding: '3px 6px', fontSize: '11px', color: 'var(--wa-text-primary)' }} />
+              {(range.from || range.to) && <button type="button" onClick={() => pickRange({ from: '', to: '' })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wa-green)', fontSize: '11px', fontWeight: 700 }}>Clear</button>}
+            </div>
+          )}
+
           {/* Search box inside filter dialog */}
           <div style={{
             display: 'flex',

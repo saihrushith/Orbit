@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyColumnFilter, compareCells, distinctValues, buildPastedRows, defaultMapping, detectHeaderRow, filterRows, normalizeView, parseClipboardTable, parseSheetDate, sortRows
+  applyColumnFilter, compareCells, distinctValues, buildPastedRows, defaultMapping, detectHeaderRow, filterRows, normalizeView, parseClipboardTable, parseSheetDate, sortRows, toClipboardTable
 } from './atsGrid.js';
 
 const COLUMNS = ['Date', 'Full Name', 'Status'];
@@ -132,5 +132,14 @@ describe('pasted rows', () => {
     expect(mapping).toEqual(['Full Name', null]);
     expect(buildPastedRows(table, mapping, true).unplacedCells).toBe(1);
     expect(buildPastedRows([['x', 'y', 'z']], defaultMapping([['x', 'y', 'z']], cols, false, 'Email'), false).unplacedCells).toBe(1);
+  });
+});
+
+describe('toClipboardTable', () => {
+  it('keeps cells apart for Sheets: tabs between cells, quotes around cells with line breaks or quotes, and an HTML table', () => {
+    const { text, html } = toClipboardTable([['a', 'line1\nline2', 'say "hi"'], ['b', '', 'x<y']]);
+    expect(text).toBe('a\t"line1\nline2"\t"say ""hi"""\nb\t\tx<y');
+    expect(parseClipboardTable(text)).toEqual([['a', 'line1\nline2', 'say "hi"'], ['b', '', 'x<y']]);
+    expect(html).toBe('<table><tr><td>a</td><td>line1<br>line2</td><td>say "hi"</td></tr><tr><td>b</td><td></td><td>x&lt;y</td></tr></table>');
   });
 });

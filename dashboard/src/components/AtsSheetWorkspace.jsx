@@ -6,7 +6,7 @@ import SheetsColumnFilterPopover from './SheetsColumnFilterPopover';
 import useIsMobile from '../hooks/useIsMobile';
 import {
   applyColumnFilter, buildPastedRows, cellText, defaultMapping, detectHeaderRow, distinctValues, filterRows, isDateColumn,
-  normalizeView, parseClipboardTable, sortRows
+  normalizeView, parseClipboardTable, sortRows, toClipboardTable
 } from '../lib/atsGrid';
 import { toCsv } from '../lib/leadAnalytics';
 import { appendAtsRows, getAtsVersion, listSheets, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
@@ -375,16 +375,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     return () => window.removeEventListener('mouseup', stop);
   }, []);
 
-  // The selected block as tab-separated text (what Sheets puts on the clipboard).
-  const selectionText = () => {
-    if (!range) return '';
-    const lines = [];
-    for (let r = range.r1; r <= range.r2; r++) {
-      const cells = [];
-      for (let c = range.c1; c <= range.c2; c++) cells.push(cellText(visibleRows[r]?.[columns[c]]));
-      lines.push(cells.join('\t'));
-    }
-    return lines.join('\n');
+  // Ctrl+C / Cmd+C / Edit > Copy: the selected block goes on the clipboard as cells, so Sheets and Excel paste it into columns.
+  const handleGridCopy = (e) => {
+    if (editing || !range) return;
+    const rows = [];
+    for (let r = range.r1; r <= range.r2; r++) rows.push(columns.slice(range.c1, range.c2 + 1).map(c => cellText(visibleRows[r]?.[c])));
+    const { text, html } = toClipboardTable(rows);
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', text);
+    e.clipboardData.setData('text/html', html);
   };
 
   const clearSelection = () => {
@@ -434,11 +433,6 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     if (e.key === 'Tab') { e.preventDefault(); moveSelection(0, e.shiftKey ? -1 : 1); return; }
     if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); startEdit(selected.rowId, selected.column); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); clearSelection(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
-      e.preventDefault();
-      navigator.clipboard?.writeText(selectionText()).catch(() => {});
-      return;
-    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && visibleRows.length && columns.length) {
       e.preventDefault();
       setSelected({ rowId: Number(visibleRows[0][pk]), column: columns[0] });
@@ -576,6 +570,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         aria-rowcount={visibleRows.length}
         onKeyDown={handleGridKeyDown}
         onPaste={handleGridPaste}
+        onCopy={handleGridCopy}
         onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
         className="ats-grid-scroll"
         style={{ flex: 1, overflow: 'scroll', position: 'relative', outline: 'none', backgroundColor: 'var(--wa-sidebar-bg)', userSelect: 'none', WebkitUserSelect: 'none' }}
