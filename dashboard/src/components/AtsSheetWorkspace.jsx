@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Check, FileSpreadsheet, Filter, LoaderCircle, LogOut, Pin, Plus, RefreshCw, Search, TriangleAlert, X
+  ArrowDown, ArrowLeft, ArrowUp, Check, Download, FileSpreadsheet, Filter, LoaderCircle, LogOut, Pin, Plus, RefreshCw, Search, TriangleAlert, X
 } from 'lucide-react';
 import SheetsColumnFilterPopover from './SheetsColumnFilterPopover';
 import useIsMobile from '../hooks/useIsMobile';
@@ -8,6 +8,7 @@ import {
   applyColumnFilter, buildPastedRows, cellText, defaultMapping, detectHeaderRow, distinctValues, filterRows, isDateColumn,
   normalizeView, parseClipboardTable, sortRows
 } from '../lib/atsGrid';
+import { toCsv } from '../lib/leadAnalytics';
 import { appendAtsRows, getAtsVersion, listSheets, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
 
 // The Google Sheets (ATS pinned first, Reports never listed) as shared grids. Data lives in the Orbit database,
@@ -259,6 +260,17 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   }, [data, pk]);
 
   const hasFilters = Object.keys(view.filters).length > 0 || Boolean(view.sort) || Boolean(search.trim());
+
+  // Downloads exactly what the grid shows now: the rows left by the search, filters and sort, in the column order on screen.
+  const downloadCsv = () => {
+    const csv = toCsv(columns, visibleRows.map(r => columns.map(c => cellText(r[c]))));
+    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${sheetLabel.replace(/[^w-]+/g, '_')}-${new Date().toISOString().slice(0, 10)}${hasFilters ? '-filtered' : ''}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   // ---- scrolling / virtualisation ----
   useEffect(() => {
@@ -530,6 +542,9 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         <span style={{ fontSize: '11.5px', color: sheetStale ? '#b45309' : 'var(--wa-text-muted)', whiteSpace: 'nowrap' }} title="This screen and the Google Sheet are kept in step about once a minute">
           {pending.size > 0 ? 'Saving…' : sheetAge !== null ? `Google Sheet checked ${formatAge(sheetAge)}` : ''}
         </span>
+        <button style={toolbarButton} onClick={downloadCsv} disabled={!visibleRows.length} title={hasFilters ? 'Download the rows shown, with your filters applied' : 'Download all rows'}>
+          <Download size={14} />Download{hasFilters ? ' filtered' : ''} ({visibleRows.length})
+        </button>
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
           <RefreshCw size={14} style={isRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />Refresh
         </button>
