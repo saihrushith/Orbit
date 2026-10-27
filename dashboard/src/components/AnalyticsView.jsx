@@ -44,6 +44,7 @@ import { IST_TZ, addDays, istDayOf, rangeFor, todayInIst } from '../lib/leadAnal
 const MONTHS = { month_oct: ['2026-10-01', '2026-10-31'], month_sep: ['2026-09-01', '2026-09-30'] };
 function presetDays(preset, today, customStart, customEnd) {
   if (preset === 'today' || preset === '24h') return { from: today, to: today };
+  if (preset === 'date') return { from: customStart || today, to: customStart || today };   // one exact day
   if (preset === 'yesterday') return rangeFor('yesterday', today);
   if (preset === '7d') return rangeFor('last7', today);
   if (preset === '30d') return rangeFor('last30', today);
@@ -1145,7 +1146,7 @@ export default function AnalyticsView({
                 alignItems: 'center',
                 gap: '6px'
               }}>
-                <span>📅 Date: {timeRange === 'custom' ? `${customStartDate || 'Start'} to ${customEndDate || 'Now'}` : timeRange === 'today' ? 'Today (24h)' : timeRange === 'yesterday' ? 'Yesterday' : timeRange === '7d' ? 'Past 7 Days' : timeRange === '30d' ? 'Past 30 Days' : timeRange === 'month_oct' ? 'October 2026' : 'September 2026'}</span>
+                <span>📅 Date: {timeRange === 'custom' ? `${customStartDate || 'Start'} to ${customEndDate || 'Now'}` : timeRange === 'date' ? (customStartDate || today) : timeRange === 'today' ? 'Today' : timeRange === 'yesterday' ? 'Yesterday' : timeRange === '7d' ? 'Past 7 Days' : timeRange === '30d' ? 'Past 30 Days' : timeRange === 'month_oct' ? 'October 2026' : 'September 2026'}</span>
                 <button 
                   onClick={() => { setTimeRange('all'); setCustomStartDate(''); setCustomEndDate(''); }}
                   style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--wa-text-muted)', fontSize: '12px', padding: 0 }}
@@ -1520,6 +1521,7 @@ export default function AnalyticsView({
               <option value="30d">📆 Past 30 Days ({dateCounts['30d']})</option>
               <option value="month_oct">🗓️ October 2026 ({dateCounts.month_oct})</option>
               <option value="month_sep">🗓️ September 2026 ({dateCounts.month_sep})</option>
+              <option value="date">📌 Exact Date...</option>
               <option value="custom">🛠️ Custom Date Range...</option>
             </select>
           </div>
@@ -1642,6 +1644,21 @@ export default function AnalyticsView({
             </select>
           </div>
         </div>
+
+        {/* Exact date: everything on the tiles and in the table is for that one IST day */}
+        {timeRange === 'date' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', backgroundColor: 'var(--wa-header-bg)', padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--wa-green)', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--wa-green)' }}>📌 Show leads whose first message came on:</span>
+            <input
+              type="date"
+              aria-label="Exact date"
+              value={customStartDate || today}
+              max={today}
+              onChange={(e) => setCustomStartDate(e.target.value)}
+              style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid var(--wa-border)', backgroundColor: 'var(--wa-sidebar-bg)', color: 'var(--wa-text-primary)', fontSize: '12px' }}
+            />
+          </div>
+        )}
 
         {/* Custom Date Range Sub-Bar if custom is selected */}
         {timeRange === 'custom' && (

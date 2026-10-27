@@ -340,6 +340,9 @@ export default function LeadAnalytics({ conversations = [] }) {
 
           <div className="la-bar" role="group" aria-label="Filters">
             {PRESETS.map(p => <button type="button" key={p.id} className="la-chip" aria-pressed={preset === p.id} onClick={() => setPreset(p.id)}>{p.label}</button>)}
+            {preset === 'date' && (
+              <label className="la-field">Date <input type="date" value={custom.from || today} max={today} onChange={e => setCustom(c => ({ ...c, from: e.target.value }))} /></label>
+            )}
             {preset === 'custom' && (
               <>
                 <label className="la-field">From <input type="date" value={custom.from} max={today} onChange={e => setCustom(c => ({ ...c, from: e.target.value }))} /></label>

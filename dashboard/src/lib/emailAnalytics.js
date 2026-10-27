@@ -1,7 +1,11 @@
 // The numbers on the email dashboard. Everything is counted from the mails that really exist (email_messages);
 // nothing is invented, guessed from lead statuses, or taken from the daily summary rows (those hold running totals,
 // so adding them up counts the same mail again and again).
-import { todayInMelbourne } from './leadAnalytics.js';
+import { istDayOf } from './leadAnalytics.js';
+
+// A mail's day is its IST day (the day the automation runs on). `range` is { from, to } as inclusive yyyy-mm-dd days.
+const dayOf = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? null : istDayOf(t); };
+const inRange = (day, range) => !range || Boolean(day && day >= range.from && day <= range.to);
 
 export const isOutbound = (m) => m.direction === 'outbound' || m.folder === 'sent';
 
@@ -27,17 +31,18 @@ const isOurs = (m, contacted, fromSender) => contacted.size === 0 || (fromSender
   : [m.sender_email, ...(`${m.subject || ''} ${m.body_text || ''}`.match(ADDRESS) || [])].some(a => contacted.has(lower(a))));
 // Leads the workflow marked Bounced (an address that failed the pre-send check, or a send that failed) have no bounce
 // notice in the inbox; the ones a notice already names are counted once, by the notice.
-const bouncedLeads = (messages, leads, contacted) => {
+const bouncedLeads = (messages, leads, contacted, range) => {
   const named = new Set(messages.filter(m => !isOutbound(m) && m.folder === 'bounced' && isOurs(m, contacted, false))
     .flatMap(m => [m.sender_email, ...(`${m.subject || ''} ${m.body_text || ''}`.match(ADDRESS) || [])].map(lower)));
-  return leads.filter(l => lower(l.status) === 'bounced' && !named.has(lower(l.email)));
+  return leads.filter(l => lower(l.status) === 'bounced' && !named.has(lower(l.email)) && inRange(dayOf(l.bounce_date), range));
 };
 const isHuman = (m, contacted) => m.direction === 'inbound' && m.folder === 'inbox' && isOurs(m, contacted, true);
 const CLASSES = ['Hot', 'Warm', 'Cold'];
 const time = (m) => { const t = Date.parse(m.date); return Number.isNaN(t) ? 0 : t; };
 
-export function computeEmailKpis({ messages, leads = [] }) {
-  const contacted = contactedOf(messages, leads);
+export function computeEmailKpis({ messages: allMessages, leads = [], range = null }) {
+  const contacted = contactedOf(allMessages, leads);   // everyone ever emailed, so a reply on the picked day counts
+  const messages = range ? allMessages.filter(m => inRange(dayOf(m.date), range)) : allMessages;
   const out = messages.filter(isOutbound);
   const kinds = out.map(outboundKind);
   const count = (k) => kinds.filter(x => x === k).length;
@@ -46,7 +51,7 @@ export function computeEmailKpis({ messages, leads = [] }) {
   const totalFollowups = followup1Sent + followup2Sent + followup3Sent + followup4Sent;
   const totalSent = out.length;
   const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced' && isOurs(m, contacted, false)).length
-    + bouncedLeads(messages, leads, contacted).length;
+    + bouncedLeads(allMessages, leads, contacted, range).length;
   const totalAutoReply = messages.filter(m => !isOutbound(m) && m.folder === 'auto_reply' && isOurs(m, contacted, true)).length;
 
   // one reply per prospect, however many times they wrote; their latest classified reply sets Hot / Warm / Cold
@@ -70,22 +75,20 @@ export function computeEmailKpis({ messages, leads = [] }) {
 
 const blankDay = (key) => ({ summary_date: key, fresh_sent: 0, fu1_sent: 0, fu2_sent: 0, fu3_sent: 0, fu4_sent: 0, total_sent: 0, bounced: 0, automated_reply: 0, hot: 0, warm: 0, cold: 0, replies: 0, notes: 'Automated Outreach Batch' });
 
-// One row per Melbourne day (the team's business day), newest first, built from the real mails of that day.
-export function computeDailyBatches({ messages, leads = [] }) {
+// One row per IST day, newest first, built from the real mails of that day (only the days inside `range` when given).
+export function computeDailyBatches({ messages, leads = [], range = null }) {
   const contacted = contactedOf(messages, leads);
   const days = new Map();
-  for (const l of bouncedLeads(messages, leads, contacted)) {
-    const t = Date.parse(l.bounce_date);
-    if (Number.isNaN(t)) continue;
-    const key = todayInMelbourne(new Date(t));
+  for (const l of bouncedLeads(messages, leads, contacted, range)) {
+    const key = dayOf(l.bounce_date);
+    if (!key) continue;
     const b = days.get(key) || blankDay(key);
     b.bounced += 1;
     days.set(key, b);
   }
   for (const m of messages) {
-    const t = Date.parse(m.date);
-    if (Number.isNaN(t)) continue;
-    const key = todayInMelbourne(new Date(t));
+    const key = dayOf(m.date);
+    if (!key || !inRange(key, range)) continue;
     const b = days.get(key) || blankDay(key);
     if (isOutbound(m)) {
       const k = outboundKind(m);

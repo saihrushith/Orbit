@@ -608,10 +608,19 @@ export default function OutlookEmailWorkspace({
   }, [leads, contactsSearch, contactsFilter]);
 
   // Analytics: counted from the mails that really exist (see lib/emailAnalytics.js)
-  const analyticsKpis = useMemo(() => computeEmailKpis({ messages, leads }), [messages, leads]);
+  // The date filter: one exact day (From only) or a range (From and To), as IST days; empty = all time.
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const dateRange = useMemo(() => {
+    const from = dateFrom || dateTo;
+    if (!from) return null;
+    const to = dateTo || dateFrom;
+    return from <= to ? { from, to } : { from: to, to: from };
+  }, [dateFrom, dateTo]);
+  const analyticsKpis = useMemo(() => computeEmailKpis({ messages, leads, range: dateRange }), [messages, leads, dateRange]);
 
-  // Day-by-day analytics: one row per Melbourne day, built from that day's real mails
-  const allDailyBatches = useMemo(() => computeDailyBatches({ messages, leads }), [messages, leads]);
+  // Day-by-day analytics: one row per IST day, built from that day's real mails
+  const allDailyBatches = useMemo(() => computeDailyBatches({ messages, leads, range: dateRange }), [messages, leads, dateRange]);
 
   // Overall Totals for Day-Wise Batches Footer
   const batchTotals = useMemo(() => {
@@ -2608,7 +2617,14 @@ export default function OutlookEmailWorkspace({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#475569', backgroundColor: dateRange ? '#f0f6ff' : '#ffffff', border: dateRange ? '1.5px solid #0078d4' : '1px solid #cbd5e1', borderRadius: '8px', padding: '4px 8px' }}>
+                  <span style={{ fontWeight: 700 }}>📅 Date</span>
+                  <input type="date" aria-label="From date (leave To empty for one exact day)" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} style={{ fontSize: '12px', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '3px 6px' }} />
+                  <span>to</span>
+                  <input type="date" aria-label="To date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} style={{ fontSize: '12px', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '3px 6px' }} />
+                  {dateRange && <button type="button" onClick={() => { setDateFrom(''); setDateTo(''); }} style={{ background: 'none', border: 'none', color: '#dc2626', fontWeight: 700, cursor: 'pointer', fontSize: '12px' }}>Clear</button>}
+                </div>
                 <span style={{
                   backgroundColor: '#dcfce7',
                   color: '#15803d',
@@ -2617,7 +2633,7 @@ export default function OutlookEmailWorkspace({
                   fontSize: '11.5px',
                   fontWeight: 700
                 }}>
-                  ● Automation Engine Active (n8n Daily Cron 5:30 AM)
+                  ● Automation Engine Active (n8n weekdays 2:30 AM IST)
                 </span>
               </div>
             </div>

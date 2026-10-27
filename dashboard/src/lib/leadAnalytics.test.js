@@ -147,3 +147,10 @@ describe('chat leads', () => {
     expect(todayInIst(new Date('2026-10-25T20:00:00Z'))).toBe('2026-10-26');
   });
 });
+
+describe('exact date preset', () => {
+  it('is that one day, or today until a date is picked', () => {
+    expect(rangeFor('date', '2026-10-27', { custom: { from: '2026-10-24' } })).toEqual({ from: '2026-10-24', to: '2026-10-24' });
+    expect(rangeFor('date', '2026-10-27', { custom: { from: '' } })).toEqual({ from: '2026-10-27', to: '2026-10-27' });
+  });
+});

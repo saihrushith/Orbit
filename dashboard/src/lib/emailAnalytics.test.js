@@ -58,7 +58,7 @@ describe('computeEmailKpis', () => {
 
 describe('computeDailyBatches', () => {
   const messages = [
-    out({ date: '2026-10-21T18:30:00Z', sequence_stage: 'Fresh Outreach', subject: 'Employer Sponsorship Support | A' }), // 22 Oct 05:30 in Melbourne
+    out({ date: '2026-10-21T18:30:00Z', sequence_stage: 'Fresh Outreach', subject: 'Employer Sponsorship Support | A' }), // 22 Oct 00:00 in IST
     out({ date: '2026-10-22T00:10:00Z', sequence_stage: 'Fresh Outreach', subject: 'Employer Sponsorship Support | B' }),
     out({ date: '2026-10-22T01:00:00Z', sequence_stage: 'Follow-Up 1', followup_number: 1 }),
     out({ date: '2026-10-22T01:30:00Z', headers: { sequence_stage: 'Direct Reply' } }),
@@ -69,7 +69,7 @@ describe('computeDailyBatches', () => {
     { direction: 'outbound', folder: 'sent' }
   ];
   const days = computeDailyBatches({ messages, leads });
-  it('groups by Melbourne day, newest first, and skips mails with no date', () => {
+  it('groups by IST day, newest first, and skips mails with no date', () => {
     expect(days.map(d => d.summary_date)).toEqual(['2026-10-22', '2026-10-20']);
   });
   it('counts a first email once, as a first email (never as follow-up 1)', () => {
@@ -78,5 +78,20 @@ describe('computeDailyBatches', () => {
   it('works out delivery and response rates from that day only', () => {
     expect(days[0]).toMatchObject({ delivery_rate: 75, response_rate: 25 });
     expect(days[1]).toMatchObject({ total_sent: 1, delivery_rate: 100, response_rate: 0 });
+  });
+});
+
+describe('date range', () => {
+  const messages = [
+    out({ id: 'a', date: '2026-10-22T02:00:00Z', sequence_stage: 'Fresh Outreach' }),
+    out({ id: 'b', date: '2026-10-22T03:00:00Z', sequence_stage: 'Follow-Up 1', followup_number: 1 }),
+    out({ id: 'c', date: '2026-10-20T10:00:00Z', sequence_stage: 'Fresh Outreach' }),
+    inn({ id: 'd', date: '2026-10-22T05:00:00Z', sender_email: 'raj@beyondcare.com.au', lead_class: 'Hot' })
+  ];
+  it('shows only the picked IST day, but still knows who was emailed on other days', () => {
+    const k = computeEmailKpis({ messages, leads: [{ email: 'raj@beyondcare.com.au' }], range: { from: '2026-10-22', to: '2026-10-22' } });
+    expect(k).toMatchObject({ totalSent: 2, freshSent: 1, followup1Sent: 1, totalResponses: 1, totalHot: 1 });
+    expect(computeEmailKpis({ messages, leads, range: { from: '2026-10-20', to: '2026-10-20' } })).toMatchObject({ totalSent: 1, freshSent: 1, totalResponses: 0 });
+    expect(computeDailyBatches({ messages, leads, range: { from: '2026-10-22', to: '2026-10-22' } }).map(d => d.summary_date)).toEqual(['2026-10-22']);
   });
 });

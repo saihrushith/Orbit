@@ -54,6 +54,7 @@ export const PRESETS = [
   { id: 'thisMonth', label: 'This month' },
   { id: 'lastMonth', label: 'Last month' },
   { id: 'all', label: 'All time' },
+  { id: 'date', label: 'Pick a date' },
   { id: 'custom', label: 'Custom' }
 ];
 
@@ -71,6 +72,7 @@ export function rangeFor(preset, today, { custom = {}, earliest = null } = {}) {
       return { from: to.slice(0, 8) + '01', to };
     }
     case 'all': return { from: earliest && earliest < today ? earliest : today, to: today };
+    case 'date': { const d = parseLeadDate(custom.from) || today; return { from: d, to: d }; }   // one exact day
     case 'custom': {
       const a = parseLeadDate(custom.from) || today;
       const b = parseLeadDate(custom.to) || today;
