@@ -163,46 +163,126 @@ END $f$;
 -- Merges duplicate ATS rows (run after every Leads -> ATS run). Same person = same phone (last 9 digits) and the same
 -- position; when both rows name the same position the Reference may differ (the same lead can arrive from two sources).
 -- When one row has no position, the References must also agree (or be blank). The removed row is archived in sync_archive.
-CREATE OR REPLACE FUNCTION public.orbit_ats_tidy(apply boolean DEFAULT false)
- RETURNS jsonb
- LANGUAGE plpgsql
-AS $function$
-DECLARE r public.ats%ROWTYPE; kp public.ats%ROWTYPE; rk text; res jsonb := '[]'; n int := 0; nc text;
+-- ATS clean-up: one row per phone number (last 9 digits). Runs every minute from the Leads -> ATS workflow, so a duplicate
+-- from any source (a lead sheet, the bot, a pasted row, a sheet edit) is merged within a minute.
+--   * a row whose Latest Comments say "Repeated Lead" is deleted (unless every row of that phone says so)
+--   * the oldest row (by Date, then row number) survives and keeps its Reference, Position and Status
+--   * New Comments and Latest Comments of the others are added after it, lines already there are skipped
+--   * Screening Date and Candidate Follow-up Date: the latest one; blank name / email / region are filled from the others
+--   * every removed row is archived in sync_archive; report rows of a removed row's Reference are removed too
+CREATE OR REPLACE FUNCTION public.orbit_ats_date(s text) RETURNS timestamp LANGUAGE plpgsql IMMUTABLE AS $fn$
+DECLARE m text[]; h int; t text := btrim(coalesce(s, ''));
 BEGIN
-  FOR r IN SELECT * FROM public.ats ORDER BY id LOOP
-    rk := right(regexp_replace(coalesce(r."PhoneNumber", ''), '[^0-9]', '', 'g'), 9);
-    IF length(rk) < 8 THEN CONTINUE; END IF;
-    SELECT * INTO kp FROM public.ats k WHERE k.id < r.id
-      AND right(regexp_replace(coalesce(k."PhoneNumber", ''), '[^0-9]', '', 'g'), 9) = rk
-      AND (
-        (btrim(coalesce(k."Position", '')) <> '' AND lower(btrim(k."Position")) = lower(btrim(coalesce(r."Position", ''))))
-        OR ((btrim(coalesce(k."Position", '')) = '' OR btrim(coalesce(r."Position", '')) = '')
-            AND (lower(btrim(coalesce(k."References", ''))) = lower(btrim(coalesce(r."References", ''))) OR btrim(coalesce(k."References", '')) = '' OR btrim(coalesce(r."References", '')) = ''))
-      )
-      ORDER BY k.id LIMIT 1;
-    IF NOT FOUND THEN CONTINUE; END IF;
-    n := n + 1;
-    res := res || jsonb_build_array(jsonb_build_object('removed', r.id, 'kept', kp.id, 'name', r."Full Name", 'phone', r."PhoneNumber", 'position', r."Position", 'removed_ref', r."References", 'kept_ref', kp."References"));
-    IF apply THEN
-      nc := nullif(btrim(coalesce(kp."New Comments", '')), '');
-      IF nullif(btrim(coalesce(r."New Comments", '')), '') IS NOT NULL AND (nc IS NULL OR position(btrim(r."New Comments") in nc) = 0) THEN
-        nc := CASE WHEN nc IS NULL THEN btrim(r."New Comments") ELSE nc || chr(10) || btrim(r."New Comments") END;
+  IF t = '' THEN RETURN NULL; END IF;
+  m := regexp_match(t, '^([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{4})(?:[,[:space:]T]+([0-9]{1,2}):([0-9]{2}))?');
+  IF m IS NOT NULL THEN
+    h := coalesce(m[4]::int, 0);
+    IF t ~* '[0-9][[:space:]]*pm' AND h < 12 THEN h := h + 12; END IF;
+    IF t ~* '[0-9][[:space:]]*am' AND h = 12 THEN h := 0; END IF;
+    RETURN make_timestamp(m[3]::int, m[2]::int, m[1]::int, h, coalesce(m[5]::int, 0), 0);
+  END IF;
+  m := regexp_match(t, '^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})(?:[T[:space:]]+([0-9]{1,2}):([0-9]{2}))?');
+  IF m IS NOT NULL THEN RETURN make_timestamp(m[1]::int, m[2]::int, m[3]::int, coalesce(m[4]::int, 0), coalesce(m[5]::int, 0), 0); END IF;
+  RETURN NULL;
+EXCEPTION WHEN others THEN RETURN NULL;
+END$fn$;
+
+-- a followed by the lines of b that a does not have yet
+CREATE OR REPLACE FUNCTION public.orbit_merge_text(a text, b text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $fn$
+DECLARE acc text := btrim(coalesce(a, '')); seen text[]; l text; added text[] := '{}'; brk text := '[' || chr(13) || chr(10) || ']+';
+BEGIN
+  IF btrim(coalesce(b, '')) = '' THEN RETURN a; END IF;
+  seen := ARRAY(SELECT btrim(x) FROM regexp_split_to_table(acc, brk) x WHERE btrim(x) <> '');
+  FOR l IN SELECT btrim(x) FROM regexp_split_to_table(b, brk) x LOOP
+    IF l <> '' AND NOT (l = ANY(seen)) THEN added := added || l; seen := seen || l; END IF;
+  END LOOP;
+  IF array_length(added, 1) IS NULL THEN RETURN a; END IF;
+  RETURN CASE WHEN acc = '' THEN '' ELSE acc || chr(10) END || array_to_string(added, chr(10));
+END$fn$;
+
+-- the later of two dates written as text (blank loses; text that is not a date loses to one that is)
+CREATE OR REPLACE FUNCTION public.orbit_latest_date(a text, b text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $fn$
+DECLARE ta timestamp := public.orbit_ats_date(a); tb timestamp := public.orbit_ats_date(b);
+BEGIN
+  IF btrim(coalesce(b, '')) = '' THEN RETURN a; END IF;
+  IF btrim(coalesce(a, '')) = '' THEN RETURN b; END IF;
+  IF tb IS NOT NULL AND (ta IS NULL OR tb > ta) THEN RETURN b; END IF;
+  RETURN a;
+END$fn$;
+
+CREATE OR REPLACE FUNCTION public.orbit_ats_tidy(apply boolean DEFAULT false) RETURNS jsonb LANGUAGE plpgsql AS $fn$
+DECLARE
+  k text; ids bigint[]; keep bigint[]; o public.ats%ROWTYPE; sv public.ats%ROWTYPE; rid bigint;
+  nm text; em text; alt text; reg text; pos text; ref text; st text; nc text; lc text; sd text; fu text;
+  merged int := 0; repeated int := 0; groups int := 0; res jsonb := '[]'; rtab text;
+  rtables text[] := ARRAY['report_health_care', 'report_blank', 'report_migration', 'report_organic_migration', 'report_scania', 'report_toyota'];
+  blank constant text := '';
+BEGIN
+  FOR k IN
+    SELECT x.k FROM (SELECT right(regexp_replace(coalesce("PhoneNumber", ''), '[^0-9]', '', 'g'), 9) AS k FROM public.ats) x
+    WHERE length(x.k) >= 8 GROUP BY x.k HAVING count(*) > 1 ORDER BY x.k
+  LOOP
+    groups := groups + 1;
+    ids := ARRAY(SELECT id FROM public.ats WHERE right(regexp_replace(coalesce("PhoneNumber", ''), '[^0-9]', '', 'g'), 9) = k
+                 ORDER BY public.orbit_ats_date("Date") NULLS LAST, id);
+    keep := ARRAY(SELECT id FROM public.ats WHERE id = ANY(ids) AND coalesce("Latest Comments", '') NOT ILIKE '%repeated lead%'
+                  ORDER BY array_position(ids, id));
+    IF coalesce(array_length(keep, 1), 0) = 0 THEN keep := ids; END IF;   -- every row says repeated: still one row stays
+
+    -- 1. rows marked "Repeated Lead" go
+    FOR rid IN SELECT id FROM unnest(ids) id WHERE NOT (id = ANY(keep)) LOOP
+      SELECT * INTO o FROM public.ats WHERE id = rid;
+      repeated := repeated + 1;
+      res := res || jsonb_build_array(jsonb_build_object('removed', o.id, 'kept', keep[1], 'why', 'repeated lead', 'name', o."Full Name", 'phone', o."PhoneNumber"));
+      IF apply THEN
+        FOREACH rtab IN ARRAY rtables LOOP
+          IF to_regclass('public.' || quote_ident(rtab)) IS NOT NULL THEN
+            EXECUTE format('DELETE FROM public.%I WHERE right(regexp_replace(coalesce("PhoneNumber", %L), %L, %L, %L), 9) = %L AND lower(btrim(coalesce("References", %L))) = lower(btrim(%L)) AND lower(btrim(coalesce("References", %L))) <> lower(btrim(coalesce((SELECT "References" FROM public.ats WHERE id = %s), %L)))',
+              rtab, blank, '[^0-9]', blank, 'g', k, blank, coalesce(o."References", blank), blank, keep[1], blank);
+          END IF;
+        END LOOP;
+        INSERT INTO public.sync_archive (table_name, orbit_id, row_data, reason) VALUES ('ats', o._orbit_id, to_jsonb(o) - 'id', 'repeated lead, phone ' || k);
+        DELETE FROM public.ats WHERE id = o.id;
       END IF;
-      UPDATE public.ats SET
-        "Full Name" = coalesce(nullif(nullif(btrim("Full Name"), ''), '.'), r."Full Name"),
-        "Email" = coalesce(nullif(btrim("Email"), ''), r."Email"),
-        "Position" = coalesce(nullif(btrim("Position"), ''), r."Position"),
-        "References" = CASE WHEN lower(btrim(coalesce("References", ''))) IN ('', 'marketing leads') AND nullif(btrim(coalesce(r."References", '')), '') IS NOT NULL THEN r."References" ELSE "References" END,
-        "Region" = coalesce(nullif(btrim("Region"), ''), r."Region"),
-        "Status" = CASE WHEN coalesce(nullif(btrim("Status"), ''), 'Sourced') = 'Sourced' AND nullif(btrim(coalesce(r."Status", '')), '') IS NOT NULL THEN r."Status" ELSE "Status" END,
-        "New Comments" = nc,
-        "Latest Comments" = coalesce(nullif(btrim("Latest Comments"), ''), r."Latest Comments"),
-        "Screening Date" = coalesce(nullif(btrim("Screening Date"), ''), r."Screening Date"),
-        "Candidate Follow-up Date" = coalesce(nullif(btrim("Candidate Follow-up Date"), ''), r."Candidate Follow-up Date")
-      WHERE id = kp.id;
-      INSERT INTO public.sync_archive (table_name, orbit_id, row_data, reason) VALUES ('ats', r._orbit_id, to_jsonb(r) - 'id', 'duplicate of ATS row ' || kp._orbit_id);
-      DELETE FROM public.ats WHERE id = r.id;
+    END LOOP;
+
+    -- 2. the oldest remaining row survives, the others are merged into it
+    IF coalesce(array_length(keep, 1), 0) < 2 THEN CONTINUE; END IF;
+    SELECT * INTO sv FROM public.ats WHERE id = keep[1];
+    nm := sv."Full Name"; em := sv."Email"; alt := sv."AlternateEmail"; reg := sv."Region"; pos := sv."Position"; ref := sv."References";
+    st := sv."Status"; nc := sv."New Comments"; lc := sv."Latest Comments"; sd := sv."Screening Date"; fu := sv."Candidate Follow-up Date";
+    FOR i IN 2 .. array_length(keep, 1) LOOP
+      SELECT * INTO o FROM public.ats WHERE id = keep[i];
+      IF btrim(coalesce(nm, '')) IN ('', '.') THEN nm := o."Full Name"; END IF;
+      IF btrim(coalesce(em, '')) = '' THEN em := o."Email"; END IF;
+      IF btrim(coalesce(alt, '')) = '' THEN alt := o."AlternateEmail"; END IF;
+      IF btrim(coalesce(reg, '')) = '' THEN reg := o."Region"; END IF;
+      IF btrim(coalesce(pos, '')) = '' THEN pos := o."Position"; END IF;
+      IF btrim(coalesce(ref, '')) = '' THEN ref := o."References"; END IF;
+      IF btrim(coalesce(st, '')) = '' THEN st := o."Status"; END IF;
+      nc := public.orbit_merge_text(nc, o."New Comments");
+      lc := public.orbit_merge_text(lc, o."Latest Comments");
+      sd := public.orbit_latest_date(sd, o."Screening Date");
+      fu := public.orbit_latest_date(fu, o."Candidate Follow-up Date");
+      merged := merged + 1;
+      res := res || jsonb_build_array(jsonb_build_object('removed', o.id, 'kept', sv.id, 'why', 'duplicate', 'name', o."Full Name", 'phone', o."PhoneNumber",
+        'removed_ref', o."References", 'kept_ref', sv."References", 'removed_pos', o."Position", 'kept_pos', sv."Position"));
+    END LOOP;
+    IF apply THEN
+      UPDATE public.ats SET "Full Name" = nm, "Email" = em, "AlternateEmail" = alt, "Region" = reg, "Position" = pos, "References" = ref, "Status" = st,
+        "New Comments" = nc, "Latest Comments" = lc, "Screening Date" = sd, "Candidate Follow-up Date" = fu WHERE id = sv.id;
+      FOR i IN 2 .. array_length(keep, 1) LOOP
+        SELECT * INTO o FROM public.ats WHERE id = keep[i];
+        FOREACH rtab IN ARRAY rtables LOOP
+          IF to_regclass('public.' || quote_ident(rtab)) IS NOT NULL THEN
+            EXECUTE format('DELETE FROM public.%I WHERE right(regexp_replace(coalesce("PhoneNumber", %L), %L, %L, %L), 9) = %L AND lower(btrim(coalesce("References", %L))) = lower(btrim(%L)) AND lower(btrim(coalesce("References", %L))) <> lower(btrim(%L))',
+              rtab, blank, '[^0-9]', blank, 'g', k, blank, coalesce(o."References", blank), blank, coalesce(ref, blank));
+          END IF;
+        END LOOP;
+        INSERT INTO public.sync_archive (table_name, orbit_id, row_data, reason) VALUES ('ats', o._orbit_id, to_jsonb(o) - 'id', 'duplicate of ATS row ' || sv._orbit_id);
+        DELETE FROM public.ats WHERE id = o.id;
+      END LOOP;
     END IF;
   END LOOP;
-  RETURN jsonb_build_object('merged', n, 'rows', res);
-END$function$;
+  RETURN jsonb_build_object('merged', merged + repeated, 'duplicates_merged', merged, 'repeated_deleted', repeated, 'groups', groups, 'rows', res);
+END$fn$;
