@@ -24,6 +24,8 @@ const POLL_MS = 10_000;
 const SEL_BLUE = '#1a73e8';
 const SEL_FILL = 'rgba(26, 115, 232, 0.14)';
 const SEL_HEADER = 'rgba(26, 115, 232, 0.22)';
+// Headers and row numbers stay on an opaque background; the selection tint is a layer on top, so rows scrolling under them never show through.
+const SEL_HEADER_TINT = `linear-gradient(${SEL_HEADER}, ${SEL_HEADER})`;
 // The mirror checks the ATS Google Sheet every 20 seconds and each other sheet about every 7 minutes;
 // longer than this without a check means it stopped.
 const staleAfterMs = (sheet) => (sheet === 'ats' ? 2 * 60_000 : 20 * 60_000);
@@ -583,7 +585,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
               const filtered = Boolean(view.filters[col]);
               const sorted = view.sort?.column === col ? view.sort.direction : null;
               return (
-                <div key={col} role="columnheader" style={{ width: widths[ci], flexShrink: 0, position: 'relative', display: 'flex', alignItems: 'center', gap: '4px', padding: '0 6px 0 10px', backgroundColor: range && ci >= range.c1 && ci <= range.c2 ? SEL_HEADER : (filtered || sorted ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)'), borderRight: '1px solid var(--wa-border)', borderBottom: '1px solid var(--wa-border-strong)', fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
+                <div key={col} role="columnheader" style={{ width: widths[ci], flexShrink: 0, position: 'relative', display: 'flex', alignItems: 'center', gap: '4px', padding: '0 6px 0 10px', backgroundColor: filtered || sorted ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)', backgroundImage: range && ci >= range.c1 && ci <= range.c2 ? SEL_HEADER_TINT : undefined, borderRight: '1px solid var(--wa-border)', borderBottom: '1px solid var(--wa-border-strong)', fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
                   <span onMouseDown={(e) => selectColumn(e, col)} style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'default' }} title={col}>{col}</span>
                   {sorted === 'asc' && <ArrowUp size={13} color="var(--wa-green)" />}
                   {sorted === 'desc' && <ArrowDown size={13} color="var(--wa-green)" />}
@@ -608,7 +610,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
             const isSelectedRow = Boolean(range && index >= range.r1 && index <= range.r2);
             return (
               <div key={rowId} role="row" style={{ position: 'absolute', top: HEADER_H + index * ROW_H, left: 0, height: ROW_H, width: totalWidth, display: 'flex' }}>
-                <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NUM_W, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', color: 'var(--wa-text-muted)', backgroundColor: isSelectedRow ? SEL_HEADER : 'var(--wa-header-bg)', cursor: 'default', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border)' }} onMouseDown={(e) => selectRow(e, rowId)} title={`Row ${sheetRowById.get(rowId)} in the Google Sheet`}>
+                <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NUM_W, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', color: 'var(--wa-text-muted)', backgroundColor: 'var(--wa-header-bg)', backgroundImage: isSelectedRow ? SEL_HEADER_TINT : undefined, cursor: 'default', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border)' }} onMouseDown={(e) => selectRow(e, rowId)} title={`Row ${sheetRowById.get(rowId)} in the Google Sheet`}>
                   {sheetRowById.get(rowId)}
                 </div>
                 {columns.map((col, ci) => {
