@@ -110,7 +110,8 @@ const leadsNew = [
     lite(['triggerRows']) +
     'const change = $(\'Lead changes\').first().json.changes[' + JSON.stringify(table) + '];\n' +
     'return triggerRows(change, ' + JSON.stringify(headerOf(table)) + ').map(json => ({ json }));')),
-  pg('Read ATS rows', [0, LEAD_TABLES.length * 100 + 100], 'SELECT *, id AS row_number FROM public.ats ORDER BY id',
+  // Only reads the ATS when something came in (a changed lead table or the 485 webhook); an idle minute reads nothing.
+  pg('Read ATS rows', [0, LEAD_TABLES.length * 100 + 100], "={{ Object.keys($json).length ? 'SELECT *, id AS row_number FROM public.ats ORDER BY id' : 'SELECT 1 AS row_number WHERE false' }}",
     { executeOnce: true, alwaysOutputData: true }),
   // The form tabs (Australia Visa 417, Skilled Migration, website contact form) have their own mapping, added to the shared mapper's output (see form-leads.node.js).
   code('Meta forms to ATS', [220, 1300], fs.readFileSync(path.join(OUT, 'form-leads.node.js'), 'utf8').replace(/\r\n/g, '\n'),

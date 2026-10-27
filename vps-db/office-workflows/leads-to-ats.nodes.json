@@ -698,7 +698,7 @@
    ],
    "parameters": {
     "operation": "executeQuery",
-    "query": "SELECT *, id AS row_number FROM public.ats ORDER BY id",
+    "query": "={{ Object.keys($json).length ? 'SELECT *, id AS row_number FROM public.ats ORDER BY id' : 'SELECT 1 AS row_number WHERE false' }}",
     "options": {}
    },
    "credentials": {
