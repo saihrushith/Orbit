@@ -507,7 +507,9 @@ export async function fetchSummaryTotals() {
 
 export async function fetchEmailContacts() {
   try {
-    const { rows } = await loadAts('email_contacts');
+    // Contacts being mailed, plus the ones whose sequence is finished (replied, bounced, all follow-ups sent): both count in the analytics.
+    const [active, done] = await Promise.all([loadAts('email_contacts'), loadAts('email_contacts_completed').catch(() => ({ rows: [] }))]);
+    const rows = [...active.rows, ...done.rows];
     return rows.map((r, idx) => {
       const email = String(r['Email'] || '').trim().toLowerCase();
       if (!email || !email.includes('@')) return null;
@@ -536,7 +538,9 @@ export async function fetchEmailContacts() {
         auto_reply_date: r['Auto Reply Date'] || null,
         bounce_date: r['Bounce Date'] || null,
         lead_class: r['Lead Class'] || 'Neutral',
-        lead_reason: r['Lead Reason'] || 'Outreach sent'
+        lead_reason: r['Lead Reason'] || 'Outreach sent',
+        completed: idx >= active.rows.length,
+        completed_reason: r['Completed Reason'] || ''
       };
     }).filter(Boolean);
   } catch (e) {

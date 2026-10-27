@@ -23,6 +23,8 @@ const LABELS = {
   radiographer: 'Radiographer', scania_technician: 'Scania Technician', toyota_technician: 'Toyota Technician',
   raw_data: 'Raw data', whatsapp_errors: 'WhatsApp errors', meta_leads: 'Meta leads', email_contacts: 'Email contacts',
   email_summary: 'Email summary', annie_leads: 'Annie leads', durgaprasad_leads: 'DurgaPrasad leads',
+  working_holiday_417: 'Australia Visa 417', skilled_migration: 'Skilled Migration', visa_417_form: '417 Visa', organic_form_leads: 'Organic form leads',
+  au_candidates_form: 'AU Candidates form', email_contacts_all: 'Email contact pool', email_contacts_completed: 'Email contacts completed',
 };
 const PRIVATE = (table) => table.startsWith('report_');
 
@@ -33,6 +35,9 @@ const SHEET_MAP = Object.fromEntries(jobs.filter(j => !PRIVATE(j.table)).map(j =
   label: LABELS[j.table] || j.tab,
   headerFor: Object.fromEntries(Object.entries(j.longHeaderNames).map(([header, col]) => [col, header])),
 }]));
+// Database-only lists (no Google Sheet yet): their table has the hidden _orbit_id, so the screen edits them in the database.
+const DB_ONLY = ['email_contacts_all', 'email_contacts_completed'];
+for (const table of DB_ONLY) SHEET_MAP[table] = { doc: null, tab: null, label: LABELS[table], headerFor: {} };
 const missingLabels = Object.keys(SHEET_MAP).filter(t => !LABELS[t]);
 if (missingLabels.length) throw new Error('Add a label for: ' + missingLabels.join(', '));
 const ORDER = ['ats', ...Object.keys(SHEET_MAP).filter(t => t !== 'ats')];

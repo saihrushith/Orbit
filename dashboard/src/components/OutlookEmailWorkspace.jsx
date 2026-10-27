@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'rea
 
 // The email automation's contacts sheet (Google-Sheets style), kept in this dashboard instead of the WhatsApp one.
 const AtsSheetWorkspace = lazy(() => import('./AtsSheetWorkspace'));
-const EMAIL_SHEET_TABLES = ['email_contacts'];
+const EMAIL_SHEET_TABLES = ['email_contacts', 'email_contacts_all', 'email_contacts_completed'];
 import {
   Mail,
   Send,

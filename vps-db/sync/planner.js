@@ -32,6 +32,8 @@ const KEYS = {
   meta_leads: (r) => clean(r.id).trim() || lastDigits(r.phone_number, 9),
   email_contacts: (r) => lower(r.Email),
   email_summary: (r) => clean(r.Date).trim(),
+  email_contacts_all: (r) => lower(r.Email),
+  email_contacts_completed: (r) => lower(r.Email),
 };
 
 function columnLetter(i) {
