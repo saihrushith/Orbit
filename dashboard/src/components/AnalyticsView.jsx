@@ -34,7 +34,7 @@ import {
   Bot,
   LogOut
 } from 'lucide-react';
-import { getCandidateTagline, formatPhoneNumber, parseTimestamp, formatMelbourneDate } from '../lib/formatters';
+import { getCandidateTagline, formatPhoneNumber, parseTimestamp, formatIstDate } from '../lib/formatters';
 import { getCandidateCountryInfo, calculateMatchScore } from '../lib/aiCopilot';
 import { BRANCHES, getTeamUsers, determineLeadBranch } from '../lib/teamAuth';
 import SheetsColumnFilterPopover from './SheetsColumnFilterPopover';
@@ -513,7 +513,7 @@ export default function AnalyticsView({
       label: '4. Screening Booked',
       count: scheduledLeads.length,
       pct: totalLeads > 0 ? Math.round((scheduledLeads.length / totalLeads) * 100) : 0,
-      subtext: 'Meeting scheduled (Melbourne)',
+      subtext: 'Meeting scheduled (IST)',
       color: '#10b981',
       filterValue: 'scheduled'
     },
@@ -1994,7 +1994,7 @@ export default function AnalyticsView({
             {scheduledLeads.length}
           </div>
           <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>
-            Scheduled (Melbourne Time)
+            Scheduled (IST)
           </div>
         </div>
       </div>
@@ -4101,7 +4101,7 @@ export default function AnalyticsView({
                           {lead.hasScreening ? (
                             <span style={{ color: '#10b981', fontWeight: 600, fontSize: '11px', display: 'flex', alignItems: 'center', gap: '3px' }}>
                               <CheckCircle size={12} />
-                              <span>{formatMelbourneDate(lead.screening_date || lead.meeting_time_melbourne)}</span>
+                              <span>{formatIstDate(lead.screening_date || lead.meeting_time_melbourne)}</span>
                             </span>
                           ) : (
                             <span style={{ color: 'var(--wa-text-muted)', fontSize: '11px' }}>
@@ -4569,7 +4569,7 @@ export default function AnalyticsView({
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
                 <span style={{ color: 'var(--wa-text-muted)' }}>Screening Call:</span>
                 <span style={{ fontWeight: 600, color: activePreviewCandidate.hasScreening ? '#10b981' : 'var(--wa-text-secondary)' }}>
-                  {formatMelbourneDate(activePreviewCandidate.screening_date || activePreviewCandidate.meeting_time_melbourne)}
+                  {formatIstDate(activePreviewCandidate.screening_date || activePreviewCandidate.meeting_time_melbourne)}
                 </span>
               </div>
 

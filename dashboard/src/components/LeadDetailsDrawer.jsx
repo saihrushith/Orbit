@@ -584,7 +584,7 @@ export default function LeadDetailsDrawer({
               </select>
             </div>
 
-            {/* Screening Date (Melbourne time) */}
+            {/* Screening Date (IST) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <label style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--wa-text-secondary)' }}>
                 Screening Date (ATS: Screening Date / SF: Screening_Date__c)
@@ -604,7 +604,7 @@ export default function LeadDetailsDrawer({
                 }}
               />
               <span style={{ fontSize: '10.5px', color: 'var(--wa-text-muted)' }}>
-                Format: dd/mm/yyyy, HH:mm am/pm (Melbourne time)
+                Format: dd/mm/yyyy, HH:mm am/pm (IST)
               </span>
             </div>
 

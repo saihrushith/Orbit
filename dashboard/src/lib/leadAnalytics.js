@@ -1,17 +1,12 @@
 // Calculations behind the Lead Analytics page. Pure functions: ATS rows in, counts out.
 //
-// "Today" and "yesterday" are Melbourne dates (the team's business day). The ATS Date column is written as
+// "Today" and "yesterday" are IST dates. The ATS Date column is written as
 // dd/mm/yyyy by the lead workflows and as yyyy-mm-dd by hand and by some forms, so both are read day-first.
 
-export const MELBOURNE_TZ = 'Australia/Melbourne';
 export const MAX_DAILY_BUCKETS = 92; // longer ranges are grouped by week so the chart stays readable
 
 const pad = (n) => String(n).padStart(2, '0');
 const clean = (v) => (v === null || v === undefined ? '' : String(v).trim());
-
-export function todayInMelbourne(now = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: MELBOURNE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
 
 // The lead's day is the IST day of the lead's first WhatsApp message (the chat's created_at), whatever the viewer's time zone.
 export const IST_TZ = 'Asia/Kolkata';

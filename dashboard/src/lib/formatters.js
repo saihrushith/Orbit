@@ -301,13 +301,13 @@ export function formatTime(isoString) {
   }
 }
 
-export function formatMelbourneDate(isoString) {
+export function formatIstDate(isoString) {
   if (!isoString) return 'Not scheduled';
   try {
     const ts = parseTimestamp(isoString);
     if (!ts) return isoString;
     return new Date(ts).toLocaleString('en-AU', {
-      timeZone: 'Australia/Melbourne',
+      timeZone: 'Asia/Kolkata',
       year: 'numeric',
       month: 'short',
       day: 'numeric',

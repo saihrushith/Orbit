@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays, bucketedSeries, bucketsFor, change, countBy, dataQuality, inRange, leadSourceOf, normalizePosition, normalizeReference,
-  normalizeStage, parseLeadDate, previousRange, rangeFor, summarize, toChatLeadRecords, toCsv, toLeadRecords, todayInIst, todayInMelbourne, topWithOther, REFERENCE_GROUPS
+  normalizeStage, parseLeadDate, previousRange, rangeFor, summarize, toChatLeadRecords, toCsv, toLeadRecords, todayInIst, topWithOther, REFERENCE_GROUPS
 } from './leadAnalytics.js';
 
 describe('parseLeadDate', () => {
@@ -17,9 +17,9 @@ describe('parseLeadDate', () => {
 });
 
 describe('dates and ranges', () => {
-  it('uses the Melbourne calendar day, which is ahead of UTC', () => {
-    expect(todayInMelbourne(new Date('2026-10-21T20:00:00Z'))).toBe('2026-10-22');
-    expect(todayInMelbourne(new Date('2026-10-22T10:00:00Z'))).toBe('2026-10-22');
+  it('uses the IST calendar day, which is ahead of UTC', () => {
+    expect(todayInIst(new Date('2026-10-21T20:00:00Z'))).toBe('2026-10-22');
+    expect(todayInIst(new Date('2026-10-22T10:00:00Z'))).toBe('2026-10-22');
   });
   it('builds the presets from today', () => {
     const t = '2026-10-22';

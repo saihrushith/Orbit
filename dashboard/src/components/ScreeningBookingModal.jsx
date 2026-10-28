@@ -54,7 +54,7 @@ export default function ScreeningBookingModal({
 Hi ${candidateName},
 Your 15-minute preliminary screening call for the ${role} position has been scheduled with ${recruiter}:
 
-⏰ *Melbourne HQ Time:* ${currentSlot?.melbFull || 'Scheduled Time'}
+⏰ *IST:* ${currentSlot?.melbFull || 'Scheduled Time'}
 🌍 *Your Local Time:* ${currentSlot?.candFull || 'Scheduled Time'}
 💻 *Platform:* ${activePlatform.name}
 🔗 *Access:* ${activePlatform.link}
@@ -150,7 +150,7 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
                   padding: '2px 8px',
                   borderRadius: '10px'
                 }}>
-                  Melbourne HQ vs {countryInfo?.name || 'Local'}
+                  IST vs {countryInfo?.name || 'Local'}
                 </span>
               </div>
               <p style={{ margin: '2px 0 0 0', fontSize: '12.5px', color: 'var(--wa-text-secondary, #8696a0)' }}>
@@ -182,7 +182,7 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
           borderBottom: '1px solid var(--wa-border, rgba(255, 255, 255, 0.1))',
           backgroundColor: 'rgba(255, 255, 255, 0.02)'
         }}>
-          {/* Melbourne HQ Clock */}
+          {/* IST Clock */}
           <div style={{
             padding: '12px 20px',
             borderRight: '1px solid var(--wa-border, rgba(255, 255, 255, 0.1))',
@@ -193,7 +193,7 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
             <span style={{ fontSize: '24px' }}>🇦🇺</span>
             <div>
               <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--wa-text-secondary, #8696a0)', fontWeight: 700 }}>
-                Melbourne HQ Time (AEST)
+                IST
               </div>
               <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--wa-text-primary, #ffffff)' }}>
                 {countryInfo?.melbourneTimeStr || 'Current Time'}

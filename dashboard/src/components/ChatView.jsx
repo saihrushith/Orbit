@@ -625,7 +625,7 @@ export default function ChatView({
           {/* 1-Click Dual-Timezone Screening Booking Button */}
           <button
             id="chat-header-screening-btn"
-            title="1-Click Dual-Timezone Interview Booking (Melbourne vs Candidate Local Time)"
+            title="1-Click Dual-Timezone Interview Booking (IST vs Candidate Local Time)"
             onClick={() => setShowScreeningModal(true)}
             style={{
               padding: '5px 9px',

@@ -73,17 +73,17 @@ export function getCandidateCountryInfo(phone, countryName = '') {
     candidateTimeStr = 'Local Time';
   }
 
-  // Calculate Melbourne Headquarters current local time
+  // The team's current time (IST)
   let melbourneTimeStr = '';
   try {
     melbourneTimeStr = new Date().toLocaleTimeString('en-US', {
-      timeZone: 'Australia/Melbourne',
+      timeZone: 'Asia/Kolkata',
       hour: '2-digit',
       minute: '2-digit',
       hour12: true
     });
   } catch {
-    melbourneTimeStr = 'Melbourne Time';
+    melbourneTimeStr = 'IST';
   }
 
   // Check if candidate is currently in business hours (8:30 AM to 8:30 PM)
@@ -165,7 +165,7 @@ export function generateSmartReplies(conversation, lastMessageBody = '') {
     tag: '📅 Screening Invite',
     icon: 'Calendar',
     preview: 'Invite to Melbourne screening call',
-    text: `Hi ${name}! 👋 Our senior Australian recruitment team would like to schedule a 15-minute preliminary screening video call with you this week to discuss your ${role} sponsorship pathway.\n\nCould you let me know if tomorrow between 2:00 PM – 5:00 PM (Melbourne time) works for you? 🇦🇺`
+    text: `Hi ${name}! 👋 Our senior Australian recruitment team would like to schedule a 15-minute preliminary screening video call with you this week to discuss your ${role} sponsorship pathway.\n\nCould you let me know if tomorrow between 2:00 PM – 5:00 PM IST works for you? (IST) 🇦🇺`
   });
 
   // Reply 2: Skill-specific Assessment / Documentation
@@ -340,15 +340,15 @@ export function generateDualTimezoneSlots(conv) {
     targetDate.setDate(targetDate.getDate() + tp.dayOffset);
     targetDate.setHours(tp.melbHour, tp.melbMin, 0, 0);
 
-    // Format in Melbourne Time
+    // Format in IST
     const melbDateStr = targetDate.toLocaleDateString('en-AU', {
-      timeZone: 'Australia/Melbourne',
+      timeZone: 'Asia/Kolkata',
       weekday: 'short',
       month: 'short',
       day: 'numeric'
     });
     const melbTimeStr = targetDate.toLocaleTimeString('en-AU', {
-      timeZone: 'Australia/Melbourne',
+      timeZone: 'Asia/Kolkata',
       hour: '2-digit',
       minute: '2-digit',
       hour12: true
