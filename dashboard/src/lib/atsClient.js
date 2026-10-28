@@ -101,4 +101,21 @@ export async function pushLeadToAts(phone, rowData) {
   }
   return { action: 'updated', changed };
 }
+// Deletes whole rows (two-way synced sheets). The Google Sheet drops them on its next sync, leaving no empty rows.
+// Batched; resolves to the number deleted. On failure the error says how many rows were already deleted.
+export const DELETE_BATCH = 500;
+export async function deleteAtsRows(table, ids, onProgress) {
+  let deleted = 0;
+  for (let i = 0; i < ids.length; i += DELETE_BATCH) {
+    try {
+      const res = await callAts({ action: 'delete', table, ids: ids.slice(i, i + DELETE_BATCH) });
+      deleted += res.deleted;
+      onProgress?.(deleted, ids.length);
+    } catch (err) {
+      if (deleted > 0) err.message = `${deleted} of ${ids.length} rows were deleted, then: ${err.message}`;
+      throw err;
+    }
+  }
+  return deleted;
+}
 export const saveAtsView = (table, view) => callAts({ action: 'saveView', table, view });

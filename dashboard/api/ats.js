@@ -17,6 +17,7 @@ const MAX_CELL_CHARS = 50_000; // Google Sheets' own per-cell limit
 const MAX_VIEW_CHARS = 100_000;
 const MAX_COLUMNS = 200;
 const MAX_APPEND_ROWS = 2000;
+const MAX_DELETE_ROWS = 1000;
 const MAX_APPEND_CHARS = 3_500_000; // stays under Vercel's 4.5 MB request limit
 
 const isText = (v, max) => typeof v === 'string' && v.length <= max;
@@ -66,6 +67,12 @@ function validateAction(body) {
       });
       return { action, rows };
     }
+    case 'delete': {
+      const { ids } = body;
+      if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_DELETE_ROWS) throw new HttpError(400, `Delete between 1 and ${MAX_DELETE_ROWS} rows at a time`);
+      if (!ids.every(id => Number.isInteger(id) && id >= 2 && id <= 10_000_000)) throw new HttpError(400, 'Invalid row');
+      return { action, ids };
+    }
     case 'saveView': {
       const { view } = body;
       if (!view || typeof view !== 'object' || Array.isArray(view)) throw new HttpError(400, 'Invalid view');
@@ -108,6 +115,7 @@ export default async function handler(req, res) {
     if (upstream.status === 409 && payload) {
       return res.status(409).json({ success: false, conflict: true, error: payload.error });
     }
+    if (upstream.status === 400 && payload?.error) throw new HttpError(400, payload.error);
     if (upstream.status === 401 || upstream.status === 403) {
       console.error(`ATS service rejected the key (HTTP ${upstream.status})`);
       throw new HttpError(502, 'The ATS service rejected the dashboard\'s key. ORBIT_ATS_WEBHOOK_KEY in Vercel must match the "Orbit ATS key" credential in n8n.');
@@ -118,14 +126,14 @@ export default async function handler(req, res) {
     }
     if (!upstream.ok || !payload?.success) {
       console.error(`ATS service error (${request.action}): HTTP ${upstream.status}`, payload);
-      const unsure = request.action === 'update' || request.action === 'append';
+      const unsure = ['update', 'append', 'delete'].includes(request.action);
       throw new HttpError(502, unsure
         ? 'The change could not be confirmed. The sheet will refresh; check whether it was saved before trying again.'
         : 'The ATS service had a problem. Please try again.');
     }
 
-    if (request.action === 'update' || request.action === 'append') {
-      const detail = request.action === 'update' ? ` on row ${request.id} (${request.column})` : ` of ${request.rows.length} row(s)`;
+    if (['update', 'append', 'delete'].includes(request.action)) {
+      const detail = request.action === 'update' ? ` on row ${request.id} (${request.column})` : ` of ${(request.rows || request.ids).length} row(s)`;
       console.log(`Sheet ${request.table}: ${request.action} by ${member.email}${detail}`);
     }
     return res.status(200).json(payload);

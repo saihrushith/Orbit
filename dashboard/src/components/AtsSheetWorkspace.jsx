@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Check, Download, FileSpreadsheet, Filter, LoaderCircle, LogOut, Pin, Plus, RefreshCw, Search, TriangleAlert, X
+  ArrowDown, ArrowLeft, ArrowUp, Check, Download, FileSpreadsheet, Filter, LoaderCircle, LogOut, Pin, Plus, RefreshCw, Search, Trash2, TriangleAlert, X
 } from 'lucide-react';
 import SheetsColumnFilterPopover from './SheetsColumnFilterPopover';
 import useIsMobile from '../hooks/useIsMobile';
@@ -9,7 +9,7 @@ import {
   normalizeView, parseClipboardTable, sortRows, toClipboardTable
 } from '../lib/atsGrid';
 import { toCsv } from '../lib/leadAnalytics';
-import { appendAtsRows, getAtsVersion, listSheets, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
+import { appendAtsRows, deleteAtsRows, getAtsVersion, listSheets, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
 
 // The Google Sheets (ATS pinned first, Reports never listed) as shared grids. Data lives in the Orbit database,
 // mirrored from each sheet; edits and new rows are written to the Google Sheet and the database together by
@@ -388,7 +388,32 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     e.clipboardData.setData('text/html', html);
   };
 
+  // Whole rows selected (row numbers clicked, or Ctrl+A): Delete removes the rows themselves, not just their text.
+  const rowsSelected = Boolean(range && columns.length && range.c1 === 0 && range.c2 === columns.length - 1);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const deleteSelectedRows = async () => {
+    if (!rowsSelected || isDeleting) return;
+    const ids = [];
+    for (let r = range.r1; r <= range.r2; r++) if (visibleRows[r]) ids.push(Number(visibleRows[r][pk]));
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} row${ids.length === 1 ? '' : 's'}? They are removed from the Google Sheet too. This cannot be undone.`)) return;
+    setIsDeleting(true);
+    try {
+      await deleteAtsRows(sheetRef.current, ids);
+      const gone = new Set(ids);
+      setData(prev => prev && ({ ...prev, rows: prev.rows.filter(r => !gone.has(Number(r[prev.pk]))) }));
+      setSelected(null); setFocus(null);
+      showToast('success', `${ids.length} row${ids.length === 1 ? '' : 's'} deleted.`);
+    } catch (err) {
+      showToast('error', err.message);
+    } finally {
+      setIsDeleting(false);
+      refresh({ quiet: true });
+    }
+  };
+
   const clearSelection = () => {
+    if (rowsSelected) { deleteSelectedRows(); return; }
     if (!range) return;
     if (!multiCell) { startEdit(selected.rowId, selected.column, ''); return; }
     const cells = [];
@@ -541,6 +566,11 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         <button style={toolbarButton} onClick={downloadCsv} disabled={!visibleRows.length} title={hasFilters ? 'Download the rows shown, with your filters applied' : 'Download all rows'}>
           <Download size={14} />Download{hasFilters ? ' filtered' : ''} ({visibleRows.length})
         </button>
+        {rowsSelected && (
+          <button style={{ ...toolbarButton, color: '#b91c1c', borderColor: '#fca5a5' }} onClick={deleteSelectedRows} disabled={isDeleting} title="Delete the selected rows, here and in the Google Sheet">
+            <Trash2 size={14} />Delete {range.r2 - range.r1 + 1} row{range.r2 === range.r1 ? '' : 's'}
+          </button>
+        )}
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
           <RefreshCw size={14} style={isRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />Refresh
         </button>

@@ -35,7 +35,7 @@
         600
       ],
       "parameters": {
-        "jsCode": "const SHEET_MAP = {\"ats\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"ATS\",\"label\":\"ATS\",\"headerFor\":{}},\"crm_sync_state\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"CRM_Sync_State\",\"label\":\"CRM sync state\",\"headerFor\":{}},\"ats_errors\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"Error\",\"label\":\"ATS errors\",\"headerFor\":{}},\"visa_189\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"189 visa\",\"label\":\"189 visa\",\"headerFor\":{}},\"visitor_visa\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"Visitor Visa\",\"label\":\"Visitor Visa\",\"headerFor\":{}},\"working_holiday_visa\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"Working Holiday Visa\",\"label\":\"Working Holiday Visa\",\"headerFor\":{}},\"visa_485\":{\"doc\":\"1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY\",\"tab\":\"485 visa\",\"label\":\"485 visa\",\"headerFor\":{}},\"leads\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Leads\",\"label\":\"WhatsApp Leads\",\"headerFor\":{}},\"radiographer\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Radiographer\",\"label\":\"Radiographer\",\"headerFor\":{}},\"scania_technician\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Scania Technician\",\"label\":\"Scania Technician\",\"headerFor\":{}},\"toyota_technician\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Toyota Technician\",\"label\":\"Toyota Technician\",\"headerFor\":{}},\"raw_data\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Raw data\",\"label\":\"Raw data\",\"headerFor\":{}},\"whatsapp_errors\":{\"doc\":\"1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow\",\"tab\":\"Errors\",\"label\":\"WhatsApp errors\",\"headerFor\":{}},\"meta_leads\":{\"doc\":\"1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww\",\"tab\":\"Sheet1\",\"label\":\"Meta leads\",\"headerFor\":{\"are_you_registered_with_ahpra_otbnz_spa_or_asar?\":\"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\",\"are_you_open_to_an_australian_work_visa_if_offered_a_role?\":\"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\"}},\"working_holiday_417\":{\"doc\":\"1NzM3BgfaAW3qrDIZ-FCzQHatEpvje0QExriFTUx77FY\",\"tab\":\"Australia Visa 417\",\"label\":\"Australia Visa 417\",\"headerFor\":{\"previously_held_working_holiday_visa_417_or_462?\":\"have_you_previously_held_an_australian_working_holiday_visa_(subclass_417_or_462)?\",\"do_you_have_sufficient_funds_for_stay_and_visa?\":\"do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?\"}},\"skilled_migration\":{\"doc\":\"1NzM3BgfaAW3qrDIZ-FCzQHatEpvje0QExriFTUx77FY\",\"tab\":\"Skilled Migration\",\"label\":\"Skilled Migration\",\"headerFor\":{}},\"organic_form_leads\":{\"doc\":\"10Irv8iL9PdkhK52H9a886BdZfEc0Fof9dgW8gTVHI9o\",\"tab\":\"Sheet1\",\"label\":\"Organic form leads\",\"headerFor\":{}},\"visa_417_form\":{\"doc\":\"1NzM3BgfaAW3qrDIZ-FCzQHatEpvje0QExriFTUx77FY\",\"tab\":\"417 Visa\",\"label\":\"417 Visa\",\"headerFor\":{\"do_you_have_sufficient_funds_for_stay_and_visa?\":\"do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?\"}},\"au_candidates_form\":{\"doc\":\"10e640_br5RqKeFT9Eht1eiq7KiWBO3ziSxQ_2_UPBaw\",\"tab\":\"AU Candidates Form for AI\",\"label\":\"AU Candidates form\",\"headerFor\":{\"are_you_registered_with_ahpra_otbnz_spa_or_asar?\":\"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\",\"are_you_open_to_an_australian_work_visa_if_offered_a_role?\":\"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\"}},\"email_contacts\":{\"doc\":\"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\"tab\":\"Sheet6\",\"label\":\"Email contacts\",\"headerFor\":{}},\"email_summary\":{\"doc\":\"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\"tab\":\"Summary\",\"label\":\"Email summary\",\"headerFor\":{}},\"annie_leads\":{\"doc\":\"1a79V2t2I4JeUMnm-0RC_Ra-AVytXZmnbeIBoTxoorv4\",\"tab\":\"Leads\",\"label\":\"Annie leads\",\"headerFor\":{}},\"durgaprasad_leads\":{\"doc\":\"1NPZad0ULmikSy-9y7qQ7ATMHgc57vNdYh2Eeram3Dzs\",\"tab\":\"Sheet1\",\"label\":\"DurgaPrasad leads\",\"headerFor\":{}},\"email_contacts_all\":{\"doc\":null,\"tab\":null,\"label\":\"Email contact pool\",\"headerFor\":{}},\"email_contacts_completed\":{\"doc\":null,\"tab\":null,\"label\":\"Email contacts completed\",\"headerFor\":{}}};\nconst ORDER = [\"ats\",\"crm_sync_state\",\"ats_errors\",\"visa_189\",\"visitor_visa\",\"working_holiday_visa\",\"visa_485\",\"leads\",\"radiographer\",\"scania_technician\",\"toyota_technician\",\"raw_data\",\"whatsapp_errors\",\"meta_leads\",\"working_holiday_417\",\"skilled_migration\",\"organic_form_leads\",\"visa_417_form\",\"au_candidates_form\",\"email_contacts\",\"email_summary\",\"annie_leads\",\"durgaprasad_leads\",\"email_contacts_all\",\"email_contacts_completed\"];\nconst body = $json.body || {};\nconst user = body.user || {};\nif (!user.id || !user.email) throw new Error('Missing user');\nif (!['tables', 'load', 'version', 'update', 'append', 'saveView'].includes(body.action)) throw new Error('Unknown action');\nconst table = body.table || 'ats';\nif (!SHEET_MAP[table]) throw new Error('Unknown sheet');\nreturn [{ json: { action: body.action, table, sheet: SHEET_MAP[table], user, body,\n  sheets: ORDER.map(t => ({ table: t, label: SHEET_MAP[t].label })) } }];"
+        "jsCode": "const SHEET_MAP = {\"ats\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"ATS\",\"label\":\"ATS\",\"headerFor\":{}},\"crm_sync_state\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"CRM_Sync_State\",\"label\":\"CRM sync state\",\"headerFor\":{}},\"ats_errors\":{\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"Error\",\"label\":\"ATS errors\",\"headerFor\":{}},\"visa_189\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"189 visa\",\"label\":\"189 visa\",\"headerFor\":{}},\"visitor_visa\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"Visitor Visa\",\"label\":\"Visitor Visa\",\"headerFor\":{}},\"working_holiday_visa\":{\"doc\":\"1XJXiWDR2Q7Dc-SXYDR4DJCVqfJSk8WbOoTYjaF_Y0Ic\",\"tab\":\"Working Holiday Visa\",\"label\":\"Working Holiday Visa\",\"headerFor\":{}},\"visa_485\":{\"doc\":\"1QlnBYhbh3aKjXpcf21pSA3teTipWIAwSU54uk1hTjzY\",\"tab\":\"485 visa\",\"label\":\"485 visa\",\"headerFor\":{}},\"leads\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Leads\",\"label\":\"WhatsApp Leads\",\"headerFor\":{}},\"radiographer\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Radiographer\",\"label\":\"Radiographer\",\"headerFor\":{}},\"scania_technician\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Scania Technician\",\"label\":\"Scania Technician\",\"headerFor\":{}},\"toyota_technician\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Toyota Technician\",\"label\":\"Toyota Technician\",\"headerFor\":{}},\"raw_data\":{\"doc\":\"1zjqQPS4QtEyU3A7Z702Sv60aMK-hwUbRvKdSgPBosv8\",\"tab\":\"Raw data\",\"label\":\"Raw data\",\"headerFor\":{}},\"whatsapp_errors\":{\"doc\":\"1xCq0U6pvlzw3yXeaFmYdWLYw4uIzJTA0L2aPA8sfsow\",\"tab\":\"Errors\",\"label\":\"WhatsApp errors\",\"headerFor\":{}},\"meta_leads\":{\"doc\":\"1TgxpLed08mxseLZ5alQQl5l8ow5mnNQP_Nlv1eyRJww\",\"tab\":\"Sheet1\",\"label\":\"Meta leads\",\"headerFor\":{\"are_you_registered_with_ahpra_otbnz_spa_or_asar?\":\"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\",\"are_you_open_to_an_australian_work_visa_if_offered_a_role?\":\"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\"}},\"working_holiday_417\":{\"doc\":\"1NzM3BgfaAW3qrDIZ-FCzQHatEpvje0QExriFTUx77FY\",\"tab\":\"Australia Visa 417\",\"label\":\"Australia Visa 417\",\"headerFor\":{\"previously_held_working_holiday_visa_417_or_462?\":\"have_you_previously_held_an_australian_working_holiday_visa_(subclass_417_or_462)?\",\"do_you_have_sufficient_funds_for_stay_and_visa?\":\"do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?\"}},\"skilled_migration\":{\"doc\":\"1NzM3BgfaAW3qrDIZ-FCzQHatEpvje0QExriFTUx77FY\",\"tab\":\"Skilled Migration\",\"label\":\"Skilled Migration\",\"headerFor\":{}},\"organic_form_leads\":{\"doc\":\"10Irv8iL9PdkhK52H9a886BdZfEc0Fof9dgW8gTVHI9o\",\"tab\":\"Sheet1\",\"label\":\"Organic form leads\",\"headerFor\":{}},\"visa_417_form\":{\"doc\":\"1NzM3BgfaAW3qrDIZ-FCzQHatEpvje0QExriFTUx77FY\",\"tab\":\"417 Visa\",\"label\":\"417 Visa\",\"headerFor\":{\"do_you_have_sufficient_funds_for_stay_and_visa?\":\"do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?\"}},\"au_candidates_form\":{\"doc\":\"10e640_br5RqKeFT9Eht1eiq7KiWBO3ziSxQ_2_UPBaw\",\"tab\":\"AU Candidates Form for AI\",\"label\":\"AU Candidates form\",\"headerFor\":{\"are_you_registered_with_ahpra_otbnz_spa_or_asar?\":\"are_you_registered_(or_in_progress)_with_the_relevant_body_for_your_profession_—_ahpra,_occupational_therapy_board_of_nz,_spa,_or_asar?\",\"are_you_open_to_an_australian_work_visa_if_offered_a_role?\":\"are_you_genuinely_open_to_pursuing_an_australian_work_visa_if_offered_a_role?\"}},\"email_contacts\":{\"doc\":\"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\"tab\":\"Sheet6\",\"label\":\"Email contacts\",\"headerFor\":{}},\"email_summary\":{\"doc\":\"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\"tab\":\"Summary\",\"label\":\"Email summary\",\"headerFor\":{}},\"email_contacts_all\":{\"doc\":\"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\"tab\":\"Contact Pool\",\"label\":\"Email contact pool\",\"headerFor\":{}},\"email_contacts_completed\":{\"doc\":\"1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0\",\"tab\":\"Completed Contact\",\"label\":\"Email contacts completed\",\"headerFor\":{}},\"annie_leads\":{\"doc\":\"1a79V2t2I4JeUMnm-0RC_Ra-AVytXZmnbeIBoTxoorv4\",\"tab\":\"Leads\",\"label\":\"Annie leads\",\"headerFor\":{}},\"durgaprasad_leads\":{\"doc\":\"1NPZad0ULmikSy-9y7qQ7ATMHgc57vNdYh2Eeram3Dzs\",\"tab\":\"Sheet1\",\"label\":\"DurgaPrasad leads\",\"headerFor\":{}}};\nconst ORDER = [\"ats\",\"crm_sync_state\",\"ats_errors\",\"visa_189\",\"visitor_visa\",\"working_holiday_visa\",\"visa_485\",\"leads\",\"radiographer\",\"scania_technician\",\"toyota_technician\",\"raw_data\",\"whatsapp_errors\",\"meta_leads\",\"working_holiday_417\",\"skilled_migration\",\"organic_form_leads\",\"visa_417_form\",\"au_candidates_form\",\"email_contacts\",\"email_summary\",\"email_contacts_all\",\"email_contacts_completed\",\"annie_leads\",\"durgaprasad_leads\"];\nconst body = $json.body || {};\nconst user = body.user || {};\nif (!user.id || !user.email) throw new Error('Missing user');\nif (!['tables', 'load', 'version', 'update', 'append', 'delete', 'saveView'].includes(body.action)) throw new Error('Unknown action');\nconst table = body.table || 'ats';\nif (!SHEET_MAP[table]) throw new Error('Unknown sheet');\nreturn [{ json: { action: body.action, table, sheet: SHEET_MAP[table], user, body,\n  sheets: ORDER.map(t => ({ table: t, label: SHEET_MAP[t].label })) } }];"
       }
     },
     {
@@ -214,6 +214,30 @@
               },
               "renameOutput": true,
               "outputKey": "tables"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "delete",
+                    "leftValue": "={{ $('Check request').first().json.action }}",
+                    "rightValue": "delete",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "delete"
             }
           ]
         },
@@ -846,6 +870,57 @@
       }
     },
     {
+      "id": "5a40f64a-7dab-14f5-17e4-508e1d287609",
+      "name": "Delete SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        1440
+      ],
+      "parameters": {
+        "jsCode": "const req = $('Check request').first().json;\nconst TABLE = req.table;\nconst SHEET = req.sheet;\nconst TAB = SHEET.tab;\nconst SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET.doc;\nconst b64 = (v) => \"convert_from(decode('\" + Buffer.from(String(v), 'utf8').toString('base64') + \"', 'base64'), 'UTF8')\";\nconst textOrNull = (v) => (v === null || v === undefined || v === '' ? 'NULL' : b64(v));\nconst q = (s) => '\"' + String(s).replace(/\"/g, '\"\"') + '\"';\nconst T = 'public.' + q(TABLE);\nconst T_LIT = \"'\" + TABLE + \"'\";\n// The table's columns, primary key first. The sync's hidden _orbit_id is left out everywhere on this screen.\nconst COLS_SQL = \"(SELECT json_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + \" AND column_name <> '_orbit_id')\";\nconst SYNCED_SQL = \"EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = \" + T_LIT + \" AND column_name = '_orbit_id')\";\nconst ROW_JSON = \"to_jsonb(t) - '_orbit_id'\";\nconst VERSION_SQL = \"(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t), '')) FROM \" + T + ' t)';\nconst CHECKED_SQL = '(SELECT checked_at FROM public.sync_status WHERE table_name = ' + T_LIT + ')';\n// The Google Sheet header expected above each database column (a few long headers are stored shorter).\nconst headerOf = (col) => SHEET.headerFor[col] || col;\nconst range = (r) => encodeURIComponent(TAB + '!' + r);\nconst letter = (i) => { let s = ''; let n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };\nconst conflict = (error) => [{ json: { ok: false, error } }];\n// onlyIf: a SELECT; the log line is written only when it returns a row (used so a refused edit leaves no log line).\nconst logSql = (action, rowId, column, oldValue, newValue, onlyIf) => {\n  const values = [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64(action), Number(rowId), column === null ? 'NULL' : b64(column),\n    textOrNull(oldValue), textOrNull(newValue)].join(', ');\n  return 'INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, column_name, old_value, new_value) ' +\n    (onlyIf ? 'SELECT ' + values + ' WHERE EXISTS (' + onlyIf + ')' : 'VALUES (' + values + ')');\n};\nconst ids = [...new Set((Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger))];\nif (!ids.length || ids.length > 1000) throw new Error('Send between 1 and 1000 row ids');\nconst pkOf = '(to_jsonb(t) ->> (' + COLS_SQL + \" ->> 0))::bigint\";\nconst who = [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64('delete')].join(', ');\nreturn [{ json: { sql:\n  'WITH d AS (DELETE FROM ' + T + ' t WHERE ' + SYNCED_SQL + ' AND ' + pkOf + ' = ANY(ARRAY[' + ids.join(',') + ']::bigint[]) RETURNING ' + pkOf + ' AS id, (' + ROW_JSON + ')::text AS j), ' +\n  'l AS (INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, old_value) SELECT ' + who + ', d.id, d.j FROM d) ' +\n  'SELECT (SELECT count(*) FROM d)::int AS deleted, ' + SYNCED_SQL + ' AS synced'\n} }];"
+      }
+    },
+    {
+      "id": "3cd71236-1f36-bc01-c3a0-5aeb245965c9",
+      "name": "Delete rows",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        1440
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "OjaCgTrMLtNRd2ca",
+          "name": "Orbit DB"
+        }
+      }
+    },
+    {
+      "id": "1c0403cd-e834-a73e-f38f-100dc3d84217",
+      "name": "Send deleted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        1440
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.synced ? JSON.stringify({ success: true, deleted: $json.deleted }) : JSON.stringify({ success: false, error: 'Rows can only be deleted from sheets that are in two-way sync.' }) }}",
+        "options": {
+          "responseCode": "={{ $json.synced ? 200 : 400 }}"
+        }
+      }
+    },
+    {
       "id": "ce031a5f-c43d-825d-6f03-0bbe72a7257c",
       "name": "View SQL",
       "type": "n8n-nodes-base.code",
@@ -1039,6 +1114,13 @@
         [
           {
             "node": "Tables SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delete SQL",
             "type": "main",
             "index": 0
           }
@@ -1378,6 +1460,28 @@
         [
           {
             "node": "Send saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete SQL": {
+      "main": [
+        [
+          {
+            "node": "Delete rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete rows": {
+      "main": [
+        [
+          {
+            "node": "Send deleted",
             "type": "main",
             "index": 0
           }

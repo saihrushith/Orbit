@@ -77,7 +77,7 @@ const ORDER = ${JSON.stringify(ORDER)};
 const body = $json.body || {};
 const user = body.user || {};
 if (!user.id || !user.email) throw new Error('Missing user');
-if (!['tables', 'load', 'version', 'update', 'append', 'saveView'].includes(body.action)) throw new Error('Unknown action');
+if (!['tables', 'load', 'version', 'update', 'append', 'delete', 'saveView'].includes(body.action)) throw new Error('Unknown action');
 const table = body.table || 'ats';
 if (!SHEET_MAP[table]) throw new Error('Unknown sheet');
 return [{ json: { action: body.action, table, sheet: SHEET_MAP[table], user, body,
@@ -282,6 +282,18 @@ return [{ json: { sql:
   ' RETURNING 1), l AS (' + log + ') SELECT (SELECT count(*) FROM i)::int AS added, ' + first + ' AS first_row, ' + last + ' AS last_row'
 } }];`;
 
+// Deleting rows (sheets in two-way sync only): the rows are removed from the database, then the sync workflow removes the
+// same rows from the Google Sheet, so no empty rows are left behind. Many ids at once, one statement.
+const deleteSqlCode = HELPERS + String.raw`const ids = [...new Set((Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger))];
+if (!ids.length || ids.length > 1000) throw new Error('Send between 1 and 1000 row ids');
+const pkOf = '(to_jsonb(t) ->> (' + COLS_SQL + " ->> 0))::bigint";
+const who = [T_LIT, b64(req.user.email), b64(req.user.name || ''), b64('delete')].join(', ');
+return [{ json: { sql:
+  'WITH d AS (DELETE FROM ' + T + ' t WHERE ' + SYNCED_SQL + ' AND ' + pkOf + ' = ANY(ARRAY[' + ids.join(',') + ']::bigint[]) RETURNING ' + pkOf + ' AS id, (' + ROW_JSON + ')::text AS j), ' +
+  'l AS (INSERT INTO public.ats_edit_log (table_name, user_email, user_name, action, row_id, old_value) SELECT ' + who + ', d.id, d.j FROM d) ' +
+  'SELECT (SELECT count(*) FROM d)::int AS deleted, ' + SYNCED_SQL + ' AS synced'
+} }];`;
+
 const saveViewSqlCode = HELPERS + String.raw`const v = b64(JSON.stringify(req.body.view || {})) + '::jsonb';
 const path = "ARRAY['tables', " + T_LIT + "]";
 // Older ATS-only views (top level) are moved under tables.ats the first time anything is saved.
@@ -315,7 +327,7 @@ const ifTrue = (name, pos, expr) => node(name, 'n8n-nodes-base.if', 2.2, pos, {
 const isOk = (name, pos) => ifTrue(name, pos, '={{ $json.ok }}');
 // Sheets not yet in two-way sync still write to the Google Sheet first.
 const sheetFirst = (name, pos) => ifTrue(name, pos, '={{ !$json.synced }}');
-const ACTIONS = ['load', 'version', 'update', 'append', 'saveView', 'tables'];
+const ACTIONS = ['load', 'version', 'update', 'append', 'saveView', 'tables', 'delete'];
 const sw = node('Route action', 'n8n-nodes-base.switch', 3.2, [660, 600], {
   rules: { values: ACTIONS.map(a => ({
     conditions: {
@@ -372,6 +384,12 @@ const nodes = [
   code('New row SQL', [2660, 780], appendSaveSqlCode),
   pg('Save new row to DB', [2880, 780], '={{ $json.sql }}'),
   respond('Send new row', [3100, 780], OK('{ added: $json.added, merged: $json.merged || 0, firstRow: $json.first_row, lastRow: $json.last_row }')),
+  // delete
+  code('Delete SQL', [900, 1440], deleteSqlCode),
+  pg('Delete rows', [1120, 1440], '={{ $json.sql }}'),
+  respond('Send deleted', [1340, 1440],
+    "={{ $json.synced ? JSON.stringify({ success: true, deleted: $json.deleted }) : JSON.stringify({ success: false, error: 'Rows can only be deleted from sheets that are in two-way sync.' }) }}",
+    '={{ $json.synced ? 200 : 400 }}'),
   // saveView
   code('View SQL', [900, 1080], saveViewSqlCode),
   pg('Save view', [1120, 1080], '={{ $json.sql }}'),
@@ -389,7 +407,7 @@ const connections = {
   Webhook: { main: [link('Check request')] },
   'Check request': { main: [link('Ensure support tables')] },
   'Ensure support tables': { main: [link('Route action')] },
-  'Route action': { main: [link('Load SQL'), link('Version SQL'), link('Edit SQL'), link('Columns SQL'), link('View SQL'), link('Tables SQL')] },
+  'Route action': { main: [link('Load SQL'), link('Version SQL'), link('Edit SQL'), link('Columns SQL'), link('View SQL'), link('Tables SQL'), link('Delete SQL')] },
   'Load SQL': { main: [link('Load rows')] },
   'Load rows': { main: [link('Send rows')] },
   'Version SQL': { main: [link('Read version')] },
@@ -417,6 +435,8 @@ const connections = {
   'Save new row to DB': { main: [link('Send new row')] },
   'View SQL': { main: [link('Save view')] },
   'Save view': { main: [link('Send saved')] },
+  'Delete SQL': { main: [link('Delete rows')] },
+  'Delete rows': { main: [link('Send deleted')] },
   'Tables SQL': { main: [link('Read tables')] },
   'Read tables': { main: [link('Send tables')] },
 };

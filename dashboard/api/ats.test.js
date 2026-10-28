@@ -47,8 +47,20 @@ describe('validateAtsRequest', () => {
   });
 
   it('rejects unknown actions and oversized views', () => {
-    expect(() => validateAtsRequest({ action: 'delete' })).toThrow(/Unknown action/);
+    expect(() => validateAtsRequest({ action: 'purge' })).toThrow(/Unknown action/);
     expect(() => validateAtsRequest({ action: 'saveView', view: { filters: { a: ['x'.repeat(100_001)] } } })).toThrow(/too large/);
+  });
+});
+
+describe('delete rows', () => {
+  it('takes a list of row ids for one sheet', () => {
+    expect(validateAtsRequest({ action: 'delete', table: 'email_contacts_all', ids: [5, 6] })).toEqual({ action: 'delete', ids: [5, 6], table: 'email_contacts_all' });
+  });
+  it('rejects empty, oversized or invalid id lists', () => {
+    expect(() => validateAtsRequest({ action: 'delete', ids: [] })).toThrow(/between 1 and/);
+    expect(() => validateAtsRequest({ action: 'delete', ids: Array.from({ length: 1001 }, (_, i) => i + 2) })).toThrow(/between 1 and/);
+    expect(() => validateAtsRequest({ action: 'delete', ids: [1] })).toThrow(/Invalid row/);
+    expect(() => validateAtsRequest({ action: 'delete', ids: ['7'] })).toThrow(/Invalid row/);
   });
 });
 
