@@ -32,7 +32,7 @@ const isOurs = (m, contacted, fromSender) => contacted.size === 0 || (fromSender
 // Leads the workflow marked Bounced (an address that failed the pre-send check, or a send that failed) have no bounce
 // notice in the inbox; the ones a notice already names are counted once, by the notice.
 const bouncedLeads = (messages, leads, contacted, range) => {
-  const named = new Set(messages.filter(m => !isOutbound(m) && m.folder === 'bounced' && isOurs(m, contacted, false))
+  const named = new Set(messages.filter(m => !isOutbound(m) && m.folder === 'bounced')
     .flatMap(m => [m.sender_email, ...(`${m.subject || ''} ${m.body_text || ''}`.match(ADDRESS) || [])].map(lower)));
   return leads.filter(l => lower(l.status) === 'bounced' && !named.has(lower(l.email)) && inRange(dayOf(l.bounce_date), range));
 };
@@ -50,9 +50,10 @@ export function computeEmailKpis({ messages: allMessages, leads = [], range = nu
   const followup1Sent = count(1); const followup2Sent = count(2); const followup3Sent = count(3); const followup4Sent = count(4);
   const totalFollowups = followup1Sent + followup2Sent + followup3Sent + followup4Sent;
   const totalSent = out.length;
-  const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced' && isOurs(m, contacted, false)).length
+  // Bounce and auto-reply counts are every mail in those mailbox folders, so they always equal the folder badges.
+  const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced').length
     + bouncedLeads(allMessages, leads, contacted, range).length;
-  const totalAutoReply = messages.filter(m => !isOutbound(m) && m.folder === 'auto_reply' && isOurs(m, contacted, true)).length;
+  const totalAutoReply = messages.filter(m => !isOutbound(m) && m.folder === 'auto_reply').length;
 
   // one reply per prospect, however many times they wrote; their latest classified reply sets Hot / Warm / Cold
   const byLead = new Map();
@@ -95,8 +96,8 @@ export function computeDailyBatches({ messages, leads = [], range = null }) {
       b.total_sent += 1;
       if (k === 'fresh') b.fresh_sent += 1;
       else if (k !== 'reply') b[`fu${k}_sent`] += 1;
-    } else if (m.folder === 'bounced') { if (isOurs(m, contacted, false)) b.bounced += 1; }
-    else if (m.folder === 'auto_reply') { if (isOurs(m, contacted, true)) b.automated_reply += 1; }
+    } else if (m.folder === 'bounced') b.bounced += 1;
+    else if (m.folder === 'auto_reply') b.automated_reply += 1;
     else if (isHuman(m, contacted)) {
       b.replies += 1;
       if (m.lead_class === 'Hot') b.hot += 1; else if (m.lead_class === 'Warm') b.warm += 1; else if (m.lead_class === 'Cold') b.cold += 1;

@@ -31,17 +31,17 @@ describe('computeEmailKpis', () => {
   it('counts only the mails that exist', () => {
     const k = computeEmailKpis({ messages, leads });
     expect(k).toMatchObject({ totalSent: 6, freshSent: 3, followup1Sent: 1, followup2Sent: 1, followup3Sent: 0, followup4Sent: 0, totalFollowups: 2, directReplies: 1 });
-    expect(k).toMatchObject({ totalBounced: 1, totalAutoReply: 1, totalDelivered: 5, deliveryRate: '83.3', bounceRate: '16.7' });
+    expect(k).toMatchObject({ totalBounced: 2, totalAutoReply: 1, totalDelivered: 4, deliveryRate: '66.7', bounceRate: '33.3' });
   });
-  it('does not count a bounce or out-of-office for someone the system never emailed', () => {
+  it('counts every mail in the Bounced and Automated Replies folders, so it equals the folder badges', () => {
     const k = computeEmailKpis({ messages, leads });
-    expect(k.totalBounced).toBe(1);   // k2 is about stranger@nowhere.org
-    expect(computeEmailKpis({ messages: [...messages, out({ id: 'z', recipient_email: 'stranger@nowhere.org', sequence_stage: 'Fresh Outreach' })], leads }).totalBounced).toBe(2);
+    expect(k.totalBounced).toBe(messages.filter(m => m.folder === 'bounced').length);
+    expect(k.totalAutoReply).toBe(messages.filter(m => m.folder === 'auto_reply').length);
   });
   it('counts a lead the workflow marked Bounced (failed send or bad address) once, even if a notice also names them', () => {
     const marked = [...leads, { email: 'new.bad@x.org', status: 'Bounced', bounce_date: '2026-10-22T03:00:00Z' }, { email: 'raj@beyondcare.com.au', status: 'Bounced', bounce_date: '2026-10-22T03:00:00Z' }];
-    expect(computeEmailKpis({ messages, leads: marked }).totalBounced).toBe(2);
-    expect(computeDailyBatches({ messages, leads: marked }).reduce((n, d) => n + d.bounced, 0)).toBe(2);
+    expect(computeEmailKpis({ messages, leads: marked }).totalBounced).toBe(3);
+    expect(computeDailyBatches({ messages, leads: marked }).reduce((n, d) => n + d.bounced, 0)).toBe(3);
   });
   it('counts each replying prospect once, ignores mail from non-prospects, and uses their latest class', () => {
     const k = computeEmailKpis({ messages, leads });
@@ -73,10 +73,10 @@ describe('computeDailyBatches', () => {
     expect(days.map(d => d.summary_date)).toEqual(['2026-10-22', '2026-10-20']);
   });
   it('counts a first email once, as a first email (never as follow-up 1)', () => {
-    expect(days[0]).toMatchObject({ fresh_sent: 2, fu1_sent: 1, total_followups: 1, total_sent: 4, bounced: 1, hot: 1, replies: 1 });
+    expect(days[0]).toMatchObject({ fresh_sent: 2, fu1_sent: 1, total_followups: 1, total_sent: 4, bounced: 2, hot: 1, replies: 1 });
   });
   it('works out delivery and response rates from that day only', () => {
-    expect(days[0]).toMatchObject({ delivery_rate: 75, response_rate: 25 });
+    expect(days[0]).toMatchObject({ delivery_rate: 50, response_rate: 25 });
     expect(days[1]).toMatchObject({ total_sent: 1, delivery_rate: 100, response_rate: 0 });
   });
 });
