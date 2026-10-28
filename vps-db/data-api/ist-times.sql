@@ -25,3 +25,7 @@ $$;
 
 -- One-off: ATS rows whose Date was a day off because it was cut in UTC (chat started 00:00-05:30 IST) or Melbourne time
 -- (chat started after 18:30 IST) were set to the IST day of the chat; the old values are in public.ats_date_backup.
+
+-- Also applied 2026-10-28: the same IST trigger on the Meta/form tabs (meta_leads, working_holiday_417, skilled_migration, visa_417_form,
+-- au_candidates_form, organic_form_leads; column created_time is converted too), and ATS inserts dated "tomorrow" in IST
+-- (a sync-day cut in another time zone) are set to today by public.orbit_ats_date_not_future() (trigger orbit_ats_date_ist).
