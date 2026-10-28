@@ -425,7 +425,24 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     }
     if (!cells.length) return;
     if (!window.confirm(`Clear ${cells.length} cell${cells.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
-    cells.forEach(({ rowId, column, text }) => saveCell(rowId, column, text, ''));
+    // A row left with no text at all is deleted, so clearing a block never leaves empty rows behind.
+    const clearedBy = new Map();
+    cells.forEach(({ rowId, column }) => clearedBy.set(rowId, (clearedBy.get(rowId) || new Set()).add(column)));
+    const blankIds = [...clearedBy].filter(([rowId, cols]) => {
+      const row = visibleRows.find(r => Number(r[pk]) === rowId);
+      return columns.every(c => cols.has(c) || !cellText(row?.[c]));
+    }).map(([rowId]) => rowId);
+    Promise.all(cells.map(({ rowId, column, text }) => saveCell(rowId, column, text, ''))).then(async () => {
+      if (!blankIds.length) return;
+      try {
+        await deleteAtsRows(sheetRef.current, blankIds);
+        const gone = new Set(blankIds);
+        setData(prev => prev && ({ ...prev, rows: prev.rows.filter(r => !gone.has(Number(r[prev.pk]))) }));
+        setSelected(null); setFocus(null);
+      } catch (err) {
+        showToast('error', err.message);
+      }
+    });
   };
 
   const commitEdit = useCallback((move) => {
