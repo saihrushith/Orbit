@@ -326,24 +326,29 @@ export const mergeConversations = (dbRows = [], localRows = []) => {
   });
 };
 
+const DB_PAGE = 5000;
+
 export const fetchConversations = async () => {
   let list = getLocalConversations();
   if (isDbConfigured() && dbInstance) {
     try {
-      const [{ data, error }, { data: candidateMsgs }] = await Promise.all([
-        dbInstance
-          .from('conversations')
-          .select('*')
-          .order('last_message_at', { ascending: false })
-          .limit(2000),
-        dbInstance
-          .from('messages')
-          .select('conversation_id, sender_phone')
-          .eq('sender_type', 'candidate')
-          .limit(5000)
+      // Every row, page by page (the server returns at most 5000 per request), so no lead or message is ever cut off.
+      const readAll = async (query) => {
+        const rows = [];
+        for (let from = 0; from < 40 * DB_PAGE; from += DB_PAGE) {
+          const { data, error } = await query().range(from, from + DB_PAGE - 1);
+          if (error) throw error;
+          rows.push(...(data || []));
+          if ((data || []).length < DB_PAGE) break;
+        }
+        return rows;
+      };
+      const [data, candidateMsgs] = await Promise.all([
+        readAll(() => dbInstance.from('conversations').select('*').order('last_message_at', { ascending: false }).order('id', { ascending: true })),
+        readAll(() => dbInstance.from('messages').select('conversation_id, sender_phone').eq('sender_type', 'candidate').order('id', { ascending: true }))
       ]);
 
-      if (!error && data && data.length > 0) {
+      if (data.length > 0) {
         // Build candidate message counts map with 9-digit normalization
         const countsMap = new Map();
         (candidateMsgs || []).forEach(m => {
@@ -403,7 +408,8 @@ export const fetchConversations = async () => {
           };
         });
 
-        list = mergeConversations(enhancedDb, list);
+        // The database is the only source of truth: a copy saved in this browser must never add, keep or double-count a chat.
+        list = mergeConversations(enhancedDb, []);
         saveLocalConversations(list);
       }
     } catch (err) {
