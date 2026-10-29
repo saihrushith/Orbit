@@ -53,15 +53,19 @@ DROP TRIGGER IF EXISTS trg_sync_conversation_last_message ON public.messages;
 CREATE TRIGGER trg_sync_conversation_last_message AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.sync_conversation_last_message();
 
 -- The scheduled follow-up job claims a conversation before messaging it (so two runs never send twice).
+-- Whoever sends (the n8n job or /api/auto-followup) must claim here first, so the rules live in one place:
+-- a candidate who has written an "@" anywhere (their email) is complete and is never followed up.
 CREATE OR REPLACE FUNCTION public.claim_auto_followup(p_conversation_id uuid, p_gap_hours integer, p_window_hours integer) RETURNS integer LANGUAGE plpgsql AS '
 DECLARE v_number int;
 BEGIN
-  UPDATE public.conversations
+  UPDATE public.conversations c
   SET auto_followup_count = auto_followup_count + 1, last_auto_followup_at = NOW()
-  WHERE id = p_conversation_id
-    AND last_inbound_at > NOW() - make_interval(hours => p_window_hours)
-    AND last_message_at < NOW() - make_interval(hours => p_gap_hours)
-    AND (last_auto_followup_at IS NULL OR last_auto_followup_at < NOW() - make_interval(hours => p_gap_hours))
+  WHERE c.id = p_conversation_id
+    AND c.last_inbound_at > NOW() - make_interval(hours => p_window_hours)
+    AND c.last_message_at < NOW() - make_interval(hours => p_gap_hours)
+    AND (c.last_auto_followup_at IS NULL OR c.last_auto_followup_at < NOW() - make_interval(hours => p_gap_hours))
+    AND NOT EXISTS (SELECT 1 FROM public.messages m WHERE m.conversation_id = c.id AND m.sender_type = ''candidate'' AND m.body ~ ''\S@\S'')
+    AND NOT (coalesce(c.email, '''') ~ ''\S@\S'' AND lower(btrim(c.email)) <> ''mkleads@gmail.com'')
   RETURNING auto_followup_count INTO v_number;
   RETURN v_number;
 END';
