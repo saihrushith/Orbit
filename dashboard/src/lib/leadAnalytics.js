@@ -104,7 +104,7 @@ export function bucketsFor({ from, to }) {
 
 // ---- reading the sheet's free-text columns ----------------------------------------------------------------------
 
-export const REFERENCES = ['Marketing Leads', 'Migration Leads', 'Organic Leads Migration', 'Organic Leads', 'Toyota Leads', 'Scania Leads', 'LinkedIn Leads'];
+export const REFERENCES = ['Marketing Leads', 'Migration Leads', 'Organic Leads Migration', 'Organic Leads', 'Toyota Leads', 'Scania Leads', 'LinkedIn Leads', 'Website Leads'];
 const REFERENCE_BY_LOWER = new Map(REFERENCES.map(r => [r.toLowerCase(), r]));
 
 // Spelling and capital letters differ in the sheet ("Marketing leads"); unknown text is kept under "Other".

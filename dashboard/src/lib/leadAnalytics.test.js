@@ -57,6 +57,7 @@ describe('reading the free-text columns', () => {
     expect(normalizeReference('Marketing leads')).toBe('Marketing Leads');
     expect(normalizeReference('  migration   leads ')).toBe('Migration Leads');
     expect(normalizeReference('Organic Leads Migration')).toBe('Organic Leads Migration');
+    expect(normalizeReference('website leads')).toBe('Website Leads');
     expect(normalizeReference('Some New Campaign')).toBe('Other');
     expect(normalizeReference('')).toBe('No reference');
   });

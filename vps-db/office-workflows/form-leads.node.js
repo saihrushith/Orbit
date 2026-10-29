@@ -18,8 +18,10 @@ const pick = (row, name) => {
 const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const keyPhone = (v) => { const d = digits(v); return d.length > 9 ? d.slice(-9) : d; };
 const norm = (v) => clean(v).toLowerCase().replace(/\s+/g, ' ');
-// created_time like 2026-10-11T08:50:04-05:00 -> 11/10/2026 (date as written in the source)
+// created_time like 2026-10-11T08:50:04-05:00 -> its IST day (a timestamp with an offset is converted to IST; a plain date is kept)
+const istDayOfIso = (s) => { const m = String(s).match(/^\d{4}-\d{1,2}-\d{1,2}[T ]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})$/); if (!m) return ''; const t = Date.parse(String(s).trim().replace(' ', 'T').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')); return Number.isNaN(t) ? '' : new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date(t)); };
 const dateOnly = (v) => {
+  const ist = istDayOfIso(clean(v)); if (ist) return ist;
   const m = clean(v).match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
   return m ? `${m[3].padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[1]}` : clean(v).split(/[T,\s]/)[0];
 };
@@ -83,7 +85,7 @@ const SOURCES = [
     trigger: 'Organic Form Leads: row added or updated',
     marker: 'Source: Website contact form',
     name: 'Full Name', email: 'Email Id', phone: 'Contact Number', date: '',
-    reference: 'Organic Form Leads',
+    reference: 'Website Leads',
     position: (row) => pick(row, 'Are You An') || 'General Candidate',
     fields: [
       ['Form Name', 'Form'], ['City', 'City'], ['How Can We Help You?', 'Message']
