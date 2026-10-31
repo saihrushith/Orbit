@@ -2961,7 +2961,7 @@ export default function AnalyticsView({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '10px', color: 'var(--wa-text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
-                  Line 1 • Trade
+                  Line 1 • Recruitment
                 </span>
                 {lineFilter === 'line1' && (
                   <span style={{ fontSize: '9px', color: 'var(--wa-green)', fontWeight: 700 }}>✓ ACTIVE</span>
@@ -2987,7 +2987,7 @@ export default function AnalyticsView({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '10px', color: 'var(--wa-text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
-                  Line 2 • Healthcare
+                  Line 2 • Migration
                 </span>
                 {lineFilter === 'line2' && (
                   <span style={{ fontSize: '9px', color: 'var(--wa-green)', fontWeight: 700 }}>✓ ACTIVE</span>

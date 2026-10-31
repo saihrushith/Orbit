@@ -5,7 +5,7 @@ import { getDb } from '../lib/dbClient';
 import { fetchEmailLeads, fetchEmailMessagesForAnalytics } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis } from '../lib/emailAnalytics';
 import {
-  PRESETS, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther, toCsv
+  PRESETS, addDays, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther, toCsv
 } from '../lib/leadAnalytics';
 import {
   ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, costPerAtsLead, filterOptions, groupMeta, metaInRange, summarizeAts, sumSeries,
@@ -40,7 +40,7 @@ const META_DAYS = 400;
 async function fetchMeta() {
   const db = getDb();
   if (!db) return [];
-  const since = new Date(Date.now() - META_DAYS * 86400000).toISOString().slice(0, 10);
+  const since = addDays(todayInIst(), -META_DAYS);
   const rows = [];
   for (let from = 0; from < 20 * PAGE; from += PAGE) {
     const { data, error } = await db.from('meta_ad_insights')
