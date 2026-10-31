@@ -588,6 +588,22 @@ export async function fetchEmailMessages(folder = 'inbox') {
   return inFolder(getLocalEmailMessages(), folder);
 }
 
+// Every mail's metadata for the numbers on the Analytics tab (no bodies, nothing saved to the browser).
+export async function fetchEmailMessagesForAnalytics() {
+  const orbitDb = getDb();
+  if (!orbitDb) return [];
+  const rows = [];
+  for (let from = 0; from < 50 * PAGE_SIZE; from += PAGE_SIZE) {
+    const { data, error } = await orbitDb.from('email_messages')
+      .select('id,thread_id,direction,folder,sender_email,recipient_email,subject,lead_class,headers,date,message_id')
+      .order('date', { ascending: false }).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < PAGE_SIZE) break;
+  }
+  return rows.map(enrichEmailMessage);
+}
+
 /**
  * Fetch all leads from the email campaign (matches Raw Data sheet)
  */

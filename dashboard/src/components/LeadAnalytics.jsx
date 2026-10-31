@@ -8,7 +8,7 @@ import {
 } from '../lib/leadAnalytics';
 
 // Chart colours: validated categorical slots 1-3 plus a neutral for "everything else" (light and dark are stepped separately).
-const STYLE = `
+export const STYLE = `
 .la-root{--la-surface:#fcfcfb;--la-page:#f9f9f7;--la-ink:#0b0b0b;--la-ink2:#52514e;--la-muted:#6b6a65;--la-grid:#e1e0d9;--la-axis:#c3c2b7;--la-border:rgba(11,11,11,.10);
 --la-s1:#2a78d6;--la-s2:#eb6834;--la-s3:#1baf7a;--la-s4:#a8a79f;--la-good:#006300;--la-bad:#b32b2b;--la-accent:#2a78d6;
 color:var(--la-ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--la-page);height:100%;overflow:auto;padding:20px 24px 48px}
@@ -56,11 +56,11 @@ color:var(--la-ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;ba
 const GROUP_COLOR = { 'Marketing Leads': 'var(--la-s1)', 'Migration Leads': 'var(--la-s2)', Organic: 'var(--la-s3)', 'Other sources': 'var(--la-s4)' };
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const nf = new Intl.NumberFormat('en-AU');
-const dayLabel = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}`;
-const fullDay = (iso) => `${dayLabel(iso)} ${iso.slice(0, 4)}`;
-const bucketLabel = (b) => (b.from === b.to ? dayLabel(b.from) : `${dayLabel(b.from)} – ${dayLabel(b.to)}`);
-const pct = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '0%');
+export const nf = new Intl.NumberFormat('en-AU');
+export const dayLabel = (iso) => `${+iso.slice(8, 10)} ${MONTHS[+iso.slice(5, 7) - 1]}`;
+export const fullDay = (iso) => `${dayLabel(iso)} ${iso.slice(0, 4)}`;
+export const bucketLabel = (b) => (b.from === b.to ? dayLabel(b.from) : `${dayLabel(b.from)} – ${dayLabel(b.to)}`);
+export const pct = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '0%');
 const plural = (n, one, many) => (n === 1 ? one : many);
 
 function useWidth() {
@@ -88,7 +88,7 @@ const topRounded = (x, y, w, h, r = 4) => {
   return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
 };
 
-function Delta({ cur, prev, label }) {
+export function Delta({ cur, prev, label }) {
   const c = change(cur, prev);
   const text = c.direction === 'new' ? 'new' : c.direction === 'flat' ? 'no change' : `${Math.abs(c.pct)}%`;
   const Icon = c.direction === 'up' ? ArrowUpRight : c.direction === 'down' ? ArrowDownRight : Minus;
@@ -99,7 +99,7 @@ function Delta({ cur, prev, label }) {
   );
 }
 
-function Tile({ label, value, children }) {
+export function Tile({ label, value, children }) {
   return (
     <div className="la-card">
       <div className="la-label">{label}</div>
@@ -110,7 +110,7 @@ function Tile({ label, value, children }) {
 }
 
 // Bars stacked by reference group, one column per day (or week for long ranges), with a hover read-out.
-function StackedBars({ series, groups, colors, height = 260 }) {
+export function StackedBars({ series, groups, colors, height = 260 }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
   const m = { l: 34, r: 8, t: 18, b: 28 };
@@ -173,7 +173,7 @@ function StackedBars({ series, groups, colors, height = 260 }) {
   );
 }
 
-function BarList({ items, total, color }) {
+export function BarList({ items, total, color }) {
   const max = Math.max(1, ...items.map(i => i.count));
   if (!items.length) return <p className="la-note">Nothing in this range.</p>;
   return (
@@ -189,7 +189,7 @@ function BarList({ items, total, color }) {
   );
 }
 
-function DayTable({ series, groups, extraLabel, totals }) {
+export function DayTable({ series, groups, extraLabel, totals }) {
   return (
     <div className="la-scroll">
       <table className="la-table">

@@ -27,6 +27,8 @@ const COLUMNS = {
     'in_reply_to', 'headers', 'date', 'created_at'],
   email_daily_summaries: ['id', 'summary_date', 'total_sent', 'bounced', 'automated_reply', 'hot', 'warm', 'cold', 'delivery_rate', 'response_rate',
     'notes', 'created_at', 'updated_at'],
+  // Meta ads per ad per day; written by the n8n ingest workflow straight to the database, read here by the Analytics tab
+  meta_ad_insights: ['id', 'day', 'ad_id', 'ad_name', 'adset_id', 'adset_name', 'campaign_id', 'campaign_name', 'spend', 'impressions', 'reach', 'clicks', 'chats', 'form_leads', 'updated_at'],
   // password_hash is never readable or writable through this path (see auth.js)
   team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],
 };
