@@ -8,7 +8,7 @@ import {
   Sparkles, 
   ShieldCheck
 } from 'lucide-react';
-import { generateDualTimezoneSlots, getCandidateCountryInfo } from '../lib/aiCopilot';
+import { generateInterviewSlots, getCandidateCountryInfo } from '../lib/aiCopilot';
 
 export default function ScreeningBookingModal({
   isOpen,
@@ -31,7 +31,7 @@ export default function ScreeningBookingModal({
   }, [conversation]);
 
   const dualSlots = useMemo(() => {
-    return conversation ? generateDualTimezoneSlots(conversation) : { slots: [] };
+    return conversation ? generateInterviewSlots() : { slots: [] };
   }, [conversation]);
 
   if (!isOpen || !conversation) return null;
@@ -54,8 +54,7 @@ export default function ScreeningBookingModal({
 Hi ${candidateName},
 Your 15-minute preliminary screening call for the ${role} position has been scheduled with ${recruiter}:
 
-⏰ *IST:* ${currentSlot?.melbFull || 'Scheduled Time'}
-🌍 *Your Local Time:* ${currentSlot?.candFull || 'Scheduled Time'}
+⏰ *Time:* ${currentSlot?.istFull || 'Scheduled Time'}
 💻 *Platform:* ${activePlatform.name}
 🔗 *Access:* ${activePlatform.link}
 
@@ -66,9 +65,8 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
     try {
       if (onConfirmBooking) {
         await onConfirmBooking({
-          screeningDate: currentSlot?.melbFull || 'Scheduled',
-          melbourneTime: currentSlot?.melbTime,
-          candidateTime: currentSlot?.candTime,
+          screeningDate: currentSlot?.istFull || 'Scheduled',
+          melbourneTime: currentSlot?.istTime,
           platform: activePlatform.name,
           meetingLink: activePlatform.link,
           confirmationMessage: generatedMessage,
@@ -140,7 +138,7 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 700, color: 'var(--wa-text-primary, #ffffff)' }}>
-                  1-Click Dual-Timezone Interview Booking
+                  1-Click Interview Booking
                 </h3>
                 <span style={{
                   fontSize: '10px',
@@ -150,11 +148,11 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
                   padding: '2px 8px',
                   borderRadius: '10px'
                 }}>
-                  IST vs {countryInfo?.name || 'Local'}
+                  IST
                 </span>
               </div>
               <p style={{ margin: '2px 0 0 0', fontSize: '12.5px', color: 'var(--wa-text-secondary, #8696a0)' }}>
-                Calculate candidate local time instantly and dispatch WhatsApp interview confirmations
+                Pick a time in IST and dispatch the WhatsApp interview confirmation
               </p>
             </div>
           </div>
@@ -175,10 +173,10 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
           </button>
         </div>
 
-        {/* Live Dual Time Clocks Banner */}
+        {/* Live IST clock */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
+          gridTemplateColumns: '1fr',
           borderBottom: '1px solid var(--wa-border, rgba(255, 255, 255, 0.1))',
           backgroundColor: 'rgba(255, 255, 255, 0.02)'
         }}>
@@ -190,7 +188,7 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
             alignItems: 'center',
             gap: '12px'
           }}>
-            <span style={{ fontSize: '24px' }}>🇦🇺</span>
+            <span style={{ fontSize: '24px' }}>🕒</span>
             <div>
               <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--wa-text-secondary, #8696a0)', fontWeight: 700 }}>
                 IST
@@ -201,35 +199,6 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
             </div>
           </div>
 
-          {/* Candidate Local Clock */}
-          <div style={{
-            padding: '12px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px'
-          }}>
-            <span style={{ fontSize: '24px' }}>{countryInfo?.flag || '🌍'}</span>
-            <div>
-              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--wa-text-secondary, #8696a0)', fontWeight: 700 }}>
-                {countryInfo?.name || 'Candidate'} Local Time
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--wa-text-primary, #ffffff)' }}>
-                  {countryInfo?.candidateTimeStr || 'Current Time'}
-                </span>
-                <span style={{
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  padding: '1px 6px',
-                  borderRadius: '6px',
-                  backgroundColor: countryInfo?.hoursStatus?.bg || 'transparent',
-                  color: countryInfo?.hoursStatus?.color || 'inherit'
-                }}>
-                  {countryInfo?.hoursStatus?.label || 'Active'}
-                </span>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* Modal Body */}
@@ -253,7 +222,7 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
                 Recommended Interview Windows (Auto-Calculated)
               </span>
               <span style={{ fontSize: '11px', color: 'var(--wa-text-secondary, #8696a0)' }}>
-                Select an optimal time for both timezones
+                Select a time (IST)
               </span>
             </div>
 
@@ -282,23 +251,10 @@ Please reply with "CONFIRMED" so we can register your slot on our recruitment ro
                       <span style={{ fontSize: '12px', fontWeight: 700, color: isSelected ? 'var(--wa-green, #00a884)' : 'var(--wa-text-primary, #ffffff)' }}>
                         {slot.period}
                       </span>
-                      <span style={{
-                        fontSize: '9.5px',
-                        fontWeight: 700,
-                        padding: '1px 5px',
-                        borderRadius: '4px',
-                        backgroundColor: slot.isWakingHours ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                        color: slot.isWakingHours ? '#10b981' : '#ef4444'
-                      }}>
-                        {slot.safetyBadge}
-                      </span>
                     </div>
 
-                    <div style={{ fontSize: '11.5px', color: 'var(--wa-text-primary, #ffffff)', marginBottom: '3px' }}>
-                      🇦🇺 <strong>{slot.melbDate}</strong> • {slot.melbTime} (Melb)
-                    </div>
-                    <div style={{ fontSize: '11.5px', color: 'var(--wa-text-secondary, #8696a0)' }}>
-                      {slot.candidateFlag} <strong>{slot.candDate}</strong> • {slot.candTime} ({slot.candidateCountryName})
+                    <div style={{ fontSize: '11.5px', color: 'var(--wa-text-primary, #ffffff)' }}>
+                      <strong>{slot.istDate}</strong> • {slot.istTime} IST
                     </div>
                   </button>
                 );

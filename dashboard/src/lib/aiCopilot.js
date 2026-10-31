@@ -1,3 +1,4 @@
+import { addDays, todayInIst } from './leadAnalytics.js';
 // Shelly AI Copilot Studio & Candidate Intelligence Engine
 // Context-aware smart replies, tone polisher, match scoring, and timezone calculation.
 
@@ -316,96 +317,26 @@ export function getGhostingStatus(conv) {
 }
 
 // ==========================================
-// 2. DUAL-TIMEZONE INTERVIEW SCHEDULER
+// 2. INTERVIEW SCHEDULER (IST)
 // ==========================================
-export function generateDualTimezoneSlots(conv) {
-  const country = getCandidateCountryInfo(conv?.phone, conv?.current_country);
-  const candidateTz = country.timeZone || 'UTC';
-  const candidateCountryName = country.name;
-  const candidateFlag = country.flag;
-
-  // Generate 4 optimal candidate slots over next 2 business days
-  const now = new Date();
-  const slots = [];
-
+// Four screening slots over the next two days, every day and time in IST.
+export function generateInterviewSlots() {
+  const today = todayInIst();
   const timeProfiles = [
-    { melbHour: 10, melbMin: 0, dayOffset: 1, label: 'Tomorrow Morning' },
-    { melbHour: 14, melbMin: 0, dayOffset: 1, label: 'Tomorrow Afternoon' },
-    { melbHour: 11, melbMin: 30, dayOffset: 2, label: 'Day After Tomorrow (Morning)' },
-    { melbHour: 15, melbMin: 30, dayOffset: 2, label: 'Day After Tomorrow (Late Arvo)' }
+    { hour: 10, min: 0, dayOffset: 1, label: 'Tomorrow Morning' },
+    { hour: 14, min: 0, dayOffset: 1, label: 'Tomorrow Afternoon' },
+    { hour: 11, min: 30, dayOffset: 2, label: 'Day After Tomorrow (Morning)' },
+    { hour: 15, min: 30, dayOffset: 2, label: 'Day After Tomorrow (Afternoon)' }
   ];
-
-  timeProfiles.forEach((tp, i) => {
-    const targetDate = new Date(now);
-    targetDate.setDate(targetDate.getDate() + tp.dayOffset);
-    targetDate.setHours(tp.melbHour, tp.melbMin, 0, 0);
-
-    // Format in IST
-    const melbDateStr = targetDate.toLocaleDateString('en-AU', {
-      timeZone: 'Asia/Kolkata',
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric'
-    });
-    const melbTimeStr = targetDate.toLocaleTimeString('en-AU', {
-      timeZone: 'Asia/Kolkata',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    });
-
-    // Format in Candidate Local Time
-    let candDateStr = '';
-    let candTimeStr = '';
-    let candHour = 12;
-    try {
-      candDateStr = targetDate.toLocaleDateString('en-US', {
-        timeZone: candidateTz,
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric'
-      });
-      candTimeStr = targetDate.toLocaleTimeString('en-US', {
-        timeZone: candidateTz,
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
-      });
-      candHour = parseInt(targetDate.toLocaleTimeString('en-US', {
-        timeZone: candidateTz,
-        hour: '2-digit',
-        hour12: false
-      }), 10);
-    } catch {
-      candDateStr = melbDateStr;
-      candTimeStr = melbTimeStr;
-    }
-
-    const isWakingHours = candHour >= 8 && candHour <= 20;
-
-    slots.push({
-      id: `slot-${i + 1}`,
-      period: tp.label,
-      melbFull: `${melbDateStr} at ${melbTimeStr} (AEST/AEDT)`,
-      melbDate: melbDateStr,
-      melbTime: melbTimeStr,
-      candFull: `${candDateStr} at ${candTimeStr} (${candidateCountryName})`,
-      candDate: candDateStr,
-      candTime: candTimeStr,
-      candidateTz,
-      candidateCountryName,
-      candidateFlag,
-      isWakingHours,
-      safetyBadge: isWakingHours ? '✅ Convenient Local Time' : '⚠️ Late Night / Early Morning'
-    });
+  const p2 = (n) => String(n).padStart(2, '0');
+  const slots = timeProfiles.map((tp, i) => {
+    const day = addDays(today, tp.dayOffset);
+    const at = new Date(`${day}T${p2(tp.hour)}:${p2(tp.min)}:00+05:30`);
+    const istDate = at.toLocaleDateString('en-AU', { timeZone: 'Asia/Kolkata', weekday: 'short', month: 'short', day: 'numeric' });
+    const istTime = at.toLocaleTimeString('en-AU', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true });
+    return { id: `slot-${i + 1}`, period: tp.label, istFull: `${istDate} at ${istTime} IST`, istDate, istTime };
   });
-
-  return {
-    candidateTz,
-    candidateCountryName,
-    candidateFlag,
-    slots
-  };
+  return { slots };
 }
 
 // ==========================================
