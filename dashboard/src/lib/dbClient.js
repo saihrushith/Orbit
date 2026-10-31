@@ -328,7 +328,9 @@ export const mergeConversations = (dbRows = [], localRows = []) => {
 
 const DB_PAGE = 5000;
 
-export const fetchConversations = async () => {
+// onFirstScreen(list) is called early with the 300 newest chats so the list can show after one quick round trip.
+// The returned list is always the full one.
+export const fetchConversations = async (onFirstScreen) => {
   let list = getLocalConversations();
   if (isDbConfigured() && dbInstance) {
     try {
@@ -343,12 +345,14 @@ export const fetchConversations = async () => {
         }
         return rows;
       };
-      const [data, candidateMsgs] = await Promise.all([
+      const fullRead = Promise.all([
         readAll(() => dbInstance.from('conversations').select('*').order('last_message_at', { ascending: false }).order('id', { ascending: true })),
         readAll(() => dbInstance.from('messages').select('conversation_id, sender_phone').eq('sender_type', 'candidate').order('id', { ascending: true }))
       ]);
 
-      if (data.length > 0) {
+      // rows + the candidate messages of those chats -> the chat list, with counts and lead status worked out
+      const build = (data, candidateMsgs) => {
+        if (!(data.length > 0)) return null;
         // Build candidate message counts map with 9-digit normalization
         const countsMap = new Map();
         (candidateMsgs || []).forEach(m => {
@@ -409,7 +413,29 @@ export const fetchConversations = async () => {
         });
 
         // The database is the only source of truth: a copy saved in this browser must never add, keep or double-count a chat.
-        list = mergeConversations(enhancedDb, []);
+        return mergeConversations(enhancedDb, []);
+      };
+
+      // First screen: the 300 newest chats and their candidate messages, read while the full list is still loading.
+      if (onFirstScreen) {
+        try {
+          const first = await dbInstance.from('conversations').select('*')
+            .order('last_message_at', { ascending: false }).order('id', { ascending: true }).limit(300);
+          if (!first.error && first.data && first.data.length > 0) {
+            const firstMsgs = await dbInstance.from('messages').select('conversation_id, sender_phone')
+              .eq('sender_type', 'candidate').in('conversation_id', first.data.map(c => c.id));
+            const firstList = build(first.data, (firstMsgs && firstMsgs.data) || []);
+            if (firstList) onFirstScreen(firstList);
+          }
+        } catch (err) {
+          console.warn('First screen of chats could not be read early:', err);
+        }
+      }
+
+      const [data, candidateMsgs] = await fullRead;
+      const built = build(data, candidateMsgs);
+      if (built) {
+        list = built;
         saveLocalConversations(list);
       }
     } catch (err) {

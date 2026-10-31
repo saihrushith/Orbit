@@ -303,7 +303,19 @@ export default function App() {
     setIsLoading(true);
     try {
       // The chats and the team list load together; round-robin assignment needs the team list, so it waits for it.
-      const [data] = await Promise.all([fetchConversations(), teamReady]);
+      const showFirstScreen = (first) => {
+        // the 300 newest chats, shown at once; the full list replaces them when it arrives
+        setConversations(autoAssignConversations(first));
+        setIsLoading(false);
+        setActiveConversationId(prev => {
+          if (!prev && !isMobile) {
+            markConversationAsRead(first[0].id, first[0]?.phone);
+            return first[0].id;
+          }
+          return prev;
+        });
+      };
+      const [data] = await Promise.all([fetchConversations(showFirstScreen), teamReady]);
       if (data && data.length > 0) {
         const allocated = autoAssignConversations(data);
         setConversations(allocated);
