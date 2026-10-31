@@ -57,6 +57,7 @@ import {
 import { sanitizeEmailHtml, escapeHtml } from '../lib/security';
 import { sortNewestFirst } from '../lib/emailSort';
 import { computeDailyBatches, computeEmailKpis } from '../lib/emailAnalytics';
+import { isFlatWrapper, readableText } from '../lib/emailText';
 
 export default function OutlookEmailWorkspace({
   onSwitchPortal,
@@ -117,11 +118,13 @@ export default function OutlookEmailWorkspace({
   // Everything returned here is injected with dangerouslySetInnerHTML, and inbound
   // emails are written by strangers: HTML is sanitized, plain text is escaped.
   const formatEmailContent = (html, text, msg = null) => {
-    if (html && html.trim()) {
+    // a one-line copy saved by the old mail pipeline is not real HTML: show its text with the paragraph breaks put back
+    if (html && html.trim() && !(isFlatWrapper(html) && text && text.trim())) {
       return sanitizeEmailHtml(html);
     }
 
     if (text && text.trim()) {
+      text = readableText(text);
       const paragraphs = text.split(/\n\s*\n/).filter(Boolean);
       const toParagraph = p => `<p style="margin: 0 0 14px 0; line-height: 1.6;">${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`;
       return paragraphs.length > 0 ? paragraphs.map(toParagraph).join('') : toParagraph(text);
@@ -2052,7 +2055,7 @@ export default function OutlookEmailWorkspace({
                           wordBreak: 'break-word'
                         }}
                       >
-                        {selectedMessage.body_text || (selectedMessage.body_html ? selectedMessage.body_html.replace(/<[^>]+>/g, '') : '(No text content)')}
+                        {readableText(selectedMessage.body_text) || (selectedMessage.body_html ? selectedMessage.body_html.replace(/<[^>]+>/g, '') : '(No text content)')}
                       </div>
                     )}
 
