@@ -176,7 +176,7 @@ export default function AtsAnalytics() {
 
   const refresh = useCallback(() => { setLoading(true); loadAll(); }, [loadAll]);
   useEffect(() => { loadAll(); }, [loadAll]);
-  // ATS changes show up within a minute; ad and email numbers are re-read every 5 minutes; "today" rolls over at midnight IST.
+  // ATS changes show up within a minute; ad and email numbers are re-read every 2 minutes; "today" rolls over at midnight IST.
   useEffect(() => {
     const t = setInterval(async () => {
       setToday(todayInIst());
@@ -185,7 +185,7 @@ export default function AtsAnalytics() {
         if (version.current !== null && v !== version.current) loadAtsRows();
       } catch { /* the next tick tries again */ }
     }, 60000);
-    const o = setInterval(loadOthers, 5 * 60000);
+    const o = setInterval(loadOthers, 2 * 60000);
     return () => { clearInterval(t); clearInterval(o); };
   }, [loadAtsRows, loadOthers]);
 
@@ -352,7 +352,7 @@ export default function AtsAnalytics() {
             <MultiSelect label="Side" options={SIDES.map(value => ({ value, count: metaInRange(metaAll, range).filter(r => r.side === value).length }))} selected={metaSide} onChange={setMetaSide} />
             <MultiSelect label="Campaign" options={campaignOptions} selected={metaCampaign} onChange={setMetaCampaign} />
             {(metaSide.length > 0 || metaCampaign.length > 0) && <button type="button" className="la-btn" onClick={() => { setMetaSide([]); setMetaCampaign([]); }}><X size={14} aria-hidden="true" />Clear</button>}
-            <span className="la-note" style={{ alignSelf: 'center' }}>{lastMetaDay ? `Ad data loaded up to ${fullDay(lastMetaDay)}; refreshed every morning.` : 'No ad data loaded yet.'}</span>
+            <span className="la-note" style={{ alignSelf: 'center' }}>{lastMetaDay ? `Ad data loaded up to ${fullDay(lastMetaDay)}; refreshed every 2 minutes.` : 'No ad data loaded yet.'}</span>
           </div>
           {!meta && !errors.meta && <div className="la-card"><p className="la-note" role="status">Loading the ad numbers…</p></div>}
           {meta && (
