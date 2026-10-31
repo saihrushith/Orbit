@@ -28,7 +28,7 @@ const SOURCES = {
   meta_leads: [META, 'Sheet1'], working_holiday_417: [WHV_417, 'Australia Visa 417'],
   skilled_migration: [WHV_417, 'Skilled Migration'], organic_form_leads: [ORG_FORM, 'Sheet1'],
   visa_417_form: [WHV_417, '417 Visa'],
-  au_candidates_form: [AU_FORM, 'AU Candidates Form for AI'], email_contacts: [EMAIL, 'Sheet6'], email_summary: [EMAIL, 'Summary'],
+  au_candidates_form: [AU_FORM, 'AU Candidates Form for AI'], poss_copy: [AU_FORM, 'POSS-copy'], email_contacts: [EMAIL, 'Sheet6'], email_summary: [EMAIL, 'Summary'],
   email_contacts_all: [EMAIL, 'Contact Pool'], email_contacts_completed: [EMAIL, 'Completed Contact'],
   annie_leads: [ANNIE, 'Leads'], durgaprasad_leads: [DURGAPRASAD, 'Sheet1'],
 };
@@ -42,6 +42,7 @@ const META_LONG = {
 };
 const LONG_HEADER_NAMES = {
   au_candidates_form: META_LONG,
+  poss_copy: META_LONG,
   visa_417_form: {
     'do_you_have_sufficient_funds_to_support_your_initial_stay_in_australia_and_application_of_visa?': 'do_you_have_sufficient_funds_for_stay_and_visa?',
   },
@@ -65,7 +66,7 @@ const SYNC_TABLES = Object.keys(SOURCES);
 // (matching on Phone), so merging could be switched on for them; it is left off because merging deletes rows.
 // The email run now marks Sheet6 rows in the database too (by id), so merging could be switched on there as well.
 // (Leads -> ATS still keeps duplicates out of ATS.)
-const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed'];
+const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed'];
 
 const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) => ({
   table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror',
