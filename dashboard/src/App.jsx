@@ -301,8 +301,6 @@ export default function App() {
   // Load conversations - Light & fast on-demand approach
   const loadConversations = useCallback(async (teamReady = Promise.resolve()) => {
     setIsLoading(true);
-    // The CRM sheet lookup does not depend on the chats, so it starts now and is applied once the chats are on screen.
-    const sheetsReady = fetchAllGoogleSheetsCandidates().catch(err => { console.warn('[App] Background Google Sheets enrichment error:', err); return null; });
     try {
       // The chats and the team list load together; round-robin assignment needs the team list, so it waits for it.
       const [data] = await Promise.all([fetchConversations(), teamReady]);
@@ -321,20 +319,21 @@ export default function App() {
         await handleSyncPreviousChats();
       }
 
-      // Non-blocking background sync with live Google Sheets ecosystem
-      // Enriches all 571+ conversations with verified CRM sheet data across all sectors (ATS, 189 Visa, Visitor, Healthcare, etc.)
-      sheetsReady.then((sheets) => {
-        const candidatesMap = sheets && sheets.candidatesMap;
-        if (candidatesMap && candidatesMap.size > 0) {
-          setConversations(prev => {
-            const enriched = enrichConversationsWithSheetData(prev, candidatesMap);
-            try {
-              localStorage.setItem('orbit_local_conversations', JSON.stringify(enriched));
-            } catch {}
-            return enriched;
-          });
-        }
-      });
+      // Background lookup of the CRM sheets (ATS, 189 Visa, Visitor, Healthcare, etc.). It starts only now, after the chats are
+      // on screen, so its nine calls never slow the chat list down.
+      fetchAllGoogleSheetsCandidates()
+        .then(({ candidatesMap }) => {
+          if (candidatesMap && candidatesMap.size > 0) {
+            setConversations(prev => {
+              const enriched = enrichConversationsWithSheetData(prev, candidatesMap);
+              try {
+                localStorage.setItem('orbit_local_conversations', JSON.stringify(enriched));
+              } catch {}
+              return enriched;
+            });
+          }
+        })
+        .catch(err => console.warn('[App] Background Google Sheets enrichment error:', err));
     } catch (err) {
       console.error('Error fetching conversations:', err);
       await handleSyncPreviousChats();
