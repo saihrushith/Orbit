@@ -27,9 +27,9 @@ export function commentGroupOf(text) {
 }
 
 // ---- ATS rows -> one record per row with every filterable value worked out ----------------------------------------
-// Healthcare = Marketing Leads that are not a Toyota / Scania / visa position; Migration = Migration Leads.
-export function sideOfLead(reference, rawPosition) {
-  if (reference === 'Marketing Leads' && !/toyota|scania|visa/i.test(clean(rawPosition))) return 'Healthcare';
+// Recruitment = healthcare, Scania and Toyota leads (Marketing, Scania and Toyota references); Migration = Migration Leads (visas).
+export function sideOfLead(reference) {
+  if (reference === 'Marketing Leads' || reference === 'Scania Leads' || reference === 'Toyota Leads') return 'Recruitment';
   if (reference === 'Migration Leads') return 'Migration';
   return 'Other';
 }
@@ -41,7 +41,7 @@ export function toAtsRecords(rows) {
       date: parseLeadDate(r.Date),
       reference,
       group: referenceGroup(reference),
-      side: sideOfLead(reference, r.Position),
+      side: sideOfLead(reference),
       position: normalizePosition(r.Position),
       region: clean(r.Region) || BLANK,
       stage: normalizeStage(r.Status),
@@ -92,7 +92,7 @@ export function summarizeAts(records) {
   const marked = (v) => v !== BLANK;
   return {
     total: records.length,
-    healthcare: n(r => r.side === 'Healthcare'),
+    recruitment: n(r => r.side === 'Recruitment'),
     migration: n(r => r.side === 'Migration'),
     qualified: n(r => marked(r.ql)),
     salesQualified: n(r => marked(r.sql)),
@@ -103,28 +103,32 @@ export function summarizeAts(records) {
 }
 
 // ---- Meta ads ---------------------------------------------------------------------------------------------------
-const HEALTH = /(^|\W)(ahc|ahpra)(\W|$)|radiograph|sonograph|podiatr|speech|occupational|health/i;
+// Recruitment ads: healthcare roles, Scania and Toyota technicians, and the "Candidates ..." campaigns (their form is the healthcare
+// role form). Boosted posts are shown apart. Every other campaign is a visa campaign = Migration.
+const RECRUITMENT = /(^|\W)(ahc|ahpra)(\W|$)|radiograph|sonograph|podiatr|speech|occupational|health|scania|toyota|candidates/i;
 export function sideOfCampaign(name) {
   const s = clean(name);
-  if (/boost/i.test(s)) return 'Boost / other';
-  return HEALTH.test(s) ? 'Healthcare' : 'Migration';
+  if (/boost/i.test(s)) return 'Boost posts';
+  return RECRUITMENT.test(s) ? 'Recruitment' : 'Migration';
 }
 // Both 417 campaigns are the Working Holiday visa; the other migration campaigns keep their own name.
 const CAMPAIGN_LABEL = { '417 Visa - LF': 'Working Holiday Visa (417)', '417 Visa - Forms': 'Working Holiday Visa (417)', 'AUS - Visitor Visa': 'Visitor Visa', '189 Whatsapp': '189 Visa (Whatsapp)' };
 export const campaignLabel = (name) => CAMPAIGN_LABEL[clean(name)] || clean(name) || 'Unnamed campaign';
 
-export function healthcareRole(r) {
+export function recruitmentRole(r) {
   const t = `${r.campaign_name || ''} ${r.adset_name || ''} ${r.ad_name || ''}`;
+  if (/scania/i.test(t)) return 'Scania technicians';
+  if (/toyota/i.test(t)) return 'Toyota technicians';
   if (/radiograph|ahpra/i.test(t)) return 'Radiographer';
   if (/sonograph/i.test(t)) return 'Sonographer';
   if (/podiatr/i.test(t)) return 'Podiatrist';
   if (/speech/i.test(t)) return 'Speech Pathologist';
   if (/occupational|(^|\W)ot(\W|$)/i.test(t)) return 'OT';
-  return 'Other healthcare ads';
+  return 'Other recruitment ads';
 }
 
 const num = (v) => Number(v) || 0;
-// Healthcare ads reach us through WhatsApp, so their "leads" are chats started; other ads use instant-form leads, else chats.
+// Recruitment ads mostly reach us through WhatsApp, so their "leads" are chats started (else form leads); visa ads use form leads, else chats.
 export function toMetaRecords(rows) {
   return (rows || []).map((r) => {
     const side = sideOfCampaign(r.campaign_name);
@@ -132,9 +136,9 @@ export function toMetaRecords(rows) {
     const formLeads = num(r.form_leads);
     return {
       date: clean(r.day).slice(0, 10), side, campaign: campaignLabel(r.campaign_name), adset: clean(r.adset_name), ad: clean(r.ad_name),
-      role: side === 'Healthcare' ? healthcareRole(r) : '',
+      role: side === 'Recruitment' ? recruitmentRole(r) : '',
       spend: num(r.spend), impressions: num(r.impressions), reach: num(r.reach), clicks: num(r.clicks), chats, formLeads,
-      leads: side === 'Healthcare' ? chats : (formLeads || chats)
+      leads: side === 'Recruitment' ? (chats || formLeads) : (formLeads || chats)
     };
   });
 }
@@ -161,7 +165,7 @@ export const metaInRange = (records, { from, to }) => records.filter(r => r.date
 
 // What one ATS lead cost: the side's ad spend divided by the side's ATS leads in the same period.
 export function costPerAtsLead(metaList, atsList) {
-  return ['Healthcare', 'Migration'].map((side) => {
+  return ['Recruitment', 'Migration'].map((side) => {
     const spend = metaList.filter(r => r.side === side).reduce((s, r) => s + r.spend, 0);
     const leads = atsList.filter(r => r.side === side).length;
     return { side, spend, leads, cost: leads > 0 && spend > 0 ? spend / leads : null };
@@ -182,4 +186,16 @@ export function sumSeries(items, buckets, groups, dateOf, groupOf, valueOf) {
     rows[i].total += v;
   }
   return rows;
+}
+
+// Everything the ad account has spent, split into Recruitment, Migration (visas) and boosted posts, with the campaigns inside each.
+export function spendSinceStart(records) {
+  const total = records.reduce((sum, r) => sum + r.spend, 0);
+  const sides = ['Recruitment', 'Migration', 'Boost posts'].map((side) => {
+    const list = records.filter(r => r.side === side);
+    const spend = list.reduce((sum, r) => sum + r.spend, 0);
+    return { side, spend, share: total > 0 ? (spend / total) * 100 : 0, campaigns: groupMeta(list, r => r.campaign) };
+  });
+  const firstDay = records.reduce((m, r) => (r.date && (!m || r.date < m) ? r.date : m), null);
+  return { total, sides, firstDay };
 }
