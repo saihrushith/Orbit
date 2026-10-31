@@ -8,7 +8,7 @@ import {
   applyColumnFilter, buildPastedRows, cellText, defaultMapping, detectHeaderRow, distinctValues, filterRows, isDateColumn,
   normalizeView, parseClipboardTable, sortRows, toClipboardTable
 } from '../lib/atsGrid';
-import { toCsv } from '../lib/leadAnalytics';
+import { toCsv, todayInIst } from '../lib/leadAnalytics';
 import { appendAtsRows, deleteAtsRows, getAtsVersion, listSheets, loadAts, saveAtsView, updateAtsCell } from '../lib/atsClient';
 
 // The Google Sheets (ATS pinned first, Reports never listed) as shared grids. Data lives in the Orbit database,
@@ -271,7 +271,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${sheetLabel.replace(/[^w-]+/g, '_')}-${new Date().toISOString().slice(0, 10)}${hasFilters ? '-filtered' : ''}.csv`;
+    a.download = `${sheetLabel.replace(/[^w-]+/g, '_')}-${todayInIst()}${hasFilters ? '-filtered' : ''}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
