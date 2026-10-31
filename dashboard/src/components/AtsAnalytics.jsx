@@ -8,7 +8,7 @@ import {
   PRESETS, addDays, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther, toCsv
 } from '../lib/leadAnalytics';
 import {
-  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, costPerAtsLead, filterOptions, groupMeta, metaInRange, spendSinceStart, summarizeAts, sumSeries,
+  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, costPerAtsLead, filterOptions, groupMeta, metaInRange, summarizeAts, sumSeries,
   toAtsRecords, toMetaRecords, totalsOf
 } from '../lib/atsInsights';
 import { BarList, STYLE, StackedBars, Tile, fullDay, nf, pct } from './LeadAnalytics';
@@ -29,8 +29,7 @@ const EXTRA_STYLE = `
 const SECTIONS = [['overview', 'Overview'], ['ats', 'ATS leads'], ['meta', 'Meta ads'], ['email', 'Email marketing']];
 const GROUP_COLORS = { 'Marketing Leads': 'var(--la-s1)', 'Migration Leads': 'var(--la-s2)', Organic: 'var(--la-s3)', 'Other sources': 'var(--la-s4)' };
 const GROUPS = Object.keys(GROUP_COLORS);
-const SIDE_COLORS = { Recruitment: 'var(--la-s1)', Migration: 'var(--la-s2)', 'Boost posts': 'var(--la-s4)' };
-const SIDE_TITLE = { Recruitment: 'Recruitment: healthcare, Scania, Toyota and candidate campaigns', Migration: 'Migration: visa campaigns', 'Boost posts': 'Boosted posts' };
+const SIDE_COLORS = { Healthcare: 'var(--la-s1)', Migration: 'var(--la-s2)', 'Boost / other': 'var(--la-s4)' };
 const SIDES = Object.keys(SIDE_COLORS);
 const MAIL_COLORS = { 'First emails': 'var(--la-s1)', 'Follow-ups': 'var(--la-s3)' };
 const rupees = (v) => (v === null || v === undefined ? '–' : `₹${nf.format(Math.round(v))}`);
@@ -118,36 +117,6 @@ function MetricTable({ rows, columns }) {
         </tbody>
       </table>
     </div>
-  );
-}
-
-// All the money the ad account has spent since its first day, split by what the ads are for. It ignores the period and the filters.
-function AllTimeSpend({ data }) {
-  if (!data || !data.total) return null;
-  return (
-    <section className="la-card" style={{ marginBottom: 12 }} aria-label="Ad spend since the account started">
-      <h3>Ad spend since the ad account started</h3>
-      <p className="la-sub">Every rupee spent from the first day{data.firstDay ? ` (${fullDay(data.firstDay)})` : ''} until now, split by what the ads are for. The period and filters do not change it.</p>
-      <div className="la-grid">
-        <Tile label="Total spent" value={Math.round(data.total)}><span className="la-note">{rupees2(data.total)}</span></Tile>
-        {data.sides.map(s => (
-          <Tile key={s.side} label={s.side === 'Recruitment' ? 'Recruitment (healthcare, Scania, Toyota)' : s.side === 'Migration' ? 'Migration (visas)' : 'Boosted posts'} value={Math.round(s.spend)}>
-            <span className="la-note">{rupees2(s.spend)} · {s.share.toFixed(1)}% of all spend</span>
-          </Tile>
-        ))}
-      </div>
-      <div className="la-grid wide">
-        {data.sides.filter(s => s.spend > 0).map(s => (
-          <div key={s.side}>
-            <div className="aa-sub">{SIDE_TITLE[s.side]}</div>
-            <MetricTable rows={s.campaigns} columns={[
-              { label: 'Campaign', left: true, cell: r => r.key },
-              { label: 'Spent', cell: r => rupees(r.spend) },
-              { label: 'Share of this group', cell: r => pct(r.spend, s.spend) }]} />
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -250,10 +219,9 @@ export default function AtsAnalytics() {
   }, [metaAll, range]);
   const byCampaign = useMemo(() => groupMeta(metaIn, r => r.campaign), [metaIn]);
   const bySide = useMemo(() => groupMeta(metaIn, r => r.side), [metaIn]);
-  const byRole = useMemo(() => groupMeta(metaIn.filter(r => r.side === 'Recruitment'), r => r.role), [metaIn]);
+  const byRole = useMemo(() => groupMeta(metaIn.filter(r => r.side === 'Healthcare'), r => r.role), [metaIn]);
   const metaChart = useMemo(() => sumSeries(metaIn, buckets, SIDES, r => r.date, r => r.side, r => r.spend), [metaIn, buckets]);
   const cost = useMemo(() => costPerAtsLead(metaIn, atsIn), [metaIn, atsIn]);
-  const sinceStart = useMemo(() => spendSinceStart(metaAll), [metaAll]);
   const lastMetaDay = useMemo(() => metaAll.reduce((m, r) => (r.date > m ? r.date : m), ''), [metaAll]);
 
   const mailRange = useMemo(() => ({ from: range.from, to: range.to }), [range]);
@@ -322,7 +290,6 @@ export default function AtsAnalytics() {
       {section === 'overview' && (
         <>
           <ErrorNote message={errors.ats} what="The ATS leads" onRetry={refresh} /><ErrorNote message={errors.meta} what="The Meta ad numbers" onRetry={refresh} /><ErrorNote message={errors.mail} what="The email numbers" onRetry={refresh} />
-          <AllTimeSpend data={sinceStart} />
           <div className="la-grid">
             <Tile label="ATS leads" value={atsSum.total}>{cmp && <Change cur={atsSum.total} prev={atsPrevSum.total} />}</Tile>
             <Tile label="Ad spend" value={Math.round(metaTotals.spend)}><span className="la-note">{rupees(metaTotals.spend)}</span>{cmp && <div><Change cur={metaTotals.spend} prev={metaPrevTotals.spend} money /></div>}</Tile>
@@ -350,7 +317,7 @@ export default function AtsAnalytics() {
             <>
               <div className="la-grid">
                 <Tile label="Leads in this period" value={atsSum.total}>{cmp && <Change cur={atsSum.total} prev={atsPrevSum.total} />}</Tile>
-                <Tile label="Recruitment (healthcare, Scania, Toyota)" value={atsSum.recruitment}>{cmp && <Change cur={atsSum.recruitment} prev={atsPrevSum.recruitment} />}</Tile>
+                <Tile label="Healthcare (Marketing Leads)" value={atsSum.healthcare}>{cmp && <Change cur={atsSum.healthcare} prev={atsPrevSum.healthcare} />}</Tile>
                 <Tile label="Migration Leads" value={atsSum.migration}>{cmp && <Change cur={atsSum.migration} prev={atsPrevSum.migration} />}</Tile>
                 <Tile label="Qualified lead marked" value={atsSum.qualified}><span className="la-note">{pct(atsSum.qualified, atsSum.total)} of leads</span></Tile>
                 <Tile label="Sales qualified lead marked" value={atsSum.salesQualified}><span className="la-note">{pct(atsSum.salesQualified, atsSum.total)} of leads</span></Tile>
@@ -381,7 +348,6 @@ export default function AtsAnalytics() {
       {section === 'meta' && (
         <>
           <ErrorNote message={errors.meta} what="The Meta ad numbers" onRetry={refresh} />
-          <AllTimeSpend data={sinceStart} />
           <div className="aa-filters" role="group" aria-label="Meta filters">
             <MultiSelect label="Side" options={SIDES.map(value => ({ value, count: metaInRange(metaAll, range).filter(r => r.side === value).length }))} selected={metaSide} onChange={setMetaSide} />
             <MultiSelect label="Campaign" options={campaignOptions} selected={metaCampaign} onChange={setMetaCampaign} />
@@ -393,7 +359,7 @@ export default function AtsAnalytics() {
             <>
               <div className="la-grid">
                 <Tile label="Ad spend" value={Math.round(metaTotals.spend)}><span className="la-note">{rupees2(metaTotals.spend)}</span>{cmp && <div><Change cur={metaTotals.spend} prev={metaPrevTotals.spend} money /></div>}</Tile>
-                <Tile label="Leads" value={metaTotals.leads}><span className="la-note">Chats for recruitment ads, form leads for visa ads</span>{cmp && <div><Change cur={metaTotals.leads} prev={metaPrevTotals.leads} /></div>}</Tile>
+                <Tile label="Leads" value={metaTotals.leads}><span className="la-note">Chats for healthcare ads, form leads for the rest</span>{cmp && <div><Change cur={metaTotals.leads} prev={metaPrevTotals.leads} /></div>}</Tile>
                 <Tile label="Cost per lead" value={metaTotals.cpl === null ? 0 : Math.round(metaTotals.cpl)}><span className="la-note">{metaTotals.cpl === null ? 'No leads yet' : rupees2(metaTotals.cpl)}</span></Tile>
                 <Tile label="Impressions" value={metaTotals.impressions}><span className="la-note">Reach (sum of ads) {nf.format(metaTotals.reach)}</span></Tile>
                 <Tile label="Clicks" value={metaTotals.clicks}><span className="la-note">CTR {metaTotals.ctr === null ? '–' : `${metaTotals.ctr.toFixed(2)}%`} · CPC {rupees2(metaTotals.cpc)}</span></Tile>
@@ -410,8 +376,8 @@ export default function AtsAnalytics() {
               </section>
               <div className="la-grid wide">
                 <section className="la-card"><h3>By campaign</h3><p className="la-sub">Where the money went</p><MetricTable rows={byCampaign} columns={metaColumns('Campaign', metaTotals.spend)} /></section>
-                <section className="la-card"><h3>By side</h3><p className="la-sub">Recruitment, migration (visas) and boosted posts</p><MetricTable rows={bySide} columns={metaColumns('Side', metaTotals.spend)} />
-                  <div className="aa-sub">Recruitment by role</div><MetricTable rows={byRole} columns={metaColumns('Role', metaTotals.spend)} /></section>
+                <section className="la-card"><h3>By side</h3><p className="la-sub">Healthcare, migration and boosted posts</p><MetricTable rows={bySide} columns={metaColumns('Side', metaTotals.spend)} />
+                  <div className="aa-sub">Healthcare by role</div><MetricTable rows={byRole} columns={metaColumns('Role', metaTotals.spend)} /></section>
               </div>
             </>
           )}

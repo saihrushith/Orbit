@@ -49,10 +49,8 @@ describe('AtsAnalytics', () => {
     expect(host.textContent).toContain('Analytics');
     expect(host.textContent).toContain('ATS leads');          // overview tile
     expect(host.textContent).toContain('₹500');                // Meta spend
-    expect(host.textContent).toContain('Ad spend since the ad account started');
-    expect(host.textContent).toContain('Migration (visas)');
     await click('ATS leads');
-    expect(host.textContent).toContain('Recruitment (healthcare, Scania, Toyota)');
+    expect(host.textContent).toContain('Healthcare (Marketing Leads)');
     expect(host.textContent).toContain('Interested - call arranged / to arrange');
     await click('Meta ads');
     expect(host.textContent).toContain('AHPRA Registered Radiographer');
