@@ -299,10 +299,13 @@ export default function App() {
   }, [isMobile]);
 
   // Load conversations - Light & fast on-demand approach
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async (teamReady = Promise.resolve()) => {
     setIsLoading(true);
+    // The CRM sheet lookup does not depend on the chats, so it starts now and is applied once the chats are on screen.
+    const sheetsReady = fetchAllGoogleSheetsCandidates().catch(err => { console.warn('[App] Background Google Sheets enrichment error:', err); return null; });
     try {
-      const data = await fetchConversations();
+      // The chats and the team list load together; round-robin assignment needs the team list, so it waits for it.
+      const [data] = await Promise.all([fetchConversations(), teamReady]);
       if (data && data.length > 0) {
         const allocated = autoAssignConversations(data);
         setConversations(allocated);
@@ -320,19 +323,18 @@ export default function App() {
 
       // Non-blocking background sync with live Google Sheets ecosystem
       // Enriches all 571+ conversations with verified CRM sheet data across all sectors (ATS, 189 Visa, Visitor, Healthcare, etc.)
-      fetchAllGoogleSheetsCandidates()
-        .then(({ candidatesMap }) => {
-          if (candidatesMap && candidatesMap.size > 0) {
-            setConversations(prev => {
-              const enriched = enrichConversationsWithSheetData(prev, candidatesMap);
-              try {
-                localStorage.setItem('orbit_local_conversations', JSON.stringify(enriched));
-              } catch {}
-              return enriched;
-            });
-          }
-        })
-        .catch(err => console.warn('[App] Background Google Sheets enrichment error:', err));
+      sheetsReady.then((sheets) => {
+        const candidatesMap = sheets && sheets.candidatesMap;
+        if (candidatesMap && candidatesMap.size > 0) {
+          setConversations(prev => {
+            const enriched = enrichConversationsWithSheetData(prev, candidatesMap);
+            try {
+              localStorage.setItem('orbit_local_conversations', JSON.stringify(enriched));
+            } catch {}
+            return enriched;
+          });
+        }
+      });
     } catch (err) {
       console.error('Error fetching conversations:', err);
       await handleSyncPreviousChats();
@@ -350,8 +352,8 @@ export default function App() {
   }, [loadConversations]);
   useEffect(() => {
     if (!memberId) return;
-    // Team list first: round-robin assignment inside loadConversations needs it
-    refreshTeamUsers().finally(() => loadConversationsRef.current());
+    // The team list (round-robin assignment needs it) and the chats load at the same time
+    loadConversationsRef.current(refreshTeamUsers().catch(() => {}));
     setIsLiveDb(isDbConfigured());
   }, [memberId]);
 
