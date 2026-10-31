@@ -62,7 +62,6 @@ const STATUS_TESTS = {
   handover: c => Boolean(c.human_handover_required),
   scheduled: c => c.hasScreening,
   stale_hot: c => c.isStaleHot,
-  active_hours: c => Boolean(c.countryInfo?.isBusinessHours),
   engaged: c => c.computedMsgCount >= 2
 };
 
@@ -101,7 +100,7 @@ export default function AnalyticsView({
   // Filter & Search State
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); 
-  // 'all' | 'hot' | 'warm' | 'cold' | 'handover' | 'active_hours' | 'scheduled' | 'stale_hot' | 'engaged'
+  // 'all' | 'hot' | 'warm' | 'cold' | 'handover' | 'scheduled' | 'stale_hot' | 'engaged'
   const [sectorFilter, setSectorFilter] = useState('all'); 
   // 'all' | 'toyota' | 'scania' | 'healthcare' | 'visas' | 'other'
   const [professionFilter, setProfessionFilter] = useState('all'); // 'all' | profession string
@@ -467,7 +466,6 @@ export default function AnalyticsView({
   const coldLeads = baseLeads.filter(c => c.lead_status === 'cold');
   const handoverLeads = baseLeads.filter(c => c.human_handover_required);
   const scheduledLeads = baseLeads.filter(c => c.hasScreening);
-  const awakeNowLeads = baseLeads.filter(c => c.countryInfo?.isBusinessHours);
   const staleHotLeads = baseLeads.filter(c => c.isStaleHot);
   const engagedLeads = baseLeads.filter(c => c.computedMsgCount >= 2);
   const sourcedLeads = baseLeads.filter(c => c.ats_status && c.ats_status !== 'Sourced');
@@ -554,10 +552,9 @@ export default function AnalyticsView({
       const c = lead.countryInfo?.name || 'International';
       const flag = lead.countryInfo?.flag || '🌏';
       if (!map[c]) {
-        map[c] = { name: c, flag, count: 0, awakeCount: 0, hotCount: 0 };
+        map[c] = { name: c, flag, count: 0, hotCount: 0 };
       }
       map[c].count += 1;
-      if (lead.countryInfo?.isBusinessHours) map[c].awakeCount += 1;
       if (lead.lead_status === 'hot') map[c].hotCount += 1;
     });
     return Object.values(map).sort((a, b) => b.count - a.count);
@@ -865,7 +862,6 @@ export default function AnalyticsView({
       case 'cold': return '❄️ Cold Leads (1 Msg)';
       case 'handover': return '⚠️ Human Handover Needed';
       case 'scheduled': return '📅 Screening Calls Booked';
-      case 'active_hours': return '☀️ Awake / Active Hours';
       case 'stale_hot': return '⏰ Stale Hot Leads (>24h silent)';
       case 'engaged': return '💬 Engaged (2+ Msgs)';
       default: return filterVal;
@@ -1610,7 +1606,6 @@ export default function AnalyticsView({
               <option value="cold">❄️ Cold Leads ({coldLeads.length})</option>
               <option value="handover">⚠️ Human Handover ({handoverLeads.length})</option>
               <option value="scheduled">📅 Screening Booked ({scheduledLeads.length})</option>
-              <option value="active_hours">☀️ Awake / Business Hours ({awakeNowLeads.length})</option>
               <option value="stale_hot">⏰ Stale Hot (&gt;24h silent) ({staleHotLeads.length})</option>
             </select>
           </div>
@@ -2870,26 +2865,9 @@ export default function AnalyticsView({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--wa-text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Globe size={16} color="var(--wa-green)" />
-              <span>International Candidate Origin & Timezones</span>
+              <span>International Candidate Origin</span>
             </h3>
 
-            {/* Daytime Awake Now Button with Clear Selected State */}
-            <button
-              onClick={() => setStatusFilter(statusFilter === 'active_hours' ? 'all' : 'active_hours')}
-              style={{
-                fontSize: '11px',
-                padding: '4px 10px',
-                borderRadius: '12px',
-                backgroundColor: statusFilter === 'active_hours' ? '#10b981' : 'rgba(16, 185, 129, 0.15)',
-                color: statusFilter === 'active_hours' ? '#ffffff' : '#10b981',
-                fontWeight: 700,
-                border: statusFilter === 'active_hours' ? '1.5px solid #10b981' : 'none',
-                boxShadow: statusFilter === 'active_hours' ? '0 0 0 2px #10b981, 0 2px 8px rgba(16, 185, 129, 0.3)' : 'none',
-                cursor: 'pointer'
-              }}
-            >
-              {statusFilter === 'active_hours' ? '✓ ' : ''}☀️ {awakeNowLeads.length} Awake Now
-            </button>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -2912,9 +2890,6 @@ export default function AnalyticsView({
                     <span style={{ fontSize: '16px' }}>{country.flag}</span>
                     <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--wa-text-primary)' }}>
                       {country.name}
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>
-                      ({country.awakeCount} active daylight)
                     </span>
                   </div>
 
@@ -3642,7 +3617,7 @@ export default function AnalyticsView({
                       title="Click to sort Country A-Z"
                     >
                       <Globe size={13} color="var(--wa-text-secondary)" />
-                      <span style={{ color: sortConfig.key === 'country' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Origin & Time</span>
+                      <span style={{ color: sortConfig.key === 'country' ? 'var(--wa-text-primary)' : 'inherit', fontWeight: 700 }}>Origin</span>
                       {sortConfig.key === 'country' && (
                         <span style={{ fontSize: '11px', color: 'var(--wa-green)', fontWeight: 800 }}>
                           {sortConfig.direction === 'desc' ? '▼' : '▲'}
@@ -3997,20 +3972,13 @@ export default function AnalyticsView({
                         </div>
                       </td>
 
-                      {/* Origin & Local Time */}
+                      {/* Origin */}
                       <td style={{ padding: '12px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span style={{ fontSize: '14px' }}>{countryInfo?.flag}</span>
                           <div style={{ display: 'flex', flexDirection: 'column' }}>
                             <span style={{ color: 'var(--wa-text-primary)', fontWeight: 500 }}>
                               {countryInfo?.name || 'International'}
-                            </span>
-                            <span style={{
-                              fontSize: '10.5px',
-                              color: countryInfo?.hoursStatus?.color || 'var(--wa-text-muted)',
-                              fontWeight: 600
-                            }}>
-                              {countryInfo?.candidateTimeStr} • {countryInfo?.hoursStatus?.label}
                             </span>
                           </div>
                         </div>
@@ -4477,13 +4445,13 @@ export default function AnalyticsView({
                 <span>{formatPhoneNumber(activePreviewCandidate.phone)}</span>
               </div>
 
-              {/* Timezone & Origin Pill */}
+              {/* Origin Pill */}
               <div style={{
                 marginTop: '4px',
                 padding: '6px 10px',
                 borderRadius: '8px',
-                backgroundColor: activePreviewCandidate.countryInfo.hoursStatus.bg,
-                color: activePreviewCandidate.countryInfo.hoursStatus.color,
+                backgroundColor: 'var(--wa-header-bg)',
+                color: 'var(--wa-text-secondary)',
                 fontSize: '11.5px',
                 fontWeight: 600,
                 display: 'flex',
@@ -4492,9 +4460,6 @@ export default function AnalyticsView({
               }}>
                 <span>{activePreviewCandidate.countryInfo.flag}</span>
                 <span>{activePreviewCandidate.countryInfo.name}</span>
-                <span>•</span>
-                <span>{activePreviewCandidate.countryInfo.candidateTimeStr}</span>
-                <span>({activePreviewCandidate.countryInfo.hoursStatus.label})</span>
               </div>
             </div>
 

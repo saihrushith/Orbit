@@ -573,7 +573,7 @@ export default function ChatView({
                   <span>{formatPhoneNumber(conversation.phone)}</span>
                   {countryInfo?.flag && (
                     <span 
-                      title={`${countryInfo.name} • Local time: ${countryInfo.candidateTimeStr} (${countryInfo.hoursStatus.label})`}
+                      title={countryInfo.name}
                       style={{ cursor: 'help', fontSize: '12px' }}
                     >
                       {countryInfo.flag}
