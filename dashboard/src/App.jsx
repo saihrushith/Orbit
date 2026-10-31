@@ -54,6 +54,7 @@ import {
   getTeamUsers,
   refreshTeamUsers,
   getCurrentMember,
+  getCachedMember,
   onAuthStateChange,
   signOutTeamMember,
   canAccessPortal,
@@ -106,8 +107,8 @@ export default function App() {
   });
 
   // One Orbit DB Auth session; each portal is available if the member's role allows it
-  const [member, setMember] = useState(null);
-  const [authChecked, setAuthChecked] = useState(false);
+  const [member, setMember] = useState(() => getCachedMember());
+  const [authChecked, setAuthChecked] = useState(() => !!getCachedMember());
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);

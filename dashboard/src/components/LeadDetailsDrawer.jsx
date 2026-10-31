@@ -239,8 +239,9 @@ export default function LeadDetailsDrawer({
       setFormData(initial);
       setInitialData(initial);
 
-      // Auto-fetch from Google Sheets to verify details against live sheet
-      handleFetchFromSheets(true, conversation);
+      // Auto-fetch from Google Sheets to verify details against live sheet, after the chat list has had the network to itself
+      const timer = setTimeout(() => handleFetchFromSheets(true, conversation), 4000);
+      return () => clearTimeout(timer);
     }
   }, [conversation?.id]);
 

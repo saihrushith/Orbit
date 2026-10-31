@@ -88,16 +88,36 @@ async function loadMember(client, userId) {
   return data;
 }
 
+const MEMBER_CACHE_KEY = 'orbit_member_cache';
+
+// The member checked on this browser last time, so a returning user sees the app at once while the session is re-checked.
+export function getCachedMember() {
+  try {
+    return JSON.parse(localStorage.getItem(MEMBER_CACHE_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheMember(member) {
+  try {
+    if (member) localStorage.setItem(MEMBER_CACHE_KEY, JSON.stringify(member));
+    else localStorage.removeItem(MEMBER_CACHE_KEY);
+  } catch {}
+}
+
 // Returns the signed-in, approved team member, or null.
 export async function getCurrentMember() {
   const client = getDb();
   if (!client) return null;
   const { data } = await client.auth.getSession();
   const user = data?.session?.user;
-  if (!user) return null;
+  if (!user) { cacheMember(null); return null; }
   try {
     const member = await loadMember(client, user.id);
-    return member && member.status === 'approved' ? member : null;
+    const approved = member && member.status === 'approved' ? member : null;
+    cacheMember(approved);
+    return approved;
   } catch (e) {
     console.warn(e);
     return null;
@@ -112,6 +132,7 @@ export function onAuthStateChange(callback) {
 }
 
 export async function signOutTeamMember() {
+  cacheMember(null);
   const client = getDb();
   clearCachedTeamData();
   teamUsersCache = [];

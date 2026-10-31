@@ -345,7 +345,7 @@ export const fetchConversations = async (onFirstScreen) => {
         }
         return rows;
       };
-      const fullRead = Promise.all([
+      const startFullRead = () => Promise.all([
         readAll(() => dbInstance.from('conversations').select('*').order('last_message_at', { ascending: false }).order('id', { ascending: true })),
         readAll(() => dbInstance.from('messages').select('conversation_id, sender_phone').eq('sender_type', 'candidate').order('id', { ascending: true }))
       ]);
@@ -416,7 +416,8 @@ export const fetchConversations = async (onFirstScreen) => {
         return mergeConversations(enhancedDb, []);
       };
 
-      // First screen: the 300 newest chats and their candidate messages, read while the full list is still loading.
+      // First screen: the 300 newest chats and their candidate messages, read alone so nothing slows it down;
+      // the full read starts right after it.
       if (onFirstScreen) {
         try {
           const first = await dbInstance.from('conversations').select('*')
@@ -432,7 +433,7 @@ export const fetchConversations = async (onFirstScreen) => {
         }
       }
 
-      const [data, candidateMsgs] = await fullRead;
+      const [data, candidateMsgs] = await startFullRead();
       const built = build(data, candidateMsgs);
       if (built) {
         list = built;
