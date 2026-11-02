@@ -139,6 +139,7 @@ const positionColumns = (firstLabel) => [
   { label: 'Leads', cell: r => nf.format(r.leads) },
   { label: 'Cost per lead', cell: r => rupees(r.cpl) }
 ];
+const RECRUITMENT_POSITIONS = ['Radiographer', 'Sonographer', 'OT', 'Podiatrist', 'Speech Pathologist'];
 const withTotal = (rows, total) => (rows.length ? [...rows, { key: 'Total', ...total }] : rows);
 
 export default function AtsAnalytics() {
@@ -229,11 +230,16 @@ export default function AtsAnalytics() {
   const byCampaign = useMemo(() => groupMeta(metaIn, r => r.campaign), [metaIn]);
   const bySide = useMemo(() => groupMeta(metaIn, r => r.side), [metaIn]);
   const byRole = useMemo(() => groupMeta(metaIn.filter(r => r.side === 'Healthcare'), r => r.role), [metaIn]);
-  const recruitmentRows = useMemo(() => withTotal(byRole, totalsOf(metaIn.filter(r => r.side === 'Healthcare'))), [byRole, metaIn]);
-  const migrationRows = useMemo(() => {
-    const list = metaIn.filter(r => r.side === 'Migration');
-    return withTotal(groupMeta(list, r => r.campaign), totalsOf(list));
-  }, [metaIn]);
+  // Every recruitment position is listed, even one with no spend in the period.
+  const recruitmentRows = useMemo(() => {
+    const none = totalsOf([]);
+    const missing = RECRUITMENT_POSITIONS.filter(p => !byRole.some(b => b.key === p)).map(key => ({ key, ...none }));
+    const rows = [...byRole, ...missing].sort((a, b) => b.spend - a.spend || a.key.localeCompare(b.key));
+    return withTotal(rows, totalsOf(metaIn.filter(r => r.side === 'Healthcare')));
+  }, [byRole, metaIn]);
+  const migrationByVisa = useMemo(() => groupMeta(metaIn.filter(r => r.side === 'Migration'), r => r.campaign), [metaIn]);
+  const migrationTotals = useMemo(() => totalsOf(metaIn.filter(r => r.side === 'Migration')), [metaIn]);
+  const migrationRows = useMemo(() => withTotal(migrationByVisa, migrationTotals), [migrationByVisa, migrationTotals]);
   const metaChart = useMemo(() => sumSeries(metaIn, buckets, SIDES, r => r.date, r => r.side, r => r.spend), [metaIn, buckets]);
   const cost = useMemo(() => costPerAtsLead(metaIn, atsIn), [metaIn, atsIn]);
   const lastMetaDay = useMemo(() => metaAll.reduce((m, r) => (r.date > m ? r.date : m), ''), [metaAll]);
@@ -396,6 +402,7 @@ export default function AtsAnalytics() {
               </section>
               <div className="la-grid wide">
                 <section className="la-card"><h3>By campaign</h3><p className="la-sub">Where the money went</p><MetricTable rows={byCampaign} columns={metaColumns('Campaign', metaTotals.spend)} /></section>
+                <section className="la-card"><h3>Migration by visa</h3><p className="la-sub">Where the migration money went</p><MetricTable rows={migrationByVisa} columns={metaColumns('Visa', migrationTotals.spend)} /></section>
                 <section className="la-card"><h3>By side</h3><p className="la-sub">Healthcare, migration and boosted posts</p><MetricTable rows={bySide} columns={metaColumns('Side', metaTotals.spend)} />
                   <div className="aa-sub">Healthcare by role</div><MetricTable rows={byRole} columns={metaColumns('Role', metaTotals.spend)} /></section>
               </div>

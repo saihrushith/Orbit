@@ -58,6 +58,10 @@ describe('Meta records', () => {
     expect(healthcareRole({ campaign_name: 'AHC - AD Sets', adset_name: 'OT' })).toBe('OT');
     expect(meta[1].campaign).toBe('Working Holiday Visa (417)');
   });
+  it('treats the Candidates campaigns as healthcare recruitment', () => {
+    expect(sideOfCampaign('Candidates AL')).toBe('Healthcare');
+    expect(sideOfCampaign('AUS - Visitor Visa')).toBe('Migration');
+  });
   it('counts healthcare leads as chats and migration leads as form leads', () => {
     expect(meta.map(r => r.leads)).toEqual([10, 5, 0]);
   });

@@ -103,7 +103,8 @@ export function summarizeAts(records) {
 }
 
 // ---- Meta ads ---------------------------------------------------------------------------------------------------
-const HEALTH = /(^|\W)(ahc|ahpra)(\W|$)|radiograph|sonograph|podiatr|speech|occupational|health/i;
+// "Candidates ..." campaigns (for example Candidates AL) recruit healthcare staff too.
+const HEALTH = /(^|\W)(ahc|ahpra)(\W|$)|radiograph|sonograph|podiatr|speech|occupational|health|candidate/i;
 export function sideOfCampaign(name) {
   const s = clean(name);
   if (/boost/i.test(s)) return 'Boost / other';
