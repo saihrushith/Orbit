@@ -132,6 +132,15 @@ const metaColumns = (firstLabel, total) => [
   { label: 'Cost per lead', cell: r => rupees(r.cpl) }
 ];
 
+// The Overview cards: what each position cost and how many leads it brought (Meta ads), with a total row.
+const positionColumns = (firstLabel) => [
+  { label: firstLabel, left: true, cell: r => r.key },
+  { label: 'Spent', cell: r => rupees(r.spend) },
+  { label: 'Leads', cell: r => nf.format(r.leads) },
+  { label: 'Cost per lead', cell: r => rupees(r.cpl) }
+];
+const withTotal = (rows, total) => (rows.length ? [...rows, { key: 'Total', ...total }] : rows);
+
 export default function AtsAnalytics() {
   const [ats, setAts] = useState(null);
   const [meta, setMeta] = useState(null);
@@ -220,6 +229,11 @@ export default function AtsAnalytics() {
   const byCampaign = useMemo(() => groupMeta(metaIn, r => r.campaign), [metaIn]);
   const bySide = useMemo(() => groupMeta(metaIn, r => r.side), [metaIn]);
   const byRole = useMemo(() => groupMeta(metaIn.filter(r => r.side === 'Healthcare'), r => r.role), [metaIn]);
+  const recruitmentRows = useMemo(() => withTotal(byRole, totalsOf(metaIn.filter(r => r.side === 'Healthcare'))), [byRole, metaIn]);
+  const migrationRows = useMemo(() => {
+    const list = metaIn.filter(r => r.side === 'Migration');
+    return withTotal(groupMeta(list, r => r.campaign), totalsOf(list));
+  }, [metaIn]);
   const metaChart = useMemo(() => sumSeries(metaIn, buckets, SIDES, r => r.date, r => r.side, r => r.spend), [metaIn, buckets]);
   const cost = useMemo(() => costPerAtsLead(metaIn, atsIn), [metaIn, atsIn]);
   const lastMetaDay = useMemo(() => metaAll.reduce((m, r) => (r.date > m ? r.date : m), ''), [metaAll]);
@@ -297,6 +311,12 @@ export default function AtsAnalytics() {
             {cost.map(c => <Tile key={c.side} label={`${c.side}: cost per ATS lead`} value={c.cost === null ? 0 : Math.round(c.cost)}><span className="la-note">{c.cost === null ? 'No spend or no leads' : `${rupees(c.spend)} for ${nf.format(c.leads)} ATS leads`}</span></Tile>)}
             <Tile label="First emails sent" value={mailKpis?.freshSent ?? 0}>{cmp && mailKpis && <Change cur={mailKpis.freshSent} prev={mailPrevKpis.freshSent} />}</Tile>
             <Tile label="Email replies" value={mailKpis?.totalResponses ?? 0}><span className="la-note">Hot {mailKpis?.totalHot ?? 0} · Warm {mailKpis?.totalWarm ?? 0} · Cold {mailKpis?.totalCold ?? 0}</span></Tile>
+          </div>
+          <div className="la-grid wide">
+            <section className="la-card"><h3>Recruitment</h3><p className="la-sub">Healthcare ads: spent and leads by position · {periodLabel}</p>
+              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <MetricTable rows={recruitmentRows} columns={positionColumns('Position')} />}</section>
+            <section className="la-card"><h3>Migration</h3><p className="la-sub">Migration ads: spent and leads by visa · {periodLabel}</p>
+              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <MetricTable rows={migrationRows} columns={positionColumns('Position')} />}</section>
           </div>
           <div className="la-grid wide">
             <section className="la-card"><h3>ATS leads</h3><p className="la-sub">By source, per {buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}</p>
