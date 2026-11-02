@@ -8,7 +8,7 @@ import {
   PRESETS, addDays, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther, toCsv
 } from '../lib/leadAnalytics';
 import {
-  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, costPerAtsLead, filterOptions, groupMeta, metaInRange, recruitmentRoleOfPosition, summarizeAts, sumSeries,
+  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, costPerAtsLead, filterOptions, groupMeta, metaInRange, summarizeAts, sumSeries,
   toAtsRecords, toMetaRecords, totalsOf
 } from '../lib/atsInsights';
 import { BarList, STYLE, StackedBars, Tile, fullDay, nf, pct } from './LeadAnalytics';
@@ -51,6 +51,24 @@ async function fetchMeta() {
     if (data.length < PAGE) break;
   }
   return rows;
+}
+
+// New chats on the healthcare WhatsApp number: distinct phones (last 9 digits) whose chat started on an IST day of the range.
+const HEALTHCARE_NUMBER_ID = '1332437583293252';
+async function fetchNewChats(from, to) {
+  const db = getDb();
+  if (!db) return null;
+  const phones = new Set();
+  for (let off = 0; off < 20 * PAGE; off += PAGE) {
+    const { data, error } = await db.from('conversations').select('phone')
+      .eq('business_phone_number_id', HEALTHCARE_NUMBER_ID)
+      .gte('created_at', `${from}T00:00:00+05:30`).lte('created_at', `${to}T23:59:59.999+05:30`)
+      .order('id', { ascending: true }).range(off, off + PAGE - 1);
+    if (error) throw error;
+    for (const r of data) { const d = String(r.phone || '').replace(/\D/g, ''); if (d) phones.add(d.slice(-9)); }
+    if (data.length < PAGE) break;
+  }
+  return phones.size;
 }
 
 function Change({ cur, prev, money = false }) {
@@ -139,13 +157,6 @@ const positionColumns = (firstLabel) => [
   { label: 'Leads', cell: r => nf.format(r.leads) },
   { label: 'Cost per lead', cell: r => rupees(r.cpl) }
 ];
-const recruitmentColumns = [
-  { label: 'Position', left: true, cell: r => r.key },
-  { label: 'Spent', cell: r => rupees(r.spend) },
-  { label: 'Ad leads', cell: r => nf.format(r.leads) },
-  { label: 'ATS leads', cell: r => nf.format(r.ats) },
-  { label: 'Cost per ad lead', cell: r => rupees(r.cpl) }
-];
 const RECRUITMENT_POSITIONS = ['Radiographer', 'Sonographer', 'OT', 'Podiatrist', 'Speech Pathologist'];
 const withTotal = (rows, total) => (rows.length ? [...rows, { key: 'Total', ...total }] : rows);
 
@@ -166,6 +177,7 @@ export default function AtsAnalytics() {
   const [selected, setSelected] = useState({});
   const [metaSide, setMetaSide] = useState([]);
   const [metaCampaign, setMetaCampaign] = useState([]);
+  const [newChats, setNewChats] = useState(null);
   const version = useRef(null);
 
   const fail = (key, e) => setErrors(prev => ({ ...prev, [key]: e?.message || 'Could not load.' }));
@@ -214,6 +226,12 @@ export default function AtsAnalytics() {
   }, [atsAll, metaAll]);
   const range = useMemo(() => rangeFor(preset, today, { custom, earliest }), [preset, today, custom, earliest]);
   const prev = useMemo(() => previousRange(range), [range]);
+  useEffect(() => {
+    let live = true;
+    setNewChats(null);
+    fetchNewChats(range.from, range.to).then(n => { if (live) setNewChats(n); }).catch(() => { if (live) setNewChats(null); });
+    return () => { live = false; };
+  }, [range.from, range.to]);
   const buckets = useMemo(() => bucketsFor(range), [range]);
 
   const atsFiltered = useMemo(() => applyAtsFilters(atsAll, selected), [atsAll, selected]);
@@ -241,12 +259,12 @@ export default function AtsAnalytics() {
   const recruitmentRows = useMemo(() => {
     const none = totalsOf([]);
     const missing = RECRUITMENT_POSITIONS.filter(p => !byRole.some(b => b.key === p)).map(key => ({ key, ...none }));
-    // ATS leads of the period by position (any source), so a position with no ads still shows its leads.
-    const atsBy = new Map();
-    for (const r of atsIn) { const role = recruitmentRoleOfPosition(r.position); if (role) atsBy.set(role, (atsBy.get(role) || 0) + 1); }
-    const rows = [...byRole, ...missing].map(r => ({ ...r, ats: atsBy.get(r.key) || 0 })).sort((a, b) => b.spend - a.spend || b.ats - a.ats || a.key.localeCompare(b.key));
-    return withTotal(rows, { ...totalsOf(metaIn.filter(r => r.side === 'Healthcare')), ats: rows.reduce((s, r) => s + r.ats, 0) });
-  }, [byRole, metaIn, atsIn]);
+    const rows = [...byRole, ...missing].sort((a, b) => b.spend - a.spend || a.key.localeCompare(b.key));
+    return withTotal(rows, totalsOf(metaIn.filter(r => r.side === 'Healthcare')));
+  }, [byRole, metaIn]);
+  // Healthcare chats from Meta that were new to us (a phone whose WhatsApp chat started in the period) and the ones that were not.
+  const healthcareChats = recruitmentRows.find(r => r.key === 'Total')?.leads ?? 0;
+  const repeatChats = newChats === null ? null : Math.max(0, healthcareChats - newChats);
   const migrationByVisa = useMemo(() => groupMeta(metaIn.filter(r => r.side === 'Migration'), r => r.campaign), [metaIn]);
   const migrationTotals = useMemo(() => totalsOf(metaIn.filter(r => r.side === 'Migration')), [metaIn]);
   const migrationRows = useMemo(() => withTotal(migrationByVisa, migrationTotals), [migrationByVisa, migrationTotals]);
@@ -330,7 +348,12 @@ export default function AtsAnalytics() {
           </div>
           <div className="la-grid wide">
             <section className="la-card"><h3>Recruitment</h3><p className="la-sub">Healthcare ads: spent and leads by position · {periodLabel}</p>
-              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <MetricTable rows={recruitmentRows} columns={recruitmentColumns} />}</section>
+              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <><MetricTable rows={recruitmentRows} columns={positionColumns('Position')} />
+                <div className="aa-sub">Chats (the same Meta chats counted above)</div>
+                <MetricTable rows={[
+                  { key: 'New chats we received', n: newChats, note: 'A phone whose WhatsApp chat with us started in this period' },
+                  { key: 'Chats that were not new', n: repeatChats, note: 'Meta chats minus the new chats: people who had already messaged us' }
+                ]} columns={[{ label: 'Chats', left: true, cell: r => r.key }, { label: 'Count', cell: r => (r.n === null ? '…' : nf.format(r.n)) }, { label: 'What it means', left: true, cell: r => r.note }]} /></>}</section>
             <section className="la-card"><h3>Migration</h3><p className="la-sub">Migration ads: spent and leads by visa · {periodLabel}</p>
               {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <MetricTable rows={migrationRows} columns={positionColumns('Position')} />}</section>
           </div>
