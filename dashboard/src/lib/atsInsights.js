@@ -124,6 +124,17 @@ export function healthcareRole(r) {
   return 'Other healthcare ads';
 }
 
+// The recruitment position an ATS lead's Position belongs to ('' when it is not one of them), same names as the ad roles.
+export function recruitmentRoleOfPosition(position) {
+  const t = clean(position);
+  if (/radiograph/i.test(t)) return 'Radiographer';
+  if (/sonograph/i.test(t)) return 'Sonographer';
+  if (/podiatr/i.test(t)) return 'Podiatrist';
+  if (/speech/i.test(t)) return 'Speech Pathologist';
+  if (/occupational|(^|\W)ot(\W|$)/i.test(t)) return 'OT';
+  return '';
+}
+
 const num = (v) => Number(v) || 0;
 // Healthcare ads reach us through WhatsApp, so their "leads" are chats started; other ads use instant-form leads, else chats.
 export function toMetaRecords(rows) {
