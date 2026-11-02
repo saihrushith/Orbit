@@ -13,6 +13,8 @@ const EMAIL = '1YBDM3mpUFIjIHSc9ALRahRYVyx7A5j34HCsHKaI6kT0';
 // Lead sheets kept by two people outside the team spreadsheets (read by Leads -> ATS).
 const ANNIE = '1a79V2t2I4JeUMnm-0RC_Ra-AVytXZmnbeIBoTxoorv4';
 const DURGAPRASAD = '1NPZad0ULmikSy-9y7qQ7ATMHgc57vNdYh2Eeram3Dzs';
+// University contacts sheet (a native Google Sheet copy of the DB Au Healthcare Excel file); read by Leads -> ATS.
+const AU_UNI = '14DGZeIb7bOMn6Mosa5Tijp-_3hxRE0GjLcdXySb-NqE';
 
 // table -> [spreadsheet id, tab name]
 const SOURCES = {
@@ -30,7 +32,7 @@ const SOURCES = {
   visa_417_form: [WHV_417, '417 Visa'],
   au_candidates_form: [AU_FORM, 'AU Candidates Form for AI'], poss_copy: [AU_FORM, 'POSS-copy'], email_contacts: [EMAIL, 'Sheet6'], email_summary: [EMAIL, 'Summary'],
   email_contacts_all: [EMAIL, 'Contact Pool'], email_contacts_completed: [EMAIL, 'Completed Contact'],
-  annie_leads: [ANNIE, 'Leads'], durgaprasad_leads: [DURGAPRASAD, 'Sheet1'],
+  annie_leads: [ANNIE, 'Leads'], durgaprasad_leads: [DURGAPRASAD, 'Sheet1'], au_university: [AU_UNI, 'AU University'],
 };
 
 // Postgres column names max out at 63 bytes. Meta's question headers are longer, so they need a shorter name.
@@ -66,7 +68,7 @@ const SYNC_TABLES = Object.keys(SOURCES);
 // (matching on Phone), so merging could be switched on for them; it is left off because merging deletes rows.
 // The email run now marks Sheet6 rows in the database too (by id), so merging could be switched on there as well.
 // (Leads -> ATS still keeps duplicates out of ATS.)
-const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed'];
+const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'au_university', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed'];
 
 const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) => ({
   table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror',
