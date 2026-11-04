@@ -124,6 +124,16 @@ export function healthcareRole(r) {
   return 'Other healthcare ads';
 }
 
+// The recruitment position of an ATS lead, matched on the exact Position the ATS shows (case, spaces, "_" and a plural "s" ignored),
+// so the count here is the count of that Position in the ATS. '' = any other Position.
+const RECRUITMENT_POSITIONS = {
+  radiographer: 'Radiographer', sonographer: 'Sonographer', 'occupational therapist': 'OT', 'occupational therapists': 'OT',
+  podiatrist: 'Podiatrist', 'speech pathologist': 'Speech Pathologist'
+};
+export function recruitmentRoleOfPosition(position) {
+  return RECRUITMENT_POSITIONS[clean(position).toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ')] || '';
+}
+
 const num = (v) => Number(v) || 0;
 // Healthcare ads reach us through WhatsApp, so their "leads" are chats started; other ads use instant-form leads, else chats.
 export function toMetaRecords(rows) {

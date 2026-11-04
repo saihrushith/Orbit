@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAtsFilters, commentGroupOf, costPerAtsLead, filterOptions, groupMeta, healthcareRole, sideOfCampaign, summarizeAts, toAtsRecords, toMetaRecords, totalsOf
+  applyAtsFilters, commentGroupOf, costPerAtsLead, filterOptions, groupMeta, healthcareRole, recruitmentRoleOfPosition, sideOfCampaign, summarizeAts, toAtsRecords, toMetaRecords, totalsOf
 } from './atsInsights.js';
 
 const ats = (over) => ({ Date: '29/10/2026', References: 'Marketing Leads', Position: 'Occupational Therapist', Region: 'VIC', Status: 'Sourced', ...over });
@@ -57,6 +57,14 @@ describe('Meta records', () => {
     expect(healthcareRole({ campaign_name: 'AHC - AD Sets', adset_name: 'Speech Pathologist' })).toBe('Speech Pathologist');
     expect(healthcareRole({ campaign_name: 'AHC - AD Sets', adset_name: 'OT' })).toBe('OT');
     expect(meta[1].campaign).toBe('Working Holiday Visa (417)');
+  });
+  it('matches an ATS Position to a recruitment position exactly, like the ATS shows it', () => {
+    expect(recruitmentRoleOfPosition('Sonographer')).toBe('Sonographer');
+    expect(recruitmentRoleOfPosition(' Radiographer ')).toBe('Radiographer');
+    expect(recruitmentRoleOfPosition('occupational_therapist')).toBe('OT');
+    expect(recruitmentRoleOfPosition('Radiosonographer')).toBe('');
+    expect(recruitmentRoleOfPosition('Radiographer And Sonographer')).toBe('');
+    expect(recruitmentRoleOfPosition('Massage Therapist')).toBe('');
   });
   it('treats the Candidates campaigns as healthcare recruitment', () => {
     expect(sideOfCampaign('Candidates AL')).toBe('Healthcare');

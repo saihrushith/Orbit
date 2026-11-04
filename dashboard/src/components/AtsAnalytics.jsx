@@ -8,7 +8,7 @@ import {
   PRESETS, addDays, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther, toCsv
 } from '../lib/leadAnalytics';
 import {
-  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, costPerAtsLead, filterOptions, groupMeta, metaInRange, summarizeAts, sumSeries,
+  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, costPerAtsLead, filterOptions, groupMeta, metaInRange, recruitmentRoleOfPosition, summarizeAts, sumSeries,
   toAtsRecords, toMetaRecords, totalsOf
 } from '../lib/atsInsights';
 import { BarList, STYLE, StackedBars, Tile, fullDay, nf, pct } from './LeadAnalytics';
@@ -157,6 +157,13 @@ const positionColumns = (firstLabel) => [
   { label: 'Leads', cell: r => nf.format(r.leads) },
   { label: 'Cost per lead', cell: r => rupees(r.cpl) }
 ];
+const recruitmentColumns = [
+  { label: 'Position', left: true, cell: r => r.key },
+  { label: 'Spent', cell: r => rupees(r.spend) },
+  { label: 'Ad leads (Meta chats)', cell: r => nf.format(r.leads) },
+  { label: 'ATS leads', cell: r => (r.ats === undefined ? '–' : nf.format(r.ats)) },
+  { label: 'Cost per ad lead', cell: r => rupees(r.cpl) }
+];
 const RECRUITMENT_POSITIONS = ['Radiographer', 'Sonographer', 'OT', 'Podiatrist', 'Speech Pathologist'];
 const withTotal = (rows, total) => (rows.length ? [...rows, { key: 'Total', ...total }] : rows);
 
@@ -259,9 +266,13 @@ export default function AtsAnalytics() {
   const recruitmentRows = useMemo(() => {
     const none = totalsOf([]);
     const missing = RECRUITMENT_POSITIONS.filter(p => !byRole.some(b => b.key === p)).map(key => ({ key, ...none }));
-    const rows = [...byRole, ...missing].sort((a, b) => b.spend - a.spend || a.key.localeCompare(b.key));
-    return withTotal(rows, totalsOf(metaIn.filter(r => r.side === 'Healthcare')));
-  }, [byRole, metaIn]);
+    // ATS leads of the period (ATS filters apply) by the exact Position, any source, so a position with no ads still shows its ATS leads.
+    const atsBy = new Map();
+    for (const r of atsIn) { const role = recruitmentRoleOfPosition(r.position); if (role) atsBy.set(role, (atsBy.get(role) || 0) + 1); }
+    const rows = [...byRole, ...missing].map(r => (RECRUITMENT_POSITIONS.includes(r.key) ? { ...r, ats: atsBy.get(r.key) || 0 } : r))
+      .sort((a, b) => b.spend - a.spend || (b.ats || 0) - (a.ats || 0) || a.key.localeCompare(b.key));
+    return withTotal(rows, { ...totalsOf(metaIn.filter(r => r.side === 'Healthcare')), ats: rows.reduce((s, r) => s + (r.ats || 0), 0) });
+  }, [byRole, metaIn, atsIn]);
   // Healthcare chats from Meta that were new to us (a phone whose WhatsApp chat started in the period) and the ones that were not.
   const healthcareChats = recruitmentRows.find(r => r.key === 'Total')?.leads ?? 0;
   const repeatChats = newChats === null ? null : Math.max(0, healthcareChats - newChats);
@@ -348,7 +359,7 @@ export default function AtsAnalytics() {
           </div>
           <div className="la-grid wide">
             <section className="la-card"><h3>Recruitment</h3><p className="la-sub">Healthcare ads: spent and leads by position · {periodLabel}</p>
-              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <><MetricTable rows={recruitmentRows} columns={positionColumns('Position')} />
+              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <><MetricTable rows={recruitmentRows} columns={recruitmentColumns} />
                 <div className="aa-sub">Chats (the same Meta chats counted above)</div>
                 <MetricTable rows={[
                   { key: 'New chats we received', n: newChats, note: 'A phone whose WhatsApp chat with us started in this period' },
