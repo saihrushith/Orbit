@@ -20,6 +20,10 @@ export function denied(member, request) {
     case 'app_settings':
       if (write && !admin) return 'Only an admin can change settings';
       return null;
+    // Phone-copy tracking and the ATS edit log are only ever read by the server (api/phone-copy.js), never through this open path.
+    case 'ats_phone_copies':
+    case 'ats_edit_log':
+      return 'Not available';
     default:
       return null;
   }

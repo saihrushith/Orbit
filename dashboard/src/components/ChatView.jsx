@@ -19,6 +19,26 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import { getCandidateTagline, formatPhoneNumber, parseTimestamp } from '../lib/formatters';
+
+// A small copy button next to a phone number in the chat header (the number is copied with its country code).
+function CopyPhone({ phone }) {
+  const [done, setDone] = useState(false);
+  if (!phone) return null;
+  const copy = async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText('+' + String(phone).replace(/\D/g, ''));
+      setDone(true);
+      setTimeout(() => setDone(false), 1500);
+    } catch { /* copying is optional */ }
+  };
+  return (
+    <button type="button" onClick={copy} title={done ? 'Copied' : 'Copy number'} aria-label="Copy phone number"
+      style={{ display: 'inline-flex', alignItems: 'center', padding: '2px', border: 'none', background: 'transparent', cursor: 'pointer', color: done ? 'var(--wa-green)' : 'inherit', opacity: 0.8 }}>
+      {done ? <Check size={12} /> : <Copy size={12} />}
+    </button>
+  );
+}
 import { getCandidateCountryInfo, getGhostingStatus } from '../lib/aiCopilot';
 import AntiGhostingModal from './AntiGhostingModal';
 import ScreeningBookingModal from './ScreeningBookingModal';
@@ -564,6 +584,7 @@ export default function ChatView({
                   <span style={{ fontWeight: 600 }}>Handover Needed</span>
                   <span>•</span>
                   <span>{formatPhoneNumber(conversation.phone)}</span>
+                  <CopyPhone phone={conversation.phone} />
                 </>
               ) : (
                 <>
@@ -571,6 +592,7 @@ export default function ChatView({
                   <span style={{ fontWeight: 500 }}>{getCandidateTagline(conversation)}</span>
                   <span>•</span>
                   <span>{formatPhoneNumber(conversation.phone)}</span>
+                  <CopyPhone phone={conversation.phone} />
                   {countryInfo?.flag && (
                     <span 
                       title={countryInfo.name}

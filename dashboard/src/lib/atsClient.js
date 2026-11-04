@@ -33,6 +33,17 @@ async function callAts(body) {
 
 // The sheets this person can open (Reports are never listed): [{ table_name, label, row_count, sheet_checked_at }].
 export const listSheets = () => callAts({ action: 'tables' });
+// Phone-number copy tracking (api/phone-copy.js). logPhoneCopy: anyone; getCopyStatus: admins only.
+async function callCopy(body) {
+  const token = await getAccessToken();
+  if (!token) throw new AtsError('Your session has expired. Please sign in again.', { status: 401 });
+  const res = await fetch('/api/phone-copy', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), keepalive: body.action === 'log' });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status });
+  return payload;
+}
+export const logPhoneCopy = (table, id, phone) => callCopy({ action: 'log', table, id, phone });
+export const getCopyStatus = (table) => callCopy({ action: 'status', table });
 // Every other call works on one sheet; table defaults to 'ats' on the server.
 export const loadAts = (table) => callAts({ action: 'load', table });
 // { version, sheet_checked_at, server_time }: version changes whenever the data does.

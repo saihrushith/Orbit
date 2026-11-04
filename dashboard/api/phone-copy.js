@@ -1,0 +1,78 @@
+import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
+import { callData } from './_lib/orbitData.js';
+
+// Phone-number copy tracking in the ATS sheets.
+//   log    any team member: "I copied the phone number of this row" (the person comes from the session, never from the browser)
+//   status admins only: for each row, who copied it last and how long it took to change its Latest Comments afterwards
+const COMMENT_COLUMN = 'Latest Comments';
+const STATUS_DAYS = 60;
+
+const tableName = (table) => {
+  const t = table ?? 'ats';
+  if (typeof t !== 'string' || !/^[a-z0-9_]{1,63}$/.test(t) || t.startsWith('report_')) throw new HttpError(400, 'Unknown sheet');
+  return t;
+};
+
+export function validateCopyRequest(body) {
+  const { action } = body || {};
+  if (action === 'status') return { action, table: tableName(body.table) };
+  if (action === 'log') {
+    const { id, phone } = body;
+    if (!Number.isInteger(id) || id < 2 || id > 10_000_000) throw new HttpError(400, 'Invalid row');
+    if (typeof phone !== 'string' || phone.length > 60) throw new HttpError(400, 'Invalid phone number');
+    return { action, table: tableName(body.table), id, phone: phone.trim() };
+  }
+  throw new HttpError(400, 'Unknown action');
+}
+
+// copies / edits are newest first. Result: { [rowId]: { by, at, commentAt } } for the rows that were copied.
+// commentAt is the first Latest Comments change by anyone after the latest copy, or null when there is none yet.
+export function summarizeCopies(copies, edits) {
+  const out = {};
+  for (const c of copies) {
+    const key = String(c.row_id);
+    if (out[key]) continue; // newest copy per row
+    out[key] = { by: c.user_name || c.user_email || 'Someone', at: c.at, commentAt: null };
+  }
+  for (const e of [...edits].reverse()) { // oldest first, so the first edit after the copy wins
+    const hit = out[String(e.row_id)];
+    if (hit && !hit.commentAt && Date.parse(e.at) > Date.parse(hit.at)) hit.commentAt = e.at;
+  }
+  return out;
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+  try {
+    assertSameOrigin(req);
+    const { member } = await requireTeamMember(req);
+    rateLimit(`copy:${member.id}`, 240, 60_000);
+    const request = validateCopyRequest(req.body);
+
+    if (request.action === 'log') {
+      await callData({ op: 'query', request: { op: 'insert', table: 'ats_phone_copies', returning: false, values: {
+        table_name: request.table, row_id: request.id, phone: request.phone, user_id: member.id, user_email: member.email, user_name: member.name || ''
+      } } });
+      return res.status(200).json({ success: true });
+    }
+
+    if (member.role !== 'admin') throw new HttpError(403, 'Only an admin can see this');
+    const since = new Date(Date.now() - STATUS_DAYS * 86_400_000).toISOString();
+    const copiesData = await callData({ op: 'query', request: { op: 'select', table: 'ats_phone_copies', columns: 'row_id,at,user_name,user_email',
+      filters: [{ col: 'table_name', op: 'eq', value: request.table }, { col: 'at', op: 'gte', value: since }], order: [{ col: 'at', ascending: false }], limit: 5000 } });
+    const copies = copiesData?.rows || [];
+    let edits = [];
+    if (copies.length) {
+      const editsData = await callData({ op: 'query', request: { op: 'select', table: 'ats_edit_log', columns: 'row_id,at',
+        filters: [{ col: 'table_name', op: 'eq', value: request.table }, { col: 'column_name', op: 'eq', value: COMMENT_COLUMN },
+          { col: 'action', op: 'eq', value: 'edit' }, { col: 'at', op: 'gte', value: since }], order: [{ col: 'at', ascending: false }], limit: 5000 } });
+      edits = editsData?.rows || [];
+    }
+    return res.status(200).json({ success: true, rows: summarizeCopies(copies, edits), serverTime: new Date().toISOString() });
+  } catch (err) {
+    return sendError(res, err);
+  }
+}

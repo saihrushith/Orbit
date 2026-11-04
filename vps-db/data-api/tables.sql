@@ -71,3 +71,8 @@ CREATE INDEX IF NOT EXISTS idx_email_msg_lead_class ON public.email_messages (le
 CREATE INDEX IF NOT EXISTS idx_email_msg_date ON public.email_messages (date DESC);
 CREATE INDEX IF NOT EXISTS idx_email_msg_sender ON public.email_messages (sender_email);
 CREATE INDEX IF NOT EXISTS idx_email_msg_recipient ON public.email_messages (recipient_email);
+
+-- Every click on a phone number's copy button in the ATS sheet (admins see the time to the next Latest Comments edit).
+CREATE TABLE IF NOT EXISTS public.ats_phone_copies (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
+ table_name text NOT NULL, row_id bigint NOT NULL, phone text, user_id text, user_email text, user_name text);
+CREATE INDEX IF NOT EXISTS idx_ats_phone_copies_row ON public.ats_phone_copies (table_name, row_id, at DESC);
