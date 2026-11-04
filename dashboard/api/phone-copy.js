@@ -4,7 +4,6 @@ import { callData } from './_lib/orbitData.js';
 // Phone-number copy tracking in the ATS sheets.
 //   log    any team member: "I copied the phone number of this row" (the person comes from the session, never from the browser)
 //   status admins only: for each row, who copied it last and how long it took to change its Latest Comments afterwards
-const COMMENT_COLUMN = 'Latest Comments';
 const STATUS_DAYS = 60;
 
 const tableName = (table) => {
@@ -64,13 +63,16 @@ export default async function handler(req, res) {
     const copiesData = await callData({ op: 'query', request: { op: 'select', table: 'ats_phone_copies', columns: 'row_id,at,user_name,user_email',
       filters: [{ col: 'table_name', op: 'eq', value: request.table }, { col: 'at', op: 'gte', value: since }], order: [{ col: 'at', ascending: false }], limit: 5000 } });
     const copies = copiesData?.rows || [];
-    let edits = [];
-    if (copies.length) {
-      const editsData = await callData({ op: 'query', request: { op: 'select', table: 'ats_edit_log', columns: 'row_id,at',
-        filters: [{ col: 'table_name', op: 'eq', value: request.table }, { col: 'column_name', op: 'eq', value: COMMENT_COLUMN },
-          { col: 'action', op: 'eq', value: 'edit' }, { col: 'at', op: 'gte', value: since }], order: [{ col: 'at', ascending: false }], limit: 5000 } });
-      edits = editsData?.rows || [];
+    // The comment updates come from the lead events (the database trigger sees dashboard, Google Sheet and workflow changes alike).
+    const edits = [];
+    const ids = [...new Set(copies.map(c => String(c.row_id)))];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const part = ids.slice(i, i + 1000);
+      const editsData = await callData({ op: 'query', request: { op: 'select', table: 'ats_lead_events', columns: 'row_id,at',
+        filters: [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'in', value: part }, { col: 'at', op: 'gte', value: since }], order: [{ col: 'at', ascending: false }], limit: 5000 } });
+      edits.push(...(editsData?.rows || []));
     }
+    edits.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     return res.status(200).json({ success: true, rows: summarizeCopies(copies, edits), serverTime: new Date().toISOString() });
   } catch (err) {
     return sendError(res, err);

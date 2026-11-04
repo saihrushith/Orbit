@@ -9,7 +9,11 @@ const day = {
     { row_id: 9, kind: 'comment', at: '2026-11-04T06:00:00.000Z', by_name: 'Asha' }
   ],
   copies: [{ row_id: 5, at: '2026-11-04T04:30:00.000Z', user_name: 'Asha', user_email: 'a@x.com' }],
-  added: { 5: { at: '2026-11-04T04:00:00.000Z', estimated: false }, 9: { at: '2026-10-20T04:00:00.000Z', estimated: true } }
+  added: { 5: { at: '2026-11-04T04:00:00.000Z', estimated: false }, 9: { at: '2026-10-20T04:00:00.000Z', estimated: true } },
+  history: {
+    5: [{ at: '2026-11-04T05:00:00.000Z', by: 'Asha', text: 'called, no answer' }, { at: '2026-11-04T07:00:00.000Z', by: '', text: 'spoke, interested' }],
+    9: [{ at: '2026-10-21T04:00:00.000Z', by: 'Ravi', text: 'first call' }, { at: '2026-11-04T06:00:00.000Z', by: 'Asha', text: 'follow-up' }]
+  }
 };
 const ats = {
   5: { 'Full Name': 'Anu', PhoneNumber: '+919', Position: 'Skilled Migration Nurses', Status: 'Sourced', 'Latest Comments': 'called' },
@@ -22,6 +26,13 @@ describe('buildBoard', () => {
     expect(b.rows.map(r => r.id)).toEqual([5, 9]); // the last update of row 5 (07:00) is newer than row 9 (06:00)
     expect(b.rows[0]).toMatchObject({ name: 'Anu', updates: 2, addedToday: true, lastCommentAt: '2026-11-04T07:00:00.000Z', copies: 1 });
     expect(b.rows[1]).toMatchObject({ id: 9, addedToday: false, addedEstimated: true, updates: 1 });
+  });
+  it('keeps every comment update of the row and the time from added to the first one', () => {
+    expect(b.rows[0].history).toHaveLength(2);
+    expect(b.rows[0].addedToFirstMs).toBe(3_600_000);              // added 04:00, first comment 05:00
+    expect(b.rows[0].addedToLastMs).toBe(3 * 3_600_000);            // latest of the day 07:00
+    expect(b.rows[1].addedToFirstMs).toBe(86_400_000);              // estimated added time, first comment a day later
+    expect(buildBoard({ events: [{ row_id: 1, kind: 'added', at: '2026-11-04T04:00:00.000Z' }], added: {} }, {}).rows[0].addedToFirstMs).toBeNull();
   });
   it('totals and per-person counts; changes without a name get their own line', () => {
     expect(b.totals).toEqual({ added: 1, comments: 3, rowsUpdated: 2, copies: 1 });

@@ -14,6 +14,7 @@ describe('validateSalesRequest', () => {
     expect(validateSalesRequest({ action: 'day', day: '2026-11-04', x: 1 })).toEqual({ action: 'day', day: '2026-11-04' });
     expect(validateSalesRequest({ action: 'daily' })).toEqual({ action: 'daily', days: 30 });
     expect(() => validateSalesRequest({ action: 'day', day: '04/11/2026' })).toThrow(/Invalid day/);
+    expect(() => validateSalesRequest({ action: 'day', day: '2026-02-31' })).toThrow(/Invalid day/);
     expect(() => validateSalesRequest({ action: 'daily', days: 500 })).toThrow(/Invalid number/);
     expect(() => validateSalesRequest({ action: 'purge' })).toThrow(/Unknown action/);
   });

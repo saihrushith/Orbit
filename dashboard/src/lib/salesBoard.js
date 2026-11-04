@@ -3,8 +3,13 @@ import { istDayOf } from './leadAnalytics.js';
 
 const num = (v) => Number(v);
 const clean = (v) => String(v ?? '').trim();
+const gap = (from, to) => {
+  if (!from || !to) return null;
+  const ms = Date.parse(to) - Date.parse(from);
+  return Number.isNaN(ms) || ms < 0 ? null : ms;
+};
 
-// day = the server's answer ({ events, copies, added }), atsById = the ATS rows by id.
+// day = the server's answer ({ events, copies, added, history }), atsById = the ATS rows by id.
 // Result: { rows: [...board rows, newest activity first], totals, people }
 export function buildBoard(day, atsById) {
   const byRow = new Map();
@@ -34,11 +39,16 @@ export function buildBoard(day, atsById) {
   const rows = [...byRow.values()].map((r) => {
     const ats = atsById[r.id] || {};
     const added = (day.added || {})[r.id] || null;
+    const history = (day.history || {})[r.id] || [];
     const last = r.commentTimes.length ? r.commentTimes[r.commentTimes.length - 1] : null;
     return {
       id: r.id, name: clean(ats['Full Name']), phone: clean(ats.PhoneNumber), position: clean(ats.Position), status: clean(ats.Status),
       comment: clean(ats['Latest Comments']), addedAt: added ? added.at : null, addedEstimated: added ? added.estimated : false,
       addedToday: r.addedToday, lastCommentAt: last, updates: r.commentTimes.length, by: [...r.by], copies: r.copies,
+      history, // every comment update of the row, ever: { at, by, text }
+      firstCommentAt: history.length ? history[0].at : null,
+      addedToFirstMs: gap(added && added.at, history.length ? history[0].at : null),   // lead added -> first comment ("called")
+      addedToLastMs: gap(added && added.at, last),                                       // lead added -> the latest update of this day
       sortAt: last || (added ? added.at : '')
     };
   }).sort((a, b) => String(b.sortAt).localeCompare(String(a.sortAt)));

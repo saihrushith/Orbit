@@ -31,7 +31,7 @@ const COLUMNS = {
   meta_ad_insights: ['id', 'day', 'ad_id', 'ad_name', 'adset_id', 'adset_name', 'campaign_id', 'campaign_name', 'spend', 'impressions', 'reach', 'clicks', 'chats', 'form_leads', 'updated_at'],
   // Who copied which ATS phone number and when (admin-only, see dashboard/api/phone-copy.js), and the ATS edit log it is compared with.
   ats_phone_copies: ['id', 'at', 'table_name', 'row_id', 'phone', 'user_id', 'user_email', 'user_name'],
-  ats_lead_events: ['id', 'at', 'row_id', 'kind', 'by_name', 'estimated'],
+  ats_lead_events: ['id', 'at', 'row_id', 'kind', 'by_name', 'estimated', 'detail'],
   ats_edit_log: ['id', 'at', 'user_email', 'user_name', 'action', 'row_id', 'column_name', 'old_value', 'new_value', 'table_name'],
   // password_hash is never readable or writable through this path (see auth.js)
   team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],

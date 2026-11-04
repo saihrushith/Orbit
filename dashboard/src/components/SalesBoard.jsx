@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { getCopyStatus, getSalesDaily, getSalesDay, loadAts } from '../lib/atsClient';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
@@ -10,6 +10,7 @@ import { averageCopyToComment, buildBoard } from '../lib/salesBoard';
 // Times come from a database trigger, so edits made in the Google Sheet and by workflows count too.
 
 const REFRESH_MS = 30_000;
+const HISTORY_SHOWN = 10; // the newest comment updates listed in the hover note
 const box = { border: '1px solid var(--wa-border)', borderRadius: '10px', backgroundColor: 'var(--wa-sidebar-bg)' };
 const th = { textAlign: 'left', padding: '8px 10px', fontSize: '11.5px', fontWeight: 700, color: 'var(--wa-text-secondary)', borderBottom: '1px solid var(--wa-border)', whiteSpace: 'nowrap', position: 'sticky', top: 0, backgroundColor: 'var(--wa-header-bg)' };
 const td = { padding: '7px 10px', fontSize: '12.5px', color: 'var(--wa-text-primary)', borderBottom: '1px solid var(--wa-border)', whiteSpace: 'nowrap', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' };
@@ -36,11 +37,14 @@ export default function SalesBoard() {
   const [loading, setLoading] = useState(true);
   const [tip, setTip] = useState(null); // { id, x, y }
   const [now, setNow] = useState(() => Date.now());
+  const seq = useRef(0); // only the newest request may update the screen (quick day changes, slow answers)
 
   const load = useCallback(async (quiet = false) => {
+    const mine = ++seq.current;
     if (!quiet) setLoading(true);
     try {
       const [ats, dayRes, dailyRes, copies] = await Promise.all([loadAts('ats'), getSalesDay(day), getSalesDaily(30), getCopyStatus('ats').catch(() => ({ rows: {} }))]);
+      if (mine !== seq.current) return;
       const [pk, ...columns] = ats.columns || [];
       const byId = {};
       for (const r of ats.rows || []) byId[Number(r[pk])] = Object.fromEntries(columns.map(c => [c, r[c]]));
@@ -50,14 +54,13 @@ export default function SalesBoard() {
       setCopyInfo(copies.rows || {});
       setError('');
     } catch (err) {
-      setError(err.message || 'Could not load the sales analytics.');
+      if (mine === seq.current) setError(err.message || 'Could not load the sales analytics.');
     } finally {
-      setLoading(false);
-      setNow(Date.now());
+      if (mine === seq.current) { setLoading(false); setNow(Date.now()); }
     }
   }, [day]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setDayData(null); setTip(null); load(); }, [load]);
   useEffect(() => {
     const id = setInterval(() => { if (!document.hidden) load(true); }, REFRESH_MS);
     return () => clearInterval(id);
@@ -131,7 +134,7 @@ export default function SalesBoard() {
               <thead>
                 <tr>
                   <th style={th}>Lead added</th><th style={th}>Name</th><th style={th}>Phone</th><th style={th}>Position</th><th style={th}>Status</th>
-                  <th style={th}>Latest comment</th><th style={th}>Comment updated</th><th style={{ ...th, textAlign: 'right' }}>Updates this day</th>
+                  <th style={th}>Latest comment</th><th style={th}>Comment updated</th><th style={th} title="Time from the lead being added to its first comment">Added to first comment</th><th style={th} title="Time from the lead being added to its latest comment update of this day">Added to latest update</th><th style={{ ...th, textAlign: 'right' }}>Updates this day</th>
                 </tr>
               </thead>
               <tbody>
@@ -151,10 +154,12 @@ export default function SalesBoard() {
                     <td style={td}>{r.status || '–'}</td>
                     <td style={{ ...td, maxWidth: 320 }} title={r.comment}>{r.comment || '–'}</td>
                     <td style={td}>{r.lastCommentAt ? <strong>{formatIstClock(r.lastCommentAt)}</strong> : <span style={{ color: 'var(--wa-text-muted)' }}>–</span>}</td>
+                    <td style={td}>{r.addedToFirstMs === null ? <span style={{ color: 'var(--wa-text-muted)' }}>–</span> : <strong>{formatDuration(r.addedToFirstMs)}</strong>}</td>
+                    <td style={td}>{r.addedToLastMs === null ? <span style={{ color: 'var(--wa-text-muted)' }}>–</span> : formatDuration(r.addedToLastMs)}</td>
                     <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{r.updates}</td>
                   </tr>
                 ))}
-                {!board.rows.length && <tr><td style={td} colSpan={8}>No new leads and no comment updates on this day.</td></tr>}
+                {!board.rows.length && <tr><td style={td} colSpan={10}>No new leads and no comment updates on this day.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -166,9 +171,21 @@ export default function SalesBoard() {
       )}
 
       {tipRow && (
-        <div style={{ position: 'fixed', zIndex: 60, left: Math.min(tip.x + 14, window.innerWidth - 330), top: tip.y + 18, maxWidth: 316, padding: '7px 10px', borderRadius: '8px', pointerEvents: 'none', backgroundColor: '#1f2937', color: '#ffffff', fontSize: '12px', lineHeight: 1.45, boxShadow: '0 6px 18px rgba(0,0,0,0.25)' }}>
+        <div style={{ position: 'fixed', zIndex: 60, left: Math.max(8, Math.min(tip.x + 14, window.innerWidth - 400)), top: tip.y + 18, maxWidth: 380, padding: '7px 10px', borderRadius: '8px', pointerEvents: 'none', backgroundColor: '#1f2937', color: '#ffffff', fontSize: '12px', lineHeight: 1.45, boxShadow: '0 6px 18px rgba(0,0,0,0.25)' }}>
           <div>{copyTipText(copyInfo[String(tipRow.id)], now)}</div>
           <div style={{ opacity: 0.85 }}>Comment updated {tipRow.updates} time{tipRow.updates === 1 ? '' : 's'} this day{tipRow.by.length ? ` (${tipRow.by.join(', ')})` : ''}.</div>
+          {tipRow.history.length > 0 && (
+            <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.25)' }}>
+              <div style={{ fontWeight: 700, marginBottom: 3 }}>All comment updates ({tipRow.history.length})</div>
+              {tipRow.history.slice(-HISTORY_SHOWN).map((h, i) => (
+                <div key={`${h.at}-${i}`} style={{ marginBottom: 4 }}>
+                  <span style={{ opacity: 0.8 }}>{formatIstTime(h.at)}, {formatIstClock(h.at)}{tipRow.addedAt ? ` (${formatDuration(Math.max(0, Date.parse(h.at) - Date.parse(tipRow.addedAt)))} after added)` : ''}{h.by ? `, ${h.by}` : ''}</span>
+                  <div>{h.text ? (h.text.length > 160 ? `${h.text.slice(0, 160)}…` : h.text) : '(text not recorded)'}</div>
+                </div>
+              ))}
+              {tipRow.history.length > HISTORY_SHOWN && <div style={{ opacity: 0.8 }}>+ {tipRow.history.length - HISTORY_SHOWN} earlier</div>}
+            </div>
+          )}
         </div>
       )}
     </div>

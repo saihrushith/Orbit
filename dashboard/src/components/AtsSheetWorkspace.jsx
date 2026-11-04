@@ -106,7 +106,10 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   // Admin only: who copied each row's phone number and how long the Latest Comments took afterwards ({ [rowId]: { by, at, commentAt } }).
   const isAdmin = member?.role === 'admin';
   const [copyInfo, setCopyInfo] = useState({});
-  const [rowTip, setRowTip] = useState(null); // { rowId, x, y } while an admin hovers a row
+  const [copyLoaded, setCopyLoaded] = useState(false); // until the first answer arrives the hover note must not claim "Not copied"
+  const tipPos = useRef({ x: 0, y: 0 });
+  const tipRef = useRef(null);
+  const [rowTip, setRowTip] = useState(null); // the row id an admin is hovering (the note itself follows the pointer through tipRef)
   const hasPhoneColumn = Boolean(data?.columns?.some(isPhoneColumn));
   const tipsOn = isAdmin && hasPhoneColumn;
 
@@ -207,22 +210,28 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   useEffect(() => {
     if (!isAdmin || !hasPhoneColumn) return undefined;
     let cancelled = false;
-    const load = () => getCopyStatus(sheet).then(res => { if (!cancelled && sheetRef.current === sheet) setCopyInfo(res.rows || {}); }).catch(() => { /* the next try updates it */ });
+    const load = () => getCopyStatus(sheet).then(res => { if (!cancelled && sheetRef.current === sheet) { setCopyInfo(res.rows || {}); setCopyLoaded(true); } }).catch(() => { /* the next try updates it */ });
     setCopyInfo({});
+    setCopyLoaded(false);
     load();
     const id = setInterval(() => { if (!document.hidden) load(); }, 15_000);
     return () => { cancelled = true; clearInterval(id); };
   }, [isAdmin, hasPhoneColumn, sheet]);
 
   // Copies a phone number and records it (the click never selects or edits the cell).
-  const copyPhone = useCallback((rowId, text) => {
+  const copyPhone = useCallback((rowId, text, column) => {
     const value = String(text || '').trim();
     if (!value) return;
-    const done = () => showToast('success', `Copied ${value}`);
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(value).then(done, () => showToast('error', 'Could not copy. Select the number and press Ctrl+C.'));
-    else showToast('error', 'Could not copy. Select the number and press Ctrl+C.');
-    logPhoneCopy(sheet, rowId, value).catch(() => { /* the copy itself worked; tracking is best effort */ });
-    if (isAdmin) setCopyInfo(prev => ({ ...prev, [String(rowId)]: { by: member?.name || member?.email || 'You', at: new Date().toISOString(), commentAt: null } }));
+    setSelected({ rowId, column });
+    setFocus(null);
+    scrollRef.current?.focus({ preventScroll: true });
+    const failed = () => showToast('error', 'Could not copy. Select the number and press Ctrl+C.');
+    if (!navigator.clipboard?.writeText) { failed(); return; }
+    navigator.clipboard.writeText(value).then(() => {
+      showToast('success', `Copied ${value}`);
+      logPhoneCopy(sheet, rowId, value).catch(() => { /* the copy itself worked; tracking is best effort */ });
+      if (isAdmin) setCopyInfo(prev => ({ ...prev, [String(rowId)]: { by: member?.name || member?.email || 'You', at: new Date().toISOString(), commentAt: null } }));
+    }, failed);
   }, [sheet, isAdmin, member, showToast]);
 
   // Keeps the "checked … ago" label current between polls.
@@ -656,7 +665,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         onKeyDown={handleGridKeyDown}
         onPaste={handleGridPaste}
         onCopy={handleGridCopy}
-        onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
+        onScroll={(e) => { setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight }); setRowTip(null); }}
         className="ats-grid-scroll"
         style={{ flex: 1, overflow: 'scroll', position: 'relative', outline: 'none', backgroundColor: 'var(--wa-sidebar-bg)', userSelect: 'none', WebkitUserSelect: 'none' }}
       >
@@ -695,8 +704,12 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
               <div
                 key={rowId}
                 role="row"
-                onMouseMove={tipsOn ? (e) => setRowTip({ rowId, x: e.clientX, y: e.clientY }) : undefined}
-                onMouseLeave={tipsOn ? () => setRowTip(prev => (prev && prev.rowId === rowId ? null : prev)) : undefined}
+                onMouseMove={tipsOn ? (e) => {
+                  tipPos.current = { x: e.clientX, y: e.clientY };
+                  if (tipRef.current) { tipRef.current.style.left = `${Math.min(e.clientX + 14, window.innerWidth - 330)}px`; tipRef.current.style.top = `${e.clientY + 18}px`; }
+                  setRowTip(prev => (prev === rowId ? prev : rowId));
+                } : undefined}
+                onMouseLeave={tipsOn ? () => setRowTip(prev => (prev === rowId ? null : prev)) : undefined}
                 style={{ position: 'absolute', top: HEADER_H + index * ROW_H, left: 0, height: ROW_H, width: totalWidth, display: 'flex' }}
               >
                 <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NUM_W, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', color: 'var(--wa-text-muted)', backgroundColor: 'var(--wa-header-bg)', backgroundImage: isSelectedRow ? SEL_HEADER_TINT : undefined, cursor: 'default', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border)' }} onMouseDown={(e) => selectRow(e, rowId)} title={`Row ${sheetRowById.get(rowId)} in the Google Sheet`}>
@@ -730,9 +743,9 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
                           type="button"
                           aria-label={`Copy ${text}`}
                           title="Copy number"
-                          onMouseDown={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
                           onDoubleClick={(e) => e.stopPropagation()}
-                          onClick={(e) => { e.stopPropagation(); copyPhone(rowId, text); }}
+                          onClick={(e) => { e.stopPropagation(); copyPhone(rowId, text, col); }}
                           style={{ position: 'absolute', right: 4, top: 5, display: 'flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, padding: 0, border: 'none', borderRadius: '5px', cursor: 'pointer', backgroundColor: 'var(--wa-sidebar-bg)', color: 'var(--wa-icon-default)', lineHeight: 1 }}
                         >
                           <Copy size={13} />
@@ -759,8 +772,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
 
           {/* Admins only: what happened after this row's phone number was copied (a floating note, it never takes space in the sheet) */}
           {tipsOn && rowTip && (
-            <div style={{ position: 'fixed', zIndex: 60, left: Math.min(rowTip.x + 14, window.innerWidth - 330), top: rowTip.y + 18, maxWidth: 316, padding: '7px 10px', borderRadius: '8px', pointerEvents: 'none', backgroundColor: '#1f2937', color: '#ffffff', fontSize: '12px', lineHeight: 1.4, boxShadow: '0 6px 18px rgba(0,0,0,0.25)' }}>
-              {copyTipText(copyInfo[String(rowTip.rowId)], now)}
+            <div ref={tipRef} style={{ position: 'fixed', zIndex: 60, left: Math.min(tipPos.current.x + 14, window.innerWidth - 330), top: tipPos.current.y + 18, maxWidth: 316, padding: '7px 10px', borderRadius: '8px', pointerEvents: 'none', backgroundColor: '#1f2937', color: '#ffffff', fontSize: '12px', lineHeight: 1.4, boxShadow: '0 6px 18px rgba(0,0,0,0.25)' }}>
+              {copyLoaded ? copyTipText(copyInfo[String(rowTip)], now) : 'Loading…'}
             </div>
           )}
 

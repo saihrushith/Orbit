@@ -15,6 +15,10 @@ describe('who may change what', () => {
     expect(denied(sales, { table: 'app_settings', op: 'upsert' })).toMatch(/admin/);
     expect(denied(admin, { table: 'app_settings', op: 'upsert' })).toBeNull();
     expect(denied(admin, { table: 'team_members', op: 'update' })).toBeNull();
+    for (const table of ['ats_phone_copies', 'ats_edit_log', 'ats_lead_events']) {
+      expect(denied(admin, { table, op: 'select' })).toBe('Not available');
+      expect(denied(sales, { table, op: 'select' })).toBe('Not available');
+    }
   });
 
   it('never creates accounts or removes your own', () => {
