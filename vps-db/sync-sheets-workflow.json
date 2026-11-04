@@ -356,6 +356,19 @@
       }
     },
     {
+      "id": "dates-as-dates",
+      "name": "Dates as dates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3190,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const plan = $json;\nconst T = {\"doc\":\"15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y\",\"tab\":\"ATS\",\"column\":\"Date\"};\nif (plan.doc !== T.doc) return [{ json: plan }];\nconst tab = (($('Read sheet').first().json.sheets) || []).find(s => s.properties && s.properties.title === T.tab);\nif (!tab) return [{ json: plan }];\nconst sheetId = tab.properties.sheetId;\nconst header = ((((tab.data || [])[0] || {}).rowData || [])[0] || {}).values || [];\nconst col = header.findIndex(c => String(c.formattedValue || '').trim() === T.column);\nif (col < 0) return [{ json: plan }];\nconst FORMAT = { numberFormat: { type: 'DATE', pattern: 'dd/mm/yyyy' } };\nconst FIELDS = 'userEnteredValue,userEnteredFormat.numberFormat';\nconst toDate = (cell) => {\n  const m = /^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/.exec((cell.userEnteredValue || {}).stringValue || '');\n  return m ? { userEnteredValue: { numberValue: Date.UTC(+m[3], +m[2] - 1, +m[1]) / 864e5 + 25569 }, userEnteredFormat: FORMAT } : cell;\n};\nconst requests = plan.requests.map((r) => {\n  const u = r.updateCells;\n  if (u && u.range.sheetId === sheetId && u.range.startColumnIndex === col) {\n    return { updateCells: { ...u, fields: FIELDS, rows: u.rows.map(row => ({ values: row.values.map(toDate) })) } };\n  }\n  const a = r.appendCells;\n  if (a && a.sheetId === sheetId) {\n    return { appendCells: { ...a, fields: FIELDS, rows: a.rows.map(row => ({ values: row.values.map((c, i) => (i === col ? toDate(c) : c)) })) } };\n  }\n  return r;\n});\nreturn [{ json: { ...plan, requests } }];"
+      }
+    },
+    {
       "id": "write-sheet",
       "name": "Write sheet",
       "type": "n8n-nodes-base.httpRequest",
@@ -675,7 +688,7 @@
       "main": [
         [
           {
-            "node": "Write sheet",
+            "node": "Dates as dates",
             "type": "main",
             "index": 0
           }
@@ -683,6 +696,17 @@
         [
           {
             "node": "Apply DB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dates as dates": {
+      "main": [
+        [
+          {
+            "node": "Write sheet",
             "type": "main",
             "index": 0
           }

@@ -65,6 +65,37 @@ if (!now || now.error || !now.sheets) return [{ json: { ...plan, write: false, a
 const same = E.tabsHash(E.extractTabs(now), plan.write_titles) === plan.verify_hash;
 return [{ json: same ? plan : { ...plan, write: false, apply_sql: 'SELECT 1', summary: { skipped: 'the sheet changed while syncing, retrying next run' } } }];`);
 
+// The ATS Date column is kept as real dates in the sheet (so it sorts and filters by date); the database keeps the dd/mm/yyyy text.
+// Runs on the requests the plan made, just before they are written: a dd/mm/yyyy text for that column becomes a date number.
+const DATE_COLUMN = { doc: '15a5uLvNwdDG1LNGyXWhZeL1Wn_UjQuy3K1kVfCBWQ9Y', tab: 'ATS', column: 'Date' };
+const datesCode = `const plan = $json;
+const T = ${JSON.stringify(DATE_COLUMN)};
+if (plan.doc !== T.doc) return [{ json: plan }];
+const tab = (($('Read sheet').first().json.sheets) || []).find(s => s.properties && s.properties.title === T.tab);
+if (!tab) return [{ json: plan }];
+const sheetId = tab.properties.sheetId;
+const header = ((((tab.data || [])[0] || {}).rowData || [])[0] || {}).values || [];
+const col = header.findIndex(c => String(c.formattedValue || '').trim() === T.column);
+if (col < 0) return [{ json: plan }];
+const FORMAT = { numberFormat: { type: 'DATE', pattern: 'dd/mm/yyyy' } };
+const FIELDS = 'userEnteredValue,userEnteredFormat.numberFormat';
+const toDate = (cell) => {
+  const m = /^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/.exec((cell.userEnteredValue || {}).stringValue || '');
+  return m ? { userEnteredValue: { numberValue: Date.UTC(+m[3], +m[2] - 1, +m[1]) / 864e5 + 25569 }, userEnteredFormat: FORMAT } : cell;
+};
+const requests = plan.requests.map((r) => {
+  const u = r.updateCells;
+  if (u && u.range.sheetId === sheetId && u.range.startColumnIndex === col) {
+    return { updateCells: { ...u, fields: FIELDS, rows: u.rows.map(row => ({ values: row.values.map(toDate) })) } };
+  }
+  const a = r.appendCells;
+  if (a && a.sheetId === sheetId) {
+    return { appendCells: { ...a, fields: FIELDS, rows: a.rows.map(row => ({ values: row.values.map((c, i) => (i === col ? toDate(c) : c)) })) } };
+  }
+  return r;
+});
+return [{ json: { ...plan, requests } }];`;
+
 const afterWriteCode = lite(NOTES, `const plan = $('Unchanged?').first().json;
 const d = $('Each doc').first().json;
 const r = $input.first().json;
@@ -121,6 +152,7 @@ const workflow = {
     node('Unchanged?', 'n8n-nodes-base.code', 2, [2860, 360], { jsCode: unchangedCode }),
     ifTrue('Still write?', [3080, 360], '={{ $json.write }}'),
     // Never retried: if Google answered late but applied it, the next run sees that and carries on.
+    node('Dates as dates', 'n8n-nodes-base.code', 2, [3190, 260], { jsCode: datesCode }),
     node('Write sheet', 'n8n-nodes-base.httpRequest', 4.2, [3300, 260], {
       method: 'POST', url: "={{ 'https://sheets.googleapis.com/v4/spreadsheets/' + $json.doc + ':batchUpdate' }}",
       authentication: 'predefinedCredentialType', nodeCredentialType: 'googleSheetsOAuth2Api',
@@ -151,7 +183,8 @@ const workflow = {
     'Sheet to write?': to('Verify sheet', 'Apply DB'),
     'Verify sheet': to('Unchanged?'),
     'Unchanged?': to('Still write?'),
-    'Still write?': to('Write sheet', 'Apply DB'),
+    'Still write?': to('Dates as dates', 'Apply DB'),
+    'Dates as dates': to('Write sheet'),
     'Write sheet': to('After write'),
     'After write': to('Apply DB'),
     'Apply DB': to('Result'),
