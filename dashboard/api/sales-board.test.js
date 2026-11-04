@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { istDayOf, istDayRange, summarizeDaily, validateSalesRequest } from './sales-board.js';
+
+describe('IST days', () => {
+  it('cuts the day at midnight in India', () => {
+    expect(istDayRange('2026-11-04')).toEqual({ from: '2026-11-03T18:30:00.000Z', to: '2026-11-04T18:30:00.000Z' });
+    expect(istDayOf('2026-11-03T18:29:59.000Z')).toBe('2026-11-03');
+    expect(istDayOf('2026-11-03T18:30:00.000Z')).toBe('2026-11-04');
+  });
+});
+
+describe('validateSalesRequest', () => {
+  it('accepts a day or a number of days only', () => {
+    expect(validateSalesRequest({ action: 'day', day: '2026-11-04', x: 1 })).toEqual({ action: 'day', day: '2026-11-04' });
+    expect(validateSalesRequest({ action: 'daily' })).toEqual({ action: 'daily', days: 30 });
+    expect(() => validateSalesRequest({ action: 'day', day: '04/11/2026' })).toThrow(/Invalid day/);
+    expect(() => validateSalesRequest({ action: 'daily', days: 500 })).toThrow(/Invalid number/);
+    expect(() => validateSalesRequest({ action: 'purge' })).toThrow(/Unknown action/);
+  });
+});
+
+describe('summarizeDaily', () => {
+  it('counts added leads and comment updates per IST day, newest first', () => {
+    const events = [
+      { kind: 'added', at: '2026-11-03T18:40:00.000Z' }, // 4 Nov 00:10 IST
+      { kind: 'comment', at: '2026-11-04T05:00:00.000Z' },
+      { kind: 'comment', at: '2026-11-04T06:00:00.000Z' },
+      { kind: 'added', at: '2026-11-03T10:00:00.000Z' }  // 3 Nov IST
+    ];
+    expect(summarizeDaily(events)).toEqual([{ day: '2026-11-04', added: 1, comments: 2 }, { day: '2026-11-03', added: 1, comments: 0 }]);
+  });
+});

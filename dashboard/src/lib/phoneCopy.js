@@ -13,6 +13,13 @@ export function formatIstTime(iso) {
   return `${date}, ${time}`;
 }
 
+// 3:42:10 pm (India time, with seconds: the sales board shows exact times)
+export function formatIstClock(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-GB', { timeZone: IST, hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).format(d);
+}
+
 // 45s, 4m 30s, 2h 5m, 3d 4h
 export function formatDuration(ms) {
   const s = Math.max(0, Math.round(ms / 1000));

@@ -44,6 +44,17 @@ async function callCopy(body) {
 }
 export const logPhoneCopy = (table, id, phone) => callCopy({ action: 'log', table, id, phone });
 export const getCopyStatus = (table) => callCopy({ action: 'status', table });
+// Sales analytics (admins only): one IST day of events, and the daily counts.
+async function callSales(body) {
+  const token = await getAccessToken();
+  if (!token) throw new AtsError('Your session has expired. Please sign in again.', { status: 401 });
+  const res = await fetch('/api/sales-board', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status });
+  return payload;
+}
+export const getSalesDay = (day) => callSales({ action: 'day', day });
+export const getSalesDaily = (days = 30) => callSales({ action: 'daily', days });
 // Every other call works on one sheet; table defaults to 'ats' on the server.
 export const loadAts = (table) => callAts({ action: 'load', table });
 // { version, sheet_checked_at, server_time }: version changes whenever the data does.

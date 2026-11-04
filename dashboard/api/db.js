@@ -23,6 +23,7 @@ export function denied(member, request) {
     // Phone-copy tracking and the ATS edit log are only ever read by the server (api/phone-copy.js), never through this open path.
     case 'ats_phone_copies':
     case 'ats_edit_log':
+    case 'ats_lead_events':
       return 'Not available';
     default:
       return null;
