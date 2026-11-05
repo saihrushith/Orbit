@@ -74,10 +74,26 @@ async function readPhoneMap(table, phoneCol, campaignCol, organicCol, sourceCol)
   }
   return map;
 }
+// Meta's click-to-WhatsApp ads open the chat with a ready-made message (English, Indonesian, Filipino). People whose first message is one of
+// them came from an ad, even when the bot saved them as Organic/Direct without a campaign.
+const AD_TEMPLATES = ['hello! can i get more info on%', 'hi, i_d like to check my eligibility%', 'halo! bisakah saya mendapatkan info%', 'hello! pwede ba ako makakuha%'];
+async function readTemplatePhones() {
+  const db = getDb();
+  const map = {};
+  await Promise.all(AD_TEMPLATES.map(async (pattern) => {
+    for (let from = 0; from < 40 * PAGE; from += PAGE) {
+      const { data, error } = await db.from('messages').select('sender_phone').eq('sender_type', 'candidate').ilike('body', pattern).order('id', { ascending: true }).range(from, from + PAGE - 1);
+      if (error) throw error;
+      for (const r of data) { const d = String(r.sender_phone || '').replace(/\D/g, ''); if (d) map[d.slice(-9)] = true; }
+      if (data.length < PAGE) break;
+    }
+  }));
+  return map;
+}
 async function fetchAdContacts() {
-  if (!getDb()) return { raw: {}, forms: {} };
-  const [raw, forms] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({}))]);
-  return { raw, forms };
+  if (!getDb()) return { raw: {}, forms: {}, templates: {} };
+  const [raw, forms, templates] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({})), readTemplatePhones().catch(() => ({}))]);
+  return { raw, forms, templates };
 }
 
 // New chats on the healthcare WhatsApp number: distinct phones (last 9 digits) whose chat started on an IST day of the range.
@@ -221,7 +237,7 @@ export default function AtsAnalytics() {
   const [metaSide, setMetaSide] = useState([]);
   const [metaCampaign, setMetaCampaign] = useState([]);
   const [newChats, setNewChats] = useState(null);
-  const [adContacts, setAdContacts] = useState({ raw: {}, forms: {} });
+  const [adContacts, setAdContacts] = useState({ raw: {}, forms: {}, templates: {} });
   const version = useRef(null);
 
   const fail = (key, e) => setErrors(prev => ({ ...prev, [key]: e?.message || 'Could not load.' }));

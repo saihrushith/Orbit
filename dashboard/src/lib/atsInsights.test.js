@@ -183,3 +183,17 @@ describe('which leads are Meta leads', () => {
     expect(toAtsRecords(rows).map(r => r.fromMeta)).toEqual([true, false, false]);
   });
 });
+
+describe('leads that opened with the ad template', () => {
+  it('counts a lead saved as Organic/Direct when its first message was the ad template, and says so', () => {
+    const rows = [
+      { References: 'Marketing Leads', PhoneNumber: '+639111111111', 'New Comments': 'Lead Source: Organic/Direct' },
+      { References: 'Sales team', PhoneNumber: '+639222222222', 'New Comments': 'Lead Source: Organic/Direct' }
+    ];
+    const [a, b] = toAtsRecords(rows, { templates: { 111111111: true, 222222222: true } });
+    expect([a.fromMeta, a.channel, a.adTemplateOnly]).toEqual([true, 'whatsapp', true]);
+    expect(b.fromMeta).toBe(false);
+    const r = reconcileMetaToAts(toMetaRecords([{ day: '2026-11-04', campaign_name: 'AHC - AD Sets', chats: 10, form_leads: 0, spend: 1 }]), [a]);
+    expect(r.lines[0].reason).toContain('1 of them recognised only by the ad');
+  });
+});

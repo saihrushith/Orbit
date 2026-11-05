@@ -75,6 +75,7 @@ export function sideOfLead(reference, rawPosition) {
 export function toAtsRecords(rows, adContacts = {}) {
   const rawCampaigns = adContacts.raw || {};
   const formCampaigns = adContacts.forms || {};
+  const templates = adContacts.templates || {};
   return (rows || []).map((r) => {
     const reference = normalizeReference(r.References);
     const digits = clean(r.PhoneNumber).replace(/\D/g, '');
@@ -83,6 +84,8 @@ export function toAtsRecords(rows, adContacts = {}) {
     const formSource = formSourceOf(r['New Comments']);
     const fromComments = isMetaLead(r['New Comments']);
     const eligible = canBeMeta(r.References) && !isOrganic(r['New Comments']);
+    // Meta's click-to-WhatsApp ads open the chat with a ready-made message. A lead that opened with it came from an ad even when the bot saved it as Organic/Direct.
+    const adTemplate = digits.length >= 8 && !!templates[digits.slice(-9)] && canBeMeta(r.References);
     return {
       date: parseLeadDate(r.Date),
       reference,
@@ -97,9 +100,11 @@ export function toAtsRecords(rows, adContacts = {}) {
       comment: commentGroupOf(r['Latest Comments']),
       source: leadSourceOf(r['New Comments']),
       // A lead with an ad campaign is a Meta lead, whatever its Reference or source says; without one the comments and the Reference decide.
-      fromMeta: !!(rawCampaign || formCampaign || campaignOfLead(r['New Comments'])) || (eligible && fromComments),
+      fromMeta: !!(rawCampaign || formCampaign || campaignOfLead(r['New Comments'])) || (eligible && fromComments) || adTemplate,
+      // True when the only sign of the ad is the ready-made first message (no campaign was recorded for the lead).
+      adTemplateOnly: adTemplate && !(rawCampaign || formCampaign || campaignOfLead(r['New Comments'])) && !(eligible && fromComments),
       // How it reached us: a Meta form, or a chat from a WhatsApp ad.
-      channel: formSource || formCampaign ? 'form' : (rawCampaign || /Lead Source:\s*Meta\/WhatsApp/i.test(clean(r['New Comments'])) ? 'whatsapp' : ''),
+      channel: formSource || formCampaign ? 'form' : (rawCampaign || adTemplate || /Lead Source:\s*Meta\/WhatsApp/i.test(clean(r['New Comments'])) ? 'whatsapp' : ''),
       campaign: adCampaignOf(campaignOfLead(r['New Comments']) || formSource || rawCampaign || formCampaign),
       hasScreening: clean(r['Screening Date']) !== '',
       hasFollowUp: clean(r['Candidate Follow-up Date']) !== '',
@@ -248,9 +253,10 @@ export function reconcileMetaToAts(metaList, atsMetaList) {
   const forms = atsMetaList.filter(r => r.channel === 'form');
   const healthForms = forms.filter(r => sideOfCampaign(r.campaign) === 'Healthcare').length;
   const other = atsMetaList.length - whatsapp - forms.length;
+  const templateOnly = atsMetaList.filter(r => r.adTemplateOnly).length;
   const lines = [
     { key: 'chats', count: metaChats - whatsapp, label: 'WhatsApp chats Meta counted that are not new people',
-      reason: `Meta counts every chat an ad starts (${metaChats}), including repeat taps, people who chatted before and people who never write. The ATS has each person once (${whatsapp} from WhatsApp ads).` },
+      reason: `Meta counts every chat an ad starts (${metaChats}), including repeat taps, people who chatted before and people who tap but never write. The ATS has each person once (${whatsapp} from WhatsApp ads, ${templateOnly} of them recognised only by the ad's ready-made first message because the bot saved them as Organic/Direct).` },
     { key: 'forms', count: metaForms - (forms.length - healthForms), label: 'Meta form leads not found in the ATS',
       reason: `Meta reports ${metaForms} form leads on its form campaigns; ${forms.length - healthForms} of them are in the ATS.` },
     { key: 'healthForms', count: -healthForms, label: 'Healthcare form leads in the ATS',
