@@ -57,22 +57,27 @@ async function fetchMeta() {
   return rows;
 }
 
-// Contacts from Meta ads that the WhatsApp bot logged with the ad's campaign: last 9 digits of the phone -> campaign name.
-async function fetchRawCampaigns() {
+// Who came from a Meta ad, by the last 9 digits of the phone: the WhatsApp bot's ad-click contacts (raw_data, with the ad headline)
+// and the Meta instant-form leads (meta_leads, with the campaign).
+async function readPhoneMap(table, phoneCol, campaignCol, organicCol) {
   const db = getDb();
-  if (!db) return {};
   const map = {};
   for (let from = 0; from < 40 * PAGE; from += PAGE) {
-    const { data, error } = await db.from('raw_data').select('Phone,Campaign').order('id', { ascending: true }).range(from, from + PAGE - 1);
+    const { data, error } = await db.from(table).select([phoneCol, campaignCol, organicCol].filter(Boolean).join(',')).order('id', { ascending: true }).range(from, from + PAGE - 1);
     if (error) throw error;
     for (const r of data) {
-      const d = String(r.Phone || '').replace(/\D/g, '');
-      const c = String(r.Campaign || '').trim();
-      if (d && c) map[d.slice(-9)] = c;
+      const d = String(r[phoneCol] || '').replace(/\D/g, '');
+      const c = String(r[campaignCol] || '').trim();
+      if (d && c && !/permission|facebook\.com\/business/i.test(c) && !/^true$/i.test(String(r[organicCol] || ''))) map[d.slice(-9)] = c;
     }
     if (data.length < PAGE) break;
   }
   return map;
+}
+async function fetchAdContacts() {
+  if (!getDb()) return { raw: {}, forms: {} };
+  const [raw, forms] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({}))]);
+  return { raw, forms };
 }
 
 // New chats on the healthcare WhatsApp number: distinct phones (last 9 digits) whose chat started on an IST day of the range.
@@ -216,7 +221,7 @@ export default function AtsAnalytics() {
   const [metaSide, setMetaSide] = useState([]);
   const [metaCampaign, setMetaCampaign] = useState([]);
   const [newChats, setNewChats] = useState(null);
-  const [rawCampaigns, setRawCampaigns] = useState({});
+  const [adContacts, setAdContacts] = useState({ raw: {}, forms: {} });
   const version = useRef(null);
 
   const fail = (key, e) => setErrors(prev => ({ ...prev, [key]: e?.message || 'Could not load.' }));
@@ -233,7 +238,7 @@ export default function AtsAnalytics() {
   const loadOthers = useCallback(async () => {
     await Promise.all([
       fetchMeta().then(rows => { setMeta(rows); clear('meta'); }).catch(e => fail('meta', e)),
-      fetchRawCampaigns().then(setRawCampaigns).catch(() => { /* leads are then recognised from their comments only */ }),
+      fetchAdContacts().then(setAdContacts).catch(() => { /* leads are then recognised from their comments only */ }),
       Promise.all([fetchEmailMessagesForAnalytics(), fetchEmailLeads().catch(() => [])]).then(([m, l]) => { setMail(m); setMailLeads(l); clear('mail'); }).catch(e => fail('mail', e))
     ]);
   }, []);
@@ -258,7 +263,7 @@ export default function AtsAnalytics() {
     return () => { clearInterval(t); clearInterval(o); };
   }, [loadAtsRows, loadOthers]);
 
-  const atsAll = useMemo(() => toAtsRecords(ats, rawCampaigns), [ats, rawCampaigns]);
+  const atsAll = useMemo(() => toAtsRecords(ats, adContacts), [ats, adContacts]);
   const metaAll = useMemo(() => toMetaRecords(meta), [meta]);
   const earliest = useMemo(() => {
     const dates = [...atsAll.map(r => r.date), ...metaAll.map(r => r.date)].filter(Boolean);
@@ -319,7 +324,9 @@ export default function AtsAnalytics() {
   const cost = useMemo(() => costPerAtsLead(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
   const compareRows = useMemo(() => compareMetaToAts(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
   const compareTotal = useMemo(() => ({ key: 'Total', spend: metaTotals.spend, leads: metaTotals.leads, ats: atsMetaIn.length,
-    cpl: metaTotals.cpl, costPerAts: atsMetaIn.length > 0 && metaTotals.spend > 0 ? metaTotals.spend / atsMetaIn.length : null }), [metaTotals, atsMetaIn]);
+    chats: metaIn.reduce((t, r) => t + r.chats, 0), formLeads: metaIn.reduce((t, r) => t + r.formLeads, 0),
+    atsWhatsapp: atsMetaIn.filter(r => r.channel === 'whatsapp').length, atsForm: atsMetaIn.filter(r => r.channel === 'form').length,
+    cpl: metaTotals.cpl, costPerAts: atsMetaIn.length > 0 && metaTotals.spend > 0 ? metaTotals.spend / atsMetaIn.length : null }), [metaTotals, atsMetaIn, metaIn]);
   const compareChart = useMemo(() => sumSeries([...metaIn.map(r => ({ date: r.date, g: 'Meta leads', v: r.leads })), ...atsMetaIn.map(r => ({ date: r.date, g: 'ATS leads (from Meta)', v: 1 }))],
     buckets, Object.keys(COMPARE_COLORS), x => x.date, x => x.g, x => x.v), [metaIn, atsMetaIn, buckets]);
   const lastMetaDay = useMemo(() => metaAll.reduce((m, r) => (r.date > m ? r.date : m), ''), [metaAll]);
@@ -343,8 +350,8 @@ export default function AtsAnalytics() {
     { title: `Period: ${periodLabel}`, header: ['Measure', 'Value'], rows: [['ATS leads', atsSum.total], ['Healthcare (Marketing Leads)', atsSum.healthcare], ['Migration Leads', atsSum.migration], ['Qualified lead marked', atsSum.qualified],
       ['Sales qualified lead marked', atsSum.salesQualified], ['Interested / call arranged', atsSum.interested], ['Screenings booked', atsSum.screenings], ['Ad spend (₹)', Math.round(metaTotals.spend)], ['Meta leads', metaTotals.leads],
       ['ATS leads from Meta', atsMetaIn.length], ['First emails sent', mailKpis?.freshSent ?? 0], ['Email replies', mailKpis?.totalResponses ?? 0]] },
-    { title: 'Meta leads vs ATS leads from Meta, by campaign', header: ['Campaign', 'Spend', 'Meta leads', 'ATS leads (from Meta)', 'Cost per Meta lead', 'Cost per ATS lead'],
-      rows: [...compareRows, compareTotal].map(r => [r.key, Math.round(r.spend), r.leads, r.ats, r.cpl === null ? '' : Math.round(r.cpl), r.costPerAts === null ? '' : Math.round(r.costPerAts)]) },
+    { title: 'Meta leads vs ATS leads from Meta, by campaign', header: ['Campaign', 'Spend', 'Meta chats', 'Meta form leads', 'Meta leads', 'ATS from WhatsApp ad', 'ATS from form', 'ATS leads (from Meta)', 'Cost per Meta lead', 'Cost per ATS lead'],
+      rows: [...compareRows, compareTotal].map(r => [r.key, Math.round(r.spend), r.chats, r.formLeads, r.leads, r.atsWhatsapp, r.atsForm, r.ats, r.cpl === null ? '' : Math.round(r.cpl), r.costPerAts === null ? '' : Math.round(r.costPerAts)]) },
     { title: 'Cost per ATS lead, by side', header: ['Side', 'Ad spend', 'ATS leads (from Meta)', 'Cost per ATS lead'], rows: cost.map(c => [c.side, Math.round(c.spend), c.leads, c.cost === null ? '' : Math.round(c.cost)]) },
     { title: 'Meta ads, each ad each day', header: ['Day', 'Side', 'Campaign', 'Ad set', 'Ad', 'Spend', 'Impressions', 'Reach', 'Clicks', 'Chats', 'Form leads', 'Leads'],
       rows: metaIn.map(r => [r.date, r.side, r.campaign, r.adset, r.ad, r.spend, r.impressions, r.reach, r.clicks, r.chats, r.formLeads, r.leads]) },
@@ -511,11 +518,12 @@ export default function AtsAnalytics() {
               </section>
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Meta leads vs ATS leads, by campaign</h3>
-                <p className="la-sub">Meta leads are every chat or form the ads started. An ATS lead counts as one of them when its comments show a Meta ad or form, or its phone is in the raw data with that ad's campaign. The ATS number is lower because only the leads that reached the ATS are counted. ATS filters and the Meta filters above apply.</p>
+                <p className="la-sub">Meta chats are every WhatsApp chat the ads started, counting repeat taps and people who never write. Our side counts a person once, when they first reach us. An ATS lead is a Meta lead when its comments show a Meta ad or form, its phone is in the raw data with an ad headline, or its phone is in the Meta form leads; it is placed on the Meta campaign that paid for it. ATS filters and the Meta filters above apply.</p>
                 <MetricTable rows={[...compareRows, ...(compareRows.length ? [compareTotal] : [])]} columns={[
-                  { label: 'Campaign', left: true, cell: r => r.key }, { label: 'Spend', cell: r => rupees(r.spend) }, { label: 'Meta leads', cell: r => nf.format(r.leads) },
-                  { label: 'ATS leads (from Meta)', cell: r => nf.format(r.ats) }, { label: 'ATS as % of Meta leads', cell: r => pct(r.ats, r.leads) },
-                  { label: 'Cost per Meta lead', cell: r => rupees(r.cpl) }, { label: 'Cost per ATS lead', cell: r => rupees(r.costPerAts) }]} name={`meta-vs-ats-by-campaign-${period}`} />
+                  { label: 'Campaign', left: true, cell: r => r.key }, { label: 'Spend', cell: r => rupees(r.spend) },
+                  { label: 'Meta chats', cell: r => nf.format(r.chats) }, { label: 'Meta form leads', cell: r => nf.format(r.formLeads) }, { label: 'Meta leads', cell: r => nf.format(r.leads) },
+                  { label: 'ATS: from WhatsApp ad', cell: r => nf.format(r.atsWhatsapp) }, { label: 'ATS: from form', cell: r => nf.format(r.atsForm) }, { label: 'ATS leads (from Meta)', cell: r => nf.format(r.ats) },
+                  { label: 'ATS as % of Meta leads', cell: r => pct(r.ats, r.leads) }, { label: 'Cost per Meta lead', cell: r => rupees(r.cpl) }, { label: 'Cost per ATS lead', cell: r => rupees(r.costPerAts) }]} name={`meta-vs-ats-by-campaign-${period}`} />
               </section>
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Cost per ATS lead, by side</h3><p className="la-sub">Ad spend of the side divided by its ATS leads from Meta in the same period</p>

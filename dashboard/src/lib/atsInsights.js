@@ -38,6 +38,23 @@ export function campaignOfLead(newComments) {
   return !name || /permission|facebook\.com\/business|^meta\//i.test(name) ? '' : campaignLabel(name);
 }
 
+// What an ATS lead records about its ad (the bot's ad headline, a form's source name) is not the Meta campaign name; this names the Meta campaign
+// that paid for it, so the lead lands on the same row as that campaign's spend. A name that matches nothing keeps its own label.
+export function adCampaignOf(name) {
+  const s = clean(name);
+  if (!s) return '';
+  if (/visitor/i.test(s)) return 'Visitor Visa';
+  if (/radiograph/i.test(s)) return 'AHPRA Registered Radiographer';
+  if (/occupational|sonograph|podiatr|speech|(^|\W)ot(\W|$)/i.test(s)) return 'AHC - AD Sets';
+  if (/rn\s*-?\s*eoi/i.test(s)) return 'RN - EOI - Forms';
+  if (/skilled migration/i.test(s)) return 'Skilled Migration Visa – Australia';
+  if (/417/.test(s)) return campaignLabel('417 Visa - Forms');
+  if (/candidates?\s*al/i.test(s)) return 'Candidates AL';
+  return campaignLabel(s);
+}
+// The form named in "Source: RN - EOI (Meta form)", '' when the lead did not come from a Meta form.
+const formSourceOf = (nc) => { const m = clean(nc).match(/Source:\s*([^\n\r]*?)\s*\(Meta form\)/i); return m ? m[1].trim() : ''; };
+
 // ---- ATS rows -> one record per row with every filterable value worked out ----------------------------------------
 // Healthcare = Marketing Leads that are not a Toyota / Scania / visa position; Migration = Migration Leads.
 export function sideOfLead(reference, rawPosition) {
@@ -46,12 +63,16 @@ export function sideOfLead(reference, rawPosition) {
   return 'Other';
 }
 
-// `rawCampaigns` maps the last 9 digits of a phone to the ad campaign the bot logged for it (raw_data).
-export function toAtsRecords(rows, rawCampaigns = {}) {
+// `adContacts.raw` / `.forms` map the last 9 digits of a phone to the ad the WhatsApp bot logged (raw_data) / the campaign of its Meta form (meta_leads).
+export function toAtsRecords(rows, adContacts = {}) {
+  const rawCampaigns = adContacts.raw || {};
+  const formCampaigns = adContacts.forms || {};
   return (rows || []).map((r) => {
     const reference = normalizeReference(r.References);
     const digits = clean(r.PhoneNumber).replace(/\D/g, '');
     const rawCampaign = digits.length >= 8 ? rawCampaigns[digits.slice(-9)] : '';
+    const formCampaign = digits.length >= 8 ? formCampaigns[digits.slice(-9)] : '';
+    const formSource = formSourceOf(r['New Comments']);
     const fromComments = isMetaLead(r['New Comments']);
     return {
       date: parseLeadDate(r.Date),
@@ -66,8 +87,10 @@ export function toAtsRecords(rows, rawCampaigns = {}) {
       sql: clean(r['Sales Qualified Lead']) || BLANK,
       comment: commentGroupOf(r['Latest Comments']),
       source: leadSourceOf(r['New Comments']),
-      fromMeta: fromComments || !!rawCampaign,
-      campaign: campaignOfLead(r['New Comments']) || (rawCampaign ? campaignLabel(rawCampaign) : ''),
+      fromMeta: fromComments || !!rawCampaign || !!formCampaign,
+      // How it reached us: a Meta form, or a chat from a WhatsApp ad.
+      channel: formSource || formCampaign ? 'form' : (rawCampaign || /Lead Source:\s*Meta\/WhatsApp/i.test(clean(r['New Comments'])) ? 'whatsapp' : ''),
+      campaign: adCampaignOf(campaignOfLead(r['New Comments']) || formSource || rawCampaign || formCampaign),
       hasScreening: clean(r['Screening Date']) !== '',
       hasFollowUp: clean(r['Candidate Follow-up Date']) !== '',
       hasEmail: clean(r.Email) !== ''
@@ -191,9 +214,13 @@ export const metaInRange = (records, { from, to }) => records.filter(r => r.date
 // Meta leads (what the ads report) next to the ATS leads that came from Meta, per campaign. An ATS campaign the ads do not list still gets a row.
 export function compareMetaToAts(metaList, atsMetaList) {
   const rows = new Map();
-  const row = (key) => { if (!rows.has(key)) rows.set(key, { key, spend: 0, leads: 0, ats: 0 }); return rows.get(key); };
-  for (const r of metaList) { const x = row(r.campaign); x.spend += r.spend; x.leads += r.leads; }
-  for (const r of atsMetaList) row(r.campaign || 'Campaign not recorded').ats += 1;
+  const row = (key) => { if (!rows.has(key)) rows.set(key, { key, spend: 0, leads: 0, chats: 0, formLeads: 0, ats: 0, atsWhatsapp: 0, atsForm: 0 }); return rows.get(key); };
+  for (const r of metaList) { const x = row(r.campaign); x.spend += r.spend; x.leads += r.leads; x.chats += r.chats; x.formLeads += r.formLeads; }
+  for (const r of atsMetaList) {
+    const x = row(r.campaign || 'Campaign not recorded');
+    x.ats += 1;
+    if (r.channel === 'whatsapp') x.atsWhatsapp += 1; else if (r.channel === 'form') x.atsForm += 1;
+  }
   return [...rows.values()]
     .map(x => ({ ...x, cpl: x.leads > 0 && x.spend > 0 ? x.spend / x.leads : null, costPerAts: x.ats > 0 && x.spend > 0 ? x.spend / x.ats : null }))
     .sort((a, b) => b.spend - a.spend || b.ats - a.ats || a.key.localeCompare(b.key));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAtsFilters, campaignOfLead, commentGroupOf, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, healthcareRole, isMetaLead, recruitmentRoleOfPosition, sideOfCampaign, summarizeAts, toAtsRecords, toMetaRecords, totalsOf
+  applyAtsFilters, campaignOfLead, commentGroupOf, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, healthcareRole, isMetaLead, adCampaignOf, recruitmentRoleOfPosition, sideOfCampaign, summarizeAts, toAtsRecords, toMetaRecords, totalsOf
 } from './atsInsights.js';
 
 const ats = (over) => ({ Date: '29/10/2026', References: 'Marketing Leads', Position: 'Occupational Therapist', Region: 'VIC', Status: 'Sourced', ...over });
@@ -122,9 +122,22 @@ describe('Meta leads in the ATS', () => {
 describe('Meta leads recognised from the raw-data campaign', () => {
   it('counts an ATS lead whose phone is in raw_data with a campaign, with that campaign', () => {
     const rows = [{ PhoneNumber: '+61 400 123 456', References: 'Marketing Leads', Date: '04/11/2026' }, { PhoneNumber: '+61400999999', References: 'Marketing Leads', Date: '04/11/2026' }];
-    const [a, b] = toAtsRecords(rows, { '400123456': 'AHPRA Registered Radiographer' });
+    const [a, b] = toAtsRecords(rows, { raw: { '400123456': 'AHPRA Registered Radiographer' } });
     expect(a.fromMeta).toBe(true);
     expect(a.campaign).toBe('AHPRA Registered Radiographer');
     expect(b.fromMeta).toBe(false);
+  });
+
+  it('puts ad headlines and form names on the Meta campaign that paid for them, and tells the channel', () => {
+    const rows = [
+      { PhoneNumber: '+61400000001', 'New Comments': 'Lead Source: Meta/WhatsApp Ads', References: 'Migration Leads' },
+      { PhoneNumber: '+61400000002', 'New Comments': 'Source: RN - EOI (Meta form)', References: 'Migration Leads' },
+      { PhoneNumber: '+61400000003', 'New Comments': 'Registered: yes', References: 'Marketing Leads' }
+    ];
+    const [a, b, c] = toAtsRecords(rows, { raw: { '400000001': '50% OFF on Australia Visitor Visa Professional Fee' }, forms: { '400000003': 'Candidates AL' } });
+    expect([a.campaign, a.channel]).toEqual(['Visitor Visa', 'whatsapp']);
+    expect([b.campaign, b.channel]).toEqual(['RN - EOI - Forms', 'form']);
+    expect([c.campaign, c.channel, c.fromMeta]).toEqual(['Candidates AL', 'form', true]);
+    expect(adCampaignOf('Occupational Therapist Jobs in Australia')).toBe('AHC - AD Sets');
   });
 });

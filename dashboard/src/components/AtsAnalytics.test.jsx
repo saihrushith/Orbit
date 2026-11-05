@@ -79,8 +79,8 @@ describe('AtsAnalytics', () => {
     expect(tile.querySelector('.la-num').textContent).toBe('1');            // the website lead is not counted
     expect(host.textContent).toContain('Meta leads vs ATS leads, by campaign');
     const row = [...host.querySelectorAll('tr')].find(r => r.textContent.startsWith('AHPRA Registered Radiographer') && r.textContent.includes('₹500'));
-    expect(row.cells[2].textContent).toBe('10');                              // Meta leads
-    expect(row.cells[3].textContent).toBe('1');                               // ATS leads from Meta
+    expect(row.cells[4].textContent).toBe('10');                              // Meta leads
+    expect(row.cells[7].textContent).toBe('1');                               // ATS leads from Meta
   });
 
   it('offers a download on the tables and charts', async () => {
