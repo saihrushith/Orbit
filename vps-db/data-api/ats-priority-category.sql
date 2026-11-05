@@ -89,9 +89,12 @@ FROM (SELECT DISTINCT ON (public.orbit_phone9(phone)) public.orbit_phone9(phone)
       WHERE public.orbit_phone9(phone) <> '' AND lead_status IS NOT NULL ORDER BY public.orbit_phone9(phone), last_message_at DESC NULLS LAST) c
 WHERE public.orbit_phone9(a."PhoneNumber") = c.p AND a."Category" IS DISTINCT FROM initcap(c.lead_status);
 
+-- Comment times are recorded since 2026-11-04 13:17 IST, so a comment with no recorded time is older than that moment:
+-- the lead's comment time is its last recorded comment, or that moment if there is none or it is older.
 WITH lm AS (SELECT public.orbit_phone9(sender_phone) AS p, max(created_at) AS t FROM public.messages
             WHERE sender_type = 'candidate' AND public.orbit_phone9(sender_phone) <> '' GROUP BY 1),
-     lc AS (SELECT row_id, max(at) AS t FROM public.ats_lead_events WHERE kind = 'comment' GROUP BY 1)
+     lc AS (SELECT a.id, greatest(coalesce((SELECT max(e.at) FROM public.ats_lead_events e WHERE e.row_id = a.id AND e.kind = 'comment'),
+                                           '2026-11-04 13:17:37+05:30'::timestamptz), '2026-11-04 13:17:37+05:30'::timestamptz) AS t
+            FROM public.ats a WHERE coalesce(a."Latest Comments", '') <> '')
 UPDATE public.ats a SET "Top Priority" = 'Yes' FROM lc, lm
-WHERE lc.row_id = a.id AND lm.p = public.orbit_phone9(a."PhoneNumber") AND lm.t > lc.t AND coalesce(a."Latest Comments", '') <> ''
-  AND a."Top Priority" IS DISTINCT FROM 'Yes';
+WHERE lc.id = a.id AND lm.p = public.orbit_phone9(a."PhoneNumber") AND lm.t > lc.t AND a."Top Priority" IS DISTINCT FROM 'Yes';
