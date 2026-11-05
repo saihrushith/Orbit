@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, BarChart3, Download, Minus, RefreshCw, Table2 } from 'lucide-react';
 import { getAtsVersion, loadAts } from '../lib/atsClient';
 import { parseTimestamp } from '../lib/formatters';
+import { downloadCsv } from '../lib/download';
 import {
   PIPELINE_STAGES, PRESETS, REFERENCES, REFERENCE_GROUPS, bucketedSeries, bucketsFor, change, countBy, dataQuality, inRange,
   previousRange, rangeFor, summarize, toChatLeadRecords, toCsv, todayInIst, istDayOf, topWithOther, weekdayOf
@@ -44,6 +45,7 @@ color:var(--la-ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;ba
 .la-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .la-table th,.la-table td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--la-grid)}.la-table th:first-child,.la-table td:first-child{text-align:left}
 .la-table thead th{position:sticky;top:0;background:var(--la-surface);font-weight:600;color:var(--la-ink2)}.la-table tfoot td{font-weight:700;border-top:2px solid var(--la-axis)}
+.la-dl{padding:4px 10px;font-size:12px}.la-dlrow{display:flex;justify-content:flex-end;margin:8px 0 0}
 .la-scroll{max-height:420px;overflow:auto}.la-seg{display:inline-flex;border:1px solid var(--la-border);border-radius:8px;overflow:hidden}
 .la-seg button{border:0;background:var(--la-surface);color:var(--la-ink2);padding:6px 10px;font-size:12px;cursor:pointer;display:inline-flex;gap:5px;align-items:center;font-family:inherit}
 .la-seg button[aria-pressed="true"]{background:var(--la-ink);color:var(--la-surface)}
@@ -99,6 +101,15 @@ export function Delta({ cur, prev, label }) {
   );
 }
 
+// Saves a table as a CSV file. header = column names, rows = arrays of cell values.
+export function DownloadButton({ name, header, rows, label = 'Download CSV' }) {
+  return (
+    <button type="button" className="la-btn la-dl" onClick={() => downloadCsv(name, header, rows)} aria-label={`${label}: ${name}`} title={`Download ${name}.csv`}>
+      <Download size={13} aria-hidden="true" />{label}
+    </button>
+  );
+}
+
 export function Tile({ label, value, children }) {
   return (
     <div className="la-card">
@@ -110,7 +121,7 @@ export function Tile({ label, value, children }) {
 }
 
 // Bars stacked by reference group, one column per day (or week for long ranges), with a hover read-out.
-export function StackedBars({ series, groups, colors, height = 260 }) {
+export function StackedBars({ series, groups, colors, height = 260, name }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
   const m = { l: 34, r: 8, t: 18, b: 28 };
@@ -169,11 +180,12 @@ export function StackedBars({ series, groups, colors, height = 260 }) {
           <div style={{ marginTop: 4, borderTop: '1px solid var(--la-grid)', paddingTop: 4 }}><b style={{ margin: 0 }}>Total</b><b style={{ margin: 0 }}>{hs.total}</b></div>
         </div>
       )}
+      {name && <div className="la-dlrow"><DownloadButton name={name} header={['From', 'To', ...groups, 'Total']} rows={series.map(s => [s.bucket.from, s.bucket.to, ...groups.map(g => s.by[g]), s.total])} /></div>}
     </div>
   );
 }
 
-export function BarList({ items, total, color }) {
+export function BarList({ items, total, color, name }) {
   const max = Math.max(1, ...items.map(i => i.count));
   if (!items.length) return <p className="la-note">Nothing in this range.</p>;
   return (
@@ -185,12 +197,15 @@ export function BarList({ items, total, color }) {
           <span className="val">{nf.format(i.count)}<span className="pct">{pct(i.count, total)}</span></span>
         </div>
       ))}
+      {name && <div className="la-dlrow"><DownloadButton name={name} header={['Name', 'Count', 'Share']} rows={items.map(i => [i.key, i.count, pct(i.count, total)])} /></div>}
     </div>
   );
 }
 
-export function DayTable({ series, groups, extraLabel, totals }) {
+export function DayTable({ series, groups, extraLabel, totals, name }) {
   return (
+    <div>
+    {name && <div className="la-dlrow" style={{ marginTop: 0, marginBottom: 6 }}><DownloadButton name={name} header={['From', 'To', 'Total', ...groups]} rows={[...series].reverse().map(s => [s.bucket.from, s.bucket.to, s.total, ...groups.map(g => s.by[g])])} /></div>}
     <div className="la-scroll">
       <table className="la-table">
         <thead><tr><th scope="col">Date</th><th scope="col">Total</th>{groups.map(g => <th scope="col" key={g}>{g}</th>)}</tr></thead>
@@ -201,6 +216,7 @@ export function DayTable({ series, groups, extraLabel, totals }) {
         </tbody>
         <tfoot><tr><td>{extraLabel}</td><td>{totals.total}</td>{groups.map(g => <td key={g}>{totals.by[g]}</td>)}</tr></tfoot>
       </table>
+    </div>
     </div>
   );
 }
@@ -304,6 +320,7 @@ export default function LeadAnalytics({ conversations = [] }) {
   };
 
   const periodLabel = range.from === range.to ? fullDay(range.from) : `${fullDay(range.from)} – ${fullDay(range.to)}`;
+  const period = `${range.from}_to_${range.to}`;
   const prevLabel = 'in the previous period';
   const filterNote = reference !== 'all' || position !== 'all';
 
@@ -387,15 +404,15 @@ export default function LeadAnalytics({ conversations = [] }) {
             <ul className="la-legend">
               {REFERENCE_GROUPS.map(g => <li key={g}><span className="la-sw" style={{ background: GROUP_COLOR[g] }} />{g} <b>{nf.format(totals.by[g])}</b></li>)}
             </ul>
-            {view === 'chart' ? <StackedBars series={series} groups={REFERENCE_GROUPS} colors={GROUP_COLOR} /> : <DayTable series={series} groups={REFERENCE_GROUPS} extraLabel="Total" totals={totals} />}
+            {view === 'chart' ? <StackedBars series={series} groups={REFERENCE_GROUPS} colors={GROUP_COLOR} name={`leads-per-${buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}-${period}`} /> : <DayTable series={series} groups={REFERENCE_GROUPS} extraLabel="Total" totals={totals} name={`leads-per-${buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}-${period}`} />}
           </section>
 
           <div className="la-grid wide">
-            <section className="la-card"><h3>By source</h3><p className="la-sub">The Reference column, every value</p><BarList items={byReference} total={sum.total} /></section>
-            <section className="la-card"><h3>By position</h3><p className="la-sub">Top 10 positions</p><BarList items={byPosition} total={sum.total} /></section>
-            <section className="la-card"><h3>Pipeline stage</h3><p className="la-sub">Status column; links and notes typed there show as free text</p><BarList items={stageCounts} total={sum.total} /></section>
-            <section className="la-card"><h3>Where they found us</h3><p className="la-sub">"Lead Source" written in the comments</p><BarList items={bySource} total={sum.total} /></section>
-            <section className="la-card"><h3>Leads by weekday</h3><p className="la-sub">Which days bring the most leads</p><BarList items={byWeekday} total={sum.total} /></section>
+            <section className="la-card"><h3>By source</h3><p className="la-sub">The Reference column, every value</p><BarList items={byReference} total={sum.total} name={`leads-by-source-${period}`} /></section>
+            <section className="la-card"><h3>By position</h3><p className="la-sub">Top 10 positions</p><BarList items={byPosition} total={sum.total} name={`leads-by-position-${period}`} /></section>
+            <section className="la-card"><h3>Pipeline stage</h3><p className="la-sub">Status column; links and notes typed there show as free text</p><BarList items={stageCounts} total={sum.total} name={`leads-by-stage-${period}`} /></section>
+            <section className="la-card"><h3>Where they found us</h3><p className="la-sub">"Lead Source" written in the comments</p><BarList items={bySource} total={sum.total} name={`leads-found-us-via-${period}`} /></section>
+            <section className="la-card"><h3>Leads by weekday</h3><p className="la-sub">Which days bring the most leads</p><BarList items={byWeekday} total={sum.total} name={`leads-by-weekday-${period}`} /></section>
           </div>
 
           <section className="la-card" style={{ marginBottom: 12 }} aria-label="WhatsApp chats">
@@ -409,13 +426,13 @@ export default function LeadAnalytics({ conversations = [] }) {
               <Tile label="Need a human" value={chatsIn.filter(c => c.handover).length}><span className="la-note">Handover requested</span></Tile>
               <Tile label="Screening booked" value={chatsIn.filter(c => c.screening).length}><span className="la-note">Has a screening date</span></Tile>
             </div>
-            <StackedBars series={chatSeries} groups={['Chats started']} colors={{ 'Chats started': 'var(--la-s1)' }} height={200} />
+            <StackedBars series={chatSeries} groups={['Chats started']} colors={{ 'Chats started': 'var(--la-s1)' }} height={200} name={`whatsapp-chats-started-${period}`} />
           </section>
 
           {view === 'chart' && (
             <section className="la-card" style={{ marginBottom: 12 }} aria-label="Day by day">
               <h3>Day by day</h3><p className="la-sub">The same numbers as a table, newest first</p>
-              <DayTable series={series} groups={REFERENCE_GROUPS} extraLabel="Total" totals={totals} />
+              <DayTable series={series} groups={REFERENCE_GROUPS} extraLabel="Total" totals={totals} name={`day-by-day-${period}`} />
             </section>
           )}
 

@@ -53,7 +53,7 @@ async function callSales(body) {
   if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status });
   return payload;
 }
-export const getSalesDay = (day) => callSales({ action: 'day', day });
+export const getSalesDay = (day, to = day) => callSales({ action: 'day', day, to });
 export const getSalesDaily = (days = 30) => callSales({ action: 'daily', days });
 // Every other call works on one sheet; table defaults to 'ats' on the server.
 export const loadAts = (table) => callAts({ action: 'load', table });

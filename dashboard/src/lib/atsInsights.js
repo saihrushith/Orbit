@@ -26,6 +26,18 @@ export function commentGroupOf(text) {
   return 'Other';
 }
 
+// ---- Where a lead came from, read from the New Comments text the lead feeds write -----------------------------------
+// A Meta lead is one that came from a Meta ad: the WhatsApp bot's "Lead Source: Meta/WhatsApp Ads", a Facebook Lead Ad, or one of the
+// Meta forms ("Source: ... (Meta form)"). Leads from the website, organic chats, LinkedIn, the sales team and so on are not Meta leads.
+export const isMetaLead = (newComments) => /Lead Source:\s*(Meta|Facebook)|Source:[^\n\r]*\(Meta form\)|Source:\s*Facebook Lead Ad/i.test(clean(newComments));
+// The ad campaign written in the comments ("Campaign: Chat with us"), named the way the Meta ad numbers name it. '' when none was recorded
+// (a Meta permission error text sometimes lands there and is ignored).
+export function campaignOfLead(newComments) {
+  const m = clean(newComments).match(/Campaign:\s*([^\n\r]+)/i);
+  const name = m ? m[1].trim() : '';
+  return !name || /permission|facebook\.com\/business|^meta\//i.test(name) ? '' : campaignLabel(name);
+}
+
 // ---- ATS rows -> one record per row with every filterable value worked out ----------------------------------------
 // Healthcare = Marketing Leads that are not a Toyota / Scania / visa position; Migration = Migration Leads.
 export function sideOfLead(reference, rawPosition) {
@@ -34,9 +46,13 @@ export function sideOfLead(reference, rawPosition) {
   return 'Other';
 }
 
-export function toAtsRecords(rows) {
+// `rawCampaigns` maps the last 9 digits of a phone to the ad campaign the bot logged for it (raw_data).
+export function toAtsRecords(rows, rawCampaigns = {}) {
   return (rows || []).map((r) => {
     const reference = normalizeReference(r.References);
+    const digits = clean(r.PhoneNumber).replace(/\D/g, '');
+    const rawCampaign = digits.length >= 8 ? rawCampaigns[digits.slice(-9)] : '';
+    const fromComments = isMetaLead(r['New Comments']);
     return {
       date: parseLeadDate(r.Date),
       reference,
@@ -50,6 +66,8 @@ export function toAtsRecords(rows) {
       sql: clean(r['Sales Qualified Lead']) || BLANK,
       comment: commentGroupOf(r['Latest Comments']),
       source: leadSourceOf(r['New Comments']),
+      fromMeta: fromComments || !!rawCampaign,
+      campaign: campaignOfLead(r['New Comments']) || (rawCampaign ? campaignLabel(rawCampaign) : ''),
       hasScreening: clean(r['Screening Date']) !== '',
       hasFollowUp: clean(r['Candidate Follow-up Date']) !== '',
       hasEmail: clean(r.Email) !== ''
@@ -170,7 +188,18 @@ export function groupMeta(list, keyOf) {
 
 export const metaInRange = (records, { from, to }) => records.filter(r => r.date >= from && r.date <= to);
 
-// What one ATS lead cost: the side's ad spend divided by the side's ATS leads in the same period.
+// Meta leads (what the ads report) next to the ATS leads that came from Meta, per campaign. An ATS campaign the ads do not list still gets a row.
+export function compareMetaToAts(metaList, atsMetaList) {
+  const rows = new Map();
+  const row = (key) => { if (!rows.has(key)) rows.set(key, { key, spend: 0, leads: 0, ats: 0 }); return rows.get(key); };
+  for (const r of metaList) { const x = row(r.campaign); x.spend += r.spend; x.leads += r.leads; }
+  for (const r of atsMetaList) row(r.campaign || 'Campaign not recorded').ats += 1;
+  return [...rows.values()]
+    .map(x => ({ ...x, cpl: x.leads > 0 && x.spend > 0 ? x.spend / x.leads : null, costPerAts: x.ats > 0 && x.spend > 0 ? x.spend / x.ats : null }))
+    .sort((a, b) => b.spend - a.spend || b.ats - a.ats || a.key.localeCompare(b.key));
+}
+
+// What one ATS lead cost: the side's ad spend divided by the side's ATS leads (from Meta) in the same period.
 export function costPerAtsLead(metaList, atsList) {
   return ['Healthcare', 'Migration'].map((side) => {
     const spend = metaList.filter(r => r.side === side).reduce((s, r) => s + r.spend, 0);

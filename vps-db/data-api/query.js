@@ -34,6 +34,8 @@ const COLUMNS = {
   ats_lead_events: ['id', 'at', 'row_id', 'kind', 'by_name', 'estimated', 'detail'],
   // Only the columns the sales analytics needs to know which leads count (admin API, see dashboard/api/sales-board.js).
   ats: ['id', 'References', 'Position'],
+  // Raw WhatsApp ad-click contacts: the Campaign says the lead came from a Meta ad (Analytics > Meta ads).
+  raw_data: ['id', 'Phone', 'Campaign', 'First_Contact'],
   ats_edit_log: ['id', 'at', 'user_email', 'user_name', 'action', 'row_id', 'column_name', 'old_value', 'new_value', 'table_name'],
   // password_hash is never readable or writable through this path (see auth.js)
   team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],

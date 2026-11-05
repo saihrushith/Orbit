@@ -1,17 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Download, Filter, RefreshCw, X } from 'lucide-react';
+import { downloadCsv } from '../lib/download';
 import { getAtsVersion, loadAts } from '../lib/atsClient';
 import { getDb } from '../lib/dbClient';
 import { fetchEmailLeads, fetchEmailMessagesForAnalytics } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis } from '../lib/emailAnalytics';
 import {
-  PRESETS, addDays, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther, toCsv
+  PRESETS, addDays, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther
 } from '../lib/leadAnalytics';
 import {
-  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, costPerAtsLead, filterOptions, groupMeta, metaInRange, recruitmentRoleOfPosition, summarizeAts, sumSeries,
+  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, metaInRange, recruitmentRoleOfPosition, summarizeAts, sumSeries,
   toAtsRecords, toMetaRecords, totalsOf
 } from '../lib/atsInsights';
-import { BarList, STYLE, StackedBars, Tile, fullDay, nf, pct } from './LeadAnalytics';
+import { BarList, DownloadButton, STYLE, StackedBars, Tile, fullDay, nf, pct } from './LeadAnalytics';
 
 // The Analytics tab of the ATS dashboard: ATS leads (with the sheet's kind of column filters), Meta ads spend and results,
 // and email marketing, all for one date range. Everything is read from Orbit DB, so it moves with the data.
@@ -32,6 +33,9 @@ const GROUPS = Object.keys(GROUP_COLORS);
 const SIDE_COLORS = { Healthcare: 'var(--la-s1)', Migration: 'var(--la-s2)', 'Boost / other': 'var(--la-s4)' };
 const SIDES = Object.keys(SIDE_COLORS);
 const MAIL_COLORS = { 'First emails': 'var(--la-s1)', 'Follow-ups': 'var(--la-s3)' };
+const COMPARE_COLORS = { 'Meta leads': 'var(--la-s1)', 'ATS leads (from Meta)': 'var(--la-s2)' };
+// An ATS lead that came from a Meta ad and passes the Meta tab's side and campaign filters.
+const isMetaPick = (r, sides, campaigns) => r.fromMeta && (!sides.length || sides.includes(r.side)) && (!campaigns.length || campaigns.includes(r.campaign));
 const rupees = (v) => (v === null || v === undefined ? '–' : `₹${nf.format(Math.round(v))}`);
 const rupees2 = (v) => (v === null || v === undefined ? '–' : `₹${nf.format(Math.round(v * 100) / 100)}`);
 const PAGE = 1000;
@@ -51,6 +55,24 @@ async function fetchMeta() {
     if (data.length < PAGE) break;
   }
   return rows;
+}
+
+// Contacts from Meta ads that the WhatsApp bot logged with the ad's campaign: last 9 digits of the phone -> campaign name.
+async function fetchRawCampaigns() {
+  const db = getDb();
+  if (!db) return {};
+  const map = {};
+  for (let from = 0; from < 40 * PAGE; from += PAGE) {
+    const { data, error } = await db.from('raw_data').select('Phone,Campaign').order('id', { ascending: true }).range(from, from + PAGE - 1);
+    if (error) throw error;
+    for (const r of data) {
+      const d = String(r.Phone || '').replace(/\D/g, '');
+      const c = String(r.Campaign || '').trim();
+      if (d && c) map[d.slice(-9)] = c;
+    }
+    if (data.length < PAGE) break;
+  }
+  return map;
 }
 
 // New chats on the healthcare WhatsApp number: distinct phones (last 9 digits) whose chat started on an IST day of the range.
@@ -124,8 +146,11 @@ function ErrorNote({ message, what, onRetry }) {
   return <div className="la-err" role="alert">{what} could not be loaded: {message} <button type="button" className="la-btn" onClick={onRetry}>Try again</button></div>;
 }
 
-function MetricTable({ rows, columns }) {
+// A table of figures. With a name it also offers the same table as a CSV file.
+function MetricTable({ rows, columns, name }) {
   return (
+    <>
+      {name && <div className="la-dlrow" style={{ marginTop: 0, marginBottom: 6 }}><DownloadButton name={name} header={columns.map(c => c.label)} rows={rows.map(r => columns.map(c => { const v = c.cell(r); return typeof v === 'string' || typeof v === 'number' ? v : String(v ?? ''); }))} /></div>}
     <div className="la-scroll">
       <table className="la-table aa-table">
         <thead><tr>{columns.map(c => <th key={c.label} scope="col" className={c.left ? 'l' : undefined}>{c.label}</th>)}</tr></thead>
@@ -135,7 +160,13 @@ function MetricTable({ rows, columns }) {
         </tbody>
       </table>
     </div>
+    </>
   );
+}
+
+// The headline numbers of a section as a two-column CSV (Measure, Value).
+function SectionDownload({ name, rows }) {
+  return <div className="la-dlrow" style={{ marginTop: 0, marginBottom: 8 }}><DownloadButton name={name} header={['Measure', 'Value']} rows={rows} label="Download these numbers" /></div>;
 }
 
 const metaColumns = (firstLabel, total) => [
@@ -185,6 +216,7 @@ export default function AtsAnalytics() {
   const [metaSide, setMetaSide] = useState([]);
   const [metaCampaign, setMetaCampaign] = useState([]);
   const [newChats, setNewChats] = useState(null);
+  const [rawCampaigns, setRawCampaigns] = useState({});
   const version = useRef(null);
 
   const fail = (key, e) => setErrors(prev => ({ ...prev, [key]: e?.message || 'Could not load.' }));
@@ -201,6 +233,7 @@ export default function AtsAnalytics() {
   const loadOthers = useCallback(async () => {
     await Promise.all([
       fetchMeta().then(rows => { setMeta(rows); clear('meta'); }).catch(e => fail('meta', e)),
+      fetchRawCampaigns().then(setRawCampaigns).catch(() => { /* leads are then recognised from their comments only */ }),
       Promise.all([fetchEmailMessagesForAnalytics(), fetchEmailLeads().catch(() => [])]).then(([m, l]) => { setMail(m); setMailLeads(l); clear('mail'); }).catch(e => fail('mail', e))
     ]);
   }, []);
@@ -225,7 +258,7 @@ export default function AtsAnalytics() {
     return () => { clearInterval(t); clearInterval(o); };
   }, [loadAtsRows, loadOthers]);
 
-  const atsAll = useMemo(() => toAtsRecords(ats), [ats]);
+  const atsAll = useMemo(() => toAtsRecords(ats, rawCampaigns), [ats, rawCampaigns]);
   const metaAll = useMemo(() => toMetaRecords(meta), [meta]);
   const earliest = useMemo(() => {
     const dates = [...atsAll.map(r => r.date), ...metaAll.map(r => r.date)].filter(Boolean);
@@ -280,7 +313,15 @@ export default function AtsAnalytics() {
   const migrationTotals = useMemo(() => totalsOf(metaIn.filter(r => r.side === 'Migration')), [metaIn]);
   const migrationRows = useMemo(() => withTotal(migrationByVisa, migrationTotals), [migrationByVisa, migrationTotals]);
   const metaChart = useMemo(() => sumSeries(metaIn, buckets, SIDES, r => r.date, r => r.side, r => r.spend), [metaIn, buckets]);
-  const cost = useMemo(() => costPerAtsLead(metaIn, atsIn), [metaIn, atsIn]);
+  // ATS leads that came from Meta ads (not website, organic, LinkedIn, sales team ...), narrowed by the Meta filters (side, campaign) so they compare with the ad numbers.
+  const atsMetaIn = useMemo(() => atsIn.filter(r => isMetaPick(r, metaSide, metaCampaign)), [atsIn, metaSide, metaCampaign]);
+  const atsMetaPrev = useMemo(() => atsPrev.filter(r => isMetaPick(r, metaSide, metaCampaign)), [atsPrev, metaSide, metaCampaign]);
+  const cost = useMemo(() => costPerAtsLead(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
+  const compareRows = useMemo(() => compareMetaToAts(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
+  const compareTotal = useMemo(() => ({ key: 'Total', spend: metaTotals.spend, leads: metaTotals.leads, ats: atsMetaIn.length,
+    cpl: metaTotals.cpl, costPerAts: atsMetaIn.length > 0 && metaTotals.spend > 0 ? metaTotals.spend / atsMetaIn.length : null }), [metaTotals, atsMetaIn]);
+  const compareChart = useMemo(() => sumSeries([...metaIn.map(r => ({ date: r.date, g: 'Meta leads', v: r.leads })), ...atsMetaIn.map(r => ({ date: r.date, g: 'ATS leads (from Meta)', v: 1 }))],
+    buckets, Object.keys(COMPARE_COLORS), x => x.date, x => x.g, x => x.v), [metaIn, atsMetaIn, buckets]);
   const lastMetaDay = useMemo(() => metaAll.reduce((m, r) => (r.date > m ? r.date : m), ''), [metaAll]);
 
   const mailRange = useMemo(() => ({ from: range.from, to: range.to }), [range]);
@@ -294,15 +335,14 @@ export default function AtsAnalytics() {
   const atsSeries = useMemo(() => bucketedSeries(atsIn, buckets, r => r.group, GROUPS), [atsIn, buckets]);
   const periodLabel = range.from === range.to ? fullDay(range.from) : `${fullDay(range.from)} – ${fullDay(range.to)}`;
   const cmp = compare;
+  const period = `${range.from}_to_${range.to}`;
 
   const exportCsv = () => {
-    const header = ['Date', 'Source', 'Position', 'Region', 'Status', 'Lead relevancy', 'Qualified lead', 'Sales qualified lead', 'Latest comment', 'Found us via'];
-    const body = atsIn.map(r => [r.date, r.reference, r.position, r.region, r.stage, r.relevancy, r.ql, r.sql, r.comment, r.source]);
-    const url = URL.createObjectURL(new Blob([toCsv(header, body)], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url; a.download = `ats-leads-${range.from}_to_${range.to}.csv`; a.click();
-    URL.revokeObjectURL(url);
+    const header = ['Date', 'Source', 'Position', 'Region', 'Status', 'Lead relevancy', 'Qualified lead', 'Sales qualified lead', 'Latest comment', 'Found us via', 'From a Meta ad', 'Campaign'];
+    downloadCsv(`ats-leads-${period}`, header, atsIn.map(r => [r.date, r.reference, r.position, r.region, r.stage, r.relevancy, r.ql, r.sql, r.comment, r.source, r.fromMeta ? 'Yes' : 'No', r.campaign]));
   };
+  const exportMetaRows = () => downloadCsv(`meta-ads-each-ad-each-day-${period}`, ['Day', 'Side', 'Campaign', 'Ad set', 'Ad', 'Spend', 'Impressions', 'Reach', 'Clicks', 'Chats', 'Form leads', 'Leads'],
+    metaIn.map(r => [r.date, r.side, r.campaign, r.adset, r.ad, r.spend, r.impressions, r.reach, r.clicks, r.chats, r.formLeads, r.leads]));
 
   return (
     <div className="la-root" style={{ flex: 1, minWidth: 0 }}>
@@ -349,32 +389,35 @@ export default function AtsAnalytics() {
       {section === 'overview' && (
         <>
           <ErrorNote message={errors.ats} what="The ATS leads" onRetry={refresh} /><ErrorNote message={errors.meta} what="The Meta ad numbers" onRetry={refresh} /><ErrorNote message={errors.mail} what="The email numbers" onRetry={refresh} />
+          <SectionDownload name={`overview-${period}`} rows={[['Period', periodLabel], ['ATS leads', atsSum.total], ['Ad spend (₹)', Math.round(metaTotals.spend)], ['Meta leads', metaTotals.leads], ['ATS leads from Meta', atsMetaIn.length],
+            ...cost.map(c => [`${c.side}: cost per ATS lead (₹)`, c.cost === null ? '' : Math.round(c.cost)]), ['First emails sent', mailKpis?.freshSent ?? 0], ['Email replies', mailKpis?.totalResponses ?? 0]]} />
           <div className="la-grid">
             <Tile label="ATS leads" value={atsSum.total}>{cmp && <Change cur={atsSum.total} prev={atsPrevSum.total} />}</Tile>
             <Tile label="Ad spend" value={Math.round(metaTotals.spend)}><span className="la-note">{rupees(metaTotals.spend)}</span>{cmp && <div><Change cur={metaTotals.spend} prev={metaPrevTotals.spend} money /></div>}</Tile>
             <Tile label="Meta leads" value={metaTotals.leads}><span className="la-note">Cost per lead {rupees(metaTotals.cpl)}</span></Tile>
-            {cost.map(c => <Tile key={c.side} label={`${c.side}: cost per ATS lead`} value={c.cost === null ? 0 : Math.round(c.cost)}><span className="la-note">{c.cost === null ? 'No spend or no leads' : `${rupees(c.spend)} for ${nf.format(c.leads)} ATS leads`}</span></Tile>)}
+            <Tile label="ATS leads from Meta" value={atsMetaIn.length}><span className="la-note">Only leads that came from a Meta ad</span>{cmp && <div><Change cur={atsMetaIn.length} prev={atsMetaPrev.length} /></div>}</Tile>
+            {cost.map(c => <Tile key={c.side} label={`${c.side}: cost per ATS lead`} value={c.cost === null ? 0 : Math.round(c.cost)}><span className="la-note">{c.cost === null ? 'No spend or no leads' : `${rupees(c.spend)} for ${nf.format(c.leads)} ATS leads from Meta`}</span></Tile>)}
             <Tile label="First emails sent" value={mailKpis?.freshSent ?? 0}>{cmp && mailKpis && <Change cur={mailKpis.freshSent} prev={mailPrevKpis.freshSent} />}</Tile>
             <Tile label="Email replies" value={mailKpis?.totalResponses ?? 0}><span className="la-note">Hot {mailKpis?.totalHot ?? 0} · Warm {mailKpis?.totalWarm ?? 0} · Cold {mailKpis?.totalCold ?? 0}</span></Tile>
           </div>
           <div className="la-grid wide">
             <section className="la-card"><h3>Recruitment</h3><p className="la-sub">Healthcare ads: spent and leads by position · {periodLabel}</p>
-              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <><MetricTable rows={recruitmentRows} columns={recruitmentColumns} />
+              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <><MetricTable rows={recruitmentRows} columns={recruitmentColumns} name={`recruitment-by-position-${period}`} />
                 <div className="aa-sub">Chats (the same Meta chats counted above)</div>
                 <MetricTable rows={[
                   { key: 'New chats we received', n: newChats, note: 'A phone whose WhatsApp chat with us started in this period' },
                   { key: 'Chats that were not new', n: repeatChats, note: 'Meta chats minus the new chats: people who had already messaged us' }
-                ]} columns={[{ label: 'Chats', left: true, cell: r => r.key }, { label: 'Count', cell: r => (r.n === null ? '…' : nf.format(r.n)) }, { label: 'What it means', left: true, cell: r => r.note }]} /></>}</section>
+                ]} columns={[{ label: 'Chats', left: true, cell: r => r.key }, { label: 'Count', cell: r => (r.n === null ? '…' : nf.format(r.n)) }, { label: 'What it means', left: true, cell: r => r.note }]} name={`healthcare-chats-${period}`} /></>}</section>
             <section className="la-card"><h3>Migration</h3><p className="la-sub">Migration ads: spent and leads by visa · {periodLabel}</p>
-              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <MetricTable rows={migrationRows} columns={positionColumns('Position')} />}</section>
+              {!meta && !errors.meta ? <p className="la-note" role="status">Loading the ad numbers…</p> : <MetricTable rows={migrationRows} columns={positionColumns('Position')} name={`migration-by-visa-${period}`} />}</section>
           </div>
           <div className="la-grid wide">
             <section className="la-card"><h3>ATS leads</h3><p className="la-sub">By source, per {buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}</p>
               <ul className="la-legend">{GROUPS.map(g => <li key={g}><span className="la-sw" style={{ background: GROUP_COLORS[g] }} />{g} <b>{nf.format(atsIn.filter(r => r.group === g).length)}</b></li>)}</ul>
-              <StackedBars series={atsSeries} groups={GROUPS} colors={GROUP_COLORS} height={220} /></section>
+              <StackedBars series={atsSeries} groups={GROUPS} colors={GROUP_COLORS} height={220} name={`ats-leads-by-source-${period}`} /></section>
             <section className="la-card"><h3>Ad spend (₹)</h3><p className="la-sub">By side, per {buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}</p>
               <ul className="la-legend">{SIDES.map(s => <li key={s} ><span className="la-sw" style={{ background: SIDE_COLORS[s] }} />{s} <b>{rupees(bySide.find(b => b.key === s)?.spend ?? 0)}</b></li>)}</ul>
-              <StackedBars series={metaChart} groups={SIDES} colors={SIDE_COLORS} height={220} /></section>
+              <StackedBars series={metaChart} groups={SIDES} colors={SIDE_COLORS} height={220} name={`ad-spend-by-side-${period}`} /></section>
           </div>
         </>
       )}
@@ -385,6 +428,8 @@ export default function AtsAnalytics() {
           {!ats && !errors.ats && <div className="la-card"><p className="la-note" role="status">Loading the ATS…</p></div>}
           {ats && (
             <>
+              <SectionDownload name={`ats-summary-${period}`} rows={[['Period', periodLabel], ['Leads in this period', atsSum.total], ['Healthcare (Marketing Leads)', atsSum.healthcare], ['Migration Leads', atsSum.migration], ['Qualified lead marked', atsSum.qualified],
+                ['Sales qualified lead marked', atsSum.salesQualified], ['Interested / call arranged', atsSum.interested], ['Screenings booked', atsSum.screenings]]} />
               <div className="la-grid">
                 <Tile label="Leads in this period" value={atsSum.total}>{cmp && <Change cur={atsSum.total} prev={atsPrevSum.total} />}</Tile>
                 <Tile label="Healthcare (Marketing Leads)" value={atsSum.healthcare}>{cmp && <Change cur={atsSum.healthcare} prev={atsPrevSum.healthcare} />}</Tile>
@@ -397,18 +442,18 @@ export default function AtsAnalytics() {
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Leads per {buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}</h3><p className="la-sub">{periodLabel} · {nf.format(atsSum.total)} leads</p>
                 <ul className="la-legend">{GROUPS.map(g => <li key={g}><span className="la-sw" style={{ background: GROUP_COLORS[g] }} />{g} <b>{nf.format(atsIn.filter(r => r.group === g).length)}</b></li>)}</ul>
-                <StackedBars series={atsSeries} groups={GROUPS} colors={GROUP_COLORS} />
+                <StackedBars series={atsSeries} groups={GROUPS} colors={GROUP_COLORS} name={`ats-leads-per-${buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}-${period}`} />
               </section>
               <div className="la-grid wide">
-                <section className="la-card"><h3>By source</h3><p className="la-sub">References column</p><BarList items={countBy(atsIn, r => r.reference)} total={atsSum.total} /></section>
-                <section className="la-card"><h3>By position</h3><p className="la-sub">Top 12</p><BarList items={topWithOther(countBy(atsIn, r => r.position), 12)} total={atsSum.total} /></section>
-                <section className="la-card"><h3>By region</h3><p className="la-sub">Region column</p><BarList items={topWithOther(countBy(atsIn, r => r.region), 12)} total={atsSum.total} /></section>
-                <section className="la-card"><h3>Status</h3><p className="la-sub">Pipeline stage</p><BarList items={countBy(atsIn, r => r.stage)} total={atsSum.total} /></section>
-                <section className="la-card"><h3>Lead relevancy</h3><p className="la-sub">Lead Relevancy column</p><BarList items={countBy(atsIn, r => r.relevancy)} total={atsSum.total} /></section>
-                <section className="la-card"><h3>Qualified / sales qualified</h3><p className="la-sub">Both columns, every value</p><BarList items={[...countBy(atsIn, r => `Qualified: ${r.ql}`), ...countBy(atsIn, r => `Sales qualified: ${r.sql}`)]} total={atsSum.total} /></section>
+                <section className="la-card"><h3>By source</h3><p className="la-sub">References column</p><BarList items={countBy(atsIn, r => r.reference)} total={atsSum.total} name={`ats-by-source-${period}`} /></section>
+                <section className="la-card"><h3>By position</h3><p className="la-sub">Top 12</p><BarList items={topWithOther(countBy(atsIn, r => r.position), 12)} total={atsSum.total} name={`ats-by-position-${period}`} /></section>
+                <section className="la-card"><h3>By region</h3><p className="la-sub">Region column</p><BarList items={topWithOther(countBy(atsIn, r => r.region), 12)} total={atsSum.total} name={`ats-by-region-${period}`} /></section>
+                <section className="la-card"><h3>Status</h3><p className="la-sub">Pipeline stage</p><BarList items={countBy(atsIn, r => r.stage)} total={atsSum.total} name={`ats-status-${period}`} /></section>
+                <section className="la-card"><h3>Lead relevancy</h3><p className="la-sub">Lead Relevancy column</p><BarList items={countBy(atsIn, r => r.relevancy)} total={atsSum.total} name={`ats-lead-relevancy-${period}`} /></section>
+                <section className="la-card"><h3>Qualified / sales qualified</h3><p className="la-sub">Both columns, every value</p><BarList items={[...countBy(atsIn, r => `Qualified: ${r.ql}`), ...countBy(atsIn, r => `Sales qualified: ${r.sql}`)]} total={atsSum.total} name={`ats-qualified-${period}`} /></section>
                 <section className="la-card"><h3>Latest comments</h3><p className="la-sub">Grouped by what the comment says</p>
-                  <BarList items={COMMENT_GROUPS.map(key => ({ key, count: atsIn.filter(r => r.comment === key).length })).filter(x => x.count > 0).sort((a, b) => b.count - a.count)} total={atsSum.total} /></section>
-                <section className="la-card"><h3>Where they found us</h3><p className="la-sub">"Lead Source" in the comments</p><BarList items={countBy(atsIn, r => r.source)} total={atsSum.total} /></section>
+                  <BarList items={COMMENT_GROUPS.map(key => ({ key, count: atsIn.filter(r => r.comment === key).length })).filter(x => x.count > 0).sort((a, b) => b.count - a.count)} total={atsSum.total} name={`ats-latest-comments-${period}`} /></section>
+                <section className="la-card"><h3>Where they found us</h3><p className="la-sub">"Lead Source" in the comments</p><BarList items={countBy(atsIn, r => r.source)} total={atsSum.total} name={`ats-found-us-via-${period}`} /></section>
               </div>
             </>
           )}
@@ -427,9 +472,17 @@ export default function AtsAnalytics() {
           {!meta && !errors.meta && <div className="la-card"><p className="la-note" role="status">Loading the ad numbers…</p></div>}
           {meta && (
             <>
+              <div className="la-dlrow" style={{ marginTop: 0, marginBottom: 8, gap: 8 }}>
+                <DownloadButton name={`meta-summary-${period}`} header={['Measure', 'Value']} label="Download these numbers" rows={[['Period', periodLabel], ['Ad spend (₹)', Math.round(metaTotals.spend * 100) / 100], ['Meta leads', metaTotals.leads], ['ATS leads from Meta', atsMetaIn.length],
+                  ['Cost per Meta lead (₹)', metaTotals.cpl === null ? '' : Math.round(metaTotals.cpl * 100) / 100], ['Cost per ATS lead (₹)', compareTotal.costPerAts === null ? '' : Math.round(compareTotal.costPerAts * 100) / 100],
+                  ['Impressions', metaTotals.impressions], ['Reach (sum of ads)', metaTotals.reach], ['Clicks', metaTotals.clicks]]} />
+                <button type="button" className="la-btn la-dl" onClick={exportMetaRows}><Download size={13} aria-hidden="true" />Download every ad, every day</button>
+              </div>
               <div className="la-grid">
                 <Tile label="Ad spend" value={Math.round(metaTotals.spend)}><span className="la-note">{rupees2(metaTotals.spend)}</span>{cmp && <div><Change cur={metaTotals.spend} prev={metaPrevTotals.spend} money /></div>}</Tile>
                 <Tile label="Leads" value={metaTotals.leads}><span className="la-note">Chats for healthcare ads, form leads for the rest</span>{cmp && <div><Change cur={metaTotals.leads} prev={metaPrevTotals.leads} /></div>}</Tile>
+                <Tile label="ATS leads from Meta" value={atsMetaIn.length}><span className="la-note">{metaTotals.leads > 0 ? `${pct(atsMetaIn.length, metaTotals.leads)} of the Meta leads above` : 'Leads in the ATS that came from a Meta ad'}</span>{cmp && <div><Change cur={atsMetaIn.length} prev={atsMetaPrev.length} /></div>}</Tile>
+                <Tile label="Cost per ATS lead" value={compareTotal.costPerAts === null ? 0 : Math.round(compareTotal.costPerAts)}><span className="la-note">{compareTotal.costPerAts === null ? 'No spend or no ATS leads' : `${rupees(metaTotals.spend)} for ${nf.format(atsMetaIn.length)} ATS leads`}</span></Tile>
                 <Tile label="Cost per lead" value={metaTotals.cpl === null ? 0 : Math.round(metaTotals.cpl)}><span className="la-note">{metaTotals.cpl === null ? 'No leads yet' : rupees2(metaTotals.cpl)}</span></Tile>
                 <Tile label="Impressions" value={metaTotals.impressions}><span className="la-note">Reach (sum of ads) {nf.format(metaTotals.reach)}</span></Tile>
                 <Tile label="Clicks" value={metaTotals.clicks}><span className="la-note">CTR {metaTotals.ctr === null ? '–' : `${metaTotals.ctr.toFixed(2)}%`} · CPC {rupees2(metaTotals.cpc)}</span></Tile>
@@ -437,18 +490,32 @@ export default function AtsAnalytics() {
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Ad spend (₹) per {buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}</h3><p className="la-sub">{periodLabel}</p>
                 <ul className="la-legend">{SIDES.map(s => <li key={s}><span className="la-sw" style={{ background: SIDE_COLORS[s] }} />{s} <b>{rupees(bySide.find(b => b.key === s)?.spend ?? 0)}</b></li>)}</ul>
-                <StackedBars series={metaChart} groups={SIDES} colors={SIDE_COLORS} />
+                <StackedBars series={metaChart} groups={SIDES} colors={SIDE_COLORS} name={`ad-spend-by-side-${period}`} />
               </section>
               <section className="la-card" style={{ marginBottom: 12 }}>
-                <h3>Cost per ATS lead</h3><p className="la-sub">Ad spend of the side divided by its ATS leads in the same period (ATS filters apply)</p>
+                <h3>Meta leads and ATS leads from Meta, per {buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}</h3>
+                <p className="la-sub">Leads the ads report next to the leads that reached the ATS from a Meta ad. Leads from the website, organic chats, LinkedIn and the sales team are not counted here.</p>
+                <ul className="la-legend">{Object.keys(COMPARE_COLORS).map(g => <li key={g}><span className="la-sw" style={{ background: COMPARE_COLORS[g] }} />{g} <b>{nf.format(g === 'Meta leads' ? metaTotals.leads : atsMetaIn.length)}</b></li>)}</ul>
+                <StackedBars series={compareChart} groups={Object.keys(COMPARE_COLORS)} colors={COMPARE_COLORS} name={`meta-leads-vs-ats-leads-${period}`} />
+              </section>
+              <section className="la-card" style={{ marginBottom: 12 }}>
+                <h3>Meta leads vs ATS leads, by campaign</h3>
+                <p className="la-sub">An ATS lead counts as a Meta lead when its comments show a Meta ad or a Meta form as the source, under the campaign written there. ATS filters and the Meta filters above apply.</p>
+                <MetricTable rows={[...compareRows, ...(compareRows.length ? [compareTotal] : [])]} columns={[
+                  { label: 'Campaign', left: true, cell: r => r.key }, { label: 'Spend', cell: r => rupees(r.spend) }, { label: 'Meta leads', cell: r => nf.format(r.leads) },
+                  { label: 'ATS leads (from Meta)', cell: r => nf.format(r.ats) }, { label: 'ATS as % of Meta leads', cell: r => pct(r.ats, r.leads) },
+                  { label: 'Cost per Meta lead', cell: r => rupees(r.cpl) }, { label: 'Cost per ATS lead', cell: r => rupees(r.costPerAts) }]} name={`meta-vs-ats-by-campaign-${period}`} />
+              </section>
+              <section className="la-card" style={{ marginBottom: 12 }}>
+                <h3>Cost per ATS lead, by side</h3><p className="la-sub">Ad spend of the side divided by its ATS leads from Meta in the same period</p>
                 <MetricTable rows={cost.map(c => ({ ...c, key: c.side }))} columns={[
-                  { label: 'Side', left: true, cell: r => r.key }, { label: 'Ad spend', cell: r => rupees(r.spend) }, { label: 'ATS leads', cell: r => nf.format(r.leads) }, { label: 'Cost per ATS lead', cell: r => rupees(r.cost) }]} />
+                  { label: 'Side', left: true, cell: r => r.key }, { label: 'Ad spend', cell: r => rupees(r.spend) }, { label: 'ATS leads (from Meta)', cell: r => nf.format(r.leads) }, { label: 'Cost per ATS lead', cell: r => rupees(r.cost) }]} name={`cost-per-ats-lead-by-side-${period}`} />
               </section>
               <div className="la-grid wide" style={{ gridTemplateColumns: '1fr' }}>
-                <section className="la-card"><h3>By campaign</h3><p className="la-sub">Where the money went</p><MetricTable rows={byCampaign} columns={metaColumns('Campaign', metaTotals.spend)} /></section>
-                <section className="la-card"><h3>Migration by visa</h3><p className="la-sub">Where the migration money went</p><MetricTable rows={migrationByVisa} columns={metaColumns('Visa', migrationTotals.spend)} /></section>
-                <section className="la-card"><h3>By side</h3><p className="la-sub">Healthcare, migration and boosted posts</p><MetricTable rows={bySide} columns={metaColumns('Side', metaTotals.spend)} />
-                  <div className="aa-sub">Healthcare by role</div><MetricTable rows={byRole} columns={metaColumns('Role', metaTotals.spend)} /></section>
+                <section className="la-card"><h3>By campaign</h3><p className="la-sub">Where the money went</p><MetricTable rows={byCampaign} columns={metaColumns('Campaign', metaTotals.spend)} name={`meta-by-campaign-${period}`} /></section>
+                <section className="la-card"><h3>Migration by visa</h3><p className="la-sub">Where the migration money went</p><MetricTable rows={migrationByVisa} columns={metaColumns('Visa', migrationTotals.spend)} name={`meta-migration-by-visa-${period}`} /></section>
+                <section className="la-card"><h3>By side</h3><p className="la-sub">Healthcare, migration and boosted posts</p><MetricTable rows={bySide} columns={metaColumns('Side', metaTotals.spend)} name={`meta-by-side-${period}`} />
+                  <div className="aa-sub">Healthcare by role</div><MetricTable rows={byRole} columns={metaColumns('Role', metaTotals.spend)} name={`meta-healthcare-by-role-${period}`} /></section>
               </div>
             </>
           )}
@@ -461,6 +528,8 @@ export default function AtsAnalytics() {
           {!mail && !errors.mail && <div className="la-card"><p className="la-note" role="status">Loading the email log…</p></div>}
           {mail && mailKpis && (
             <>
+              <SectionDownload name={`email-summary-${period}`} rows={[['Period', periodLabel], ['Emails sent', mailKpis.totalSent], ['First emails', mailKpis.freshSent], ['Follow-ups', mailKpis.totalFollowups], ['Delivered', mailKpis.totalDelivered],
+                ['Bounced', mailKpis.totalBounced], ['Automatic replies', mailKpis.totalAutoReply], ['People who replied', mailKpis.totalResponses], ['Hot', mailKpis.totalHot], ['Warm', mailKpis.totalWarm], ['Cold', mailKpis.totalCold]]} />
               <div className="la-grid">
                 <Tile label="Emails sent" value={mailKpis.totalSent}>{cmp && <Change cur={mailKpis.totalSent} prev={mailPrevKpis.totalSent} />}</Tile>
                 <Tile label="First emails" value={mailKpis.freshSent}><span className="la-note">Today {mailToday.freshSent} of 100 allowed</span></Tile>
@@ -474,14 +543,14 @@ export default function AtsAnalytics() {
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Emails sent per {buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}</h3><p className="la-sub">{periodLabel}</p>
                 <ul className="la-legend">{Object.keys(MAIL_COLORS).map(g => <li key={g}><span className="la-sw" style={{ background: MAIL_COLORS[g] }} />{g}</li>)}</ul>
-                <StackedBars series={mailChart} groups={Object.keys(MAIL_COLORS)} colors={MAIL_COLORS} />
+                <StackedBars series={mailChart} groups={Object.keys(MAIL_COLORS)} colors={MAIL_COLORS} name={`emails-sent-${period}`} />
               </section>
               <section className="la-card">
                 <h3>Day by day</h3><p className="la-sub">Newest first</p>
                 <MetricTable rows={mailDays.map(d => ({ ...d, key: d.summary_date }))} columns={[
                   { label: 'Date', left: true, cell: r => fullDay(r.key) }, { label: 'First', cell: r => r.fresh_sent }, { label: 'Follow-up 1', cell: r => r.fu1_sent }, { label: 'Follow-up 2', cell: r => r.fu2_sent },
                   { label: 'Follow-up 3', cell: r => r.fu3_sent }, { label: 'Follow-up 4', cell: r => r.fu4_sent }, { label: 'Total', cell: r => r.total_sent }, { label: 'Bounced', cell: r => r.bounced },
-                  { label: 'Auto replies', cell: r => r.automated_reply }, { label: 'Replies', cell: r => r.replies }, { label: 'Hot', cell: r => r.hot }, { label: 'Warm', cell: r => r.warm }, { label: 'Cold', cell: r => r.cold }]} />
+                  { label: 'Auto replies', cell: r => r.automated_reply }, { label: 'Replies', cell: r => r.replies }, { label: 'Hot', cell: r => r.hot }, { label: 'Warm', cell: r => r.warm }, { label: 'Cold', cell: r => r.cold }]} name={`emails-day-by-day-${period}`} />
               </section>
             </>
           )}

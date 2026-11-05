@@ -15,8 +15,8 @@ vi.mock('../lib/atsClient', () => ({
   loadAts: vi.fn(async () => ({
     version: 1,
     rows: [
-      { Date: ddmmyyyy, References: 'Marketing Leads', Position: 'Radiographer', Region: 'VIC', Status: 'Sourced', 'Latest Comments': 'interested', 'Qualified Lead': 'Yes' },
-      { Date: ddmmyyyy, References: 'Migration Leads', Position: 'Visitor Visa', Region: 'NSW', 'Latest Comments': 'not responding' }
+      { Date: ddmmyyyy, References: 'Marketing Leads', Position: 'Radiographer', Region: 'VIC', Status: 'Sourced', 'Latest Comments': 'interested', 'Qualified Lead': 'Yes', 'New Comments': 'Lead Source: Meta/WhatsApp Ads\nCampaign: AHPRA Registered Radiographer' },
+      { Date: ddmmyyyy, References: 'Migration Leads', Position: 'Visitor Visa', Region: 'NSW', 'Latest Comments': 'not responding', 'New Comments': 'Source: Website contact form' }
     ]
   }))
 }));
@@ -25,6 +25,7 @@ vi.mock('../lib/dbClient', () => {
   const q = { select: () => q, gte: () => q, order: () => q, range: async () => ({ data: rows, error: null }) };
   return { getDb: () => ({ from: () => q }) };
 });
+vi.mock('../lib/download', () => ({ downloadCsv: vi.fn() }));
 vi.mock('../lib/emailClient', () => ({
   fetchEmailLeads: vi.fn(async () => []),
   fetchEmailMessagesForAnalytics: vi.fn(async () => [
@@ -33,6 +34,7 @@ vi.mock('../lib/emailClient', () => ({
 }));
 
 import AtsAnalytics from './AtsAnalytics';
+import { downloadCsv } from '../lib/download';
 
 let host;
 let root;
@@ -67,5 +69,27 @@ describe('AtsAnalytics', () => {
     const box = [...host.querySelectorAll('.aa-opt')].find(l => l.textContent.includes('Migration Leads')).querySelector('input');
     await act(async () => { box.click(); });
     expect(host.textContent).toContain('1 ATS filter on');
+  });
+
+  it('compares the Meta leads with only the ATS leads that came from Meta', async () => {
+    await act(async () => { root.render(<AtsAnalytics />); });
+    await flush();
+    await click('Meta ads');
+    const tile = [...host.querySelectorAll('.la-card')].find(c => c.querySelector('.la-label')?.textContent === 'ATS leads from Meta');
+    expect(tile.querySelector('.la-num').textContent).toBe('1');            // the website lead is not counted
+    expect(host.textContent).toContain('Meta leads vs ATS leads, by campaign');
+    const row = [...host.querySelectorAll('tr')].find(r => r.textContent.startsWith('AHPRA Registered Radiographer') && r.textContent.includes('₹500'));
+    expect(row.cells[2].textContent).toBe('10');                              // Meta leads
+    expect(row.cells[3].textContent).toBe('1');                               // ATS leads from Meta
+  });
+
+  it('offers a download on the tables and charts', async () => {
+    await act(async () => { root.render(<AtsAnalytics />); });
+    await flush();
+    await click('Meta ads');
+    const buttons = [...host.querySelectorAll('button')].filter(b => /^Download/.test(b.textContent.trim()));
+    expect(buttons.length).toBeGreaterThan(6);
+    await act(async () => { buttons.find(b => b.getAttribute('aria-label')?.includes('meta-vs-ats-by-campaign')).click(); });
+    expect(downloadCsv).toHaveBeenCalledWith(expect.stringContaining('meta-vs-ats-by-campaign'), expect.arrayContaining(['Campaign', 'Meta leads', 'ATS leads (from Meta)']), expect.any(Array));
   });
 });

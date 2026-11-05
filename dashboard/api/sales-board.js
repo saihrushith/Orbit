@@ -1,18 +1,19 @@
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
+import { COUNTED_REFERENCES } from '../src/lib/salesReferences.js';
 
 // Sales analytics (admins only). The events come from a database trigger on the ATS table (vps-db/data-api/ats-lead-events.sql):
 // one 'added' event per new ATS row and one 'comment' event (with the new comment text) per change of Latest Comments,
 // whoever or whatever made it.
-//   day    one IST day: its events, when the rows involved were added, every comment update of those rows, and the copies of that day
+//   day    one IST day, or a run of days (day .. to): its events, when the rows involved were added, every comment update of those rows and the dashboard edits
 //   daily  the last days, counted per IST day
-// Only leads under these References are counted: the ones a Leads -> ATS feed writes. Hand-entered or old References
-// (Sales team, Orbit AU Website, AU University, LinkedIn, Naukri ...) stay out of the sales analytics.
-export const COUNTED_REFERENCES = ['Migration Leads', 'Marketing Leads', 'Website Leads', 'Scania Leads', 'Toyota Leads', 'Organic Leads Migration'];
+// Only leads under COUNTED_REFERENCES (src/lib/salesReferences.js) are counted.
+export { COUNTED_REFERENCES };
 const IST_MS = 19_800_000;
 const PAGE = 5000;
 const CHUNK = 1000;
 const MAX_DAYS = 120;
+const MAX_RANGE_DAYS = 31; // one request may cover up to a month
 const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
 
 export const istDayOf = (iso) => IST_DAY.format(new Date(iso));
@@ -23,13 +24,17 @@ export function istDayRange(day) {
   return { from: new Date(start).toISOString(), to: new Date(start + 86_400_000).toISOString() };
 }
 
+const isDay = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day; // rejects 2026-02-31
+
 export function validateSalesRequest(body) {
   const { action } = body || {};
   if (action === 'day') {
-    const day = body.day;
-    const ok = typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day; // rejects 2026-02-31
-    if (!ok) throw new HttpError(400, 'Invalid day');
-    return { action, day };
+    const { day } = body;
+    if (!isDay(day)) throw new HttpError(400, 'Invalid day');
+    const to = body.to === undefined ? day : body.to;
+    if (!isDay(to) || to < day) throw new HttpError(400, 'Invalid day');
+    if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000 >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
+    return { action, day, to };
   }
   if (action === 'daily') {
     const days = body.days === undefined ? 30 : body.days;
@@ -39,12 +44,12 @@ export function validateSalesRequest(body) {
   throw new HttpError(400, 'Unknown action');
 }
 
-// Newest day first: { day, added, comments, leads (leads with a comment update), copies } for every IST day with activity.
-export function summarizeDaily(events, copies = []) {
+// Newest day first: { day, added, comments, leads (leads with a comment update) } for every IST day with activity.
+export function summarizeDaily(events) {
   const byDay = new Map();
   const slot = (iso) => {
     const day = istDayOf(iso);
-    if (!byDay.has(day)) byDay.set(day, { day, added: 0, comments: 0, touched: new Set(), copies: 0 });
+    if (!byDay.has(day)) byDay.set(day, { day, added: 0, comments: 0, touched: new Set() });
     return byDay.get(day);
   };
   for (const e of events) {
@@ -52,7 +57,6 @@ export function summarizeDaily(events, copies = []) {
     if (e.kind === 'added') d.added += 1;
     else if (e.kind === 'comment') { d.comments += 1; d.touched.add(String(e.row_id)); }
   }
-  for (const c of copies) slot(c.at).copies += 1;
   return [...byDay.values()].map(({ touched, ...d }) => ({ ...d, leads: touched.size })).sort((a, b) => b.day.localeCompare(a.day));
 }
 
@@ -86,18 +90,17 @@ export default async function handler(req, res) {
         truncated ||= rows.length >= PAGE;
         events.push(...rows);
       }
-      const copies = (await select('ats_phone_copies', 'row_id,at', [{ col: 'table_name', op: 'eq', value: 'ats' }, sinceFilter], [{ col: 'at', ascending: false }])).filter(isCounted);
-      return res.status(200).json({ success: true, days: summarizeDaily(events, copies).slice(0, request.days), truncated });
+      return res.status(200).json({ success: true, days: summarizeDaily(events).slice(0, request.days), truncated });
     }
 
-    const { from, to } = istDayRange(request.day);
+    const from = istDayRange(request.day).from;
+    const to = istDayRange(request.to).to;
     const range = [{ col: 'at', op: 'gte', value: from }, { col: 'at', op: 'lt', value: to }];
     const events = (await select('ats_lead_events', 'row_id,kind,at,by_name,estimated,detail', range, [{ col: 'at', ascending: true }])).filter(isCounted);
-    const copies = (await select('ats_phone_copies', 'row_id,at,user_name,user_email', [{ col: 'table_name', op: 'eq', value: 'ats' }, ...range], [{ col: 'at', ascending: true }])).filter(isCounted);
-    // Every dashboard edit of the day (any column): who changed what, for the per-person monitoring.
+    // Every dashboard edit of the period (any column): who changed what, for the status changes per person.
     const edits = (await select('ats_edit_log', 'row_id,at,user_name,user_email,column_name', [{ col: 'table_name', op: 'eq', value: 'ats' }, { col: 'action', op: 'eq', value: 'edit' }, ...range], [{ col: 'at', ascending: true }]))
       .filter(isCounted).map(e => ({ row_id: e.row_id, at: e.at, by: e.user_name || e.user_email || '', column: e.column_name }));
-    const ids = [...new Set([...events, ...copies].map(e => String(e.row_id)))];
+    const ids = [...new Set(events.map(e => String(e.row_id)))];
     const added = {};
     const history = {}; // every comment update of the rows on the board, oldest first
     for (const part of chunks(ids)) {
@@ -106,7 +109,7 @@ export default async function handler(req, res) {
       const comments = await select('ats_lead_events', 'row_id,at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'in', value: part }], [{ col: 'at', ascending: true }]);
       for (const c of comments) (history[c.row_id] ||= []).push({ at: c.at, by: c.by_name || '', text: c.detail || '' });
     }
-    return res.status(200).json({ success: true, day: request.day, events, copies, edits, added, history, truncated: events.length >= PAGE || copies.length >= PAGE || edits.length >= PAGE });
+    return res.status(200).json({ success: true, day: request.day, to: request.to, events, edits, added, history, truncated: events.length >= PAGE || edits.length >= PAGE });
   } catch (err) {
     return sendError(res, err);
   }
