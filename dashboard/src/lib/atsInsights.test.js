@@ -168,14 +168,18 @@ describe('reconcileMetaToAts', () => {
   });
 });
 
-describe('which References can be Meta leads', () => {
-  it('ignores Sales team, website, organic and LinkedIn leads even when a phone matches an ad contact', () => {
-    const rows = ['Marketing Leads', 'Sales team', 'Orbit AU Website', 'Linkedin Leads', 'Organic Leads Migration', 'Scania Leads', 'Facebook Lead'].map((References, i) => ({ References, PhoneNumber: `+61400000${i}00`, 'New Comments': 'x' }));
+describe('which leads are Meta leads', () => {
+  it('a lead with an ad campaign is Meta whatever its Reference or source says', () => {
+    const rows = ['Marketing Leads', 'Sales team', 'Organic Leads Migration'].map((References, i) => ({ References, PhoneNumber: `+61400000${i}00`, 'New Comments': 'Lead Source: Organic/Direct' }));
     const raw = Object.fromEntries(rows.map((r, i) => [`400000${i}00`, 'Some ad']));
-    expect(toAtsRecords(rows, { raw }).map(r => r.fromMeta)).toEqual([true, false, false, false, false, true, true]);
+    expect(toAtsRecords(rows, { raw }).map(r => r.fromMeta)).toEqual([true, true, true]);
   });
-  it('does not count a lead whose comments say Organic/Direct', () => {
-    const [r] = toAtsRecords([{ References: 'Migration Leads', PhoneNumber: '+61400111222', 'New Comments': 'Lead Source: Organic/Direct' }], { raw: { '400111222': 'Ad' } });
-    expect(r.fromMeta).toBe(false);
+  it('without a campaign, only the chosen References with a Meta source count; organic never does', () => {
+    const rows = [
+      { References: 'Migration Leads', 'New Comments': 'Source: RN - EOI (Meta form)' },
+      { References: 'Sales team', 'New Comments': 'Source: RN - EOI (Meta form)' },
+      { References: 'Migration Leads', 'New Comments': 'Lead Source: Organic/Direct' }
+    ];
+    expect(toAtsRecords(rows).map(r => r.fromMeta)).toEqual([true, false, false]);
   });
 });

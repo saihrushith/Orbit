@@ -96,7 +96,8 @@ export function toAtsRecords(rows, adContacts = {}) {
       sql: clean(r['Sales Qualified Lead']) || BLANK,
       comment: commentGroupOf(r['Latest Comments']),
       source: leadSourceOf(r['New Comments']),
-      fromMeta: eligible && (fromComments || !!rawCampaign || !!formCampaign),
+      // A lead with an ad campaign is a Meta lead, whatever its Reference or source says; without one the comments and the Reference decide.
+      fromMeta: !!(rawCampaign || formCampaign || campaignOfLead(r['New Comments'])) || (eligible && fromComments),
       // How it reached us: a Meta form, or a chat from a WhatsApp ad.
       channel: formSource || formCampaign ? 'form' : (rawCampaign || /Lead Source:\s*Meta\/WhatsApp/i.test(clean(r['New Comments'])) ? 'whatsapp' : ''),
       campaign: adCampaignOf(campaignOfLead(r['New Comments']) || formSource || rawCampaign || formCampaign),

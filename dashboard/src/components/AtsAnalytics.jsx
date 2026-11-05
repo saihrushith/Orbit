@@ -68,7 +68,7 @@ async function readPhoneMap(table, phoneCol, campaignCol, organicCol, sourceCol)
     for (const r of data) {
       const d = String(r[phoneCol] || '').replace(/\D/g, '');
       const c = String(r[campaignCol] || '').trim();
-      if (d && c && !/permission|facebook\.com\/business/i.test(c) && !/^true$/i.test(String(r[organicCol] || '')) && (!sourceCol || /meta/i.test(String(r[sourceCol] || '')))) map[d.slice(-9)] = c;
+      if (d && c && !/permission|facebook\.com\/business/i.test(c) && !/^true$/i.test(String(r[organicCol] || ''))) map[d.slice(-9)] = c;
     }
     if (data.length < PAGE) break;
   }
@@ -76,7 +76,7 @@ async function readPhoneMap(table, phoneCol, campaignCol, organicCol, sourceCol)
 }
 async function fetchAdContacts() {
   if (!getDb()) return { raw: {}, forms: {} };
-  const [raw, forms] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign', null, 'Lead_Source'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({}))]);
+  const [raw, forms] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({}))]);
   return { raw, forms };
 }
 
