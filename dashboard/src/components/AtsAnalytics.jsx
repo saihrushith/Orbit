@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Download, Filter, RefreshCw, X } from 'lucide-react';
-import { downloadCsv } from '../lib/download';
+import { downloadCsv, downloadSections } from '../lib/download';
 import { getAtsVersion, loadAts } from '../lib/atsClient';
 import { getDb } from '../lib/dbClient';
 import { fetchEmailLeads, fetchEmailMessagesForAnalytics } from '../lib/emailClient';
@@ -337,10 +337,21 @@ export default function AtsAnalytics() {
   const cmp = compare;
   const period = `${range.from}_to_${range.to}`;
 
-  const exportCsv = () => {
-    const header = ['Date', 'Source', 'Position', 'Region', 'Status', 'Lead relevancy', 'Qualified lead', 'Sales qualified lead', 'Latest comment', 'Found us via', 'From a Meta ad', 'Campaign'];
-    downloadCsv(`ats-leads-${period}`, header, atsIn.map(r => [r.date, r.reference, r.position, r.region, r.stage, r.relevancy, r.ql, r.sql, r.comment, r.source, r.fromMeta ? 'Yes' : 'No', r.campaign]));
-  };
+  const atsHeader = ['Date', 'Source', 'Position', 'Region', 'Status', 'Lead relevancy', 'Qualified lead', 'Sales qualified lead', 'Latest comment', 'Found us via', 'From a Meta ad', 'Campaign'];
+  // One file with every number of the period: ATS, Meta (summary, per campaign, per ad per day), cost per ATS lead, email, the ATS lead list.
+  const downloadAll = () => downloadSections(`analytics-everything-${period}`, [
+    { title: `Period: ${periodLabel}`, header: ['Measure', 'Value'], rows: [['ATS leads', atsSum.total], ['Healthcare (Marketing Leads)', atsSum.healthcare], ['Migration Leads', atsSum.migration], ['Qualified lead marked', atsSum.qualified],
+      ['Sales qualified lead marked', atsSum.salesQualified], ['Interested / call arranged', atsSum.interested], ['Screenings booked', atsSum.screenings], ['Ad spend (₹)', Math.round(metaTotals.spend)], ['Meta leads', metaTotals.leads],
+      ['ATS leads from Meta', atsMetaIn.length], ['First emails sent', mailKpis?.freshSent ?? 0], ['Email replies', mailKpis?.totalResponses ?? 0]] },
+    { title: 'Meta leads vs ATS leads from Meta, by campaign', header: ['Campaign', 'Spend', 'Meta leads', 'ATS leads (from Meta)', 'Cost per Meta lead', 'Cost per ATS lead'],
+      rows: [...compareRows, compareTotal].map(r => [r.key, Math.round(r.spend), r.leads, r.ats, r.cpl === null ? '' : Math.round(r.cpl), r.costPerAts === null ? '' : Math.round(r.costPerAts)]) },
+    { title: 'Cost per ATS lead, by side', header: ['Side', 'Ad spend', 'ATS leads (from Meta)', 'Cost per ATS lead'], rows: cost.map(c => [c.side, Math.round(c.spend), c.leads, c.cost === null ? '' : Math.round(c.cost)]) },
+    { title: 'Meta ads, each ad each day', header: ['Day', 'Side', 'Campaign', 'Ad set', 'Ad', 'Spend', 'Impressions', 'Reach', 'Clicks', 'Chats', 'Form leads', 'Leads'],
+      rows: metaIn.map(r => [r.date, r.side, r.campaign, r.adset, r.ad, r.spend, r.impressions, r.reach, r.clicks, r.chats, r.formLeads, r.leads]) },
+    { title: 'Email marketing', header: ['Measure', 'Value'], rows: mailKpis ? [['Emails sent', mailKpis.totalSent], ['First emails', mailKpis.freshSent], ['Follow-ups', mailKpis.totalFollowups], ['Delivered', mailKpis.totalDelivered], ['Bounced', mailKpis.totalBounced],
+      ['Automatic replies', mailKpis.totalAutoReply], ['People who replied', mailKpis.totalResponses], ['Hot', mailKpis.totalHot], ['Warm', mailKpis.totalWarm], ['Cold', mailKpis.totalCold]] : [] },
+    { title: 'ATS leads of the period', header: atsHeader, rows: atsIn.map(r => [r.date, r.reference, r.position, r.region, r.stage, r.relevancy, r.ql, r.sql, r.comment, r.source, r.fromMeta ? 'Yes' : 'No', r.campaign]) }
+  ]);
   const exportMetaRows = () => downloadCsv(`meta-ads-each-ad-each-day-${period}`, ['Day', 'Side', 'Campaign', 'Ad set', 'Ad', 'Spend', 'Impressions', 'Reach', 'Clicks', 'Chats', 'Form leads', 'Leads'],
     metaIn.map(r => [r.date, r.side, r.campaign, r.adset, r.ad, r.spend, r.impressions, r.reach, r.clicks, r.chats, r.formLeads, r.leads]));
 
@@ -353,7 +364,7 @@ export default function AtsAnalytics() {
           <p>ATS leads, Meta ads and email marketing for one period, all in IST. {loadedAt ? `Updated ${loadedAt.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' })}.` : ''}</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="la-btn" onClick={exportCsv} disabled={!ats}><Download size={14} aria-hidden="true" />Export ATS leads</button>
+          <button type="button" className="la-btn" onClick={downloadAll} disabled={!ats}><Download size={14} aria-hidden="true" />Download everything</button>
           <button type="button" className="la-btn" onClick={refresh} disabled={loading}><RefreshCw size={14} aria-hidden="true" style={loading ? { animation: 'spin 1s linear infinite' } : undefined} />{loading ? 'Loading…' : 'Refresh'}</button>
         </div>
       </div>
@@ -500,7 +511,7 @@ export default function AtsAnalytics() {
               </section>
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Meta leads vs ATS leads, by campaign</h3>
-                <p className="la-sub">An ATS lead counts as a Meta lead when its comments show a Meta ad or a Meta form as the source, under the campaign written there. ATS filters and the Meta filters above apply.</p>
+                <p className="la-sub">Meta leads are every chat or form the ads started. An ATS lead counts as one of them when its comments show a Meta ad or form, or its phone is in the raw data with that ad's campaign. The ATS number is lower because only the leads that reached the ATS are counted. ATS filters and the Meta filters above apply.</p>
                 <MetricTable rows={[...compareRows, ...(compareRows.length ? [compareTotal] : [])]} columns={[
                   { label: 'Campaign', left: true, cell: r => r.key }, { label: 'Spend', cell: r => rupees(r.spend) }, { label: 'Meta leads', cell: r => nf.format(r.leads) },
                   { label: 'ATS leads (from Meta)', cell: r => nf.format(r.ats) }, { label: 'ATS as % of Meta leads', cell: r => pct(r.ats, r.leads) },

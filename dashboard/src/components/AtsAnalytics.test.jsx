@@ -25,7 +25,7 @@ vi.mock('../lib/dbClient', () => {
   const q = { select: () => q, gte: () => q, order: () => q, range: async () => ({ data: rows, error: null }) };
   return { getDb: () => ({ from: () => q }) };
 });
-vi.mock('../lib/download', () => ({ downloadCsv: vi.fn() }));
+vi.mock('../lib/download', () => ({ downloadCsv: vi.fn(), downloadSections: vi.fn() }));
 vi.mock('../lib/emailClient', () => ({
   fetchEmailLeads: vi.fn(async () => []),
   fetchEmailMessagesForAnalytics: vi.fn(async () => [
@@ -34,7 +34,7 @@ vi.mock('../lib/emailClient', () => ({
 }));
 
 import AtsAnalytics from './AtsAnalytics';
-import { downloadCsv } from '../lib/download';
+import { downloadCsv, downloadSections } from '../lib/download';
 
 let host;
 let root;
@@ -91,5 +91,14 @@ describe('AtsAnalytics', () => {
     expect(buttons.length).toBeGreaterThan(6);
     await act(async () => { buttons.find(b => b.getAttribute('aria-label')?.includes('meta-vs-ats-by-campaign')).click(); });
     expect(downloadCsv).toHaveBeenCalledWith(expect.stringContaining('meta-vs-ats-by-campaign'), expect.arrayContaining(['Campaign', 'Meta leads', 'ATS leads (from Meta)']), expect.any(Array));
+  });
+
+  it('downloads everything of the period in one file', async () => {
+    await act(async () => { root.render(<AtsAnalytics />); });
+    await flush();
+    await act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'Download everything').click(); });
+    const [name, sections] = downloadSections.mock.calls.at(-1);
+    expect(name).toContain('analytics-everything');
+    expect(sections.map(s => s.title)).toEqual(expect.arrayContaining(['Meta leads vs ATS leads from Meta, by campaign', 'ATS leads of the period']));
   });
 });

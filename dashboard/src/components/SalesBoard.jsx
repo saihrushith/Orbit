@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { getCopyStatus, getSalesDaily, getSalesDay, loadAts } from '../lib/atsClient';
-import { downloadCsv } from '../lib/download';
+import { downloadCsv, downloadSections } from '../lib/download';
 import { todayInIst } from '../lib/leadAnalytics';
 import { copyTipText, formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
 import { SALES_PRESETS, buildBoard, categoryCounts, priorityLeads, salesRange } from '../lib/salesBoard';
@@ -38,7 +38,10 @@ function Tile({ label, value, note }) {
 }
 
 // A titled box. With csv = { name, header, rows } it has a Download button in its heading.
+// Every Panel with a download adds its table here while it renders, so "Download everything" saves them all in one file.
+const panelTables = new Map();
 function Panel({ title, children, grow = false, maxHeight, csv }) {
+  if (csv) panelTables.set(csv.name, { title, ...csv });
   return (
     <div style={{ ...box, marginBottom: grow ? 0 : '14px', flex: grow ? '1 1 320px' : undefined, minWidth: grow ? 280 : undefined, overflow: 'auto', maxHeight }}>
       <div style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
@@ -196,6 +199,9 @@ export default function SalesBoard() {
       r.lastCommentAt ? `${formatIstTime(r.lastCommentAt)} ${formatIstClock(r.lastCommentAt)}` : '', r.addedToFirstMs === null ? '' : formatDuration(r.addedToFirstMs), r.addedToLastMs === null ? '' : formatDuration(r.addedToLastMs), r.updates, r.by.join('; ')])
   });
 
+  panelTables.clear();
+  const downloadAll = () => downloadSections(`sales-everything-${period}`, [...panelTables.values(), { title: 'Leads in the list', ...leadCsv(shownRows) }].map(t => ({ title: t.title, header: t.header, rows: t.rows })));
+
   return (
     <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '14px 16px', backgroundColor: 'var(--wa-app-bg)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
@@ -211,7 +217,8 @@ export default function SalesBoard() {
           </>
         )}
         <span style={{ fontSize: '13px', color: 'var(--wa-text-secondary)' }}>{periodTitle} (India time)</span>
-        <button type="button" onClick={() => load()} style={{ ...navButton, marginLeft: 'auto', padding: '5px 10px' }} title="Refresh"><RefreshCw size={13} />Refresh</button>
+        <button type="button" onClick={downloadAll} disabled={!board} style={{ ...navButton, marginLeft: 'auto', padding: '5px 10px' }} aria-label="Download everything"><Download size={13} />Download everything</button>
+        <button type="button" onClick={() => load()} style={{ ...navButton, padding: '5px 10px' }} title="Refresh"><RefreshCw size={13} />Refresh</button>
       </div>
 
       {error && <div role="alert" style={{ ...box, padding: '10px 12px', marginBottom: '12px', color: '#b91c1c', fontSize: '13px' }}>{error}</div>}

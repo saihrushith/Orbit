@@ -24,10 +24,10 @@ vi.mock('../lib/atsClient', () => ({
   getSalesDaily: vi.fn(async () => ({ days: [{ day: '2026-11-04', added: 1, comments: 1, leads: 1 }] })),
   getCopyStatus: vi.fn(async () => ({ rows: {} }))
 }));
-vi.mock('../lib/download', () => ({ downloadCsv: vi.fn() }));
+vi.mock('../lib/download', () => ({ downloadCsv: vi.fn(), downloadSections: vi.fn() }));
 
 import SalesBoard from './SalesBoard';
-import { downloadCsv } from '../lib/download';
+import { downloadCsv, downloadSections } from '../lib/download';
 
 let host;
 let root;
@@ -65,5 +65,14 @@ describe('SalesBoard', () => {
     const search = host.querySelector('input[type="search"]');
     await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(search, 'zzz'); search.dispatchEvent(new Event('input', { bubbles: true })); });
     expect(host.textContent).toContain('No lead matches these filters.');
+  });
+
+  it('has one button that downloads every table in one file', async () => {
+    await act(async () => { root.render(<SalesBoard />); });
+    await flush();
+    await act(async () => { host.querySelector('button[aria-label="Download everything"]').click(); });
+    const [name, sections] = downloadSections.mock.calls.at(-1);
+    expect(name).toContain('sales-everything');
+    expect(sections.map(s => s.title)).toEqual(expect.arrayContaining([expect.stringContaining('Top priority leads'), 'Leads in the list']));
   });
 });
