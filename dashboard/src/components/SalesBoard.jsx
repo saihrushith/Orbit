@@ -26,6 +26,72 @@ function Tile({ label, value, note }) {
   );
 }
 
+const rth = { ...th, textAlign: 'right' };
+const num = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+
+function Panel({ title, children, grow = false, maxHeight }) {
+  return (
+    <div style={{ ...box, marginBottom: grow ? 0 : '14px', flex: grow ? '1 1 320px' : undefined, minWidth: grow ? 280 : undefined, overflow: 'auto', maxHeight }}>
+      <div style={{ padding: '10px 12px', fontSize: '12.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function GroupTable({ rows }) {
+  return (
+    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <thead><tr><th style={th}>Name</th><th style={rth}>Leads added</th><th style={rth}>Leads worked</th><th style={rth}>Comment updates</th></tr></thead>
+      <tbody>
+        {rows.map(g => <tr key={g.name}><td style={td}>{g.name}</td><td style={num}>{g.added}</td><td style={num}>{g.touched}</td><td style={num}>{g.comments}</td></tr>)}
+        {!rows.length && <tr><td style={td} colSpan={4}>Nothing this day.</td></tr>}
+      </tbody>
+    </table>
+  );
+}
+
+// Leads as a short table; `wait` shows how long each has been waiting since it was added.
+function LeadList({ rows, now, empty, wait = false }) {
+  return (
+    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <thead><tr><th style={th}>Name</th><th style={th}>Phone</th><th style={th}>Position</th><th style={th}>{wait ? 'Added' : 'Copied'}</th>{wait && <th style={rth}>Waiting</th>}</tr></thead>
+      <tbody>
+        {rows.map(r => (
+          <tr key={r.id}>
+            <td style={td}>{r.name || '–'}</td><td style={td}>{r.phone || '–'}</td><td style={td}>{r.position || '–'}</td>
+            <td style={td}>{wait ? (r.addedAt ? formatIstClock(r.addedAt) : '–') : r.copies}</td>
+            {wait && <td style={num}>{r.addedAt ? formatDuration(Math.max(0, now - Date.parse(r.addedAt))) : '–'}</td>}
+          </tr>
+        ))}
+        {!rows.length && <tr><td style={td} colSpan={wait ? 5 : 4}>{empty}</td></tr>}
+      </tbody>
+    </table>
+  );
+}
+
+// Comment updates and copies per hour of the day, as bars.
+function HourBars({ hours }) {
+  const top = Math.max(1, ...hours.map(h => h.comments + h.copies));
+  return (
+    <div style={{ padding: '4px 12px 12px' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 120 }}>
+        {hours.map(h => (
+          <div key={h.hour} title={`${String(h.hour).padStart(2, '0')}:00 – ${h.comments} comment update${h.comments === 1 ? '' : 's'}, ${h.copies} number${h.copies === 1 ? '' : 's'} copied`} style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: '100%' }}>
+            <div style={{ height: `${(h.copies / top) * 100}%`, backgroundColor: '#94a3b8', borderRadius: '2px 2px 0 0' }} />
+            <div style={{ height: `${(h.comments / top) * 100}%`, backgroundColor: '#22c55e' }} />
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 3, marginTop: 3 }}>
+        {hours.map(h => <div key={h.hour} style={{ flex: 1, textAlign: 'center', fontSize: '9.5px', color: 'var(--wa-text-muted)' }}>{h.hour % 3 === 0 ? h.hour : ''}</div>)}
+      </div>
+      <div style={{ marginTop: 6, fontSize: '11px', color: 'var(--wa-text-muted)' }}>
+        <span style={{ color: '#22c55e' }}>■</span> comment updates <span style={{ color: '#94a3b8', marginLeft: 10 }}>■</span> numbers copied
+      </div>
+    </div>
+  );
+}
+
 export default function SalesBoard() {
   const today = todayInIst();
   const [day, setDay] = useState(today);
@@ -90,50 +156,75 @@ export default function SalesBoard() {
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
             <Tile label="New leads added" value={board.totals.added} />
             <Tile label="Latest comment updates" value={board.totals.comments} note={`on ${board.totals.rowsUpdated} lead${board.totals.rowsUpdated === 1 ? '' : 's'}`} />
-            <Tile label="Phone numbers copied" value={board.totals.copies} />
+            <Tile label="Not called yet" value={board.totals.waiting} note="added this day, no comment" />
+            <Tile label="Average first call" value={board.totals.avgFirstResponseMs === null ? '–' : formatDuration(board.totals.avgFirstResponseMs)} note="added to first comment" />
+            <Tile label="Phone numbers copied" value={board.totals.copies} note={`${board.totals.copiedNoComment} without a comment after`} />
             <Tile label="Average copy to comment" value={avgGap === null ? '–' : formatDuration(avgGap)} note="updates made this day" />
+            <Tile label="Dashboard edits" value={board.totals.edits} note="any column, by the team" />
           </div>
 
+          <Panel title={`Team, ${dayTitle(day)}`} maxHeight={320}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  <th style={th}>Person</th><th style={rth}>Comment updates</th><th style={rth}>Leads worked</th><th style={rth}>Numbers copied</th>
+                  <th style={rth}>Edits</th><th style={rth}>Status changes</th><th style={rth} title="For leads whose first comment this person wrote on this day">Average first call</th>
+                  <th style={rth}>Average copy to comment</th><th style={th}>First activity</th><th style={th}>Last activity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {board.people.map(p => (
+                  <tr key={p.name}>
+                    <td style={td}>{p.name}</td>
+                    <td style={num}>{p.comments}</td><td style={num}>{p.leads}</td><td style={num}>{p.copies}</td><td style={num}>{p.edits}</td><td style={num}>{p.statusChanges}</td>
+                    <td style={num}>{p.avgFirstResponseMs === null ? '–' : formatDuration(p.avgFirstResponseMs)}</td>
+                    <td style={num}>{p.avgCopyToCommentMs === null ? '–' : formatDuration(p.avgCopyToCommentMs)}</td>
+                    <td style={td}>{p.firstAt ? formatIstClock(p.firstAt) : '–'}</td><td style={td}>{p.lastAt ? formatIstClock(p.lastAt) : '–'}</td>
+                  </tr>
+                ))}
+                {!board.people.length && <tr><td style={td} colSpan={10}>No activity this day.</td></tr>}
+              </tbody>
+            </table>
+          </Panel>
+
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '14px', alignItems: 'flex-start' }}>
-            <div style={{ ...box, flex: '1 1 320px', minWidth: 280, maxHeight: 260, overflow: 'auto' }}>
-              <div style={{ padding: '10px 12px', fontSize: '12.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>Every day</div>
+            <Panel title="Activity by hour (India time)" grow>
+              <HourBars hours={board.hours} />
+            </Panel>
+            <Panel title="Every day" grow maxHeight={260}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead><tr><th style={th}>Day</th><th style={{ ...th, textAlign: 'right' }}>Leads added</th><th style={{ ...th, textAlign: 'right' }}>Comment updates</th></tr></thead>
+                <thead><tr><th style={th}>Day</th><th style={rth}>Leads added</th><th style={rth}>Comment updates</th><th style={rth}>Leads worked</th><th style={rth}>Numbers copied</th></tr></thead>
                 <tbody>
                   {daily.map(d => (
                     <tr key={d.day} onClick={() => setDay(d.day)} style={{ cursor: 'pointer', backgroundColor: d.day === day ? 'var(--wa-active-bg)' : 'transparent' }}>
-                      <td style={td}>{dayTitle(d.day)}</td>
-                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{d.added}</td>
-                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{d.comments}</td>
+                      <td style={td}>{dayTitle(d.day)}</td><td style={num}>{d.added}</td><td style={num}>{d.comments}</td><td style={num}>{d.leads}</td><td style={num}>{d.copies}</td>
                     </tr>
                   ))}
-                  {!daily.length && <tr><td style={td} colSpan={3}>Nothing recorded yet.</td></tr>}
+                  {!daily.length && <tr><td style={td} colSpan={5}>Nothing recorded yet.</td></tr>}
                 </tbody>
               </table>
-            </div>
-            <div style={{ ...box, flex: '1 1 320px', minWidth: 280, maxHeight: 260, overflow: 'auto' }}>
-              <div style={{ padding: '10px 12px', fontSize: '12.5px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>By person, {dayTitle(day)}</div>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead><tr><th style={th}>Person</th><th style={{ ...th, textAlign: 'right' }}>Comment updates</th><th style={{ ...th, textAlign: 'right' }}>Numbers copied</th></tr></thead>
-                <tbody>
-                  {board.people.map(p => (
-                    <tr key={p.name}>
-                      <td style={td}>{p.name}</td>
-                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{p.comments}</td>
-                      <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{p.copies}</td>
-                    </tr>
-                  ))}
-                  {!board.people.length && <tr><td style={td} colSpan={3}>No activity this day.</td></tr>}
-                </tbody>
-              </table>
-            </div>
+            </Panel>
+          </div>
+
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '14px', alignItems: 'flex-start' }}>
+            <Panel title={`Not called yet (${board.waiting.length})`} grow maxHeight={260}>
+              <LeadList rows={board.waiting} now={now} empty="Every lead added this day has a comment." wait />
+            </Panel>
+            <Panel title={`Number copied, no comment after (${board.copiedNoComment.length})`} grow maxHeight={260}>
+              <LeadList rows={board.copiedNoComment} now={now} empty="Every copied number was followed by a comment." />
+            </Panel>
+          </div>
+
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '14px', alignItems: 'flex-start' }}>
+            <Panel title="By reference" grow maxHeight={240}><GroupTable rows={board.byReference} /></Panel>
+            <Panel title="By position" grow maxHeight={240}><GroupTable rows={board.byPosition} /></Panel>
           </div>
 
           <div style={{ ...box, overflow: 'auto', maxHeight: '60vh' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  <th style={th}>Lead added</th><th style={th}>Name</th><th style={th}>Phone</th><th style={th}>Position</th><th style={th}>Status</th>
+                  <th style={th}>Lead added</th><th style={th}>Name</th><th style={th}>Phone</th><th style={th}>Reference</th><th style={th}>Position</th><th style={th}>Status</th>
                   <th style={th}>Latest comment</th><th style={th}>Comment updated</th><th style={th} title="Time from the lead being added to its first comment">Added to first comment</th><th style={th} title="Time from the lead being added to its latest comment update of this day">Added to latest update</th><th style={{ ...th, textAlign: 'right' }}>Updates this day</th>
                 </tr>
               </thead>
@@ -150,6 +241,7 @@ export default function SalesBoard() {
                     </td>
                     <td style={td}>{r.name || '–'}</td>
                     <td style={td}>{r.phone || '–'}</td>
+                    <td style={td}>{r.reference || '–'}</td>
                     <td style={td}>{r.position || '–'}</td>
                     <td style={td}>{r.status || '–'}</td>
                     <td style={{ ...td, maxWidth: 320 }} title={r.comment}>{r.comment || '–'}</td>
@@ -159,13 +251,13 @@ export default function SalesBoard() {
                     <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{r.updates}</td>
                   </tr>
                 ))}
-                {!board.rows.length && <tr><td style={td} colSpan={10}>No new leads and no comment updates on this day.</td></tr>}
+                {!board.rows.length && <tr><td style={td} colSpan={11}>No new leads and no comment updates on this day.</td></tr>}
               </tbody>
             </table>
           </div>
           <div style={{ marginTop: '8px', fontSize: '11.5px', color: 'var(--wa-text-muted)', lineHeight: 1.5 }}>
             A “~” after a time means it was worked out from the lead's first WhatsApp message (leads from before this board started recording).
-            Hover a row to see who copied the number and how long the comment took. Changes made directly in the Google Sheet are counted as “Sheet or workflow”.
+            Hover a row to see who copied the number and every comment update. Changes made directly in the Google Sheet are counted as “Sheet or workflow”. Only leads under Migration Leads, Marketing Leads, Website Leads, Scania Leads, Toyota Leads and Organic Leads Migration are counted; hand-entered lists such as Sales team or AU University are left out.
           </div>
         </>
       )}

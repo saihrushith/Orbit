@@ -24,10 +24,16 @@ describe('summarizeDaily', () => {
   it('counts added leads and comment updates per IST day, newest first', () => {
     const events = [
       { kind: 'added', at: '2026-11-03T18:40:00.000Z' }, // 4 Nov 00:10 IST
-      { kind: 'comment', at: '2026-11-04T05:00:00.000Z' },
-      { kind: 'comment', at: '2026-11-04T06:00:00.000Z' },
+      { row_id: 1, kind: 'comment', at: '2026-11-04T05:00:00.000Z' },
+      { row_id: 2, kind: 'comment', at: '2026-11-04T06:00:00.000Z' },
       { kind: 'added', at: '2026-11-03T10:00:00.000Z' }  // 3 Nov IST
     ];
-    expect(summarizeDaily(events)).toEqual([{ day: '2026-11-04', added: 1, comments: 2 }, { day: '2026-11-03', added: 1, comments: 0 }]);
+    expect(summarizeDaily(events)).toEqual([{ day: '2026-11-04', added: 1, comments: 2, leads: 2, copies: 0 }, { day: '2026-11-03', added: 1, comments: 0, leads: 0, copies: 0 }]);
+  });
+  it('counts the leads worked and the numbers copied per day', () => {
+    const events = [
+      { row_id: 1, kind: 'comment', at: '2026-11-04T05:00:00.000Z' }, { row_id: 1, kind: 'comment', at: '2026-11-04T06:00:00.000Z' }, { row_id: 2, kind: 'comment', at: '2026-11-04T07:00:00.000Z' }
+    ];
+    expect(summarizeDaily(events, [{ row_id: 1, at: '2026-11-04T04:00:00.000Z' }])).toEqual([{ day: '2026-11-04', added: 0, comments: 3, leads: 2, copies: 1 }]);
   });
 });
