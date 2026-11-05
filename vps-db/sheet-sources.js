@@ -19,6 +19,9 @@ const AU_UNI = '14DGZeIb7bOMn6Mosa5Tijp-_3hxRE0GjLcdXySb-NqE';
 // Registered Nurse enquiries (the WhatsApp bot's Nurses branch writes here); read by Leads -> ATS as Position Nurse.
 const NURSES = '1AY_HsSdPEM5BBeChu2cLOvDwOZLCAcR8Z2oE-trlZS4';
 
+// Family visa enquiries (the WhatsApp bot's Family Visa branch writes here); read by Leads -> ATS as Position Family Visa.
+const FAMILY = '1RhWFuDETS75Sb8--02cYJSaN45ijSXIWasl4XDO8kWA';
+
 // table -> [spreadsheet id, tab name]
 const SOURCES = {
   ats: [ATS, 'ATS'], crm_sync_state: [ATS, 'CRM_Sync_State'], ats_errors: [ATS, 'Error'],
@@ -35,7 +38,7 @@ const SOURCES = {
   visa_417_form: [WHV_417, '417 Visa'],
   au_candidates_form: [AU_FORM, 'AU Candidates Form for AI'], poss_copy: [AU_FORM, 'POSS-copy'], email_contacts: [EMAIL, 'Sheet6'], email_summary: [EMAIL, 'Summary'],
   email_contacts_all: [EMAIL, 'Contact Pool'], email_contacts_completed: [EMAIL, 'Completed Contact'],
-  annie_leads: [ANNIE, 'Leads'], durgaprasad_leads: [DURGAPRASAD, 'Sheet1'], au_university: [AU_UNI, 'AU University'], nurses: [NURSES, 'Nurses'], rn_eoi: [WHV_417, 'RN - EOI'],
+  annie_leads: [ANNIE, 'Leads'], durgaprasad_leads: [DURGAPRASAD, 'Sheet1'], au_university: [AU_UNI, 'AU University'], nurses: [NURSES, 'Nurses'], rn_eoi: [WHV_417, 'RN - EOI'], family_visa: [FAMILY, 'Family Visa'],
 };
 
 // Postgres column names max out at 63 bytes. Meta's question headers are longer, so they need a shorter name.
@@ -74,7 +77,7 @@ const SYNC_TABLES = Object.keys(SOURCES);
 // (matching on Phone), so merging could be switched on for them; it is left off because merging deletes rows.
 // The email run now marks Sheet6 rows in the database too (by id), so merging could be switched on there as well.
 // (Leads -> ATS still keeps duplicates out of ATS.)
-const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'au_university', 'nurses', 'rn_eoi', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed'];
+const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'au_university', 'nurses', 'rn_eoi', 'family_visa', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed'];
 
 const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) => ({
   table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror',
