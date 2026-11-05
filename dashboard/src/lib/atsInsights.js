@@ -57,6 +57,12 @@ export function adCampaignOf(name) {
 // The form named in "Source: RN - EOI (Meta form)", '' when the lead did not come from a Meta form.
 const formSourceOf = (nc) => { const m = clean(nc).match(/Source:\s*([^\n\r]*?)\s*\(Meta form\)/i); return m ? m[1].trim() : ''; };
 
+// Only leads under these References can be Meta leads (chosen by the team); Sales team, website, university, organic, LinkedIn and Naukri never are.
+const META_REFERENCES = new Set(['marketing leads', 'migration leads', 'toyota leads', 'scania leads', 'facebook lead']);
+export const canBeMeta = (reference) => META_REFERENCES.has(clean(reference).toLowerCase());
+// A lead whose comments say Organic/Direct is not a Meta lead, whatever else matches.
+const isOrganic = (nc) => /Lead Source:\s*Organic/i.test(clean(nc));
+
 // ---- ATS rows -> one record per row with every filterable value worked out ----------------------------------------
 // Healthcare = Marketing Leads that are not a Toyota / Scania / visa position; Migration = Migration Leads.
 export function sideOfLead(reference, rawPosition) {
@@ -76,6 +82,7 @@ export function toAtsRecords(rows, adContacts = {}) {
     const formCampaign = digits.length >= 8 ? formCampaigns[digits.slice(-9)] : '';
     const formSource = formSourceOf(r['New Comments']);
     const fromComments = isMetaLead(r['New Comments']);
+    const eligible = canBeMeta(r.References) && !isOrganic(r['New Comments']);
     return {
       date: parseLeadDate(r.Date),
       reference,
@@ -89,7 +96,7 @@ export function toAtsRecords(rows, adContacts = {}) {
       sql: clean(r['Sales Qualified Lead']) || BLANK,
       comment: commentGroupOf(r['Latest Comments']),
       source: leadSourceOf(r['New Comments']),
-      fromMeta: fromComments || !!rawCampaign || !!formCampaign,
+      fromMeta: eligible && (fromComments || !!rawCampaign || !!formCampaign),
       // How it reached us: a Meta form, or a chat from a WhatsApp ad.
       channel: formSource || formCampaign ? 'form' : (rawCampaign || /Lead Source:\s*Meta\/WhatsApp/i.test(clean(r['New Comments'])) ? 'whatsapp' : ''),
       campaign: adCampaignOf(campaignOfLead(r['New Comments']) || formSource || rawCampaign || formCampaign),

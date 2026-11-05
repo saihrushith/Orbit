@@ -167,3 +167,15 @@ describe('reconcileMetaToAts', () => {
     expect(unmatchedHealthcareForms(meta, ats)).toEqual({ reported: 30, have: 20, missing: 10 });
   });
 });
+
+describe('which References can be Meta leads', () => {
+  it('ignores Sales team, website, organic and LinkedIn leads even when a phone matches an ad contact', () => {
+    const rows = ['Marketing Leads', 'Sales team', 'Orbit AU Website', 'Linkedin Leads', 'Organic Leads Migration', 'Scania Leads', 'Facebook Lead'].map((References, i) => ({ References, PhoneNumber: `+61400000${i}00`, 'New Comments': 'x' }));
+    const raw = Object.fromEntries(rows.map((r, i) => [`400000${i}00`, 'Some ad']));
+    expect(toAtsRecords(rows, { raw }).map(r => r.fromMeta)).toEqual([true, false, false, false, false, true, true]);
+  });
+  it('does not count a lead whose comments say Organic/Direct', () => {
+    const [r] = toAtsRecords([{ References: 'Migration Leads', PhoneNumber: '+61400111222', 'New Comments': 'Lead Source: Organic/Direct' }], { raw: { '400111222': 'Ad' } });
+    expect(r.fromMeta).toBe(false);
+  });
+});

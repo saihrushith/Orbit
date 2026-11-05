@@ -59,16 +59,16 @@ async function fetchMeta() {
 
 // Who came from a Meta ad, by the last 9 digits of the phone: the WhatsApp bot's ad-click contacts (raw_data, with the ad headline)
 // and the Meta instant-form leads (meta_leads, with the campaign).
-async function readPhoneMap(table, phoneCol, campaignCol, organicCol) {
+async function readPhoneMap(table, phoneCol, campaignCol, organicCol, sourceCol) {
   const db = getDb();
   const map = {};
   for (let from = 0; from < 40 * PAGE; from += PAGE) {
-    const { data, error } = await db.from(table).select([phoneCol, campaignCol, organicCol].filter(Boolean).join(',')).order('id', { ascending: true }).range(from, from + PAGE - 1);
+    const { data, error } = await db.from(table).select([phoneCol, campaignCol, organicCol, sourceCol].filter(Boolean).join(',')).order('id', { ascending: true }).range(from, from + PAGE - 1);
     if (error) throw error;
     for (const r of data) {
       const d = String(r[phoneCol] || '').replace(/\D/g, '');
       const c = String(r[campaignCol] || '').trim();
-      if (d && c && !/permission|facebook\.com\/business/i.test(c) && !/^true$/i.test(String(r[organicCol] || ''))) map[d.slice(-9)] = c;
+      if (d && c && !/permission|facebook\.com\/business/i.test(c) && !/^true$/i.test(String(r[organicCol] || '')) && (!sourceCol || /meta/i.test(String(r[sourceCol] || '')))) map[d.slice(-9)] = c;
     }
     if (data.length < PAGE) break;
   }
@@ -76,7 +76,7 @@ async function readPhoneMap(table, phoneCol, campaignCol, organicCol) {
 }
 async function fetchAdContacts() {
   if (!getDb()) return { raw: {}, forms: {} };
-  const [raw, forms] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({}))]);
+  const [raw, forms] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign', null, 'Lead_Source'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({}))]);
   return { raw, forms };
 }
 

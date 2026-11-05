@@ -35,7 +35,7 @@ const COLUMNS = {
   // Only the columns the sales analytics needs to know which leads count (admin API, see dashboard/api/sales-board.js).
   ats: ['id', 'References', 'Position'],
   // Raw WhatsApp ad-click contacts: the Campaign says the lead came from a Meta ad (Analytics > Meta ads).
-  raw_data: ['id', 'Phone', 'Campaign', 'First_Contact'],
+  raw_data: ['id', 'Phone', 'Campaign', 'Lead_Source', 'First_Contact'],
   // Meta instant-form leads: a lead in the ATS with one of these phones came from a Meta form.
   meta_leads: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
   ats_edit_log: ['id', 'at', 'user_email', 'user_name', 'action', 'row_id', 'column_name', 'old_value', 'new_value', 'table_name'],
