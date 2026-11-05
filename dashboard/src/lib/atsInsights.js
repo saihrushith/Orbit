@@ -45,7 +45,9 @@ export function adCampaignOf(name) {
   if (!s) return '';
   if (/visitor/i.test(s)) return 'Visitor Visa';
   if (/radiograph/i.test(s)) return 'AHPRA Registered Radiographer';
-  if (/occupational|sonograph|podiatr|speech|(^|\W)ot(\W|$)/i.test(s)) return 'AHC - AD Sets';
+  // "Build your OT career" is a Migration campaign (189/190 visa), not a healthcare job ad, so it keeps its own name.
+  if (/career/i.test(s)) return campaignLabel(s);
+  if (/occupational|sonograph|podiatr|speech/i.test(s)) return 'AHC - AD Sets';
   if (/rn\s*-?\s*eoi/i.test(s)) return 'RN - EOI - Forms';
   if (/skilled migration/i.test(s)) return 'Skilled Migration Visa – Australia';
   if (/417/.test(s)) return campaignLabel('417 Visa - Forms');

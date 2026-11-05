@@ -139,6 +139,7 @@ describe('Meta leads recognised from the raw-data campaign', () => {
     expect([b.campaign, b.channel]).toEqual(['RN - EOI - Forms', 'form']);
     expect([c.campaign, c.channel, c.fromMeta]).toEqual(['Candidates AL', 'form', true]);
     expect(adCampaignOf('Occupational Therapist Jobs in Australia')).toBe('AHC - AD Sets');
+    expect(adCampaignOf('Build Your OT Career in Australia')).toBe('Build Your OT Career in Australia');
   });
 });
 
