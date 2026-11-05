@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAtsFilters, campaignOfLead, commentGroupOf, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, healthcareRole, isMetaLead, adCampaignOf, recruitmentRoleOfPosition, sideOfCampaign, summarizeAts, toAtsRecords, toMetaRecords, totalsOf
+  applyAtsFilters, campaignOfLead, commentGroupOf, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, healthcareRole, isMetaLead, adCampaignOf, reconcileMetaToAts, unmatchedHealthcareForms, recruitmentRoleOfPosition, sideOfCampaign, summarizeAts, toAtsRecords, toMetaRecords, totalsOf
 } from './atsInsights.js';
 
 const ats = (over) => ({ Date: '29/10/2026', References: 'Marketing Leads', Position: 'Occupational Therapist', Region: 'VIC', Status: 'Sourced', ...over });
@@ -139,5 +139,30 @@ describe('Meta leads recognised from the raw-data campaign', () => {
     expect([b.campaign, b.channel]).toEqual(['RN - EOI - Forms', 'form']);
     expect([c.campaign, c.channel, c.fromMeta]).toEqual(['Candidates AL', 'form', true]);
     expect(adCampaignOf('Occupational Therapist Jobs in Australia')).toBe('AHC - AD Sets');
+  });
+});
+
+describe('reconcileMetaToAts', () => {
+  const meta = toMetaRecords([
+    { day: '2026-11-04', campaign_name: 'AHC - AD Sets', chats: 100, form_leads: 30, spend: 10 },
+    { day: '2026-11-04', campaign_name: 'AUS - Visitor Visa', chats: 80, form_leads: 0, spend: 10 },
+    { day: '2026-11-04', campaign_name: 'RN - EOI - Forms', chats: 5, form_leads: 40, spend: 10 }
+  ]);
+  const ats = [
+    ...Array.from({ length: 40 }, () => ({ campaign: 'AHC - AD Sets', channel: 'whatsapp' })),
+    ...Array.from({ length: 50 }, () => ({ campaign: 'Visitor Visa', channel: 'whatsapp' })),
+    ...Array.from({ length: 40 }, () => ({ campaign: 'RN - EOI - Forms', channel: 'form' })),
+    ...Array.from({ length: 20 }, () => ({ campaign: 'Candidates AL', channel: 'form' })),
+    { campaign: 'X', channel: '' }
+  ];
+  it('lines add up to the difference between Meta leads and ATS leads', () => {
+    const r = reconcileMetaToAts(meta, ats);
+    expect(r.gap).toBe(220 - 151);
+    expect(r.lines.reduce((t, l) => t + l.count, 0)).toBe(r.gap);
+    expect(r.lines.find(l => l.key === 'chats').count).toBe(180 - 90);   // 100 + 80 chats, 90 from WhatsApp ads
+    expect(r.lines.find(l => l.key === 'healthForms').count).toBe(-20);
+  });
+  it('reports healthcare form leads Meta has no form record for', () => {
+    expect(unmatchedHealthcareForms(meta, ats)).toEqual({ reported: 30, have: 20, missing: 10 });
   });
 });
