@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const columns = ['id', 'Date', 'Full Name', 'PhoneNumber', 'Position'];
+const rows = Array.from({ length: 8 }, (_, i) => ({ id: i + 2, Date: '04/11/2026', 'Full Name': `Person ${i + 1}`, PhoneNumber: i === 3 ? '' : `+6140000000${i}`, Position: i % 2 ? 'Sonographer' : 'Radiographer' }));
+vi.mock('../lib/atsClient', () => ({
+  loadAts: vi.fn(async () => ({ columns, rows, version: 1 })),
+  getAtsVersion: vi.fn(async () => ({ version: 1 })),
+  listSheets: vi.fn(async () => ({ tables: [{ table_name: 'ats', label: 'ATS', row_count: rows.length }] })),
+  getCopyStatus: vi.fn(async () => ({ rows: {} })),
+  saveAtsView: vi.fn(async () => ({})),
+  updateAtsCell: vi.fn(async () => ({})),
+  appendAtsRows: vi.fn(async () => ({})),
+  deleteAtsRows: vi.fn(async () => ({})),
+  logPhoneCopy: vi.fn(async () => ({}))
+}));
+
+import AtsSheetWorkspace from './AtsSheetWorkspace';
+
+let host;
+let root;
+beforeEach(() => {
+  window.matchMedia = window.matchMedia || (() => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  globalThis.ResizeObserver = globalThis.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+const flush = () => act(async () => { await new Promise(r => setTimeout(r, 30)); });
+const mouse = (el, mods = {}) => act(async () => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, ...mods })); el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); });
+const key = (grid, k, mods = {}) => act(async () => { grid.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k, ...mods })); });
+
+const grid = () => host.querySelector('[role="grid"]');
+const cell = (r, c) => [...host.querySelectorAll('[role="row"]')][r].querySelectorAll('[role="gridcell"]')[c];   // r, c: 0-based visible row / data column
+const rowNumber = (r) => [...host.querySelectorAll('[role="row"]')][r].firstElementChild;
+const header = (name) => [...host.querySelectorAll('[role="columnheader"]')].find(h => h.textContent.includes(name));
+const status = () => host.querySelector('[role="status"]')?.textContent || '';
+const active = () => [...host.querySelectorAll('[role="gridcell"]')].filter(c => c.getAttribute('aria-selected') === 'true').length;
+
+async function open() {
+  await act(async () => { root.render(<AtsSheetWorkspace member={{ role: 'admin', name: 'T' }} allowedTables={['ats']} />); });
+  await flush();
+}
+
+describe('ATS sheet selection, like Google Sheets', () => {
+  it('Shift+click selects a block; Ctrl+click adds another; the active cell stays one cell', async () => {
+    await open();
+    await mouse(cell(0, 0));
+    await mouse(cell(2, 1), { shiftKey: true });
+    expect(status()).toBe('3 rows × 2 columns selected');
+    await mouse(cell(5, 3), { ctrlKey: true });
+    expect(status()).toBe('7 cells in 2 selections');
+    expect(active()).toBe(1);
+    await mouse(cell(6, 0), { metaKey: true });                       // Cmd works as Ctrl
+    expect(status()).toBe('8 cells in 3 selections');
+    await mouse(cell(1, 1));                                          // a plain click starts again
+    expect(status()).toBe('');
+  });
+
+  it('row numbers select whole rows: click, Shift+click a range, Ctrl+click another', async () => {
+    await open();
+    await mouse(rowNumber(1));
+    expect(status()).toBe('1 row × 4 columns selected');
+    await mouse(rowNumber(3), { shiftKey: true });
+    expect(status()).toBe('3 rows × 4 columns selected');
+    await mouse(rowNumber(6), { ctrlKey: true });
+    expect(status()).toBe('16 cells in 2 selections');
+  });
+
+  it('column letters select whole columns, with Shift and Ctrl; the corner selects everything', async () => {
+    await open();
+    await mouse(header('Full Name'));
+    expect(status()).toBe('8 rows × 1 column selected');
+    await mouse(header('Position'), { shiftKey: true });
+    expect(status()).toBe('8 rows × 3 columns selected');
+    await mouse(header('Date'), { ctrlKey: true });
+    expect(status()).toBe('32 cells in 2 selections');
+    await mouse(host.querySelector('[aria-label="Select all"]'));
+    expect(status()).toBe('8 rows × 4 columns selected');
+  });
+
+  it('keyboard: Shift+arrows extend, Ctrl+arrows jump to the edge of the data, Shift+Space and Ctrl+Space select a row or column, Escape collapses', async () => {
+    await open();
+    await mouse(cell(0, 0));
+    await key(grid(), 'ArrowDown', { shiftKey: true });
+    expect(status()).toBe('2 rows × 1 column selected');
+    await key(grid(), 'ArrowDown', { ctrlKey: true, shiftKey: true });          // to the last filled cell of the column
+    expect(status()).toBe('8 rows × 1 column selected');
+    await key(grid(), 'Escape');
+    expect(status()).toBe('');
+    await key(grid(), ' ', { shiftKey: true });
+    expect(status()).toBe('1 row × 4 columns selected');
+    await key(grid(), ' ', { ctrlKey: true });
+    expect(status()).toBe('8 rows × 1 column selected');
+    await key(grid(), 'a', { ctrlKey: true });
+    expect(status()).toBe('8 rows × 4 columns selected');
+  });
+
+  it('Ctrl+arrow stops at an empty cell the way Sheets does', async () => {
+    await open();
+    await mouse(cell(2, 2));                                                    // PhoneNumber of Person 3; Person 4 has none
+    await key(grid(), 'ArrowDown', { ctrlKey: true, shiftKey: true });
+    expect(status()).toBe('3 rows × 1 column selected');                       // the empty cell is crossed to the next filled one (Person 5)
+  });
+});

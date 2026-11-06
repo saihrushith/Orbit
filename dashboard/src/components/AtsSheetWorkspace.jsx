@@ -11,6 +11,7 @@ import {
 import { toCsv, todayInIst } from '../lib/leadAnalytics';
 import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
 import { copyTipText, isPhoneColumn } from '../lib/phoneCopy';
+import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
 
 // The Google Sheets (ATS pinned first, Reports never listed) as shared grids. Data lives in the Orbit database,
 // mirrored from each sheet; edits and new rows are written to the Google Sheet and the database together by
@@ -97,6 +98,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const [selected, setSelected] = useState(null); // the active cell { rowId, column }
   const [focus, setFocus] = useState(null); // the other corner of a selected range, or null for one cell
   const draggingRef = useRef(false);
+  const dragKindRef = useRef('cell'); // what a drag is selecting: 'cell' blocks, 'row' numbers or 'col' letters
+  const [extra, setExtra] = useState([]); // the earlier blocks of a Ctrl / Cmd selection: [{ a: cell, b: cell }]; the newest is selected + focus
   const [editing, setEditing] = useState(null); // { rowId, column, draft, original }
   const [pending, setPending] = useState(() => new Set());
   const [filterColumn, setFilterColumn] = useState(null);
@@ -179,6 +182,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     setLoadError('');
     setSheetSync(null);
     setSelected(null);
+    setExtra([]);
     setEditing(null);
     setFilterColumn(null);
     setAddPanel(null);
@@ -296,6 +300,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     return { r1: Math.min(r1, r2), r2: Math.max(r1, r2), c1: Math.min(c1, c2), c2: Math.max(c1, c2) };
   }, [selected, focus, rowIndexById, columns]);
   const multiCell = Boolean(range && (range.r1 !== range.r2 || range.c1 !== range.c2));
+  // Every selected block: the earlier Ctrl / Cmd blocks and the current one.
+  const ranges = useMemo(() => {
+    const earlier = extra.map((x) => {
+      const r1 = rowIndexById.get(x.a.rowId), r2 = rowIndexById.get(x.b.rowId), c1 = columns.indexOf(x.a.column), c2 = columns.indexOf(x.b.column);
+      return r1 === undefined || r2 === undefined || c1 < 0 || c2 < 0 ? null : makeRange(r1, c1, r2, c2);
+    }).filter(Boolean);
+    return range ? [...earlier, range] : earlier;
+  }, [extra, range, rowIndexById, columns]);
+  const manyRanges = ranges.length > 1;
 
   // The row number shown on the left. Rows arrive in sheet order (by id), and row 1 of the sheet is the header.
   // The id itself is not a sheet row: it keeps counting up when the sync rebuilds a table.
@@ -349,6 +362,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     const row = data?.rows.find(r => Number(r[pk]) === rowId);
     if (!row) return;
     const original = cellText(row[column]);
+    setExtra([]);
     setSelected({ rowId, column });
     setEditing({ rowId, column, original, draft: initialDraft ?? original });
   }, [data, pk]);
@@ -378,42 +392,64 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     }
   }, [refresh, setCellLocally, showToast]);
 
+  // Move the cursor (or, with extend, the far corner of the block) to a position.
+  const moveTo = useCallback((nr, nc, extend = false) => {
+    if (!selected || !visibleRows.length) return;
+    const row = Math.min(visibleRows.length - 1, Math.max(0, nr));
+    const col = Math.min(columns.length - 1, Math.max(0, nc));
+    const cell = { rowId: Number(visibleRows[row][pk]), column: columns[col] };
+    if (extend) setFocus(cell);
+    else { setExtra([]); setSelected(cell); setFocus(null); }
+    scrollCellIntoView(row, col);
+  }, [selected, visibleRows, columns, pk, scrollCellIntoView]);
   const moveSelection = useCallback((dRow, dCol, extend = false) => {
     if (!selected || !visibleRows.length) return;
     const from = extend && focus ? focus : selected;
-    const ri = rowIndexById.get(from.rowId) ?? 0;
-    const ci = Math.max(0, columns.indexOf(from.column));
-    const nr = Math.min(visibleRows.length - 1, Math.max(0, ri + dRow));
-    const nc = Math.min(columns.length - 1, Math.max(0, ci + dCol));
-    const cell = { rowId: Number(visibleRows[nr][pk]), column: columns[nc] };
-    if (extend) setFocus(cell);
-    else { setSelected(cell); setFocus(null); }
-    scrollCellIntoView(nr, nc);
-  }, [selected, focus, visibleRows, rowIndexById, columns, pk, scrollCellIntoView]);
+    moveTo((rowIndexById.get(from.rowId) ?? 0) + dRow, Math.max(0, columns.indexOf(from.column)) + dCol, extend);
+  }, [selected, focus, visibleRows, rowIndexById, columns, moveTo]);
 
-  // Mouse: click selects a cell, dragging (or shift-click) selects a block, like Google Sheets.
+  // Mouse, like Google Sheets: click selects a cell; dragging or Shift+click selects a block; Ctrl / Cmd+click adds another block.
+  // Row numbers, column letters and the top-left corner select whole rows, columns and the whole sheet, with the same Shift and Ctrl / Cmd.
+  const keepCurrent = () => setExtra(x => (selected ? [...x, { a: selected, b: focus || selected }] : x));
   const beginSelect = (e, rowId, column) => {
     if (e.button !== 0) return;
     e.preventDefault(); // no browser text selection while dragging across cells
     scrollRef.current?.focus({ preventScroll: true });
     if (e.shiftKey && selected) setFocus({ rowId, column });
-    else { setSelected({ rowId, column }); setFocus(null); }
-    draggingRef.current = true;
+    else {
+      if (e.ctrlKey || e.metaKey) keepCurrent(); else setExtra([]);
+      setSelected({ rowId, column }); setFocus(null);
+    }
+    draggingRef.current = true; dragKindRef.current = 'cell';
   };
   const selectRow = (e, rowId) => {
     if (e.button !== 0 || !columns.length) return;
     e.preventDefault();
     scrollRef.current?.focus({ preventScroll: true });
-    if (e.shiftKey && selected) setFocus({ rowId, column: columns[columns.length - 1] });
-    else { setSelected({ rowId, column: columns[0] }); setFocus({ rowId, column: columns[columns.length - 1] }); }
-    draggingRef.current = false;
+    const lastColumn = columns[columns.length - 1];
+    if (e.shiftKey && selected) setSelected({ rowId: selected.rowId, column: columns[0] });
+    else { if (e.ctrlKey || e.metaKey) keepCurrent(); else setExtra([]); setSelected({ rowId, column: columns[0] }); }
+    setFocus({ rowId, column: lastColumn });
+    draggingRef.current = true; dragKindRef.current = 'row';
   };
   const selectColumn = (e, column) => {
     if (e.button !== 0 || !visibleRows.length) return;
     e.preventDefault();
     scrollRef.current?.focus({ preventScroll: true });
-    setSelected({ rowId: Number(visibleRows[0][pk]), column });
-    setFocus({ rowId: Number(visibleRows[visibleRows.length - 1][pk]), column });
+    const top = Number(visibleRows[0][pk]);
+    const bottom = Number(visibleRows[visibleRows.length - 1][pk]);
+    if (e.shiftKey && selected) setSelected({ rowId: top, column: selected.column });
+    else { if (e.ctrlKey || e.metaKey) keepCurrent(); else setExtra([]); setSelected({ rowId: top, column }); }
+    setFocus({ rowId: bottom, column });
+    draggingRef.current = true; dragKindRef.current = 'col';
+  };
+  const selectAll = (e) => {
+    if (e.button !== 0 || !visibleRows.length || !columns.length) return;
+    e.preventDefault();
+    scrollRef.current?.focus({ preventScroll: true });
+    setExtra([]);
+    setSelected({ rowId: Number(visibleRows[0][pk]), column: columns[0] });
+    setFocus({ rowId: Number(visibleRows[visibleRows.length - 1][pk]), column: columns[columns.length - 1] });
   };
   useEffect(() => {
     const stop = () => { draggingRef.current = false; };
@@ -423,22 +459,22 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
 
   // Ctrl+C / Cmd+C / Edit > Copy: the selected block goes on the clipboard as cells, so Sheets and Excel paste it into columns.
   const handleGridCopy = (e) => {
-    if (editing || !range) return;
-    const rows = [];
-    for (let r = range.r1; r <= range.r2; r++) rows.push(columns.slice(range.c1, range.c2 + 1).map(c => cellText(visibleRows[r]?.[c])));
-    const { text, html } = toClipboardTable(rows);
+    if (editing || !ranges.length) return;
     e.preventDefault();
+    const rows = copyBlock(ranges, (r, c) => cellText(visibleRows[r]?.[columns[c]]));
+    if (!rows) { showToast('error', "Can't copy several selections unless they are in the same rows or the same columns."); return; }
+    const { text, html } = toClipboardTable(rows);
     e.clipboardData.setData('text/plain', text);
     e.clipboardData.setData('text/html', html);
   };
 
   // Whole rows selected (row numbers clicked, or Ctrl+A): Delete removes the rows themselves, not just their text.
-  const rowsSelected = Boolean(range && columns.length && range.c1 === 0 && range.c2 === columns.length - 1);
+  const rowsSelected = Boolean(ranges.length && columns.length && ranges.every(rg => isWholeRows(rg, columns.length)));
+  const rowsSelectedCount = rowsSelected ? wholeRowIndexes(ranges, columns.length).length : 0;
   const [isDeleting, setIsDeleting] = useState(false);
   const deleteSelectedRows = async () => {
     if (!rowsSelected || isDeleting) return;
-    const ids = [];
-    for (let r = range.r1; r <= range.r2; r++) if (visibleRows[r]) ids.push(Number(visibleRows[r][pk]));
+    const ids = wholeRowIndexes(ranges, columns.length).filter(r => visibleRows[r]).map(r => Number(visibleRows[r][pk]));
     if (!ids.length) return;
     if (!window.confirm(`Delete ${ids.length} row${ids.length === 1 ? '' : 's'}? They are removed from the Google Sheet too. This cannot be undone.`)) return;
     setIsDeleting(true);
@@ -446,7 +482,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
       await deleteAtsRows(sheetRef.current, ids);
       const gone = new Set(ids);
       setData(prev => prev && ({ ...prev, rows: prev.rows.filter(r => !gone.has(Number(r[prev.pk]))) }));
-      setSelected(null); setFocus(null);
+      setSelected(null); setFocus(null); setExtra([]);
       showToast('success', `${ids.length} row${ids.length === 1 ? '' : 's'} deleted.`);
     } catch (err) {
       showToast('error', err.message);
@@ -458,14 +494,12 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
 
   const clearSelection = () => {
     if (rowsSelected) { deleteSelectedRows(); return; }
-    if (!range) return;
-    if (!multiCell) { startEdit(selected.rowId, selected.column, ''); return; }
+    if (!ranges.length) return;
+    if (!multiCell && !manyRanges) { startEdit(selected.rowId, selected.column, ''); return; }
     const cells = [];
-    for (let r = range.r1; r <= range.r2; r++) {
-      for (let c = range.c1; c <= range.c2; c++) {
-        const text = cellText(visibleRows[r]?.[columns[c]]);
-        if (text) cells.push({ rowId: Number(visibleRows[r][pk]), column: columns[c], text });
-      }
+    for (const [r, c] of selectedCells(ranges)) {
+      const text = cellText(visibleRows[r]?.[columns[c]]);
+      if (text) cells.push({ rowId: Number(visibleRows[r][pk]), column: columns[c], text });
     }
     if (!cells.length) return;
     if (!window.confirm(`Clear ${cells.length} cell${cells.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
@@ -517,12 +551,42 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const handleGridKeyDown = (e) => {
     if (editing || !selected) return;
     const keys = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    const mod = e.ctrlKey || e.metaKey;
+    const here = e.shiftKey && focus ? focus : selected;
+    const hr = rowIndexById.get(here.rowId) ?? 0;
+    const hc = Math.max(0, columns.indexOf(here.column));
+    const lastRowIndex = visibleRows.length - 1;
+    const lastColIndex = columns.length - 1;
+    // Ctrl / Cmd + arrow jumps to the edge of the data; with Shift it selects up to there.
+    if (mod && keys[e.key]) {
+      e.preventDefault();
+      const t = jumpTarget((r, c) => cellText(visibleRows[r]?.[columns[c]]), visibleRows.length, columns.length, { r: hr, c: hc }, ...keys[e.key]);
+      moveTo(t.r, t.c, e.shiftKey);
+      return;
+    }
+    if (e.key === ' ' && (mod || e.shiftKey)) { // Ctrl+Space: the whole column; Shift+Space: the whole row
+      e.preventDefault();
+      setExtra([]);
+      if (mod) { setSelected({ rowId: Number(visibleRows[0][pk]), column: selected.column }); setFocus({ rowId: Number(visibleRows[lastRowIndex][pk]), column: selected.column }); }
+      else { setSelected({ rowId: selected.rowId, column: columns[0] }); setFocus({ rowId: selected.rowId, column: columns[lastColIndex] }); }
+      return;
+    }
+    if (e.key === 'Home') { e.preventDefault(); moveTo(mod ? 0 : hr, 0, e.shiftKey); return; }
+    if (e.key === 'End') { e.preventDefault(); moveTo(mod ? lastRowIndex : hr, lastColIndex, e.shiftKey); return; }
+    if (e.key === 'PageDown' || e.key === 'PageUp') {
+      e.preventDefault();
+      const page = Math.max(1, Math.floor((scrollRef.current?.clientHeight || 600) / ROW_H) - 1);
+      moveTo(hr + (e.key === 'PageDown' ? page : -page), hc, e.shiftKey);
+      return;
+    }
+    if (e.key === 'Escape' && (manyRanges || focus)) { e.preventDefault(); setExtra([]); setFocus(null); return; }
     if (keys[e.key]) { e.preventDefault(); moveSelection(...keys[e.key], e.shiftKey); return; }
     if (e.key === 'Tab') { e.preventDefault(); moveSelection(0, e.shiftKey ? -1 : 1); return; }
     if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); startEdit(selected.rowId, selected.column); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); clearSelection(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && visibleRows.length && columns.length) {
       e.preventDefault();
+      setExtra([]);
       setSelected({ rowId: Number(visibleRows[0][pk]), column: columns[0] });
       setFocus({ rowId: Number(visibleRows[visibleRows.length - 1][pk]), column: columns[columns.length - 1] });
       return;
@@ -634,7 +698,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         </button>
         {rowsSelected && (
           <button style={{ ...toolbarButton, color: '#b91c1c', borderColor: '#fca5a5' }} onClick={deleteSelectedRows} disabled={isDeleting} title="Delete the selected rows, here and in the Google Sheet">
-            <Trash2 size={14} />Delete {range.r2 - range.r1 + 1} row{range.r2 === range.r1 ? '' : 's'}
+            <Trash2 size={14} />Delete {rowsSelectedCount} row{rowsSelectedCount === 1 ? '' : 's'}
           </button>
         )}
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
@@ -676,17 +740,18 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         <div style={{ width: totalWidth, height: HEADER_H + visibleRows.length * ROW_H, position: 'relative' }}>
           {/* Header */}
           <div style={{ position: 'sticky', top: 0, zIndex: 3, display: 'flex', height: HEADER_H, width: totalWidth }}>
-            <div style={{ position: 'sticky', left: 0, zIndex: 4, width: NUM_W, flexShrink: 0, backgroundColor: 'var(--wa-header-bg)', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border-strong)' }} />
+            <div role="button" aria-label="Select all" title="Select all" onMouseDown={selectAll} style={{ position: 'sticky', left: 0, zIndex: 4, width: NUM_W, flexShrink: 0, cursor: 'pointer', backgroundColor: 'var(--wa-header-bg)', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border-strong)' }} />
             {columns.map((col, ci) => {
               const filtered = Boolean(view.filters[col]);
               const sorted = view.sort?.column === col ? view.sort.direction : null;
               return (
-                <div key={col} role="columnheader" style={{ width: widths[ci], flexShrink: 0, position: 'relative', display: 'flex', alignItems: 'center', gap: '4px', padding: '0 6px 0 10px', backgroundColor: filtered || sorted ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)', backgroundImage: range && ci >= range.c1 && ci <= range.c2 ? SEL_HEADER_TINT : undefined, borderRight: '1px solid var(--wa-border)', borderBottom: '1px solid var(--wa-border-strong)', fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
-                  <span onMouseDown={(e) => selectColumn(e, col)} style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'default' }} title={col}>{col}</span>
+                <div key={col} role="columnheader" onMouseDown={(e) => selectColumn(e, col)} onMouseEnter={() => { if (draggingRef.current && dragKindRef.current === 'col') setFocus({ rowId: Number(visibleRows[visibleRows.length - 1][pk]), column: col }); }} style={{ width: widths[ci], flexShrink: 0, position: 'relative', display: 'flex', alignItems: 'center', gap: '4px', padding: '0 6px 0 10px', backgroundColor: filtered || sorted ? 'var(--wa-active-bg)' : 'var(--wa-header-bg)', backgroundImage: colTouched(ranges, ci) ? SEL_HEADER_TINT : undefined, borderRight: '1px solid var(--wa-border)', borderBottom: '1px solid var(--wa-border-strong)', fontSize: '12px', fontWeight: 700, color: 'var(--wa-text-primary)' }}>
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'default' }} title={col}>{col}</span>
                   {sorted === 'asc' && <ArrowUp size={13} color="var(--wa-green)" />}
                   {sorted === 'desc' && <ArrowDown size={13} color="var(--wa-green)" />}
                   <button
                     onClick={() => setFilterColumn(col)}
+                    onMouseDown={(e) => e.stopPropagation()}
                     aria-label={`Filter and sort ${col}`}
                     title="Filter and sort"
                     style={{ display: 'flex', padding: '3px', borderRadius: '4px', border: 'none', cursor: 'pointer', backgroundColor: filtered ? 'var(--wa-green)' : 'transparent', color: filtered ? '#ffffff' : 'var(--wa-icon-default)' }}
@@ -703,7 +768,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
           {visibleRows.slice(first, last).map((row, i) => {
             const index = first + i;
             const rowId = Number(row[pk]);
-            const isSelectedRow = Boolean(range && index >= range.r1 && index <= range.r2);
+            const isSelectedRow = rowTouched(ranges, index);
             return (
               <div
                 key={rowId}
@@ -716,13 +781,13 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
                 onMouseLeave={tipsOn ? () => setRowTip(prev => (prev === rowId ? null : prev)) : undefined}
                 style={{ position: 'absolute', top: HEADER_H + index * ROW_H, left: 0, height: ROW_H, width: totalWidth, display: 'flex' }}
               >
-                <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NUM_W, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', color: 'var(--wa-text-muted)', backgroundColor: 'var(--wa-header-bg)', backgroundImage: isSelectedRow ? SEL_HEADER_TINT : undefined, cursor: 'default', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border)' }} onMouseDown={(e) => selectRow(e, rowId)} title={`Row ${sheetRowById.get(rowId)} in the Google Sheet`}>
+                <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NUM_W, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', color: 'var(--wa-text-muted)', backgroundColor: 'var(--wa-header-bg)', backgroundImage: isSelectedRow ? SEL_HEADER_TINT : undefined, cursor: 'default', borderRight: '1px solid var(--wa-border-strong)', borderBottom: '1px solid var(--wa-border)' }} onMouseDown={(e) => selectRow(e, rowId)} onMouseEnter={() => { if (draggingRef.current && dragKindRef.current === 'row') setFocus({ rowId, column: columns[columns.length - 1] }); }} title={`Row ${sheetRowById.get(rowId)} in the Google Sheet`}>
                   {sheetRowById.get(rowId)}
                 </div>
                 {columns.map((col, ci) => {
                   const text = cellText(row[col]);
                   const isSel = selected?.rowId === rowId && selected.column === col; // the active cell
-                  const inRange = isSelectedRow && range && ci >= range.c1 && ci <= range.c2;
+                  const inRange = isSelectedRow && cellSelected(ranges, index, ci);
                   const isPending = pending.has(`${rowId}|${col}`);
                   return (
                     <div
@@ -730,7 +795,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
                       role="gridcell"
                       aria-selected={isSel}
                       onMouseDown={(e) => beginSelect(e, rowId, col)}
-                      onMouseEnter={() => { if (draggingRef.current) setFocus(prev => (prev && prev.rowId === rowId && prev.column === col ? prev : { rowId, column: col })); }}
+                      onMouseEnter={() => { if (draggingRef.current && dragKindRef.current === 'cell') setFocus(prev => (prev && prev.rowId === rowId && prev.column === col ? prev : { rowId, column: col })); }}
                       onDoubleClick={() => startEdit(rowId, col)}
                       title={text.length > 30 ? text : undefined}
                       style={{
@@ -763,11 +828,11 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
           })}
 
           {/* Selection outline, drawn like Google Sheets: a thin border round the block, a thick one on the active cell */}
-          {range && multiCell && (
-            <div style={{ position: 'absolute', zIndex: 1, pointerEvents: 'none', boxSizing: 'border-box', border: `1px solid ${SEL_BLUE}`,
-              top: HEADER_H + range.r1 * ROW_H - 1, left: offsets[range.c1] - 1,
-              width: widths.slice(range.c1, range.c2 + 1).reduce((a, w) => a + w, 0) + 1, height: (range.r2 - range.r1 + 1) * ROW_H + 1 }} />
-          )}
+          {ranges.map((rg, i) => (rg.r1 === rg.r2 && rg.c1 === rg.c2 && i === ranges.length - 1 ? null : (
+            <div key={i} style={{ position: 'absolute', zIndex: 1, pointerEvents: 'none', boxSizing: 'border-box', border: `1px solid ${SEL_BLUE}`,
+              top: HEADER_H + rg.r1 * ROW_H - 1, left: offsets[rg.c1] - 1,
+              width: widths.slice(rg.c1, rg.c2 + 1).reduce((a, w) => a + w, 0) + 1, height: (rg.r2 - rg.r1 + 1) * ROW_H + 1 }} />
+          )))}
           {selected && rowIndexById.has(selected.rowId) && columns.includes(selected.column) && !editing && (
             <div style={{ position: 'absolute', zIndex: 1, pointerEvents: 'none', boxSizing: 'border-box', border: `2px solid ${SEL_BLUE}`,
               top: HEADER_H + rowIndexById.get(selected.rowId) * ROW_H - 1, left: offsets[columns.indexOf(selected.column)] - 1,
@@ -804,10 +869,12 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         )}
 
         {/* How many rows and columns are selected, bottom right like Google Sheets */}
-        {range && multiCell && (
+        {range && (multiCell || manyRanges) && (
           <div style={{ position: 'sticky', left: 0, bottom: 0, height: 0, zIndex: 6, pointerEvents: 'none' }}>
             <div role="status" style={{ position: 'absolute', right: 14, bottom: 12, padding: '5px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: 600, color: '#ffffff', backgroundColor: SEL_BLUE, boxShadow: '0 2px 8px rgba(0,0,0,0.25)', whiteSpace: 'nowrap' }}>
-              {range.r2 - range.r1 + 1} {range.r2 === range.r1 ? 'row' : 'rows'} × {range.c2 - range.c1 + 1} {range.c2 === range.c1 ? 'column' : 'columns'} selected
+              {manyRanges
+                ? `${selectedCells(ranges).length} cells in ${ranges.length} selections`
+                : `${range.r2 - range.r1 + 1} ${range.r2 === range.r1 ? 'row' : 'rows'} × ${range.c2 - range.c1 + 1} ${range.c2 === range.c1 ? 'column' : 'columns'} selected`}
             </div>
           </div>
         )}
