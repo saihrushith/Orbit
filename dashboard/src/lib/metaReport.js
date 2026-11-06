@@ -139,13 +139,6 @@ export function buildMigrationReport({ insights, ats, adContacts, from, to, colu
   for (const r of organic) slot(r.position).organic += 1;
   const positionRows = [...positions.values()].sort((a, b) => b.all + b.organic - (a.all + a.organic) || a.position.localeCompare(b.position)).map(p => [p.position, p.meta, p.organic, p.all]);
 
-  const campaignRows = [...new Set(meta.map(r => r.campaign))].map(campaign => {
-    const list = meta.filter(r => r.campaign === campaign);
-    const form = MIGRATION_FORM_CAMPAIGNS.includes(campaign);
-    const leads = sum(list, r => (form ? r.formLeads : r.chats));
-    return { campaign, kind: form ? 'Form' : 'Whatsapp', spend: sum(list, r => r.spend), leads, ats: atsMeta.filter(r => r.campaign === campaign).length };
-  }).sort((a, b) => b.spend - a.spend || a.campaign.localeCompare(b.campaign));
-
   const channelAts = (channel) => atsMeta.filter(r => r.channel === channel).length;
   const cost = [
     { side: 'Form', spend: fmSpend, ats: channelAts('form') },
@@ -177,8 +170,6 @@ export function buildMigrationReport({ insights, ats, adContacts, from, to, colu
         ['Whatsapp ads (migration chat ads)', money(spend.whatsapp)], ['Cost per lead (₹)', money(spend.whatsappCostPerLead)],
         ['Form ads (RN EOI, 417 Visa, Skilled Migration)', money(spend.form)], ['Cost per lead (₹)', money(spend.formCostPerLead)],
         ['Impressions', spend.impressions], ['Reach (sum of ads)', spend.reach], ['Clicks', spend.clicks], ['Migration ad spend (₹)', money(spend.migration)]] },
-      { title: 'Leads by campaign', head: ['Campaign', 'Type', 'Ad spend (₹)', 'Meta leads', 'ATS leads from Meta'],
-        rows: campaignRows.map(c => [c.campaign, c.kind, money(c.spend), c.leads, c.ats]) },
       { title: 'Leads Performance by Position (positions that came in during these dates)', head: ['Position', 'ATS leads from Meta', 'Website leads (organic)', 'All Migration leads'],
         rows: positionRows, total: ['Total', ...totalsOfCols(positionRows, 1)] },
       { title: 'Cost per ATS lead', head: ['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)'], rows: cost.map(c => [c.side, money(c.spend), c.ats, money(c.costPerAts)]) },
