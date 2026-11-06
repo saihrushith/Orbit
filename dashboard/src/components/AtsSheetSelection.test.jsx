@@ -12,6 +12,7 @@ vi.mock('../lib/atsClient', () => ({
   getAtsVersion: vi.fn(async () => ({ version: 1 })),
   listSheets: vi.fn(async () => ({ tables: [{ table_name: 'ats', label: 'ATS', row_count: rows.length }] })),
   getCopyStatus: vi.fn(async () => ({ rows: {} })),
+  getLeadActivity: vi.fn(async () => ({ activity: { by: 'Vivek', what: 'Latest Comments', at: '2026-11-05T09:30:00.000Z' } })),
   saveAtsView: vi.fn(async () => ({})),
   updateAtsCell: vi.fn(async () => ({})),
   appendAtsRows: vi.fn(async () => ({})),
@@ -152,5 +153,13 @@ describe('ATS sheet selection, like Google Sheets', () => {
     await mouse(cell(4, 2), { shiftKey: true });                                // five rows, one of them (Person 4) without a phone
     await copy(grid());
     expect(logPhoneCopy.mock.calls.map(c => c[1])).toEqual([2, 3, 4, 6]);
+  });
+
+  it('hovering a row tells an admin who updated that lead last', async () => {
+    await open();
+    const row = [...host.querySelectorAll('[role="row"]')][2];
+    await act(async () => { row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 50, clientY: 50 })); });
+    await flush();
+    expect(document.body.textContent).toContain('Last updated by Vivek (Latest Comments)');
   });
 });

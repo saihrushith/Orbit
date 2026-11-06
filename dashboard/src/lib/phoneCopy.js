@@ -38,3 +38,10 @@ export function copyTipText(info, now = Date.now()) {
   if (info.commentAt) return `Copied by ${info.by} at ${when}. Comment updated ${formatDuration(Date.parse(info.commentAt) - Date.parse(info.at))} later.`;
   return `Copied by ${info.by} at ${when}. Comment not updated yet (${formatDuration(now - Date.parse(info.at))} so far).`;
 }
+
+// The second line of the hover note: who updated the lead last. activity = { by, what, at } | null | undefined (not loaded yet).
+export function activityTipText(activity) {
+  if (activity === undefined) return 'Checking who updated this lead…';
+  if (!activity) return 'No update recorded for this lead';
+  return `Last updated by ${activity.by} (${activity.what}) on ${formatIstTime(activity.at)}`;
+}

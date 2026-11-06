@@ -44,6 +44,8 @@ async function callCopy(body) {
 }
 export const logPhoneCopy = (table, id, phone) => callCopy({ action: 'log', table, id, phone });
 export const getCopyStatus = (table) => callCopy({ action: 'status', table });
+// Admins only: who updated this lead last ({ activity: { by, what, at } | null }).
+export const getLeadActivity = (table, id) => callCopy({ action: 'row', table, id });
 // Sales analytics (admins only): one IST day of events, and the daily counts.
 async function callSales(body) {
   const token = await getAccessToken();

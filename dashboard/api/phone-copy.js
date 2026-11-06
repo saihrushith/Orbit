@@ -21,7 +21,22 @@ export function validateCopyRequest(body) {
     if (typeof phone !== 'string' || phone.length > 60) throw new HttpError(400, 'Invalid phone number');
     return { action, table: tableName(body.table), id, phone: phone.trim() };
   }
+  if (action === 'row') {
+    const { id } = body;
+    if (!Number.isInteger(id) || id < 2 || id > 10_000_000) throw new HttpError(400, 'Invalid row');
+    return { action, table: tableName(body.table), id };
+  }
   throw new HttpError(400, 'Unknown action');
+}
+
+// Who last updated a lead: the newest of its edits (the dashboard's edit log: person, column) and its comment changes (the lead events).
+// Both lists are newest first. Result: { by, what, at } or null when nothing was recorded. A comment change nobody is named for came from the Google Sheet or a workflow.
+export function summarizeActivity(edits, comments) {
+  const items = [];
+  if (edits[0]) items.push({ by: edits[0].user_name || edits[0].user_email || 'Someone', what: edits[0].column_name || 'the row', at: edits[0].at });
+  if (comments[0]) items.push({ by: comments[0].by_name || 'Google Sheet or a workflow', what: 'Latest Comments', at: comments[0].at });
+  items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return items[0] || null;
 }
 
 // copies / edits are newest first. Result: { [rowId]: { by, at, commentAt } } for the rows that were copied.
@@ -59,6 +74,15 @@ export default async function handler(req, res) {
     }
 
     if (member.role !== 'admin') throw new HttpError(403, 'Only an admin can see this');
+    if (request.action === 'row') {
+      const [editsData, commentsData] = await Promise.all([
+        callData({ op: 'query', request: { op: 'select', table: 'ats_edit_log', columns: 'at,user_name,user_email,column_name',
+          filters: [{ col: 'table_name', op: 'eq', value: request.table }, { col: 'row_id', op: 'eq', value: request.id }], order: [{ col: 'at', ascending: false }], limit: 1 } }),
+        callData({ op: 'query', request: { op: 'select', table: 'ats_lead_events', columns: 'at,by_name',
+          filters: [{ col: 'row_id', op: 'eq', value: request.id }, { col: 'kind', op: 'eq', value: 'comment' }], order: [{ col: 'at', ascending: false }], limit: 1 } })
+      ]);
+      return res.status(200).json({ success: true, activity: summarizeActivity(editsData?.rows || [], commentsData?.rows || []) });
+    }
     const since = new Date(Date.now() - STATUS_DAYS * 86_400_000).toISOString();
     const copiesData = await callData({ op: 'query', request: { op: 'select', table: 'ats_phone_copies', columns: 'row_id,at,user_name,user_email',
       filters: [{ col: 'table_name', op: 'eq', value: request.table }, { col: 'at', op: 'gte', value: since }], order: [{ col: 'at', ascending: false }], limit: 5000 } });

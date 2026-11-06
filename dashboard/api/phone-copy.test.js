@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeCopies, validateCopyRequest } from './phone-copy.js';
+import { summarizeActivity, summarizeCopies, validateCopyRequest } from './phone-copy.js';
 
 describe('validateCopyRequest', () => {
   it('takes the row and the number from the browser, nothing else', () => {
@@ -36,5 +36,20 @@ describe('summarizeCopies', () => {
     const out = summarizeCopies(copies, edits);
     expect(out['5'].commentAt).toBe('2026-11-04T10:04:30.000Z');
     expect(out['6'].commentAt).toBeNull();
+  });
+});
+
+describe('who updated a lead', () => {
+  it('validates the row request', () => {
+    expect(validateCopyRequest({ action: 'row', id: 9, extra: 1 })).toEqual({ action: 'row', table: 'ats', id: 9 });
+    expect(() => validateCopyRequest({ action: 'row', id: 1 })).toThrow(/Invalid row/);
+  });
+  it('takes the newest of the last edit and the last comment change', () => {
+    const edit = [{ at: '2026-11-05T09:00:00.000Z', user_name: 'Vivek', user_email: 'v@x.com', column_name: 'Status' }];
+    const comment = [{ at: '2026-11-05T10:00:00.000Z', by_name: 'Asha' }];
+    expect(summarizeActivity(edit, comment)).toEqual({ by: 'Asha', what: 'Latest Comments', at: '2026-11-05T10:00:00.000Z' });
+    expect(summarizeActivity(edit, [])).toEqual({ by: 'Vivek', what: 'Status', at: '2026-11-05T09:00:00.000Z' });
+    expect(summarizeActivity([], [{ at: '2026-11-05T10:00:00.000Z', by_name: null }]).by).toBe('Google Sheet or a workflow');
+    expect(summarizeActivity([], [])).toBeNull();
   });
 });

@@ -9,8 +9,8 @@ import {
   normalizeView, parseClipboardTable, sortRows, toClipboardTable
 } from '../lib/atsGrid';
 import { toCsv, todayInIst } from '../lib/leadAnalytics';
-import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
-import { copyTipText, isPhoneColumn } from '../lib/phoneCopy';
+import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, getLeadActivity, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
+import { activityTipText, copyTipText, isPhoneColumn } from '../lib/phoneCopy';
 import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, pasteTargets, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
 
 // The Google Sheets (ATS pinned first, Reports never listed) as shared grids. Data lives in the Orbit database,
@@ -114,6 +114,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const [copyLoaded, setCopyLoaded] = useState(false); // until the first answer arrives the hover note must not claim "Not copied"
   const tipPos = useRef({ x: 0, y: 0 });
   const tipRef = useRef(null);
+  const [activity, setActivity] = useState({}); // { [rowId]: { at, data } } who updated each hovered lead last (data: { by, what, at } | null)
   const [rowTip, setRowTip] = useState(null); // the row id an admin is hovering (the note itself follows the pointer through tipRef)
   const hasPhoneColumn = Boolean(data?.columns?.some(isPhoneColumn));
   const tipsOn = isAdmin && hasPhoneColumn;
@@ -239,6 +240,17 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
       if (isAdmin) setCopyInfo(prev => ({ ...prev, [String(rowId)]: { by: member?.name || member?.email || 'You', at: new Date().toISOString(), commentAt: null } }));
     }, failed);
   }, [sheet, isAdmin, member, showToast]);
+
+  // Hovering a row asks who updated that lead last (cached for 30 seconds so moving over rows stays cheap).
+  useEffect(() => {
+    if (!tipsOn || !rowTip) return undefined;
+    const known = activity[rowTip];
+    if (known && Date.now() - known.at < 30_000) return undefined;
+    let live = true;
+    getLeadActivity(sheet, rowTip).then(res => { if (live) setActivity(prev => ({ ...prev, [rowTip]: { at: Date.now(), data: res.activity || null } })); })
+      .catch(() => { /* the note keeps saying it is checking */ });
+    return () => { live = false; };
+  }, [tipsOn, rowTip, sheet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keeps the "checked … ago" label current between polls.
   useEffect(() => {
@@ -865,7 +877,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
           {/* Admins only: what happened after this row's phone number was copied (a floating note, it never takes space in the sheet) */}
           {tipsOn && rowTip && (
             <div ref={tipRef} style={{ position: 'fixed', zIndex: 60, left: Math.min(tipPos.current.x + 14, window.innerWidth - 330), top: tipPos.current.y + 18, maxWidth: 316, padding: '7px 10px', borderRadius: '8px', pointerEvents: 'none', backgroundColor: '#1f2937', color: '#ffffff', fontSize: '12px', lineHeight: 1.4, boxShadow: '0 6px 18px rgba(0,0,0,0.25)' }}>
-              {copyLoaded ? copyTipText(copyInfo[String(rowTip)], now) : 'Loading…'}
+              <div>{copyLoaded ? copyTipText(copyInfo[String(rowTip)], now) : 'Loading…'}</div>
+              <div style={{ marginTop: 3, opacity: 0.85 }}>{activityTipText(activity[rowTip]?.data)}</div>
             </div>
           )}
 
