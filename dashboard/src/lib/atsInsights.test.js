@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAtsFilters, campaignOfLead, commentGroupOf, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, healthcareRole, isMetaLead, adCampaignOf, reconcileMetaToAts, unmatchedHealthcareForms, recruitmentRoleOfPosition, sideOfCampaign, summarizeAts, toAtsRecords, toMetaRecords, totalsOf
+  applyAtsFilters, campaignOfLead, commentGroupOf, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, healthcareRole, isMetaLead, adCampaignOf, metaAtsInRange, recruitmentRoleOfPosition, sideOfCampaign, summarizeAts, toAtsRecords, toMetaRecords, totalsOf
 } from './atsInsights.js';
 
 const ats = (over) => ({ Date: '29/10/2026', References: 'Marketing Leads', Position: 'Occupational Therapist', Region: 'VIC', Status: 'Sourced', ...over });
@@ -143,31 +143,6 @@ describe('Meta leads recognised from the raw-data campaign', () => {
   });
 });
 
-describe('reconcileMetaToAts', () => {
-  const meta = toMetaRecords([
-    { day: '2026-11-04', campaign_name: 'AHC - AD Sets', chats: 100, form_leads: 30, spend: 10 },
-    { day: '2026-11-04', campaign_name: 'AUS - Visitor Visa', chats: 80, form_leads: 0, spend: 10 },
-    { day: '2026-11-04', campaign_name: 'RN - EOI - Forms', chats: 5, form_leads: 40, spend: 10 }
-  ]);
-  const ats = [
-    ...Array.from({ length: 40 }, () => ({ campaign: 'AHC - AD Sets', channel: 'whatsapp' })),
-    ...Array.from({ length: 50 }, () => ({ campaign: 'Visitor Visa', channel: 'whatsapp' })),
-    ...Array.from({ length: 40 }, () => ({ campaign: 'RN - EOI - Forms', channel: 'form' })),
-    ...Array.from({ length: 20 }, () => ({ campaign: 'Candidates AL', channel: 'form' })),
-    { campaign: 'X', channel: '' }
-  ];
-  it('lines add up to the difference between Meta leads and ATS leads', () => {
-    const r = reconcileMetaToAts(meta, ats);
-    expect(r.gap).toBe(220 - 151);
-    expect(r.lines.reduce((t, l) => t + l.count, 0)).toBe(r.gap);
-    expect(r.lines.find(l => l.key === 'chats').count).toBe(180 - 90);   // 100 + 80 chats, 90 from WhatsApp ads
-    expect(r.lines.find(l => l.key === 'healthForms').count).toBe(-20);
-  });
-  it('reports healthcare form leads Meta has no form record for', () => {
-    expect(unmatchedHealthcareForms(meta, ats)).toEqual({ reported: 30, have: 20, missing: 10 });
-  });
-});
-
 describe('which leads are Meta leads', () => {
   it('a lead with an ad campaign is Meta whatever its Reference or source says', () => {
     const rows = ['Marketing Leads', 'Sales team', 'Organic Leads Migration'].map((References, i) => ({ References, PhoneNumber: `+61400000${i}00`, 'New Comments': 'Lead Source: Organic/Direct' }));
@@ -193,7 +168,18 @@ describe('leads that opened with the ad template', () => {
     const [a, b] = toAtsRecords(rows, { templates: { 111111111: true, 222222222: true } });
     expect([a.fromMeta, a.channel, a.adTemplateOnly]).toEqual([true, 'whatsapp', true]);
     expect(b.fromMeta).toBe(false);
-    const r = reconcileMetaToAts(toMetaRecords([{ day: '2026-11-04', campaign_name: 'AHC - AD Sets', chats: 10, form_leads: 0, spend: 1 }]), [a]);
-    expect(r.lines[0].reason).toContain('1 of them recognised only by the ad');
+    expect(a.adTemplateOnly).toBe(true);
+  });
+});
+
+describe('Candidates AL form leads', () => {
+  it('Meta leads of a lead-form campaign are its form leads, as in Ads Manager', () => {
+    const [r] = toMetaRecords([{ day: '2026-11-04', campaign_name: 'Candidates AL', chats: 24, form_leads: 28, spend: 100 }]);
+    expect([r.leads, r.kind]).toEqual([28, 'form']);
+  });
+  it('places a form lead on the day of its form, even when the person was already in the ATS', () => {
+    const [r] = toAtsRecords([{ References: 'Marketing Leads', Date: '16/09/2026', PhoneNumber: '+61400111222' }], { forms: { 400111222: 'Candidates AL' }, formDays: { 400111222: '2026-11-04' } });
+    expect([r.date, r.metaDate, r.fromMeta]).toEqual(['2026-09-16', '2026-11-04', true]);
+    expect(metaAtsInRange([r], { from: '2026-10-30', to: '2026-11-05' })).toHaveLength(1);
   });
 });

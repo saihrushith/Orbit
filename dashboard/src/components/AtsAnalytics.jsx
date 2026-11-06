@@ -9,7 +9,7 @@ import {
   PRESETS, addDays, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther
 } from '../lib/leadAnalytics';
 import {
-  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, compareMetaToAts, costPerAtsLead, reconcileMetaToAts, unmatchedHealthcareForms, filterOptions, groupMeta, metaInRange, recruitmentRoleOfPosition, summarizeAts, sumSeries,
+  ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, metaAtsInRange, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, metaInRange, recruitmentRoleOfPosition, summarizeAts, sumSeries,
   toAtsRecords, toMetaRecords, totalsOf
 } from '../lib/atsInsights';
 import { BarList, DownloadButton, STYLE, StackedBars, Tile, fullDay, nf, pct } from './LeadAnalytics';
@@ -90,10 +90,25 @@ async function readTemplatePhones() {
   }));
   return map;
 }
+async function readFormDays() {
+  const db = getDb();
+  const map = {};
+  for (let from = 0; from < 40 * PAGE; from += PAGE) {
+    const { data, error } = await db.from('meta_leads').select('phone_number,created_time').order('id', { ascending: true }).range(from, from + PAGE - 1);
+    if (error) throw error;
+    for (const r of data) {
+      const d = String(r.phone_number || '').replace(/\D/g, '');
+      const t = Date.parse(r.created_time);
+      if (d && !Number.isNaN(t)) map[d.slice(-9)] = new Date(t + 19800000).toISOString().slice(0, 10);
+    }
+    if (data.length < PAGE) break;
+  }
+  return map;
+}
 async function fetchAdContacts() {
-  if (!getDb()) return { raw: {}, forms: {}, templates: {} };
-  const [raw, forms, templates] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({})), readTemplatePhones().catch(() => ({}))]);
-  return { raw, forms, templates };
+  if (!getDb()) return { raw: {}, forms: {}, formDays: {}, templates: {} };
+  const [raw, forms, templates, formDays] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({})), readTemplatePhones().catch(() => ({})), readFormDays().catch(() => ({}))]);
+  return { raw, forms, formDays, templates };
 }
 
 // New chats on the healthcare WhatsApp number: distinct phones (last 9 digits) whose chat started on an IST day of the range.
@@ -237,7 +252,7 @@ export default function AtsAnalytics() {
   const [metaSide, setMetaSide] = useState([]);
   const [metaCampaign, setMetaCampaign] = useState([]);
   const [newChats, setNewChats] = useState(null);
-  const [adContacts, setAdContacts] = useState({ raw: {}, forms: {}, templates: {} });
+  const [adContacts, setAdContacts] = useState({ raw: {}, forms: {}, formDays: {}, templates: {} });
   const version = useRef(null);
 
   const fail = (key, e) => setErrors(prev => ({ ...prev, [key]: e?.message || 'Could not load.' }));
@@ -335,16 +350,14 @@ export default function AtsAnalytics() {
   const migrationRows = useMemo(() => withTotal(migrationByVisa, migrationTotals), [migrationByVisa, migrationTotals]);
   const metaChart = useMemo(() => sumSeries(metaIn, buckets, SIDES, r => r.date, r => r.side, r => r.spend), [metaIn, buckets]);
   // ATS leads that came from Meta ads (not website, organic, LinkedIn, sales team ...), narrowed by the Meta filters (side, campaign) so they compare with the ad numbers.
-  const atsMetaIn = useMemo(() => atsIn.filter(r => isMetaPick(r, metaSide, metaCampaign)), [atsIn, metaSide, metaCampaign]);
-  const atsMetaPrev = useMemo(() => atsPrev.filter(r => isMetaPick(r, metaSide, metaCampaign)), [atsPrev, metaSide, metaCampaign]);
+  const atsMetaIn = useMemo(() => metaAtsInRange(atsFiltered, range).filter(r => isMetaPick(r, metaSide, metaCampaign)), [atsFiltered, range, metaSide, metaCampaign]);
+  const atsMetaPrev = useMemo(() => metaAtsInRange(atsFiltered, prev).filter(r => isMetaPick(r, metaSide, metaCampaign)), [atsFiltered, prev, metaSide, metaCampaign]);
   const cost = useMemo(() => costPerAtsLead(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
   const compareRows = useMemo(() => compareMetaToAts(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
   const compareTotal = useMemo(() => ({ key: 'Total', spend: metaTotals.spend, leads: metaTotals.leads, ats: atsMetaIn.length,
     chats: metaIn.reduce((t, r) => t + r.chats, 0), formLeads: metaIn.reduce((t, r) => t + r.formLeads, 0),
     atsWhatsapp: atsMetaIn.filter(r => r.channel === 'whatsapp').length, atsForm: atsMetaIn.filter(r => r.channel === 'form').length,
     cpl: metaTotals.cpl, costPerAts: atsMetaIn.length > 0 && metaTotals.spend > 0 ? metaTotals.spend / atsMetaIn.length : null }), [metaTotals, atsMetaIn, metaIn]);
-  const reconcile = useMemo(() => reconcileMetaToAts(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
-  const unmatchedForms = useMemo(() => unmatchedHealthcareForms(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
   const compareChart = useMemo(() => sumSeries([...metaIn.map(r => ({ date: r.date, g: 'Meta leads', v: r.leads })), ...atsMetaIn.map(r => ({ date: r.date, g: 'ATS leads (from Meta)', v: 1 }))],
     buckets, Object.keys(COMPARE_COLORS), x => x.date, x => x.g, x => x.v), [metaIn, atsMetaIn, buckets]);
   const lastMetaDay = useMemo(() => metaAll.reduce((m, r) => (r.date > m ? r.date : m), ''), [metaAll]);
@@ -370,7 +383,6 @@ export default function AtsAnalytics() {
       ['ATS leads from Meta', atsMetaIn.length], ['First emails sent', mailKpis?.freshSent ?? 0], ['Email replies', mailKpis?.totalResponses ?? 0]] },
     { title: 'Meta leads vs ATS leads from Meta, by campaign', header: ['Campaign', 'Spend', 'Meta chats', 'Meta form leads', 'Meta leads', 'ATS from WhatsApp ad', 'ATS from form', 'ATS leads (from Meta)', 'Cost per Meta lead', 'Cost per ATS lead'],
       rows: [...compareRows, compareTotal].map(r => [r.key, Math.round(r.spend), r.chats, r.formLeads, r.leads, r.atsWhatsapp, r.atsForm, r.ats, r.cpl === null ? '' : Math.round(r.cpl), r.costPerAts === null ? '' : Math.round(r.costPerAts)]) },
-    { title: 'Why Meta leads and ATS leads differ', header: ['Reason', 'Count', 'What it means'], rows: [...reconcile.lines, { label: 'Difference', count: reconcile.gap, reason: 'Meta leads minus ATS leads from Meta' }].map(l => [l.label, l.count, l.reason]) },
     { title: 'Cost per ATS lead, by side', header: ['Side', 'Ad spend', 'ATS leads (from Meta)', 'Cost per ATS lead'], rows: cost.map(c => [c.side, Math.round(c.spend), c.leads, c.cost === null ? '' : Math.round(c.cost)]) },
     { title: 'Meta ads, each ad each day', header: ['Day', 'Side', 'Campaign', 'Ad set', 'Ad', 'Spend', 'Impressions', 'Reach', 'Clicks', 'Chats', 'Form leads', 'Leads'],
       rows: metaIn.map(r => [r.date, r.side, r.campaign, r.adset, r.ad, r.spend, r.impressions, r.reach, r.clicks, r.chats, r.formLeads, r.leads]) },
@@ -534,13 +546,6 @@ export default function AtsAnalytics() {
                 <p className="la-sub">Leads the ads report next to the leads that reached the ATS from a Meta ad. Leads from the website, organic chats, LinkedIn and the sales team are not counted here.</p>
                 <ul className="la-legend">{Object.keys(COMPARE_COLORS).map(g => <li key={g}><span className="la-sw" style={{ background: COMPARE_COLORS[g] }} />{g} <b>{nf.format(g === 'Meta leads' ? metaTotals.leads : atsMetaIn.length)}</b></li>)}</ul>
                 <StackedBars series={compareChart} groups={Object.keys(COMPARE_COLORS)} colors={COMPARE_COLORS} name={`meta-leads-vs-ats-leads-${period}`} />
-              </section>
-              <section className="la-card" style={{ marginBottom: 12 }}>
-                <h3>Why Meta leads and ATS leads differ</h3>
-                <p className="la-sub">Meta leads {nf.format(metaTotals.leads)} − ATS leads from Meta {nf.format(atsMetaIn.length)} = {nf.format(reconcile.gap)}. Every line below is a reason, and the counts add up to that difference.</p>
-                <MetricTable rows={[...reconcile.lines, { key: 'total', label: 'Difference', count: reconcile.gap, reason: 'Meta leads minus ATS leads from Meta' }]} columns={[
-                  { label: 'Reason', left: true, cell: r => r.label }, { label: 'Count', cell: r => (r.count > 0 ? '+' : '') + nf.format(r.count) }, { label: 'What it means', left: true, cell: r => r.reason }]} name={`why-meta-and-ats-differ-${period}`} />
-                {unmatchedForms.missing > 0 && <p className="la-note" role="note">Not in the difference above: Meta also reports {nf.format(unmatchedForms.reported)} form leads on healthcare campaigns; {nf.format(unmatchedForms.have)} are in our forms and the ATS, so {nf.format(unmatchedForms.missing)} have no form record in our database. Meta may be counting chat conversions as form leads there.</p>}
               </section>
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Meta leads vs ATS leads, by campaign</h3>

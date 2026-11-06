@@ -76,6 +76,7 @@ export function toAtsRecords(rows, adContacts = {}) {
   const rawCampaigns = adContacts.raw || {};
   const formCampaigns = adContacts.forms || {};
   const templates = adContacts.templates || {};
+  const formDays = adContacts.formDays || {};
   return (rows || []).map((r) => {
     const reference = normalizeReference(r.References);
     const digits = clean(r.PhoneNumber).replace(/\D/g, '');
@@ -100,6 +101,8 @@ export function toAtsRecords(rows, adContacts = {}) {
       comment: commentGroupOf(r['Latest Comments']),
       source: leadSourceOf(r['New Comments']),
       // A lead with an ad campaign is a Meta lead, whatever its Reference or source says; without one the comments and the Reference decide.
+      // The day the lead came to us from Meta (a Meta form's day; a returning person keeps their old ATS Date).
+      metaDate: (formCampaign && formDays[digits.slice(-9)]) || parseLeadDate(r.Date),
       fromMeta: !!(rawCampaign || formCampaign || campaignOfLead(r['New Comments'])) || (eligible && fromComments) || adTemplate,
       // True when the only sign of the ad is the ready-made first message (no campaign was recorded for the lead).
       adTemplateOnly: adTemplate && !(rawCampaign || formCampaign || campaignOfLead(r['New Comments'])) && !(eligible && fromComments),
@@ -142,6 +145,8 @@ export function filterOptions(records, key) {
 }
 
 export const atsInRange = (records, { from, to }) => records.filter(r => r.date && r.date >= from && r.date <= to);
+// Meta leads are placed on the day they came from Meta, not on the ATS Date of a person who was already in the ATS.
+export const metaAtsInRange = (records, { from, to }) => records.filter(r => r.metaDate && r.metaDate >= from && r.metaDate <= to);
 
 export function summarizeAts(records) {
   const n = (f) => records.reduce((s, r) => s + (f(r) ? 1 : 0), 0);
@@ -197,13 +202,15 @@ export function toMetaRecords(rows) {
     const side = sideOfCampaign(r.campaign_name);
     const chats = num(r.chats);
     const formLeads = num(r.form_leads);
+    // "Candidates ..." are lead-form campaigns: Meta Ads Manager reports their form leads as the results.
+    const isFormCampaign = /candidate/i.test(clean(r.campaign_name));
     return {
       date: clean(r.day).slice(0, 10), side, campaign: campaignLabel(r.campaign_name), adset: clean(r.adset_name), ad: clean(r.ad_name),
       role: side === 'Healthcare' ? healthcareRole(r) : '',
       spend: num(r.spend), impressions: num(r.impressions), reach: num(r.reach), clicks: num(r.clicks), chats, formLeads,
-      leads: side === 'Healthcare' ? chats : (formLeads || chats),
+      leads: isFormCampaign ? formLeads : (side === 'Healthcare' ? chats : (formLeads || chats)),
       // What "leads" counts for this ad: chats started, or instant-form leads.
-      kind: side === 'Healthcare' || !formLeads ? 'chat' : 'form'
+      kind: isFormCampaign || (side !== 'Healthcare' && formLeads) ? 'form' : 'chat'
     };
   });
 }
@@ -241,37 +248,6 @@ export function compareMetaToAts(metaList, atsMetaList) {
   return [...rows.values()]
     .map(x => ({ ...x, cpl: x.leads > 0 && x.spend > 0 ? x.spend / x.leads : null, costPerAts: x.ats > 0 && x.spend > 0 ? x.spend / x.ats : null }))
     .sort((a, b) => b.spend - a.spend || b.ats - a.ats || a.key.localeCompare(b.key));
-}
-
-// Why the Meta leads and the ATS leads from Meta differ, as lines that add up to the difference (Meta leads minus ATS leads).
-// A positive count is Meta leads with no ATS lead behind them; a negative count is ATS leads that Meta does not count as "leads".
-export function reconcileMetaToAts(metaList, atsMetaList) {
-  const sum = (list, f) => list.reduce((t, r) => t + f(r), 0);
-  const metaChats = sum(metaList.filter(r => r.kind === 'chat'), r => r.leads);
-  const metaForms = sum(metaList.filter(r => r.kind === 'form'), r => r.leads);
-  const whatsapp = atsMetaList.filter(r => r.channel === 'whatsapp').length;
-  const forms = atsMetaList.filter(r => r.channel === 'form');
-  const healthForms = forms.filter(r => sideOfCampaign(r.campaign) === 'Healthcare').length;
-  const other = atsMetaList.length - whatsapp - forms.length;
-  const templateOnly = atsMetaList.filter(r => r.adTemplateOnly).length;
-  const lines = [
-    { key: 'chats', count: metaChats - whatsapp, label: 'WhatsApp chats Meta counted that are not new people',
-      reason: `Meta counts every chat an ad starts (${metaChats}), including repeat taps, people who chatted before and people who tap but never write. The ATS has each person once (${whatsapp} from WhatsApp ads, ${templateOnly} of them recognised only by the ad's ready-made first message because the bot saved them as Organic/Direct).` },
-    { key: 'forms', count: metaForms - (forms.length - healthForms), label: 'Meta form leads not found in the ATS',
-      reason: `Meta reports ${metaForms} form leads on its form campaigns; ${forms.length - healthForms} of them are in the ATS.` },
-    { key: 'healthForms', count: -healthForms, label: 'Healthcare form leads in the ATS',
-      reason: `Healthcare ads are counted by chats in Meta leads, so their ${healthForms} form leads are in the ATS but not in the Meta leads number.` },
-    { key: 'other', count: -other, label: 'ATS leads from Meta with no chat or form record',
-      reason: `Leads whose comments say they came from a Meta ad but that are not in the raw data or the form leads (${other}).` }
-  ];
-  return { gap: metaChats + metaForms - atsMetaList.length, lines: lines.filter(l => l.count !== 0 || l.key === 'chats' || l.key === 'forms') };
-}
-
-// Form leads Meta reports on healthcare campaigns that no form record in the database accounts for (not part of the Meta leads number).
-export function unmatchedHealthcareForms(metaList, atsMetaList) {
-  const reported = metaList.filter(r => r.side === 'Healthcare').reduce((t, r) => t + r.formLeads, 0);
-  const have = atsMetaList.filter(r => r.channel === 'form' && sideOfCampaign(r.campaign) === 'Healthcare').length;
-  return { reported, have, missing: Math.max(0, reported - have) };
 }
 
 // What one ATS lead cost: the side's ad spend divided by the side's ATS leads (from Meta) in the same period.
