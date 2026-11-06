@@ -15,7 +15,7 @@ vi.mock('../lib/atsClient', () => ({
   loadAts: vi.fn(async () => ({
     version: 1,
     rows: [
-      { Date: ddmmyyyy, References: 'Marketing Leads', Position: 'Radiographer', Region: 'VIC', Status: 'Sourced', 'Latest Comments': 'interested', 'Qualified Lead': 'Yes', 'New Comments': 'Lead Source: Meta/WhatsApp Ads\nCampaign: AHPRA Registered Radiographer' },
+      { Date: ddmmyyyy, PhoneNumber: '+61400000001', References: 'Marketing Leads', Position: 'Radiographer', Region: 'VIC', Status: 'Sourced', 'Latest Comments': 'interested', 'Qualified Lead': 'Yes', 'New Comments': 'Lead Source: Meta/WhatsApp Ads\nCampaign: AHPRA Registered Radiographer' },
       { Date: ddmmyyyy, References: 'Migration Leads', Position: 'Visitor Visa', Region: 'NSW', 'Latest Comments': 'not responding', 'New Comments': 'Source: Website contact form' }
     ]
   }))
@@ -23,7 +23,10 @@ vi.mock('../lib/atsClient', () => ({
 vi.mock('../lib/dbClient', () => {
   const rows = [{ day: today, ad_id: '1', ad_name: 'a', adset_name: 's', campaign_name: 'AHPRA Registered Radiographer', spend: '500', impressions: 1000, reach: 900, clicks: 50, chats: 10, form_leads: 0 }];
   const q = { select: () => q, gte: () => q, order: () => q, range: async () => ({ data: rows, error: null }) };
-  return { getDb: () => ({ from: () => q }) };
+  // The lead sheets: one WhatsApp ad contact whose person is the first ATS row below.
+  const sheet = (data) => ({ select: () => sheet(data), order: () => sheet(data), range: async () => ({ data, error: null }) });
+  const leadRows = { raw_data: [{ Phone: '+61400000001', Campaign: 'AHPRA Registered Radiographer', First_Contact: `${today}T10:00:00.000+05:30` }] };
+  return { getDb: () => ({ from: (table) => (table in leadRows ? sheet(leadRows[table]) : table === 'meta_ad_insights' ? q : sheet([])) }) };
 });
 vi.mock('../lib/download', () => ({ downloadCsv: vi.fn(), downloadSections: vi.fn() }));
 vi.mock('../lib/emailClient', () => ({

@@ -38,6 +38,10 @@ const COLUMNS = {
   raw_data: ['id', 'Phone', 'Campaign', 'Lead_Source', 'First_Contact'],
   // Meta instant-form leads: a lead in the ATS with one of these phones came from a Meta form.
   meta_leads: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
+  rn_eoi: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
+  skilled_migration: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
+  visa_417_form: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
+  working_holiday_417: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
   ats_edit_log: ['id', 'at', 'user_email', 'user_name', 'action', 'row_id', 'column_name', 'old_value', 'new_value', 'table_name'],
   // password_hash is never readable or writable through this path (see auth.js)
   team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],

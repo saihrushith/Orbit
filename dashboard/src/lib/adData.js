@@ -1,9 +1,12 @@
 import { getDb } from './dbClient';
+import { adCampaignOf } from './atsInsights';
 import { addDays, todayInIst } from './leadAnalytics';
+import { SHEET_FEEDS } from './sheetLeads';
 
 // What the Analytics tab and the Marketing performance report read from Orbit DB: Meta's daily ad numbers, and the phones of leads that
 // came from a Meta ad (WhatsApp ad-click contacts, Meta form leads, chats that opened with the ad's ready-made message).
 const PAGE = 1000;
+const istDay = (ms) => new Date(ms + 19800000).toISOString().slice(0, 10);
 const META_DAYS = 400;
 
 export async function fetchMeta() {
@@ -47,9 +50,16 @@ async function readTemplatePhones() {
   const map = {};
   await Promise.all(AD_TEMPLATES.map(async (pattern) => {
     for (let from = 0; from < 40 * PAGE; from += PAGE) {
-      const { data, error } = await db.from('messages').select('sender_phone').eq('sender_type', 'candidate').ilike('body', pattern).order('id', { ascending: true }).range(from, from + PAGE - 1);
+      const { data, error } = await db.from('messages').select('sender_phone,created_at').eq('sender_type', 'candidate').ilike('body', pattern).order('id', { ascending: true }).range(from, from + PAGE - 1);
       if (error) throw error;
-      for (const r of data) { const d = String(r.sender_phone || '').replace(/\D/g, ''); if (d) map[d.slice(-9)] = true; }
+      for (const r of data) {
+        const d = String(r.sender_phone || '').replace(/\D/g, '');
+        const t = Date.parse(r.created_at);
+        if (!d || Number.isNaN(t)) continue;
+        const day = istDay(t);
+        const k = d.slice(-9);
+        if (!map[k] || day < map[k]) map[k] = day;   // the day the person first opened with the ad message
+      }
       if (data.length < PAGE) break;
     }
   }));
@@ -74,4 +84,28 @@ export async function fetchAdContacts() {
   if (!getDb()) return { raw: {}, forms: {}, formDays: {}, templates: {} };
   const [raw, forms, templates, formDays] = await Promise.all([readPhoneMap('raw_data', 'Phone', 'Campaign'), readPhoneMap('meta_leads', 'phone_number', 'campaign_name', 'is_organic').catch(() => ({})), readTemplatePhones().catch(() => ({})), readFormDays().catch(() => ({}))]);
   return { raw, forms, formDays, templates };
+}
+
+// Every Meta lead row in the lead sheets: { phone9, day (IST), kind, campaign, table }.
+export async function fetchSheetLeads() {
+  const db = getDb();
+  if (!db) return [];
+  const rows = [];
+  await Promise.all(SHEET_FEEDS.map(async (f) => {
+    const cols = [f.phone, f.day, f.campaignColumn, f.organic].filter(Boolean).join(',');
+    for (let from = 0; from < 40 * PAGE; from += PAGE) {
+      const { data, error } = await db.from(f.table).select(cols).order('id', { ascending: true }).range(from, from + PAGE - 1);
+      if (error) throw error;
+      for (const r of data) {
+        const digits = String(r[f.phone] || '').replace(/\D/g, '');
+        const t = Date.parse(r[f.day]);
+        const named = f.campaignColumn ? String(r[f.campaignColumn] || '').trim() : f.campaign;
+        if (digits.length < 8 || Number.isNaN(t) || (f.needsCampaign && !named) || /^true$/i.test(String(r[f.organic] || ''))) continue;
+        const okName = named && !/permission|facebook\.com\/business/i.test(named);
+        rows.push({ phone9: digits.slice(-9), day: istDay(t), kind: f.kind, campaign: okName ? (f.campaignColumn ? adCampaignOf(named) : named) : '', table: f.table });
+      }
+      if (data.length < PAGE) break;
+    }
+  }));
+  return rows;
 }
