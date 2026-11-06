@@ -3,64 +3,52 @@ import { Download, RefreshCw } from 'lucide-react';
 import { loadAts } from '../lib/atsClient';
 import { fetchAdContacts, fetchMeta } from '../lib/adData';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
-import { buildMetaReport } from '../lib/metaReport';
-import { periodText, reportFileName } from '../lib/metaReportXlsx';
+import { buildMetaReport, buildMigrationReport } from '../lib/metaReport';
+import { periodText } from '../lib/metaReportXlsx';
 import { downloadBlob } from '../lib/download';
 import { STYLE, nf } from './LeadAnalytics';
 
-// The "Marketing performance" tab: pick a start and an end date, check the numbers, download them as an Excel report laid out like
-// the team's template. All the work is in lib/metaReport.js (numbers) and lib/metaReportXlsx.js (the file).
-const rupees = (v) => (v === null || v === undefined ? '–' : `₹${nf.format(Math.round(v * 100) / 100)}`);
+// The "Marketing performance" and "Migration performance" tabs: pick a start and an end date, check the numbers, download them as an Excel
+// report. All the numbers come from lib/metaReport.js (one `layout` per report) and the file from lib/metaReportXlsx.js; this only draws the layout.
+const BUILDERS = { marketing: buildMetaReport, migration: buildMigrationReport };
+const HEADINGS = { marketing: 'Marketing performance', migration: 'Migration performance' };
+
 const TILE_STYLE = `
 .mr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:0 0 14px}
 .mr-tile{border-radius:14px;padding:16px 18px;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12)}
 .mr-tile .t{font-size:13px;font-weight:600;opacity:.92;letter-spacing:.2px}
 .mr-tile .n{font-size:38px;font-weight:800;line-height:1.1;margin:4px 0 2px;font-variant-numeric:tabular-nums}
 .mr-tile .s{font-size:12px;opacity:.9}
-.mr-meta{background:linear-gradient(135deg,#1d4ed8,#3b82f6)}
-.mr-org{background:linear-gradient(135deg,#047857,#10b981)}
-.mr-total{background:linear-gradient(135deg,#c2410c,#f59e0b)}
+.mr-blue{background:linear-gradient(135deg,#1d4ed8,#3b82f6)}
+.mr-green{background:linear-gradient(135deg,#047857,#10b981)}
+.mr-orange{background:linear-gradient(135deg,#c2410c,#f59e0b)}
 .mr-rows{max-height:380px;overflow:auto;border:1px solid var(--la-border);border-radius:10px}
 .mr-rows th{position:sticky;top:0;background:var(--la-surface)}
 `;
 
-function BigTile({ cls, title, value, sub }) {
-  return (
-    <div className={`mr-tile ${cls}`}>
-      <div className="t">{title}</div>
-      <div className="n">{nf.format(value)}</div>
-      <div className="s">{sub}</div>
-    </div>
-  );
-}
-
-function LeadRows({ title, note, header, rows }) {
-  return (
-    <section className="la-card" style={{ marginBottom: 12 }}>
-      <h3>{title} ({nf.format(rows.length)})</h3>
-      <p className="la-sub">{note}</p>
-      {rows.length
-        ? <div className="mr-rows"><Table head={header} rows={rows} /></div>
-        : <p className="la-note" role="status">No leads in this period.</p>}
-    </section>
-  );
-}
+const rupees = (v) => (v === null || v === undefined ? '–' : `₹${nf.format(Math.round(v * 100) / 100)}`);
+// A layout cell: text as it is, a number with thousands separators, { money } in rupees, a dash when empty.
+const show = (c) => {
+  if (c === null || c === undefined) return '–';
+  if (typeof c === 'object' && 'money' in c) return rupees(c.money);
+  return typeof c === 'number' ? nf.format(c) : String(c);
+};
 
 function Table({ head, rows, foot }) {
   return (
     <div style={{ overflowX: 'auto' }}>
       <table className="la-table aa-table">
-        <thead><tr>{head.map((h, i) => <th key={h} className={i ? '' : 'l'}>{h}</th>)}</tr></thead>
+        <thead><tr>{head.map((h, i) => <th key={`${h}-${i}`} className={i ? '' : 'l'}>{h}</th>)}</tr></thead>
         <tbody>
-          {rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j ? '' : 'l'}>{c}</td>)}</tr>)}
-          {foot && <tr style={{ fontWeight: 700 }}>{foot.map((c, j) => <td key={j} className={j ? '' : 'l'}>{c}</td>)}</tr>}
+          {rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j ? '' : 'l'}>{show(c)}</td>)}</tr>)}
+          {foot && <tr style={{ fontWeight: 700 }}>{foot.map((c, j) => <td key={j} className={j ? '' : 'l'}>{show(c)}</td>)}</tr>}
         </tbody>
       </table>
     </div>
   );
 }
 
-export default function MetaAdsReport() {
+export default function MetaAdsReport({ kind = 'marketing' }) {
   const today = todayInIst();
   const [from, setFrom] = useState(() => addDays(today, -6));
   const [to, setTo] = useState(today);
@@ -78,7 +66,8 @@ export default function MetaAdsReport() {
   }, []);
   useEffect(() => { loadAll(); }, [loadAll]);
 
-  const report = useMemo(() => (data && valid ? buildMetaReport({ ...data, from, to }) : null), [data, from, to, valid]);
+  const report = useMemo(() => (data && valid ? BUILDERS[kind]({ ...data, from, to }) : null), [data, from, to, valid, kind]);
+  const layout = report?.layout;
 
   const download = async () => {
     if (!report) return;
@@ -87,7 +76,7 @@ export default function MetaAdsReport() {
       const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
       const { buildWorkbook } = await import('../lib/metaReportXlsx');
       const buffer = await buildWorkbook(ExcelJS, report).xlsx.writeBuffer();
-      downloadBlob(reportFileName(from, to), new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      downloadBlob(layout.fileName, new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     } catch (e) { setError(e?.message || 'Could not make the file.'); }
     setBusy(false);
   };
@@ -97,7 +86,7 @@ export default function MetaAdsReport() {
       <style>{STYLE}{TILE_STYLE}</style>
       <div className="la-head">
         <div>
-          <h2>Marketing performance</h2>
+          <h2>{HEADINGS[kind]}</h2>
           <p>Pick the start and end date, check the numbers, then download the Excel report. All days are India time.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -110,49 +99,35 @@ export default function MetaAdsReport() {
       {error && <div className="la-card" role="alert"><p className="la-note">{error}</p></div>}
       {!valid && <div className="la-card"><p className="la-note" role="status">Pick a start date that is not after the end date, and no day in the future.</p></div>}
       {valid && !report && !error && <div className="la-card"><p className="la-note" role="status">Loading…</p></div>}
-      {report && (
+      {layout && (
         <>
           <p className="la-note" style={{ margin: '0 0 8px' }}>Reporting period: {periodText(from, to)}</p>
           <div className="mr-tiles" role="group" aria-label="Lead totals">
-            <BigTile cls="mr-meta" title="Meta Leads" value={report.top.metaLeads} sub={`Whatsapp ${nf.format(report.top.whatsappLeads)} · Form ${nf.format(report.top.formLeads)}`} />
-            <BigTile cls="mr-org" title="Orbit AU Organic Leads" value={report.top.organic} sub="Reference: Orbit AU Organic Leads" />
-            <BigTile cls="mr-total" title="Total Leads" value={report.top.total} sub="Meta Leads + Organic Leads" />
+            {layout.tiles.map(t => (
+              <div key={t.label} className={`mr-tile mr-${t.color}`}>
+                <div className="t">{t.label}</div>
+                <div className="n">{nf.format(t.value)}</div>
+                <div className="s">{t.sub}</div>
+              </div>
+            ))}
           </div>
-          <section className="la-card" style={{ marginBottom: 12 }}>
-            <h3>Ad spend (₹)</h3>
-            <Table head={['Metric', 'Current period']} rows={[
-              ['Whatsapp Leads (AHC AD SETS, AHPRA Registered Radiographer)', rupees(report.spend.whatsapp)],
-              ['Cost per lead (₹)', rupees(report.spend.whatsappCostPerLead)],
-              ['Form Leads (Candidate AL)', rupees(report.spend.form)],
-              ['Cost per lead (₹)', rupees(report.spend.formCostPerLead)],
-              ['Impressions', nf.format(report.spend.impressions)],
-              ['Reach (sum of ads)', nf.format(report.spend.reach)],
-              ['Clicks', nf.format(report.spend.clicks)],
-              ['Healthcare ad spend (₹)', rupees(report.spend.healthcare)]
-            ]} />
-          </section>
-          <section className="la-card" style={{ marginBottom: 12 }}>
-            <h3>Leads Performance by Role</h3>
-            <Table head={['Role', 'Leads (Meta)', 'ATS leads from Meta']} rows={report.roles.map(r => [r.role, nf.format(r.metaLeads), nf.format(r.atsLeads)])}
-              foot={['Total', nf.format(report.roles.reduce((t, r) => t + r.metaLeads, 0)), nf.format(report.roles.reduce((t, r) => t + r.atsLeads, 0))]} />
-          </section>
-          <section className="la-card" style={{ marginBottom: 12 }}>
-            <h3>Cost per ATS lead</h3>
-            <Table head={['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)']} rows={report.cost.map(c => [c.side, rupees(c.spend), nf.format(c.ats), rupees(c.costPerAts)])} />
-          </section>
-          <section className="la-card" style={{ marginBottom: 12 }}>
-            <h3>Orbit AU Organic Leads by role</h3>
-            <Table head={['Role', 'Leads']} rows={report.roles.map(r => [r.role, nf.format(r.organic)])} />
-          </section>
-          <section className="la-card" style={{ marginBottom: 12 }}>
-            <h3>Sales Analytics</h3>
-            <Table head={['Person', 'Total Leads added', 'Leads worked']} rows={[[report.sales.person, nf.format(report.sales.added), nf.format(report.sales.worked)]]} />
-            <p className="la-sub">Leads added in the period in these positions. A lead is worked when its Latest Comments is filled in.</p>
-          </section>
-          <p className="la-sub" style={{ margin: '14px 0 6px' }}>The ATS rows behind the numbers, exactly as in the ATS sheet, only for the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist.</p>
-          <LeadRows title="Form leads" note="Leads that came from a Meta form." header={report.rowHeader} rows={report.rows.form} />
-          <LeadRows title="Whatsapp leads" note="Leads that came from a WhatsApp ad." header={report.rowHeader} rows={report.rows.whatsapp} />
-          <LeadRows title="Website leads" note="Leads from the website forms (Orbit AU Website, Website Leads)." header={report.rowHeader} rows={report.rows.website} />
+          {layout.blocks.map(b => (
+            <section key={b.title} className="la-card" style={{ marginBottom: 12 }}>
+              <h3>{b.title}</h3>
+              <Table head={b.head} rows={b.rows} foot={b.total} />
+              {b.note && <p className="la-sub">{b.note}</p>}
+            </section>
+          ))}
+          <p className="la-sub" style={{ margin: '14px 0 6px' }}>{layout.listNote}</p>
+          {layout.lists.map(l => (
+            <section key={l.title} className="la-card" style={{ marginBottom: 12 }}>
+              <h3>{l.title} ({nf.format(l.rows.length)})</h3>
+              <p className="la-sub">{l.note}</p>
+              {l.rows.length
+                ? <div className="mr-rows"><Table head={report.rowHeader} rows={l.rows} /></div>
+                : <p className="la-note" role="status">No leads in this period.</p>}
+            </section>
+          ))}
         </>
       )}
     </div>

@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
-import { buildMetaReport } from './metaReport.js';
-import { buildWorkbook, periodText, reportFileName } from './metaReportXlsx.js';
+import { buildMetaReport, buildMigrationReport } from './metaReport.js';
+import { buildWorkbook, periodText } from './metaReportXlsx.js';
 
 const insights = [
   { day: '2026-11-04', campaign_name: 'AHC - AD Sets', adset_name: 'OT', ad_name: 'New Leads ad', spend: 400, impressions: 1000, reach: 800, clicks: 50, chats: 10, form_leads: 4 },
@@ -91,7 +91,7 @@ describe('Excel file', () => {
     expect(col.indexOf('Whatsapp leads (2)')).toBeGreaterThan(col.indexOf('Form leads (0)'));
     expect(col.indexOf('Website leads (1)')).toBeGreaterThan(col.indexOf('Whatsapp leads (2)'));
     expect((await wb.xlsx.writeBuffer()).byteLength).toBeGreaterThan(1000);
-    expect(reportFileName(from, to)).toBe('Orbit_Marketing_Performance_2026-11-03_to_2026-11-05.xlsx');
+    expect(report.layout.fileName).toBe('Orbit_Marketing_Performance_2026-11-03_to_2026-11-05.xlsx');
     expect(periodText('2026-10-30', '2026-11-05')).toBe('30 October 2026 – 5 November 2026');
   });
 });
@@ -102,5 +102,46 @@ describe('Meta leads with no recorded campaign', () => {
     const r = buildMetaReport({ insights, ats: rows, adContacts: { templates: { 400000007: true } }, from, to });
     expect(r.atsMetaLeads).toBe(1);
     expect(r.cost.find(c => c.side === 'Whatsapp').ats).toBe(1);
+  });
+});
+
+describe('Migration report', () => {
+  const mi = [
+    { day: '2026-11-04', campaign_name: 'AUS - Visitor Visa', adset_name: 'x', ad_name: 'y', spend: 900, impressions: 9000, reach: 8000, clicks: 400, chats: 80, form_leads: 0 },
+    { day: '2026-11-04', campaign_name: 'RN - EOI - Forms', adset_name: 'x', ad_name: 'y', spend: 300, impressions: 3000, reach: 2000, clicks: 100, chats: 20, form_leads: 10 },
+    { day: '2026-11-04', campaign_name: '417 Visa - LF', adset_name: 'x', ad_name: 'y', spend: 200, impressions: 2000, reach: 1500, clicks: 90, chats: 0, form_leads: 6 },
+    { day: '2026-11-04', campaign_name: 'AHC - AD Sets', adset_name: 'OT', ad_name: 'y', spend: 400, impressions: 1, reach: 1, clicks: 1, chats: 50, form_leads: 0 }   // healthcare: not here
+  ];
+  const rows = [
+    { id: 1, 'Full Name': 'a', PhoneNumber: '+61400000011', Date: '04/11/2026', References: 'Migration Leads', Position: 'Visitor Visa', 'Latest Comments': 'called', 'New Comments': 'Lead Source: Meta/WhatsApp Ads\nCampaign: 50% OFF on Australia Visitor Visa Professional Fee' },
+    { id: 2, 'Full Name': 'b', PhoneNumber: '+61400000012', Date: '04/11/2026', References: 'Migration Leads', Position: 'Skilled Migration Nurses', 'Latest Comments': '', 'New Comments': 'Source: RN - EOI (Meta form)' },
+    { id: 3, 'Full Name': 'c', PhoneNumber: '+61400000013', Date: '04/11/2026', References: 'Website Leads', Position: 'Visitor Visa', 'Latest Comments': '', 'New Comments': 'x' },
+    { id: 4, 'Full Name': 'd', PhoneNumber: '+61400000014', Date: '04/11/2026', References: 'Migration Leads', Position: 'Visitor Visa', 'Latest Comments': '', 'New Comments': 'x' },
+    { id: 5, 'Full Name': 'e', PhoneNumber: '+61400000015', Date: '01/10/2026', References: 'Migration Leads', Position: '189 visa', 'Latest Comments': 'called', 'New Comments': 'x' }
+  ];
+  const m = buildMigrationReport({ insights: mi, ats: rows, adContacts: {}, from, to });
+
+  it('Meta leads: chats for the chat ads, form leads for RN EOI, 417 and Skilled Migration; healthcare is left out', () => {
+    expect(m.top).toEqual({ metaLeads: 80 + 10 + 6, whatsappLeads: 80, formLeads: 16, organic: 1, total: 97 });
+    expect(m.spend).toMatchObject({ whatsapp: 900, form: 500, migration: 1400 });
+  });
+  it('lists the positions of the period only, with Meta, organic and all counts', () => {
+    const block = m.layout.blocks.find(b => b.title.startsWith('Leads Performance by Position'));
+    expect(block.rows).toContainEqual(['Visitor Visa', 1, 1, 2]);              // 1 Meta lead, 1 website lead, 2 Migration Leads rows
+    expect(block.rows.map(r => r[0])).not.toContain('189 visa');               // added outside the dates
+  });
+  it('counts the latest comments of the migration leads added in the period', () => {
+    expect(m.comments).toEqual({ added: 3, empty: 2, called: 1 });
+  });
+  it('lists the exact ATS rows by Form, Whatsapp and Website', () => {
+    expect([m.rows.form.length, m.rows.whatsapp.length, m.rows.website.length]).toEqual([1, 1, 1]);
+    expect(m.layout.lists.map(l => l.title)).toEqual(['Form leads', 'Whatsapp leads', 'Website leads']);
+  });
+  it('draws to an Excel file with a coloured top and its own file name', () => {
+    const wb = buildWorkbook(ExcelJS, m);
+    expect(m.layout.fileName).toBe('Orbit_Migration_Performance_2026-11-03_to_2026-11-05.xlsx');
+    const col = wb.getWorksheet('Overview').getColumn(1).values.filter(Boolean).map(String);
+    expect(col[0]).toBe('Orbit AU | Migration Performance');
+    expect(col.indexOf('Organic Website Leads')).toBeLessThan(col.indexOf('Ad spend (₹)'));
   });
 });

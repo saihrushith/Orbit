@@ -1,22 +1,30 @@
 import { metaAtsInRange, recruitmentRoleOfPosition, toAtsRecords, toMetaRecords } from './atsInsights.js';
 
-// The Marketing performance report for one date range (IST days, both ends included). Pure: give it the loaded data, get the numbers.
-// Only the healthcare campaigns and positions the team named count here.
+// The Marketing performance and Migration performance reports for one date range (IST days, both ends included).
+// Pure: give it the loaded data, get the numbers plus a `layout` (tiles, tables, lead lists) that the page and the Excel file both draw.
+// In a layout a table cell is a string, a number, or { money: n } for rupees; null shows as a dash.
 export const WHATSAPP_CAMPAIGNS = ['AHC - AD Sets', 'AHPRA Registered Radiographer'];
 export const FORM_CAMPAIGNS = ['Candidates AL'];
 export const REPORT_ROLES = ['OT', 'Radiographer', 'Sonographer', 'Speech Pathologist', 'Podiatrist'];
 export const OTHER_ROLE = 'Other healthcare ads';
 export const ORGANIC_REFERENCE = 'Orbit AU Organic Leads';   // nothing is fed under it yet, so it counts 0 until it is
 const WEBSITE_REFERENCES = ['orbit au website', 'website leads'];
+export const SALES_PERSON = 'Vivek';   // the only person working the healthcare leads
+
+// Migration: Meta's form ads are RN EOI, 417 Visa and Skilled Migration; every other migration ad is a WhatsApp chat ad.
+export const MIGRATION_FORM_CAMPAIGNS = ['RN - EOI - Forms', 'Working Holiday Visa (417)', 'Skilled Migration Visa – Australia'];
+export const MIGRATION_WEBSITE_REFERENCE = 'website leads';
 
 const sum = (list, f) => list.reduce((t, r) => t + f(r), 0);
 const ratio = (a, b) => (b > 0 ? a / b : null);
+const money = (v) => ({ money: v });
 const roleOfPosition = (position) => recruitmentRoleOfPosition(position);
-export const SALES_PERSON = 'Vivek';   // the only person working these leads
 
 // The columns of the ATS sheet, in sheet order, without the hidden id.
 const sheetColumns = (columns, ats) => (columns && columns.length ? columns : Object.keys(ats[0] || {})).filter(c => c !== 'id');
 const sheetRow = (columns) => (r) => columns.map(c => (r.raw[c] === null || r.raw[c] === undefined ? '' : r.raw[c]));
+
+const totalsOfCols = (rows, from) => rows[0] ? rows[0].slice(from).map((_, i) => rows.reduce((t, r) => t + (Number(r[i + from]) || 0), 0)) : [];
 
 export function buildMetaReport({ insights, ats, adContacts, from, to, columns = null }) {
   const header = sheetColumns(columns, ats);
@@ -60,15 +68,134 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
   // Sales: the relevant leads added in the period, and how many of them have a latest comment (that is "worked").
   const added = inRange.filter(relevant);
   const sales = { person: SALES_PERSON, added: added.length, worked: added.filter(r => r.latestComment !== '').length };
-  return {
-    from, to,
-    top: { metaLeads, whatsappLeads: waLeads, formLeads: fmLeads, organic: organic.length, total: metaLeads + organic.length },
-    spend: {
-      whatsapp: waSpend, whatsappCostPerLead: ratio(waSpend, waLeads), form: fmSpend, formCostPerLead: ratio(fmSpend, fmLeads),
-      impressions: sum(both, r => r.impressions), reach: sum(both, r => r.reach), clicks: sum(both, r => r.clicks),
-      healthcare: sum(meta.filter(r => r.side === 'Healthcare'), r => r.spend)
-    },
-    roles, cost, rows, rowHeader: header, sales,
-    atsMetaLeads: atsMeta.length
+  const top = { metaLeads, whatsappLeads: waLeads, formLeads: fmLeads, organic: organic.length, total: metaLeads + organic.length };
+  const spend = {
+    whatsapp: waSpend, whatsappCostPerLead: ratio(waSpend, waLeads), form: fmSpend, formCostPerLead: ratio(fmSpend, fmLeads),
+    impressions: sum(both, r => r.impressions), reach: sum(both, r => r.reach), clicks: sum(both, r => r.clicks),
+    healthcare: sum(meta.filter(r => r.side === 'Healthcare'), r => r.spend)
   };
+
+  const layout = {
+    title: 'Orbit AU | Marketing Performance',
+    fileName: `Orbit_Marketing_Performance_${from}_to_${to}.xlsx`,
+    tiles: [
+      { label: 'Meta Leads', value: top.metaLeads, sub: `Whatsapp ${top.whatsappLeads} · Form ${top.formLeads}`, color: 'blue' },
+      { label: 'Orbit AU Organic Leads', value: top.organic, sub: 'Reference: Orbit AU Organic Leads', color: 'green' },
+      { label: 'Total Leads', value: top.total, sub: 'Meta Leads + Organic Leads', color: 'orange' }
+    ],
+    blocks: [
+      { title: 'Ad spend (₹)', head: ['Metric', 'Current period'], rows: [
+        ['Whatsapp Leads (AHC AD SETS, AHPRA Registered Radiographer)', money(spend.whatsapp)], ['Cost per lead (₹)', money(spend.whatsappCostPerLead)],
+        ['Form Leads (Candidate AL)', money(spend.form)], ['Cost per lead (₹)', money(spend.formCostPerLead)],
+        ['Impressions', spend.impressions], ['Reach (sum of ads)', spend.reach], ['Clicks', spend.clicks], ['Healthcare ad spend (₹)', money(spend.healthcare)]] },
+      { title: 'Leads Performance by Role', head: ['Role', 'Leads (Meta)', 'ATS leads from Meta'], rows: roles.map(r => [r.role, r.metaLeads, r.atsLeads]),
+        total: ['Total', ...totalsOfCols(roles.map(r => [r.role, r.metaLeads, r.atsLeads]), 1)] },
+      { title: 'Cost per ATS lead', head: ['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)'], rows: cost.map(c => [c.side, money(c.spend), c.ats, money(c.costPerAts)]) },
+      { title: 'Orbit AU Organic Leads by role', head: ['Role', 'Leads'], rows: roles.map(r => [r.role, r.organic]) },
+      { title: 'Sales Analytics', head: ['Person', 'Total Leads added', 'Leads worked'], rows: [[sales.person, sales.added, sales.worked]],
+        note: 'Leads added in the period in these positions. A lead is worked when its Latest Comments is filled in.' }
+    ],
+    lists: [
+      { title: 'Form leads', note: 'Leads that came from a Meta form.', rows: rows.form },
+      { title: 'Whatsapp leads', note: 'Leads that came from a WhatsApp ad.', rows: rows.whatsapp },
+      { title: 'Website leads', note: 'Leads from the website forms (Orbit AU Website, Website Leads).', rows: rows.website }
+    ],
+    listNote: 'The ATS rows behind the numbers, exactly as in the ATS sheet, only for the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist.',
+    notes: [
+      'Meta leads are the numbers Meta Ads Manager reports for the named healthcare campaigns: chats for AHC AD SETS and AHPRA Registered Radiographer, form leads for Candidates AL.',
+      'ATS leads from Meta are leads in the ATS that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',
+      'Only the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist are relevant in the cost table, the sales table and the lead lists.',
+      'Organic leads are ATS rows with the Reference "Orbit AU Organic Leads". All days are India time (IST).'
+    ]
+  };
+  return { from, to, top, spend, roles, cost, rows, rowHeader: header, sales, atsMetaLeads: atsMeta.length, layout };
+}
+
+export function buildMigrationReport({ insights, ats, adContacts, from, to, columns = null }) {
+  const header = sheetColumns(columns, ats);
+  const rowOut = sheetRow(header);
+  const meta = toMetaRecords(insights).filter(r => r.date >= from && r.date <= to && r.side === 'Migration');
+  const isForm = (r) => MIGRATION_FORM_CAMPAIGNS.includes(r.campaign);
+  const fm = meta.filter(isForm);
+  const wa = meta.filter(r => !isForm(r));
+  const waLeads = sum(wa, r => r.chats);          // every other migration ad is a chat ad
+  const fmLeads = sum(fm, r => r.formLeads);
+  const waSpend = sum(wa, r => r.spend);
+  const fmSpend = sum(fm, r => r.spend);
+  const records = toAtsRecords(ats, adContacts);
+  const migration = (r) => r.reference === 'Migration Leads';
+  const inRange = records.filter(r => r.date && r.date >= from && r.date <= to);
+  const atsMeta = metaAtsInRange(records, { from, to }).filter(r => r.fromMeta && migration(r));
+  const organic = inRange.filter(r => r.rawReference.toLowerCase() === MIGRATION_WEBSITE_REFERENCE);
+  const migrationInRange = inRange.filter(migration);
+  const metaLeads = waLeads + fmLeads;
+  const top = { metaLeads, whatsappLeads: waLeads, formLeads: fmLeads, organic: organic.length, total: metaLeads + organic.length };
+
+  // Positions that came in during the dates only, biggest first.
+  const positions = new Map();
+  const slot = (p) => { const k = p || '(blank)'; if (!positions.has(k)) positions.set(k, { position: k, meta: 0, organic: 0, all: 0 }); return positions.get(k); };
+  for (const r of migrationInRange) slot(r.position).all += 1;
+  for (const r of atsMeta) slot(r.position).meta += 1;
+  for (const r of organic) slot(r.position).organic += 1;
+  const positionRows = [...positions.values()].sort((a, b) => b.all + b.organic - (a.all + a.organic) || a.position.localeCompare(b.position)).map(p => [p.position, p.meta, p.organic, p.all]);
+
+  const campaignRows = [...new Set(meta.map(r => r.campaign))].map(campaign => {
+    const list = meta.filter(r => r.campaign === campaign);
+    const form = MIGRATION_FORM_CAMPAIGNS.includes(campaign);
+    const leads = sum(list, r => (form ? r.formLeads : r.chats));
+    return { campaign, kind: form ? 'Form' : 'Whatsapp', spend: sum(list, r => r.spend), leads, ats: atsMeta.filter(r => r.campaign === campaign).length };
+  }).sort((a, b) => b.spend - a.spend || a.campaign.localeCompare(b.campaign));
+
+  const channelAts = (channel) => atsMeta.filter(r => r.channel === channel).length;
+  const cost = [
+    { side: 'Form', spend: fmSpend, ats: channelAts('form') },
+    { side: 'Whatsapp', spend: waSpend, ats: channelAts('whatsapp') }
+  ].map(x => ({ ...x, costPerAts: ratio(x.spend, x.ats) }));
+
+  const empty = migrationInRange.filter(r => r.latestComment === '').length;
+  const comments = { added: migrationInRange.length, empty, called: migrationInRange.length - empty };
+  const rows = {
+    form: atsMeta.filter(r => r.channel === 'form').map(rowOut),
+    whatsapp: atsMeta.filter(r => r.channel === 'whatsapp').map(rowOut),
+    website: organic.map(rowOut)
+  };
+  const spend = {
+    whatsapp: waSpend, whatsappCostPerLead: ratio(waSpend, waLeads), form: fmSpend, formCostPerLead: ratio(fmSpend, fmLeads),
+    impressions: sum(meta, r => r.impressions), reach: sum(meta, r => r.reach), clicks: sum(meta, r => r.clicks), migration: sum(meta, r => r.spend)
+  };
+
+  const layout = {
+    title: 'Orbit AU | Migration Performance',
+    fileName: `Orbit_Migration_Performance_${from}_to_${to}.xlsx`,
+    tiles: [
+      { label: 'Meta Leads', value: top.metaLeads, sub: `Whatsapp ${top.whatsappLeads} · Form ${top.formLeads}`, color: 'blue' },
+      { label: 'Organic Website Leads', value: top.organic, sub: 'Reference: Website Leads', color: 'green' },
+      { label: 'Total Leads', value: top.total, sub: 'Meta Leads + Organic Website Leads', color: 'orange' }
+    ],
+    blocks: [
+      { title: 'Ad spend (₹)', head: ['Metric', 'Current period'], rows: [
+        ['Whatsapp ads (migration chat ads)', money(spend.whatsapp)], ['Cost per lead (₹)', money(spend.whatsappCostPerLead)],
+        ['Form ads (RN EOI, 417 Visa, Skilled Migration)', money(spend.form)], ['Cost per lead (₹)', money(spend.formCostPerLead)],
+        ['Impressions', spend.impressions], ['Reach (sum of ads)', spend.reach], ['Clicks', spend.clicks], ['Migration ad spend (₹)', money(spend.migration)]] },
+      { title: 'Leads by campaign', head: ['Campaign', 'Type', 'Ad spend (₹)', 'Meta leads', 'ATS leads from Meta'],
+        rows: campaignRows.map(c => [c.campaign, c.kind, money(c.spend), c.leads, c.ats]) },
+      { title: 'Leads Performance by Position (positions that came in during these dates)', head: ['Position', 'ATS leads from Meta', 'Website leads (organic)', 'All Migration leads'],
+        rows: positionRows, total: ['Total', ...totalsOfCols(positionRows, 1)] },
+      { title: 'Cost per ATS lead', head: ['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)'], rows: cost.map(c => [c.side, money(c.spend), c.ats, money(c.costPerAts)]) },
+      { title: 'Latest comments', head: ['Measure', 'Leads'], rows: [['Migration leads added in this period', comments.added], ['Latest comment empty', comments.empty], ['Called (latest comment added)', comments.called]],
+        note: 'Migration Leads rows with an ATS Date in the period. Called means the Latest Comments is filled in.' }
+    ],
+    lists: [
+      { title: 'Form leads', note: 'Leads that came from a Meta form (RN EOI, 417 Visa, Skilled Migration).', rows: rows.form },
+      { title: 'Whatsapp leads', note: 'Leads that came from a WhatsApp ad.', rows: rows.whatsapp },
+      { title: 'Website leads', note: 'Organic website leads: Reference Website Leads.', rows: rows.website }
+    ],
+    listNote: 'The ATS rows behind the numbers, exactly as in the ATS sheet.',
+    notes: [
+      'Meta leads are the numbers Meta Ads Manager reports for the migration campaigns: form leads for RN EOI, 417 Visa and Skilled Migration; chats for every other migration ad.',
+      'ATS leads from Meta are Migration Leads rows that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',
+      'Organic website leads are ATS rows with the Reference "Website Leads". All days are India time (IST).'
+    ]
+  };
+  return { from, to, top, spend, cost, rows, rowHeader: header, comments, atsMetaLeads: atsMeta.length, layout };
 }

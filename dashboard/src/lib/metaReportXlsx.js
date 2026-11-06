@@ -1,25 +1,27 @@
-
-// Lays the Marketing performance report out like the team's template: a title bar, dark section bars and tables on the "Overview"
-// sheet, then one sheet per list of relevant lead rows. `ExcelJS` is passed in so the library only loads when someone downloads.
+// Draws a report layout (see lib/metaReport.js) as an Excel workbook: a title bar, three coloured total bands, dark section bars with their
+// tables, then the ATS rows behind the numbers. `ExcelJS` is passed in so the library only loads when someone downloads.
 const NAVY = 'FF17375E';
 const LIGHT = 'FFDCE6F1';
+const BAND = { blue: 'FF1D4ED8', green: 'FF047857', orange: 'FFC2410C' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export const longDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
 export const periodText = (from, to) => (from === to ? longDay(from) : `${longDay(from)} – ${longDay(to)}`);
-export const reportFileName = (from, to) => `Orbit_Marketing_Performance_${from}_to_${to}.xlsx`;
+
+const isMoney = (c) => c !== null && typeof c === 'object' && 'money' in c;
+// What goes into an Excel cell: rupee cells keep their number (a dash when empty), everything else is shown as it is.
+const cellValue = (c) => (isMoney(c) ? (c.money === null || c.money === undefined ? '–' : c.money) : (c === null || c === undefined ? '–' : c));
 
 export function buildWorkbook(ExcelJS, report) {
+  const { layout } = report;
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Orbit';
   const ws = wb.addWorksheet('Overview', { views: [{ showGridLines: false }] });
-  ws.columns = [{ width: 64 }, { width: 20 }, { width: 22 }, { width: 22 }, ...Array.from({ length: Math.max(0, report.rowHeader.length - 4) }, () => ({ width: 22 }))];
+  const listCols = Math.max(4, report.rowHeader.length);
+  ws.columns = [{ width: 64 }, { width: 22 }, { width: 22 }, { width: 22 }, ...Array.from({ length: listCols - 4 }, () => ({ width: 22 }))];
   const fill = (cell, argb) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } }; };
-  const money = '#,##0.00';
-  const num = '#,##0';
-  const dash = (v) => (v === null || v === undefined ? '–' : v);
 
-  const title = ws.addRow(['Orbit AU | Marketing Performance']);
+  const title = ws.addRow([layout.title]);
   ws.mergeCells(`A${title.number}:D${title.number}`);
   title.height = 28;
   title.getCell(1).font = { bold: true, size: 18, color: { argb: 'FFFFFFFF' } };
@@ -28,103 +30,58 @@ export function buildWorkbook(ExcelJS, report) {
   period.getCell(1).font = { italic: true, color: { argb: 'FF555555' } };
   ws.addRow([]);
 
+  // The three totals come first, as big coloured bands.
+  for (const t of layout.tiles) {
+    const r = ws.addRow([t.label, t.value, t.sub]);
+    r.height = 30;
+    r.eachCell({ includeEmpty: true }, (c) => { fill(c, BAND[t.color]); c.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } }; c.alignment = { vertical: 'middle' }; });
+    r.getCell(2).numFmt = '#,##0';
+    r.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' };
+    r.getCell(3).font = { italic: true, size: 10, color: { argb: 'FFFFFFFF' } };
+    ws.mergeCells(`C${r.number}:D${r.number}`);
+  }
+  ws.addRow([]);
+
   const bar = (text) => {
     const r = ws.addRow([text]);
     for (let c = 1; c <= 4; c += 1) fill(r.getCell(c), NAVY);
     r.getCell(1).font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
-    return r;
   };
   const head = (labels) => {
     const r = ws.addRow(labels);
     labels.forEach((_, i) => { fill(r.getCell(i + 1), LIGHT); r.getCell(i + 1).font = { bold: true }; if (i) r.getCell(i + 1).alignment = { horizontal: 'right', wrapText: true }; });
-    return r;
   };
-  const line = (label, value, fmt = num, bold = false) => {
-    const r = ws.addRow([label, dash(value)]);
-    if (typeof value === 'number') r.getCell(2).numFmt = fmt;
-    r.getCell(2).alignment = { horizontal: 'right' };
-    if (bold) r.eachCell(c => { c.font = { bold: true }; });
-    return r;
+  const tableRow = (cells, bold = false) => {
+    const r = ws.addRow(cells.map(cellValue));
+    cells.forEach((c, i) => {
+      const cell = r.getCell(i + 1);
+      if (i) cell.alignment = { horizontal: 'right' };
+      if (isMoney(c)) cell.numFmt = '#,##0.00';
+      else if (typeof c === 'number') cell.numFmt = '#,##0';
+      if (bold) cell.font = { bold: true };
+    });
   };
 
-  const { top, spend, roles, cost, sales } = report;
-  // The three totals come first, as big coloured bands.
-  const band = (label, value, argb, hint) => {
-    const r = ws.addRow([label, value, hint]);
-    r.height = 30;
-    r.eachCell({ includeEmpty: true }, (c) => { fill(c, argb); c.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } }; c.alignment = { vertical: 'middle' }; });
-    r.getCell(2).numFmt = num;
-    r.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' };
-    r.getCell(3).font = { italic: true, size: 10, color: { argb: 'FFFFFFFF' } };
-    ws.mergeCells(`C${r.number}:D${r.number}`);
-  };
-  band('Meta Leads', top.metaLeads, 'FF1D4ED8', `Whatsapp ${top.whatsappLeads} · Form ${top.formLeads}`);
-  band('Orbit AU Organic Leads', top.organic, 'FF047857', 'Reference: Orbit AU Organic Leads');
-  band('Total Leads', top.total, 'FFC2410C', 'Meta Leads + Organic Leads');
-  ws.addRow([]);
-  head(['Metric', 'Current period']);
-
-  bar('Ad spend (₹)');
-  line('Whatsapp Leads (AHC AD SETS, AHPRA Registered Radiographer)', spend.whatsapp, money);
-  line('Cost per lead (₹)', spend.whatsappCostPerLead, money);
-  line('Form Leads (Candidate AL)', spend.form, money);
-  line('Cost per lead (₹)', spend.formCostPerLead, money);
-  line('Impressions', spend.impressions);
-  line('Reach (sum of ads)', spend.reach);
-  line('Clicks', spend.clicks);
-  line('Healthcare ad spend (₹)', spend.healthcare, money);
-  ws.addRow([]);
-
-  bar('Leads Performance by Role');
-  head(['Role', 'Leads (Meta)', 'ATS leads from Meta']);
-  for (const r of roles) { const row = ws.addRow([r.role, r.metaLeads, r.atsLeads]); row.getCell(2).numFmt = num; row.getCell(3).numFmt = num; }
-  const tot = ws.addRow(['Total', roles.reduce((t, r) => t + r.metaLeads, 0), roles.reduce((t, r) => t + r.atsLeads, 0)]);
-  tot.eachCell(c => { c.font = { bold: true }; });
-  ws.addRow([]);
-
-  bar('Cost per ATS lead');
-  head(['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)']);
-  for (const c of cost) {
-    const row = ws.addRow([c.side, c.spend, c.ats, dash(c.costPerAts)]);
-    row.getCell(2).numFmt = money; row.getCell(3).numFmt = num;
-    if (typeof c.costPerAts === 'number') row.getCell(4).numFmt = money;
-    row.getCell(4).alignment = { horizontal: 'right' };
+  for (const block of layout.blocks) {
+    bar(block.title);
+    head(block.head);
+    block.rows.forEach(r => tableRow(r));
+    if (block.total) tableRow(block.total, true);
+    if (block.note) ws.addRow([block.note]).getCell(1).font = { italic: true, color: { argb: 'FF555555' } };
+    ws.addRow([]);
   }
-  ws.addRow([]);
 
-  bar('Orbit AU Organic Leads by role');
-  head(['Role', 'Leads']);
-  for (const r of roles) { const row = ws.addRow([r.role, r.organic]); row.getCell(2).numFmt = num; }
-  ws.addRow([]);
-
-  bar('Sales Analytics');
-  head(['Person', 'Total Leads added', 'Leads worked']);
-  const sRow = ws.addRow([sales.person, sales.added, sales.worked]);
-  sRow.getCell(2).numFmt = num; sRow.getCell(3).numFmt = num;
-  ws.addRow([]);
-  ws.addRow(['A lead counts as worked when its Latest Comments is filled in.']).getCell(1).font = { italic: true, color: { argb: 'FF555555' } };
-  ws.addRow([]);
-
-  const notes = [
-    'How this is counted',
-    'Meta leads are the numbers Meta Ads Manager reports for the named healthcare campaigns: chats for AHC AD SETS and AHPRA Registered Radiographer, form leads for Candidates AL.',
-    'ATS leads from Meta are leads in the ATS that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',
-    'Only the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist are relevant in the cost table, the sales table and the lead lists. The lead lists are the ATS rows exactly as they are in the ATS sheet.',
-    'Organic leads are ATS rows with the Reference "Orbit AU Organic Leads". All days are India time (IST).'
-  ];
-  notes.forEach((n, i) => { const r = ws.addRow([n]); r.getCell(1).font = i === 0 ? { bold: true } : { italic: true, color: { argb: 'FF555555' } }; });
+  ws.addRow(['How this is counted']).getCell(1).font = { bold: true };
+  layout.notes.forEach(n => { ws.addRow([n]).getCell(1).font = { italic: true, color: { argb: 'FF555555' } }; });
 
   // The ATS rows behind the numbers, Form first, then Whatsapp, then Website, at the bottom of the same sheet.
-  const rowList = (name, rows) => {
+  for (const list of layout.lists) {
     ws.addRow([]);
-    bar(`${name} (${rows.length})`);
+    bar(`${list.title} (${list.rows.length})`);
     const h = ws.addRow(report.rowHeader);
     h.eachCell(c => { fill(c, LIGHT); c.font = { bold: true }; });
-    if (!rows.length) ws.addRow(['No leads in this period']);
-    rows.forEach(r => ws.addRow(r));
-  };
-  rowList('Form leads', report.rows.form);
-  rowList('Whatsapp leads', report.rows.whatsapp);
-  rowList('Website leads', report.rows.website);
+    if (!list.rows.length) ws.addRow(['No leads in this period']);
+    list.rows.forEach(r => ws.addRow(r));
+  }
   return wb;
 }
