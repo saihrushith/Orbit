@@ -1,15 +1,20 @@
 import { toCsv } from './leadAnalytics.js';
 
-function save(filename, text) {
-  const name = String(filename || 'analytics').replace(/[^a-z0-9._-]+/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'analytics';
-  const url = URL.createObjectURL(new Blob(['﻿', text], { type: 'text/csv;charset=utf-8' }));
+// Hands any Blob to the browser as a download.
+export function downloadBlob(filename, blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = name.endsWith('.csv') ? name : `${name}.csv`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+function save(filename, text) {
+  const name = String(filename || 'analytics').replace(/[^a-z0-9._-]+/gi, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'analytics';
+  downloadBlob(name.endsWith('.csv') ? name : `${name}.csv`, new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }));
 }
 
 // Saves a table as a CSV file the browser downloads (UTF-8 with a byte order mark so Excel reads names and symbols right).

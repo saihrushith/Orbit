@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "dompurify": "^3.4.17",
+    "exceljs": "^4.4.0",
     "lucide-react": "^1.53.0",
     "nodemailer": "^10.1.7",
     "react": "^19.2.8",

@@ -1,0 +1,91 @@
+import ExcelJS from 'exceljs';
+import { describe, expect, it } from 'vitest';
+import { buildMetaReport, salesRows } from './metaReport.js';
+import { buildWorkbook, periodText, reportFileName } from './metaReportXlsx.js';
+
+const insights = [
+  { day: '2026-11-04', campaign_name: 'AHC - AD Sets', adset_name: 'OT', ad_name: 'New Leads ad', spend: 400, impressions: 1000, reach: 800, clicks: 50, chats: 10, form_leads: 4 },
+  { day: '2026-11-04', campaign_name: 'AHC - AD Sets', adset_name: 'Sonographer', ad_name: 'Sonographer', spend: 100, impressions: 200, reach: 150, clicks: 10, chats: 3, form_leads: 0 },
+  { day: '2026-11-04', campaign_name: 'AHPRA Registered Radiographer', adset_name: 'x', ad_name: 'y', spend: 50, impressions: 100, reach: 90, clicks: 5, chats: 2, form_leads: 0 },
+  { day: '2026-11-04', campaign_name: 'Candidates AL', adset_name: 'x', ad_name: 'y', spend: 300, impressions: 500, reach: 400, clicks: 20, chats: 6, form_leads: 5 },
+  { day: '2026-11-04', campaign_name: 'AUS - Visitor Visa', adset_name: 'x', ad_name: 'y', spend: 900, impressions: 9000, reach: 8000, clicks: 400, chats: 80, form_leads: 0 },   // migration: not in this report
+  { day: '2026-10-01', campaign_name: 'AHC - AD Sets', adset_name: 'OT', ad_name: 'z', spend: 999, impressions: 1, reach: 1, clicks: 1, chats: 99, form_leads: 0 }               // outside the dates
+];
+const ats = [
+  { id: 1, 'Full Name': 'Anu', PhoneNumber: '+61400000001', Date: '04/11/2026', References: 'Marketing Leads', Position: 'Occupational Therapist', Status: 'Sourced', 'New Comments': 'Lead Source: Meta/WhatsApp Ads\nCampaign: Occupational Therapist Jobs in Australia' },
+  { id: 2, 'Full Name': 'Bo', PhoneNumber: '+61400000002', Date: '04/11/2026', References: 'Marketing Leads', Position: 'Sonographer', Status: 'Sourced', 'New Comments': 'x' },
+  { id: 3, 'Full Name': 'Cy', PhoneNumber: '+61400000003', Date: '04/11/2026', References: 'Marketing Leads', Position: 'Dermatologist', Status: 'Sourced', 'New Comments': 'x' },
+  { id: 4, 'Full Name': 'Di', PhoneNumber: '+61400000004', Date: '04/11/2026', References: 'Orbit AU Website', Position: 'Podiatrist', Status: 'Sourced', 'New Comments': 'x' },
+  { id: 5, 'Full Name': 'Ed', PhoneNumber: '+61400000005', Date: '04/11/2026', References: 'Orbit AU Organic Leads', Position: 'Radiographer', Status: 'Sourced', 'New Comments': 'x' }
+];
+const adContacts = { raw: { 400000002: 'Sonographer Jobs in Australia' }, forms: { 400000003: 'Candidates AL' }, formDays: { 400000003: '2026-11-04' }, templates: {} };
+const from = '2026-11-03';
+const to = '2026-11-05';
+const report = buildMetaReport({ insights, ats, adContacts, from, to });
+
+describe('buildMetaReport', () => {
+  it('counts only the named healthcare campaigns inside the dates', () => {
+    expect(report.top).toEqual({ metaLeads: 13 + 2 + 5 - 0 + 0, whatsappLeads: 15, formLeads: 5, organic: 1, total: 21 });
+    expect(report.spend).toMatchObject({ whatsapp: 550, form: 300, impressions: 1800, reach: 1440, clicks: 85 });
+    expect(report.spend.healthcare).toBe(850);
+    expect(report.spend.whatsappCostPerLead).toBeCloseTo(550 / 15);
+  });
+  it('puts leads on roles, with Other for what is not one of the five', () => {
+    const by = Object.fromEntries(report.roles.map(r => [r.role, r]));
+    expect(by.OT.metaLeads).toBe(10);
+    expect(by.Sonographer.metaLeads).toBe(3);
+    expect(by.Radiographer.metaLeads).toBe(2);
+    expect(by['Other healthcare ads'].metaLeads).toBe(5);          // Candidates AL (a form campaign) has no role of its own
+    expect(by.OT.atsLeads).toBe(1);
+    expect(by.Sonographer.atsLeads).toBe(1);
+    expect(by['Other healthcare ads'].atsLeads).toBe(1);           // the Dermatologist form lead
+    expect(by.Radiographer.organic).toBe(1);
+  });
+  it('cost per ATS lead uses only the five positions', () => {
+    const wa = report.cost.find(c => c.side === 'Whatsapp');
+    const fm = report.cost.find(c => c.side === 'Form');
+    expect([wa.ats, fm.ats]).toEqual([2, 0]);                      // the Dermatologist form lead is not a relevant position
+    expect(wa.costPerAts).toBe(275);
+    expect(fm.costPerAts).toBeNull();
+    expect(report.rows.whatsapp).toHaveLength(2);
+    expect(report.rows.website).toHaveLength(1);
+  });
+  it('a lead from Meta placed outside the dates is not counted', () => {
+    const none = buildMetaReport({ insights, ats, adContacts, from: '2026-11-05', to: '2026-11-05' });
+    expect([none.top.metaLeads, none.atsMetaLeads, none.top.organic]).toEqual([0, 0, 0]);
+  });
+});
+
+describe('salesRows', () => {
+  it('per person: relevant leads added in the period they commented on, and every relevant lead they commented on', () => {
+    const events = [
+      { row_id: 1, kind: 'added' }, { row_id: 9, kind: 'added' },
+      { row_id: 1, kind: 'comment', by_name: 'Vivek' }, { row_id: 2, kind: 'comment', by_name: 'Vivek' }, { row_id: 9, kind: 'comment', by_name: 'Vivek' }, { row_id: 1, kind: 'comment', by_name: null }
+    ];
+    expect(salesRows(events, new Set([1, 2]))).toEqual({ totalAdded: 1, rows: [{ name: 'Vivek', added: 1, worked: 2 }] });
+  });
+});
+
+describe('Excel file', () => {
+  it('has the Overview sheet in template order and one sheet per lead list', async () => {
+    const wb = buildWorkbook(ExcelJS, { ...report, sales: { totalAdded: 2, rows: [{ name: 'Vivek', added: 1, worked: 2 }] } });
+    expect(wb.worksheets.map(w => w.name)).toEqual(['Overview', 'Relevant Form Leads', 'Relevant Whatsapp Leads', 'Relevant Website Leads']);
+    const col = wb.getWorksheet('Overview').getColumn(1).values.filter(Boolean).map(String);
+    expect(col[0]).toBe('Orbit AU | Marketing Performance');
+    expect(col.indexOf('Meta Leads')).toBeLessThan(col.indexOf('Ad spend (₹)'));            // the lead totals come first
+    expect(col.indexOf('Total Leads')).toBeLessThan(col.indexOf('Leads Performance by Role'));
+    expect(col).toContain('Vivek');
+    expect((await wb.xlsx.writeBuffer()).byteLength).toBeGreaterThan(1000);
+    expect(reportFileName(from, to)).toBe('Orbit_Marketing_Performance_2026-11-03_to_2026-11-05.xlsx');
+    expect(periodText('2026-10-30', '2026-11-05')).toBe('30 October 2026 – 5 November 2026');
+  });
+});
+
+describe('Meta leads with no recorded campaign', () => {
+  it('still count for a healthcare position (the 75 chats the bot saved without a campaign)', () => {
+    const rows = [{ id: 7, 'Full Name': 'Fi', PhoneNumber: '+61400000007', Date: '04/11/2026', References: 'Marketing Leads', Position: 'Sonographer', Status: 'Sourced', 'New Comments': 'Lead Source: Organic/Direct' }];
+    const r = buildMetaReport({ insights, ats: rows, adContacts: { templates: { 400000007: true } }, from, to });
+    expect(r.atsMetaLeads).toBe(1);
+    expect(r.cost.find(c => c.side === 'Whatsapp').ats).toBe(1);
+  });
+});
