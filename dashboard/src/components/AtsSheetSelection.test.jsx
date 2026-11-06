@@ -20,7 +20,7 @@ vi.mock('../lib/atsClient', () => ({
 }));
 
 import AtsSheetWorkspace from './AtsSheetWorkspace';
-import { appendAtsRows, updateAtsCell } from '../lib/atsClient';
+import { appendAtsRows, logPhoneCopy, updateAtsCell } from '../lib/atsClient';
 
 let host;
 let root;
@@ -36,6 +36,7 @@ const mouse = (el, mods = {}) => act(async () => { el.dispatchEvent(new MouseEve
 const key = (grid, k, mods = {}) => act(async () => { grid.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k, ...mods })); });
 
 const paste = (el, text) => act(async () => { const ev = new Event('paste', { bubbles: true }); ev.clipboardData = { getData: () => text }; el.dispatchEvent(ev); });
+const copy = async (el) => { const data = {}; const ev = new Event('copy', { bubbles: true, cancelable: true }); ev.clipboardData = { setData: (k, v) => { data[k] = v; } }; await act(async () => { el.dispatchEvent(ev); }); return data; };
 const grid = () => host.querySelector('[role="grid"]');
 const cell = (r, c) => [...host.querySelectorAll('[role="row"]')][r].querySelectorAll('[role="gridcell"]')[c];   // r, c: 0-based visible row / data column
 const rowNumber = (r) => [...host.querySelectorAll('[role="row"]')][r].firstElementChild;
@@ -129,5 +130,27 @@ describe('ATS sheet selection, like Google Sheets', () => {
     await paste(grid(), '+61499999999');
     await flush();
     expect(updateAtsCell.mock.calls.map(c => c[1])).toEqual([2, 3, 4]);
+  });
+
+  it('Ctrl+C on a phone number is logged for the sales analytics just like the copy button', async () => {
+    await open();
+    logPhoneCopy.mockClear();
+    await mouse(cell(0, 2));                                                    // PhoneNumber of Person 1
+    const data = await copy(grid());
+    expect(data['text/plain']).toBe('+61400000000');
+    expect(logPhoneCopy).toHaveBeenCalledTimes(1);
+    expect(logPhoneCopy).toHaveBeenCalledWith('ats', 2, '+61400000000');
+  });
+
+  it('copying a phone column logs every number once; copying other cells logs nothing', async () => {
+    await open();
+    logPhoneCopy.mockClear();
+    await mouse(cell(0, 1));
+    await copy(grid());
+    expect(logPhoneCopy).not.toHaveBeenCalled();
+    await mouse(cell(0, 2));
+    await mouse(cell(4, 2), { shiftKey: true });                                // five rows, one of them (Person 4) without a phone
+    await copy(grid());
+    expect(logPhoneCopy.mock.calls.map(c => c[1])).toEqual([2, 3, 4, 6]);
   });
 });

@@ -466,6 +466,16 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     const { text, html } = toClipboardTable(rows);
     e.clipboardData.setData('text/plain', text);
     e.clipboardData.setData('text/html', html);
+    // Copying phone numbers with Ctrl+C counts exactly like the copy button: each phone number copied is logged for the sales analytics.
+    const phones = selectedCells(ranges)
+      .filter(([r, c]) => isPhoneColumn(columns[c]) && cellText(visibleRows[r]?.[columns[c]]).trim())
+      .map(([r, c]) => ({ rowId: Number(visibleRows[r][pk]), value: cellText(visibleRows[r][columns[c]]).trim() }))
+      .slice(0, 200); // the server accepts 240 a minute per person
+    if (phones.length) {
+      phones.forEach(({ rowId, value }) => logPhoneCopy(sheet, rowId, value).catch(() => { /* the copy itself worked; tracking is best effort */ }));
+      if (isAdmin) setCopyInfo(prev => ({ ...prev, ...Object.fromEntries(phones.map(({ rowId }) => [String(rowId), { by: member?.name || member?.email || 'You', at: new Date().toISOString(), commentAt: null }])) }));
+      showToast('success', phones.length === 1 ? `Copied ${phones[0].value}` : `Copied ${phones.length} phone numbers`);
+    }
   };
 
   // Whole rows selected (row numbers clicked, or Ctrl+A): Delete removes the rows themselves, not just their text.
