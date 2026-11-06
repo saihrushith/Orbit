@@ -8,7 +8,7 @@ import { periodText, reportFileName } from '../lib/metaReportXlsx';
 import { downloadBlob } from '../lib/download';
 import { STYLE, nf } from './LeadAnalytics';
 
-// The "Meta ads performance" tab: pick a start and an end date, check the numbers, download them as an Excel report laid out like
+// The "Marketing performance" tab: pick a start and an end date, check the numbers, download them as an Excel report laid out like
 // the team's template. All the work is in lib/metaReport.js (numbers) and lib/metaReportXlsx.js (the file).
 const rupees = (v) => (v === null || v === undefined ? '–' : `₹${nf.format(Math.round(v * 100) / 100)}`);
 const TILE_STYLE = `
@@ -97,7 +97,7 @@ export default function MetaAdsReport() {
       <style>{STYLE}{TILE_STYLE}</style>
       <div className="la-head">
         <div>
-          <h2>Meta ads performance</h2>
+          <h2>Marketing performance</h2>
           <p>Pick the start and end date, check the numbers, then download the Excel report. All days are India time.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -137,7 +137,7 @@ export default function MetaAdsReport() {
               foot={['Total', nf.format(report.roles.reduce((t, r) => t + r.metaLeads, 0)), nf.format(report.roles.reduce((t, r) => t + r.atsLeads, 0))]} />
           </section>
           <section className="la-card" style={{ marginBottom: 12 }}>
-            <h3>Cost per Qualified ATS Lead</h3>
+            <h3>Cost per ATS lead</h3>
             <Table head={['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)']} rows={report.cost.map(c => [c.side, rupees(c.spend), nf.format(c.ats), rupees(c.costPerAts)])} />
           </section>
           <section className="la-card" style={{ marginBottom: 12 }}>

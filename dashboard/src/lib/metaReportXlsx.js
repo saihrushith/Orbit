@@ -1,5 +1,5 @@
 
-// Lays the Meta ads performance report out like the team's template: a title bar, dark section bars and tables on the "Overview"
+// Lays the Marketing performance report out like the team's template: a title bar, dark section bars and tables on the "Overview"
 // sheet, then one sheet per list of relevant lead rows. `ExcelJS` is passed in so the library only loads when someone downloads.
 const NAVY = 'FF17375E';
 const LIGHT = 'FFDCE6F1';
@@ -82,7 +82,7 @@ export function buildWorkbook(ExcelJS, report) {
   tot.eachCell(c => { c.font = { bold: true }; });
   ws.addRow([]);
 
-  bar('Cost per Qualified ATS Lead');
+  bar('Cost per ATS lead');
   head(['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)']);
   for (const c of cost) {
     const row = ws.addRow([c.side, c.spend, c.ats, dash(c.costPerAts)]);

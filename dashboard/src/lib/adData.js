@@ -1,7 +1,7 @@
 import { getDb } from './dbClient';
 import { addDays, todayInIst } from './leadAnalytics';
 
-// What the Analytics tab and the Meta ads performance report read from Orbit DB: Meta's daily ad numbers, and the phones of leads that
+// What the Analytics tab and the Marketing performance report read from Orbit DB: Meta's daily ad numbers, and the phones of leads that
 // came from a Meta ad (WhatsApp ad-click contacts, Meta form leads, chats that opened with the ad's ready-made message).
 const PAGE = 1000;
 const META_DAYS = 400;

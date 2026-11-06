@@ -86,7 +86,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
   const [salesOpen, setSalesOpen] = useState(false); // the admin-only Sales analytics tab is open instead of a sheet
-  const [reportOpen, setReportOpen] = useState(false); // the Meta ads performance tab is open instead of a sheet
+  const [reportOpen, setReportOpen] = useState(false); // the Marketing performance tab is open instead of a sheet
   const [data, setData] = useState(null); // { pk, columns, rows } of the open sheet
   const [view, setView] = useState({ filters: {}, sort: null, widths: {} });
   const [search, setSearch] = useState('');
@@ -958,7 +958,7 @@ function SheetTabs({ sheets, sheet, onOpenSheet, analytics, sales, report }) {
           }}
         >
           <BarChart3 size={13} color="var(--wa-green)" aria-hidden="true" />
-          <span>Meta ads performance</span>
+          <span>Marketing performance</span>
         </button>
       )}
     </div>

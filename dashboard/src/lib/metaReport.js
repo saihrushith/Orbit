@@ -1,6 +1,6 @@
 import { metaAtsInRange, recruitmentRoleOfPosition, toAtsRecords, toMetaRecords } from './atsInsights.js';
 
-// The Meta ads performance report for one date range (IST days, both ends included). Pure: give it the loaded data, get the numbers.
+// The Marketing performance report for one date range (IST days, both ends included). Pure: give it the loaded data, get the numbers.
 // Only the healthcare campaigns and positions the team named count here.
 export const WHATSAPP_CAMPAIGNS = ['AHC - AD Sets', 'AHPRA Registered Radiographer'];
 export const FORM_CAMPAIGNS = ['Candidates AL'];
