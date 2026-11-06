@@ -322,7 +322,7 @@ export default function SalesBoard() {
                     <td style={td}>{r.position || '–'}</td>
                     <td style={td}>{r.status || '–'}</td>
                     <td style={td}><CategoryBadge category={r.category} /></td>
-                    <td style={td}>{r.topPriority ? <strong style={{ color: '#ef4444' }}>Top priority</strong> : dash}</td>
+                    <td style={td}>{r.topPriority ? <strong style={{ color: '#ef4444' }}>Top priority · {r.prioritySource}</strong> : dash}</td>
                     <td style={{ ...td, maxWidth: 320 }} title={r.comment}>{r.comment || '–'}</td>
                     <td style={td}>{r.lastCommentAt ? <strong>{stamp(r.lastCommentAt)}</strong> : dash}</td>
                     <td style={td}>{r.addedToFirstMs === null ? dash : <strong>{formatDuration(r.addedToFirstMs)}</strong>}</td>

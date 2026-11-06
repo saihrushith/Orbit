@@ -68,10 +68,10 @@ describe('buildBoard', () => {
 
 describe('priorityLeads and categoryCounts', () => {
   const all = {
-    1: { 'Full Name': 'A', References: 'Migration Leads', 'Top Priority': 'Yes', Category: 'Hot', PhoneNumber: '+1' },
+    1: { 'Full Name': 'A', References: 'Migration Leads', 'Top Priority': 'Form', Category: 'Hot', PhoneNumber: '+1' },
     2: { 'Full Name': 'B', References: 'Sales team', 'Top Priority': 'Yes', Category: 'Warm' },   // not a counted reference
     3: { 'Full Name': 'C', References: 'Marketing Leads', 'Top Priority': '', Category: 'Cold' },
-    4: { 'Full Name': 'D', References: 'Marketing Leads', 'Top Priority': 'yes', Category: '' }
+    4: { 'Full Name': 'D', References: 'Marketing Leads', 'Top Priority': 'WhatsApp', Category: '' }
   };
   it('lists the counted leads marked Top Priority, newest first', () => {
     expect(priorityLeads(all).map(r => r.id)).toEqual([4, 1]);

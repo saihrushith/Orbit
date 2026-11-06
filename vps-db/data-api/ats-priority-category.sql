@@ -1,5 +1,5 @@
 -- Two ATS columns the sales team works from (also headers R1:S1 of the ATS sheet, so the two-way sync carries them both ways):
---   "Top Priority" = 'Yes' when the lead has a Latest Comments entry and then messaged on WhatsApp again. It clears when Latest Comments
+--   "Top Priority" = 'WhatsApp' (the source, see ats-top-priority-source.sql) when the lead has a Latest Comments entry and then messaged on WhatsApp again. It clears when Latest Comments
 --                    changes (the team has answered), unless that same write also sets Top Priority.
 --   "Category"     = Hot / Warm / Cold, the dashboard's lead status of the lead's chat (conversations.lead_status), kept in step by triggers.
 -- Applied 2026-11-05. Safe to run again.
@@ -20,9 +20,9 @@ CREATE OR REPLACE FUNCTION public.orbit_ats_top_priority() RETURNS trigger LANGU
 BEGIN
   BEGIN
     IF NEW.sender_type = 'candidate' AND public.orbit_phone9(NEW.sender_phone) <> '' THEN
-      UPDATE public.ats SET "Top Priority" = 'Yes'
+      UPDATE public.ats SET "Top Priority" = 'WhatsApp'
       WHERE public.orbit_phone9("PhoneNumber") = public.orbit_phone9(NEW.sender_phone)
-        AND coalesce("Latest Comments", '') <> '' AND "Top Priority" IS DISTINCT FROM 'Yes';
+        AND coalesce("Latest Comments", '') <> '' AND "Top Priority" IS DISTINCT FROM 'WhatsApp';
     END IF;
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'orbit_ats_top_priority: %', SQLERRM;
@@ -96,5 +96,5 @@ WITH lm AS (SELECT public.orbit_phone9(sender_phone) AS p, max(created_at) AS t 
      lc AS (SELECT a.id, greatest(coalesce((SELECT max(e.at) FROM public.ats_lead_events e WHERE e.row_id = a.id AND e.kind = 'comment'),
                                            '2026-11-04 13:17:37+05:30'::timestamptz), '2026-11-04 13:17:37+05:30'::timestamptz) AS t
             FROM public.ats a WHERE coalesce(a."Latest Comments", '') <> '')
-UPDATE public.ats a SET "Top Priority" = 'Yes' FROM lc, lm
-WHERE lc.id = a.id AND lm.p = public.orbit_phone9(a."PhoneNumber") AND lm.t > lc.t AND a."Top Priority" IS DISTINCT FROM 'Yes';
+UPDATE public.ats a SET "Top Priority" = 'WhatsApp' FROM lc, lm
+WHERE lc.id = a.id AND lm.p = public.orbit_phone9(a."PhoneNumber") AND lm.t > lc.t AND a."Top Priority" IS DISTINCT FROM 'WhatsApp';

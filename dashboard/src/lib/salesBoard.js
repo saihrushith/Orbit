@@ -65,7 +65,7 @@ export function buildBoard(data, atsById) {
     const firstComment = history.length ? history[0] : null;
     return {
       id: r.id, name: clean(ats['Full Name']), phone: clean(ats.PhoneNumber), reference: clean(ats.References), position: clean(ats.Position), status: clean(ats.Status),
-      comment: clean(ats['Latest Comments']), category: clean(ats.Category), topPriority: clean(ats['Top Priority']).toLowerCase() === 'yes',
+      comment: clean(ats['Latest Comments']), category: clean(ats.Category), topPriority: clean(ats['Top Priority']) !== '', prioritySource: clean(ats['Top Priority']),
       addedAt: added ? added.at : null, addedEstimated: added ? added.estimated : false,
       added: r.added, lastCommentAt: last, updates: r.commentTimes.length, by: [...r.by],
       history, // every comment update of the row, ever: { at, by, text }
@@ -109,10 +109,10 @@ export function buildBoard(data, atsById) {
 
 const counted = (r) => COUNTED_REFERENCES.includes(clean(r.References));
 
-// Leads marked Top Priority now (they messaged after the last comment), newest lead first.
+// Leads marked Top Priority now (the column holds where the priority came from: WhatsApp, a form, a feed ...), newest lead first.
 export function priorityLeads(atsById) {
   return Object.entries(atsById || {})
-    .filter(([, r]) => counted(r) && clean(r['Top Priority']).toLowerCase() === 'yes')
+    .filter(([, r]) => counted(r) && clean(r['Top Priority']) !== '')
     .map(([id, r]) => ({ id: Number(id), name: clean(r['Full Name']), phone: clean(r.PhoneNumber), reference: clean(r.References), position: clean(r.Position), status: clean(r.Status), category: clean(r.Category), comment: clean(r['Latest Comments']) }))
     .sort((a, b) => b.id - a.id);
 }
