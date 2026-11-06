@@ -88,7 +88,7 @@ export function toAtsRecords(rows, adContacts = {}) {
     // Meta's click-to-WhatsApp ads open the chat with a ready-made message. A lead that opened with it came from an ad even when the bot saved it as Organic/Direct.
     const adTemplate = digits.length >= 8 && !!templates[digits.slice(-9)] && canBeMeta(r.References);
     return {
-      id: r.id, name: clean(r['Full Name']), phone: clean(r.PhoneNumber), rawReference: clean(r.References),
+      id: r.id, name: clean(r['Full Name']), phone: clean(r.PhoneNumber), rawReference: clean(r.References), latestComment: clean(r['Latest Comments']), raw: r,
       date: parseLeadDate(r.Date),
       reference,
       group: referenceGroup(reference),

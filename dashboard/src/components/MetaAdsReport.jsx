@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
-import { getSalesDay, loadAts } from '../lib/atsClient';
+import { loadAts } from '../lib/atsClient';
 import { fetchAdContacts, fetchMeta } from '../lib/adData';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
-import { ROW_HEADER, buildMetaReport } from '../lib/metaReport';
+import { buildMetaReport } from '../lib/metaReport';
 import { periodText, reportFileName } from '../lib/metaReportXlsx';
 import { downloadBlob } from '../lib/download';
 import { STYLE, nf } from './LeadAnalytics';
@@ -23,17 +23,6 @@ const TILE_STYLE = `
 .mr-rows{max-height:380px;overflow:auto;border:1px solid var(--la-border);border-radius:10px}
 .mr-rows th{position:sticky;top:0;background:var(--la-surface)}
 `;
-const MAX_SALES_SPAN = 31;   // the sales route answers at most 31 days at a time
-
-async function loadSalesEvents(from, to) {
-  const events = [];
-  for (let start = from; start <= to; start = addDays(start, MAX_SALES_SPAN)) {
-    const end = addDays(start, MAX_SALES_SPAN - 1) < to ? addDays(start, MAX_SALES_SPAN - 1) : to;
-    const res = await getSalesDay(start, end);
-    events.push(...(res.events || []));
-  }
-  return events;
-}
 
 function BigTile({ cls, title, value, sub }) {
   return (
@@ -45,13 +34,13 @@ function BigTile({ cls, title, value, sub }) {
   );
 }
 
-function LeadRows({ title, note, rows }) {
+function LeadRows({ title, note, header, rows }) {
   return (
     <section className="la-card" style={{ marginBottom: 12 }}>
       <h3>{title} ({nf.format(rows.length)})</h3>
       <p className="la-sub">{note}</p>
       {rows.length
-        ? <div className="mr-rows"><Table head={ROW_HEADER} rows={rows} /></div>
+        ? <div className="mr-rows"><Table head={header} rows={rows} /></div>
         : <p className="la-note" role="status">No leads in this period.</p>}
     </section>
   );
@@ -76,7 +65,6 @@ export default function MetaAdsReport() {
   const [from, setFrom] = useState(() => addDays(today, -6));
   const [to, setTo] = useState(today);
   const [data, setData] = useState(null);
-  const [salesEvents, setSalesEvents] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to && to <= today;
@@ -85,21 +73,12 @@ export default function MetaAdsReport() {
     setError('');
     try {
       const [insights, ats, adContacts] = await Promise.all([fetchMeta(), loadAts('ats'), fetchAdContacts()]);
-      setData({ insights, ats: ats.rows || [], adContacts });
+      setData({ insights, ats: ats.rows || [], columns: ats.columns || null, adContacts });
     } catch (e) { setError(e?.message || 'Could not load the data.'); }
   }, []);
   useEffect(() => { loadAll(); }, [loadAll]);
 
-  // Who commented on which lead comes from the admin-only sales route; for other logins that table is left out.
-  useEffect(() => {
-    if (!valid) return undefined;
-    let live = true;
-    setSalesEvents(null);
-    loadSalesEvents(from, to).then(e => { if (live) setSalesEvents(e); }).catch(() => { if (live) setSalesEvents(null); });
-    return () => { live = false; };
-  }, [from, to, valid]);
-
-  const report = useMemo(() => (data && valid ? buildMetaReport({ ...data, from, to, salesEvents }) : null), [data, from, to, valid, salesEvents]);
+  const report = useMemo(() => (data && valid ? buildMetaReport({ ...data, from, to }) : null), [data, from, to, valid]);
 
   const download = async () => {
     if (!report) return;
@@ -167,15 +146,13 @@ export default function MetaAdsReport() {
           </section>
           <section className="la-card" style={{ marginBottom: 12 }}>
             <h3>Sales Analytics</h3>
-            {report.sales
-              ? <Table head={['Person', 'Total Leads added', 'Leads worked']} rows={report.sales.rows.map(p => [p.name, nf.format(p.added), nf.format(p.worked)])}
-                foot={['Leads added in this period (all people)', nf.format(report.sales.totalAdded), '']} />
-              : <p className="la-note" role="status">Loading who worked the leads (admins only)…</p>}
+            <Table head={['Person', 'Total Leads added', 'Leads worked']} rows={[[report.sales.person, nf.format(report.sales.added), nf.format(report.sales.worked)]]} />
+            <p className="la-sub">Leads added in the period in these positions. A lead is worked when its Latest Comments is filled in.</p>
           </section>
-          <p className="la-sub" style={{ margin: '14px 0 6px' }}>The ATS rows behind the numbers, only for the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist.</p>
-          <LeadRows title="Form leads" note="Leads that came from a Meta form." rows={report.rows.form} />
-          <LeadRows title="Whatsapp leads" note="Leads that came from a WhatsApp ad." rows={report.rows.whatsapp} />
-          <LeadRows title="Website leads" note="Leads from the website forms (Orbit AU Website, Website Leads)." rows={report.rows.website} />
+          <p className="la-sub" style={{ margin: '14px 0 6px' }}>The ATS rows behind the numbers, exactly as in the ATS sheet, only for the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist.</p>
+          <LeadRows title="Form leads" note="Leads that came from a Meta form." header={report.rowHeader} rows={report.rows.form} />
+          <LeadRows title="Whatsapp leads" note="Leads that came from a WhatsApp ad." header={report.rowHeader} rows={report.rows.whatsapp} />
+          <LeadRows title="Website leads" note="Leads from the website forms (Orbit AU Website, Website Leads)." header={report.rowHeader} rows={report.rows.website} />
         </>
       )}
     </div>

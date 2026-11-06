@@ -1,4 +1,3 @@
-import { ROW_HEADER } from './metaReport.js';
 
 // Lays the Meta ads performance report out like the team's template: a title bar, dark section bars and tables on the "Overview"
 // sheet, then one sheet per list of relevant lead rows. `ExcelJS` is passed in so the library only loads when someone downloads.
@@ -14,7 +13,7 @@ export function buildWorkbook(ExcelJS, report) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Orbit';
   const ws = wb.addWorksheet('Overview', { views: [{ showGridLines: false }] });
-  ws.columns = [{ width: 64 }, { width: 20 }, { width: 22 }, { width: 22 }];
+  ws.columns = [{ width: 64 }, { width: 20 }, { width: 22 }, { width: 22 }, ...Array.from({ length: Math.max(0, report.rowHeader.length - 4) }, () => ({ width: 22 }))];
   const fill = (cell, argb) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } }; };
   const money = '#,##0.00';
   const num = '#,##0';
@@ -100,20 +99,17 @@ export function buildWorkbook(ExcelJS, report) {
 
   bar('Sales Analytics');
   head(['Person', 'Total Leads added', 'Leads worked']);
-  if (sales && sales.rows.length) {
-    for (const p of sales.rows) ws.addRow([p.name, p.added, p.worked]);
-    const t = ws.addRow(['Leads added in this period (all people)', sales.totalAdded, '']);
-    t.eachCell(c => { c.font = { bold: true }; });
-  } else {
-    ws.addRow([sales ? 'No comments on these positions in this period' : 'Not available for this login (admins only)']);
-  }
+  const sRow = ws.addRow([sales.person, sales.added, sales.worked]);
+  sRow.getCell(2).numFmt = num; sRow.getCell(3).numFmt = num;
+  ws.addRow([]);
+  ws.addRow(['A lead counts as worked when its Latest Comments is filled in.']).getCell(1).font = { italic: true, color: { argb: 'FF555555' } };
   ws.addRow([]);
 
   const notes = [
     'How this is counted',
     'Meta leads are the numbers Meta Ads Manager reports for the named healthcare campaigns: chats for AHC AD SETS and AHPRA Registered Radiographer, form leads for Candidates AL.',
     'ATS leads from Meta are leads in the ATS that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',
-    'Only the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist are relevant in the cost table, the sales table and the lead lists.',
+    'Only the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist are relevant in the cost table, the sales table and the lead lists. The lead lists are the ATS rows exactly as they are in the ATS sheet.',
     'Organic leads are ATS rows with the Reference "Orbit AU Organic Leads". All days are India time (IST).'
   ];
   notes.forEach((n, i) => { const r = ws.addRow([n]); r.getCell(1).font = i === 0 ? { bold: true } : { italic: true, color: { argb: 'FF555555' } }; });
@@ -122,8 +118,7 @@ export function buildWorkbook(ExcelJS, report) {
   const rowList = (name, rows) => {
     ws.addRow([]);
     bar(`${name} (${rows.length})`);
-    ws.columns = [{ width: 64 }, { width: 20 }, { width: 22 }, { width: 22 }, { width: 22 }, { width: 18 }, { width: 28 }];
-    const h = ws.addRow(ROW_HEADER);
+    const h = ws.addRow(report.rowHeader);
     h.eachCell(c => { fill(c, LIGHT); c.font = { bold: true }; });
     if (!rows.length) ws.addRow(['No leads in this period']);
     rows.forEach(r => ws.addRow(r));

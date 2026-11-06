@@ -12,28 +12,15 @@ const WEBSITE_REFERENCES = ['orbit au website', 'website leads'];
 const sum = (list, f) => list.reduce((t, r) => t + f(r), 0);
 const ratio = (a, b) => (b > 0 ? a / b : null);
 const roleOfPosition = (position) => recruitmentRoleOfPosition(position);
-const rowOut = (r) => [r.date, r.name, r.phone, r.position, r.rawReference, r.stage, r.campaign];
-export const ROW_HEADER = ['Date', 'Name', 'Phone', 'Position', 'Reference', 'Status', 'Campaign'];
+export const SALES_PERSON = 'Vivek';   // the only person working these leads
 
-// Per person: the relevant leads added in the period that they commented on, and every relevant lead they commented on.
-export function salesRows(events, relevantIds) {
-  const added = new Set();
-  for (const e of events) if (e.kind === 'added' && relevantIds.has(e.row_id)) added.add(e.row_id);
-  const people = new Map();
-  for (const e of events) {
-    if (e.kind !== 'comment' || !relevantIds.has(e.row_id) || !e.by_name) continue;
-    if (!people.has(e.by_name)) people.set(e.by_name, { name: e.by_name, worked: new Set(), added: new Set() });
-    const p = people.get(e.by_name);
-    p.worked.add(e.row_id);
-    if (added.has(e.row_id)) p.added.add(e.row_id);
-  }
-  return {
-    totalAdded: added.size,
-    rows: [...people.values()].map(p => ({ name: p.name, added: p.added.size, worked: p.worked.size })).sort((a, b) => b.worked - a.worked || a.name.localeCompare(b.name))
-  };
-}
+// The columns of the ATS sheet, in sheet order, without the hidden id.
+const sheetColumns = (columns, ats) => (columns && columns.length ? columns : Object.keys(ats[0] || {})).filter(c => c !== 'id');
+const sheetRow = (columns) => (r) => columns.map(c => (r.raw[c] === null || r.raw[c] === undefined ? '' : r.raw[c]));
 
-export function buildMetaReport({ insights, ats, adContacts, from, to, salesEvents = null }) {
+export function buildMetaReport({ insights, ats, adContacts, from, to, columns = null }) {
+  const header = sheetColumns(columns, ats);
+  const rowOut = sheetRow(header);
   const meta = toMetaRecords(insights).filter(r => r.date >= from && r.date <= to);
   const wa = meta.filter(r => WHATSAPP_CAMPAIGNS.includes(r.campaign));
   const fm = meta.filter(r => FORM_CAMPAIGNS.includes(r.campaign));
@@ -70,7 +57,9 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, salesEven
     website: inRange.filter(r => WEBSITE_REFERENCES.includes(r.rawReference.toLowerCase()) && relevant(r)).map(rowOut)
   };
 
-  const relevantIds = new Set(records.filter(relevant).map(r => r.id));
+  // Sales: the relevant leads added in the period, and how many of them have a latest comment (that is "worked").
+  const added = inRange.filter(relevant);
+  const sales = { person: SALES_PERSON, added: added.length, worked: added.filter(r => r.latestComment !== '').length };
   return {
     from, to,
     top: { metaLeads, whatsappLeads: waLeads, formLeads: fmLeads, organic: organic.length, total: metaLeads + organic.length },
@@ -79,8 +68,7 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, salesEven
       impressions: sum(both, r => r.impressions), reach: sum(both, r => r.reach), clicks: sum(both, r => r.clicks),
       healthcare: sum(meta.filter(r => r.side === 'Healthcare'), r => r.spend)
     },
-    roles, cost, rows,
-    sales: salesEvents ? salesRows(salesEvents, relevantIds) : null,
+    roles, cost, rows, rowHeader: header, sales,
     atsMetaLeads: atsMeta.length
   };
 }

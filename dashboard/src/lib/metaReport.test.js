@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
-import { buildMetaReport, salesRows } from './metaReport.js';
+import { buildMetaReport } from './metaReport.js';
 import { buildWorkbook, periodText, reportFileName } from './metaReportXlsx.js';
 
 const insights = [
@@ -56,19 +56,30 @@ describe('buildMetaReport', () => {
   });
 });
 
-describe('salesRows', () => {
-  it('per person: relevant leads added in the period they commented on, and every relevant lead they commented on', () => {
-    const events = [
-      { row_id: 1, kind: 'added' }, { row_id: 9, kind: 'added' },
-      { row_id: 1, kind: 'comment', by_name: 'Vivek' }, { row_id: 2, kind: 'comment', by_name: 'Vivek' }, { row_id: 9, kind: 'comment', by_name: 'Vivek' }, { row_id: 1, kind: 'comment', by_name: null }
+describe('sales (Vivek)', () => {
+  it('counts the relevant leads added in the period and those with a latest comment', () => {
+    const rows = [
+      { id: 1, 'Full Name': 'a', Date: '04/11/2026', Position: 'Sonographer', 'Latest Comments': 'called' },
+      { id: 2, 'Full Name': 'b', Date: '04/11/2026', Position: 'Sonographer', 'Latest Comments': '' },
+      { id: 3, 'Full Name': 'c', Date: '04/11/2026', Position: 'Dermatologist', 'Latest Comments': 'called' },
+      { id: 4, 'Full Name': 'd', Date: '01/10/2026', Position: 'OT', 'Latest Comments': 'called' }
     ];
-    expect(salesRows(events, new Set([1, 2]))).toEqual({ totalAdded: 1, rows: [{ name: 'Vivek', added: 1, worked: 2 }] });
+    expect(buildMetaReport({ insights: [], ats: rows, adContacts: {}, from, to }).sales).toEqual({ person: 'Vivek', added: 2, worked: 1 });
+  });
+});
+
+describe('lead rows are the ATS rows', () => {
+  it('lists every sheet column of the row, in the sheet order', () => {
+    const cols = ['id', 'Date', 'Full Name', 'PhoneNumber', 'Position', 'References', 'Status', 'Latest Comments', 'Top Priority'];
+    const r = buildMetaReport({ insights, ats: ats.map(a => ({ ...a, 'Latest Comments': 'ok', 'Top Priority': '' })), adContacts, from, to, columns: cols });
+    expect(r.rowHeader).toEqual(cols.slice(1));
+    expect(r.rows.whatsapp[0]).toEqual(['04/11/2026', 'Anu', '+61400000001', 'Occupational Therapist', 'Marketing Leads', 'Sourced', 'ok', '']);
   });
 });
 
 describe('Excel file', () => {
   it('has one Overview sheet: coloured totals first, the lead rows last', async () => {
-    const wb = buildWorkbook(ExcelJS, { ...report, sales: { totalAdded: 2, rows: [{ name: 'Vivek', added: 1, worked: 2 }] } });
+    const wb = buildWorkbook(ExcelJS, report);
     expect(wb.worksheets.map(w => w.name)).toEqual(['Overview']);
     const col = wb.getWorksheet('Overview').getColumn(1).values.filter(Boolean).map(String);
     expect(col[0]).toBe('Orbit AU | Marketing Performance');
