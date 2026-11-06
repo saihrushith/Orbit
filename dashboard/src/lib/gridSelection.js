@@ -65,3 +65,33 @@ export function jumpTarget(textAt, rowCount, colCount, from, dRow, dCol) {
   while (!filled(r, c) && inside(r + dRow, c + dCol)) { r += dRow; c += dCol; }
   return { r, c };
 }
+
+// Paste, like Sheets: one copied value fills every selected cell; a block goes in from the top-left of the selection (the cells it covers are
+// overwritten, no rows are added) and repeats to fill a selection that is a whole multiple of it. What does not fit on the sheet is clipped and counted.
+// `table` is rows of text; returns { writes: [{ r, c, value }], clippedRows, clippedCols, to } where `to` is the far corner of the pasted block.
+export function pasteTargets(table, ranges, rowCount, colCount) {
+  const width = Math.max(1, ...table.map(row => row.length));
+  const block = table.map(row => Array.from({ length: width }, (_, i) => row[i] ?? ''));
+  const height = block.length;
+  const none = { writes: [], clippedRows: 0, clippedCols: 0, to: null };
+  if (!ranges.length || !height) return none;
+  if (height === 1 && width === 1) {
+    const writes = selectedCells(ranges).map(([r, c]) => ({ r, c, value: block[0][0] }));
+    return { ...none, writes, to: writes.length ? { r: writes[writes.length - 1].r, c: writes[writes.length - 1].c } : null };
+  }
+  const rg = ranges[ranges.length - 1];
+  const rangeH = rg.r2 - rg.r1 + 1, rangeW = rg.c2 - rg.c1 + 1;
+  const tiled = (rangeH > height || rangeW > width) && rangeH % height === 0 && rangeW % width === 0;
+  const spanH = tiled ? rangeH : height, spanW = tiled ? rangeW : width;
+  const writes = [];
+  let maxR = rg.r1, maxC = rg.c1;
+  for (let i = 0; i < spanH; i += 1) {
+    for (let j = 0; j < spanW; j += 1) {
+      const r = rg.r1 + i, c = rg.c1 + j;
+      if (r >= rowCount || c >= colCount) continue;
+      writes.push({ r, c, value: block[i % height][j % width] });
+      maxR = Math.max(maxR, r); maxC = Math.max(maxC, c);
+    }
+  }
+  return { writes, clippedRows: Math.max(0, rg.r1 + spanH - rowCount), clippedCols: Math.max(0, rg.c1 + spanW - colCount), to: { r: maxR, c: maxC } };
+}

@@ -20,6 +20,7 @@ vi.mock('../lib/atsClient', () => ({
 }));
 
 import AtsSheetWorkspace from './AtsSheetWorkspace';
+import { appendAtsRows, updateAtsCell } from '../lib/atsClient';
 
 let host;
 let root;
@@ -34,6 +35,7 @@ const flush = () => act(async () => { await new Promise(r => setTimeout(r, 30));
 const mouse = (el, mods = {}) => act(async () => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, ...mods })); el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); });
 const key = (grid, k, mods = {}) => act(async () => { grid.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k, ...mods })); });
 
+const paste = (el, text) => act(async () => { const ev = new Event('paste', { bubbles: true }); ev.clipboardData = { getData: () => text }; el.dispatchEvent(ev); });
 const grid = () => host.querySelector('[role="grid"]');
 const cell = (r, c) => [...host.querySelectorAll('[role="row"]')][r].querySelectorAll('[role="gridcell"]')[c];   // r, c: 0-based visible row / data column
 const rowNumber = (r) => [...host.querySelectorAll('[role="row"]')][r].firstElementChild;
@@ -105,5 +107,27 @@ describe('ATS sheet selection, like Google Sheets', () => {
     await mouse(cell(2, 2));                                                    // PhoneNumber of Person 3; Person 4 has none
     await key(grid(), 'ArrowDown', { ctrlKey: true, shiftKey: true });
     expect(status()).toBe('3 rows × 1 column selected');                       // the empty cell is crossed to the next filled one (Person 5)
+  });
+
+  it('pasting three copied cells overwrites those three cells and adds no row', async () => {
+    await open();
+    updateAtsCell.mockClear(); appendAtsRows.mockClear();
+    await mouse(cell(1, 1));                                                    // Full Name of Person 2
+    await paste(grid(), 'Ann	+61411111111	Radiographer');
+    await flush();
+    const calls = updateAtsCell.mock.calls.map(c => [c[1], c[2], c[3]]);
+    expect(calls).toEqual([[3, 'Full Name', 'Ann'], [3, 'PhoneNumber', '+61411111111'], [3, 'Position', 'Radiographer']]);
+    expect(appendAtsRows).not.toHaveBeenCalled();
+    expect(status()).toBe('1 row × 3 columns selected');                       // the pasted block is selected, as in Sheets
+  });
+
+  it('one copied value fills every selected cell', async () => {
+    await open();
+    updateAtsCell.mockClear();
+    await mouse(cell(0, 2));
+    await mouse(cell(2, 2), { shiftKey: true });
+    await paste(grid(), '+61499999999');
+    await flush();
+    expect(updateAtsCell.mock.calls.map(c => c[1])).toEqual([2, 3, 4]);
   });
 });

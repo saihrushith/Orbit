@@ -11,7 +11,7 @@ import {
 import { toCsv, todayInIst } from '../lib/leadAnalytics';
 import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
 import { copyTipText, isPhoneColumn } from '../lib/phoneCopy';
-import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
+import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, pasteTargets, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
 
 // The Google Sheets (ATS pinned first, Reports never listed) as shared grids. Data lives in the Orbit database,
 // mirrored from each sheet; edits and new rows are written to the Google Sheet and the database together by
@@ -597,15 +597,28 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     }
   };
 
+  // Paste, like Google Sheets: the copied cells go into the sheet from the selected cell, overwriting what is there. No rows are added
+  // (use "Add rows" for that); cells that would fall past the last row or column are left out and the message says how many.
   const handleGridPaste = (e) => {
     if (editing || !selected) return;
     const text = e.clipboardData.getData('text/plain');
     e.preventDefault();
     const table = parseClipboardTable(text);
-    // Several cells copied from Excel / Sheets become new rows; a single cell replaces the selected cell.
-    if (table.length > 1 || (table[0] || []).length > 1) { setAddPanel({ paste: text }); return; }
-    const row = data.rows.find(r => Number(r[pk]) === selected.rowId);
-    saveCell(selected.rowId, selected.column, cellText(row?.[selected.column]), table[0]?.[0] ?? '');
+    const { writes, clippedRows, clippedCols, to } = pasteTargets(table, ranges, visibleRows.length, columns.length);
+    if (!writes.length) return;
+    const changes = writes.map(({ r, c, value }) => ({ rowId: Number(visibleRows[r][pk]), column: columns[c], original: cellText(visibleRows[r]?.[columns[c]]), value }))
+      .filter(w => w.value !== w.original);
+    if (changes.length > 50 && !window.confirm(`Paste into ${changes.length} cells? They are overwritten and this cannot be undone.`)) return;
+    changes.forEach(w => saveCell(w.rowId, w.column, w.original, w.value));
+    if (to && (table.length > 1 || (table[0] || []).length > 1)) { // a pasted block becomes the selection, as in Sheets
+      const top = writes.reduce((m, w) => Math.min(m, w.r), Infinity), left = writes.reduce((m, w) => Math.min(m, w.c), Infinity);
+      setExtra([]);
+      setSelected({ rowId: Number(visibleRows[top][pk]), column: columns[left] });
+      setFocus({ rowId: Number(visibleRows[to.r][pk]), column: columns[to.c] });
+    }
+    if (clippedRows || clippedCols) {
+      showToast('error', `${clippedRows ? `${clippedRows} row${clippedRows === 1 ? '' : 's'} did not fit below the last row` : ''}${clippedRows && clippedCols ? ' and ' : ''}${clippedCols ? `${clippedCols} column${clippedCols === 1 ? '' : 's'} did not fit` : ''}, so they were not pasted. Use Add rows to add new rows.`);
+    }
   };
 
   // ---- column resizing ----

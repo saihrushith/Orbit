@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, rowTouched, selectedCells, wholeRowIndexes } from './gridSelection.js';
+import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, pasteTargets, rowTouched, selectedCells, wholeRowIndexes } from './gridSelection.js';
 
 describe('ranges', () => {
   it('normalises any two corners and tests cells, rows and columns across several ranges', () => {
@@ -43,5 +43,29 @@ describe('jumpTarget (Ctrl+Arrow)', () => {
     expect(jumpTarget(at, 3, 4, { r: 0, c: 0 }, 1, 0)).toEqual({ r: 2, c: 0 });   // empty below, next filled is d
     expect(jumpTarget(at, 3, 4, { r: 1, c: 1 }, 1, 0)).toEqual({ r: 2, c: 1 });   // nothing filled ahead: the edge
     expect(jumpTarget(at, 3, 4, { r: 0, c: 3 }, 0, 1)).toEqual({ r: 0, c: 3 });   // already at the edge
+  });
+});
+
+describe('pasteTargets', () => {
+  it('puts a copied row of three cells into those three cells, no new rows', () => {
+    const out = pasteTargets([['a', 'b', 'c']], [makeRange(2, 1, 2, 1)], 10, 6);
+    expect(out.writes).toEqual([{ r: 2, c: 1, value: 'a' }, { r: 2, c: 2, value: 'b' }, { r: 2, c: 3, value: 'c' }]);
+    expect(out.clippedRows + out.clippedCols).toBe(0);
+    expect(out.to).toEqual({ r: 2, c: 3 });
+  });
+  it('one value fills every selected cell, in every selected range', () => {
+    const out = pasteTargets([['x']], [makeRange(0, 0, 1, 0), makeRange(5, 2, 5, 2)], 10, 6);
+    expect(out.writes.map(w => [w.r, w.c, w.value])).toEqual([[0, 0, 'x'], [1, 0, 'x'], [5, 2, 'x']]);
+  });
+  it('a block repeats to fill a selection that is a whole multiple of it', () => {
+    const out = pasteTargets([['1', '2']], [makeRange(0, 0, 1, 3)], 10, 6);
+    expect(out.writes).toHaveLength(8);
+    expect(out.writes.filter(w => w.r === 1).map(w => w.value)).toEqual(['1', '2', '1', '2']);
+  });
+  it('clips what falls past the last row or column instead of adding rows, and says how much', () => {
+    const out = pasteTargets([['a', 'b'], ['c', 'd'], ['e', 'f']], [makeRange(8, 4, 8, 4)], 10, 6);
+    expect(out.writes.map(w => [w.r, w.c])).toEqual([[8, 4], [8, 5], [9, 4], [9, 5]]);
+    expect(out.clippedRows).toBe(1);
+    expect(pasteTargets([['a', 'b', 'c']], [makeRange(0, 5, 0, 5)], 10, 6).clippedCols).toBe(2);
   });
 });
