@@ -49,14 +49,21 @@ export function buildWorkbook(ExcelJS, report) {
   };
 
   const { top, spend, roles, cost, sales } = report;
-  head(['Metric', 'Current period']);
-  bar('Leads');
-  line('Meta Leads', top.metaLeads, num, true);
-  line('   Whatsapp leads (AHC AD SETS, AHPRA Registered Radiographer)', top.whatsappLeads);
-  line('   Form leads (Candidates AL)', top.formLeads);
-  line('Orbit AU Organic Leads', top.organic, num, true);
-  line('Total Leads', top.total, num, true);
+  // The three totals come first, as big coloured bands.
+  const band = (label, value, argb, hint) => {
+    const r = ws.addRow([label, value, hint]);
+    r.height = 30;
+    r.eachCell({ includeEmpty: true }, (c) => { fill(c, argb); c.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } }; c.alignment = { vertical: 'middle' }; });
+    r.getCell(2).numFmt = num;
+    r.getCell(2).alignment = { horizontal: 'right', vertical: 'middle' };
+    r.getCell(3).font = { italic: true, size: 10, color: { argb: 'FFFFFFFF' } };
+    ws.mergeCells(`C${r.number}:D${r.number}`);
+  };
+  band('Meta Leads', top.metaLeads, 'FF1D4ED8', `Whatsapp ${top.whatsappLeads} · Form ${top.formLeads}`);
+  band('Orbit AU Organic Leads', top.organic, 'FF047857', 'Reference: Orbit AU Organic Leads');
+  band('Total Leads', top.total, 'FFC2410C', 'Meta Leads + Organic Leads');
   ws.addRow([]);
+  head(['Metric', 'Current period']);
 
   bar('Ad spend (₹)');
   line('Whatsapp Leads (AHC AD SETS, AHPRA Registered Radiographer)', spend.whatsapp, money);
@@ -102,11 +109,6 @@ export function buildWorkbook(ExcelJS, report) {
   }
   ws.addRow([]);
 
-  bar('Relevant leads (rows listed on the next sheets)');
-  line('Form leads', report.rows.form.length);
-  line('Whatsapp leads', report.rows.whatsapp.length);
-  line('Website leads', report.rows.website.length);
-  ws.addRow([]);
   const notes = [
     'How this is counted',
     'Meta leads are the numbers Meta Ads Manager reports for the named healthcare campaigns: chats for AHC AD SETS and AHPRA Registered Radiographer, form leads for Candidates AL.',
@@ -116,16 +118,18 @@ export function buildWorkbook(ExcelJS, report) {
   ];
   notes.forEach((n, i) => { const r = ws.addRow([n]); r.getCell(1).font = i === 0 ? { bold: true } : { italic: true, color: { argb: 'FF555555' } }; });
 
-  const listSheet = (name, rows) => {
-    const sheet = wb.addWorksheet(name);
-    sheet.columns = [{ width: 12 }, { width: 28 }, { width: 18 }, { width: 28 }, { width: 22 }, { width: 18 }, { width: 28 }];
-    const h = sheet.addRow(ROW_HEADER);
-    h.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; fill(c, NAVY); });
-    rows.forEach(r => sheet.addRow(r));
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+  // The ATS rows behind the numbers, Form first, then Whatsapp, then Website, at the bottom of the same sheet.
+  const rowList = (name, rows) => {
+    ws.addRow([]);
+    bar(`${name} (${rows.length})`);
+    ws.columns = [{ width: 64 }, { width: 20 }, { width: 22 }, { width: 22 }, { width: 22 }, { width: 18 }, { width: 28 }];
+    const h = ws.addRow(ROW_HEADER);
+    h.eachCell(c => { fill(c, LIGHT); c.font = { bold: true }; });
+    if (!rows.length) ws.addRow(['No leads in this period']);
+    rows.forEach(r => ws.addRow(r));
   };
-  listSheet('Relevant Form Leads', report.rows.form);
-  listSheet('Relevant Whatsapp Leads', report.rows.whatsapp);
-  listSheet('Relevant Website Leads', report.rows.website);
+  rowList('Form leads', report.rows.form);
+  rowList('Whatsapp leads', report.rows.whatsapp);
+  rowList('Website leads', report.rows.website);
   return wb;
 }

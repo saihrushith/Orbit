@@ -67,14 +67,18 @@ describe('salesRows', () => {
 });
 
 describe('Excel file', () => {
-  it('has the Overview sheet in template order and one sheet per lead list', async () => {
+  it('has one Overview sheet: coloured totals first, the lead rows last', async () => {
     const wb = buildWorkbook(ExcelJS, { ...report, sales: { totalAdded: 2, rows: [{ name: 'Vivek', added: 1, worked: 2 }] } });
-    expect(wb.worksheets.map(w => w.name)).toEqual(['Overview', 'Relevant Form Leads', 'Relevant Whatsapp Leads', 'Relevant Website Leads']);
+    expect(wb.worksheets.map(w => w.name)).toEqual(['Overview']);
     const col = wb.getWorksheet('Overview').getColumn(1).values.filter(Boolean).map(String);
     expect(col[0]).toBe('Orbit AU | Marketing Performance');
     expect(col.indexOf('Meta Leads')).toBeLessThan(col.indexOf('Ad spend (₹)'));            // the lead totals come first
     expect(col.indexOf('Total Leads')).toBeLessThan(col.indexOf('Leads Performance by Role'));
     expect(col).toContain('Vivek');
+    expect(col.indexOf('Total Leads')).toBeLessThan(col.indexOf('Metric'));                 // the coloured totals sit above everything
+    expect(col.indexOf('Form leads (0)')).toBeGreaterThan(col.indexOf('Sales Analytics'));   // the lead rows are at the bottom, Form then Whatsapp then Website
+    expect(col.indexOf('Whatsapp leads (2)')).toBeGreaterThan(col.indexOf('Form leads (0)'));
+    expect(col.indexOf('Website leads (1)')).toBeGreaterThan(col.indexOf('Whatsapp leads (2)'));
     expect((await wb.xlsx.writeBuffer()).byteLength).toBeGreaterThan(1000);
     expect(reportFileName(from, to)).toBe('Orbit_Marketing_Performance_2026-11-03_to_2026-11-05.xlsx');
     expect(periodText('2026-10-30', '2026-11-05')).toBe('30 October 2026 – 5 November 2026');
