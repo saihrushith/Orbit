@@ -28,6 +28,24 @@
     return String(id || '').replace(/\d/g, '9').replace(/[A-Za-z]/g, 'x').slice(0, 70);
   }
 
+  /** WhatsApp puts "[10:32 am, 11/7/2026] Priya: " on every text bubble. -> { stamp, author } or null. */
+  function parsePrePlain(text) {
+    const m = /^\[([^\]]+)\]\s*(.*?):\s*$/.exec(String(text || '').trim());
+    return m ? { stamp: m[1], author: m[2] } : null;
+  }
+
+  /** A name or number reduced to its letters and digits, so "Priya  S." and "priya s" compare equal. */
+  function normName(text) {
+    return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  }
+
+  /** In a one-to-one chat a received bubble is written by the person named in the chat header; anything else was written by us. */
+  function directionFromAuthor(author, headerTitle) {
+    const a = normName(author), h = normName(headerTitle);
+    if (!a || !h) return null;
+    return a === h ? 'in' : 'out';
+  }
+
   /** The chat header of an unsaved contact shows its number ("+91 98765 43210"); a saved contact shows a name, which gives null. */
   function phoneFromTitle(text) {
     const t = String(text || '').trim();
@@ -42,11 +60,14 @@
     return m ? '+' + m[1] : null;
   }
 
-  function makeEvent(parsed, nowMs, line) {
-    return {
+  const MAX_BODY = 1000;
+  function makeEvent(parsed, nowMs, line, body) {
+    const e = {
       kind: 'whatsapp_message', direction: parsed.outgoing ? 'out' : 'in', phone: parsed.phone,
       startedAt: new Date(nowMs).toISOString(), durationSec: 0, missed: false, line
     };
+    if (typeof body === 'string' && body.trim()) e.body = body.trim().slice(0, MAX_BODY);
+    return e;
   }
 
   /** The body of an `ingest` call to /api/track. An empty list is a heartbeat: it only tells the dashboard the extension is alive. */
@@ -82,7 +103,7 @@
     return { messages: history ? [] : fresh.map(parseMessageId).filter(Boolean), history, kinds };
   }
 
-  const api = { shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages, HISTORY_BURST };
+  const api = { parsePrePlain, normName, directionFromAuthor, shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages, HISTORY_BURST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OrbitCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -17,6 +17,13 @@ describe('cleanEvent', () => {
     expect(cleanEvent({ ...call, direction: 'sideways' }, device, NOW)).toBeNull();
     expect(cleanEvent({ ...call, durationSec: -3 }, device, NOW)).toBeNull();
   });
+  it('keeps the text of a message, trimmed and capped, and nothing for calls', () => {
+    const msg = { ...call, kind: 'whatsapp_message', line: 'WhatsApp Business' };
+    expect(cleanEvent({ ...msg, body: '  Hello  ' }, device, NOW).body).toBe('Hello');
+    expect(cleanEvent({ ...msg, body: 'a'.repeat(3000) }, device, NOW).body.length).toBe(1000);
+    expect(cleanEvent(msg, device, NOW).body).toBeNull();
+    expect(cleanEvent({ ...call, body: 'secret' }, device, NOW).body).toBeNull();
+  });
   it('a message has no duration', () => {
     expect(cleanEvent({ ...call, kind: 'whatsapp_message', line: 'WhatsApp Business', durationSec: 40 }, device, NOW).duration_sec).toBe(0);
   });

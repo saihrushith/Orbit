@@ -11,3 +11,6 @@ CREATE TABLE IF NOT EXISTS public.track_events (id bigint GENERATED ALWAYS AS ID
   UNIQUE (device_id, kind, started_at, phone9));
 CREATE INDEX IF NOT EXISTS idx_track_events_started ON public.track_events (started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_track_events_phone9 ON public.track_events (phone9, started_at DESC);
+
+-- The text of WhatsApp messages (from the Chrome extension), admin-only.
+ALTER TABLE public.track_events ADD COLUMN IF NOT EXISTS body text;

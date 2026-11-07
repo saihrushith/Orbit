@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages } = require('./core.js');
+const { parsePrePlain, normName, directionFromAuthor, shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages } = require('./core.js');
 
 test('message ids give direction and the lead number; groups are ignored; hidden numbers have no phone yet', () => {
   assert.deepEqual(parseMessageId('true_919876543210@c.us_3EB0ABC'), { outgoing: true, phone: '+919876543210', key: 'true_919876543210@c.us_3EB0ABC' });
@@ -74,4 +74,22 @@ test('plain message codes are messages whose direction and number come from the 
   const out = liveMessages(['3EB0A1B2C3D4E5F6A7B8C9'], new Seen());
   assert.deepEqual(out.messages, [{ outgoing: null, phone: null, key: '3EB0A1B2C3D4E5F6A7B8C9' }]);
   assert.equal(out.kinds.plain, 1);
+});
+
+test('bubble prefix gives the author; the author against the chat header gives the direction', () => {
+  assert.deepEqual(parsePrePlain('[10:32 am, 11/7/2026] Priya Sharma: '), { stamp: '10:32 am, 11/7/2026', author: 'Priya Sharma' });
+  assert.equal(parsePrePlain('hello'), null);
+  assert.equal(normName('Priya  S.'), 'priyas');
+  assert.equal(directionFromAuthor('Priya Sharma', 'priya sharma'), 'in');
+  assert.equal(directionFromAuthor('+91 98765 43210', '+919876543210'), 'in');
+  assert.equal(directionFromAuthor('Sales Team', 'Priya Sharma'), 'out');
+  assert.equal(directionFromAuthor('', 'Priya'), null);
+});
+
+test('events carry the message text, trimmed and capped', () => {
+  const m = { outgoing: false, phone: '+919876543210' };
+  assert.equal(makeEvent(m, 0, 'x', '  Hello there ').body, 'Hello there');
+  assert.equal(makeEvent(m, 0, 'x', 'a'.repeat(2000)).body.length, 1000);
+  assert.equal('body' in makeEvent(m, 0, 'x', '   '), false);
+  assert.equal('body' in makeEvent(m, 0, 'x'), false);
 });

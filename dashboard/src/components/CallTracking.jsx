@@ -112,10 +112,10 @@ export default function CallTracking() {
 
   const personHeader = ['Person', 'Messages sent', 'Messages received', 'Leads'];
   const personRows = people.map(p => [p.person, p.msgsOut, p.msgsIn, p.leads]);
-  const leadHeader = ['Phone', 'Name', 'Position', 'Handled by', 'Messages sent', 'Messages received', 'Last message (IST)'];
-  const leadRows = leads.map(l => { const a = atsByPhone.get(l.phone9); return [l.phone, a?.['Full Name'] || '', a?.Position || '', l.people.join(', '), l.msgsOut, l.msgsIn, formatIstTime(l.last)]; });
+  const leadHeader = ['Phone', 'Name', 'Position', 'Handled by', 'Messages sent', 'Messages received', 'Last message (IST)', 'Last message text'];
+  const leadRows = leads.map(l => { const a = atsByPhone.get(l.phone9); return [l.phone, a?.['Full Name'] || '', a?.Position || '', l.people.join(', '), l.msgsOut, l.msgsIn, formatIstTime(l.last), (l.lastDirection === 'out' ? 'You: ' : l.lastDirection === 'in' ? 'Lead: ' : '') + l.lastBody]; });
 
-  const waitingRows = reply.waiting.map(w => [w.phone, atsByPhone.get(w.phone9)?.['Full Name'] || '', formatIstTime(w.since), w.person]);
+  const waitingRows = reply.waiting.map(w => [w.phone, atsByPhone.get(w.phone9)?.['Full Name'] || '', formatIstTime(w.since), w.person, w.text]);
 
   return (
     <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
@@ -163,12 +163,12 @@ export default function CallTracking() {
         {leadRows.length > 500 && <div style={{ padding: 10, fontSize: 12 }}>Showing 500 of {leadRows.length}. Download for all.</div>}
       </Panel>
 
-      <Panel title="Leads waiting for a reply (their last message is unanswered)" csv={{ name: 'call-tracking-waiting', header: ['Phone', 'Name', 'Waiting since (IST)', 'Person'], rows: waitingRows }}>
+      <Panel title="Leads waiting for a reply (their last message is unanswered)" csv={{ name: 'call-tracking-waiting', header: ['Phone', 'Name', 'Waiting since (IST)', 'Person', 'Their message'], rows: waitingRows }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={th}>Phone</th><th style={th}>Name</th><th style={th}>Waiting since (IST)</th><th style={th}>Person</th></tr></thead>
+          <thead><tr><th style={th}>Phone</th><th style={th}>Name</th><th style={th}>Waiting since (IST)</th><th style={th}>Person</th><th style={th}>Their message</th></tr></thead>
           <tbody>
             {waitingRows.slice(0, 300).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} style={td}>{c}</td>)}</tr>)}
-            {!waitingRows.length && <tr><td style={td} colSpan={4}>Every lead who wrote has been answered.</td></tr>}
+            {!waitingRows.length && <tr><td style={td} colSpan={5}>Every lead who wrote has been answered.</td></tr>}
           </tbody>
         </table>
       </Panel>

@@ -5,6 +5,7 @@ import { callData } from './_lib/orbitData.js';
 // Call and WhatsApp activity tracking.
 //   Admins (team session): register a phone/browser for a salesperson (gives a one-time token), list/revoke devices, read the report.
 //   Devices (Bearer device token, no session): send events. Only metadata is accepted: number, direction, time, duration. Never message text.
+// The extension sends the text of WhatsApp messages too (professional work chats, admins only), capped at 1000 characters.
 // Events from the Android app and the Chrome extension arrive from other origins, so `ingest` answers CORS; it is protected by the token.
 const KINDS = ['call', 'whatsapp_call', 'whatsapp_message'];
 const MAX_BATCH = 500;
@@ -53,7 +54,8 @@ export function cleanEvent(e, device, now = Date.now()) {
   return {
     device_id: device.id, person_name: device.person_name, kind: e.kind, direction: e.direction, phone: phone.slice(0, 30),
     phone9: digits.slice(-9), started_at: new Date(startedAt).toISOString(), duration_sec: e.kind === 'whatsapp_message' ? 0 : duration,
-    missed: e.kind !== 'whatsapp_message' && e.missed === true
+    missed: e.kind !== 'whatsapp_message' && e.missed === true,
+    body: e.kind === 'whatsapp_message' && typeof e.body === 'string' && e.body.trim() ? e.body.trim().slice(0, 1000) : null
   };
 }
 
@@ -110,7 +112,7 @@ async function admin(req) {
     return { success: true };
   }
   const range = istRange(request.from, request.to);
-  const data = await callData({ op: 'query', request: { op: 'select', table: 'track_events', columns: 'person_name,kind,direction,phone,phone9,started_at,duration_sec,missed',
+  const data = await callData({ op: 'query', request: { op: 'select', table: 'track_events', columns: 'person_name,kind,direction,phone,phone9,started_at,duration_sec,missed,body',
     filters: [{ col: 'started_at', op: 'gte', value: range.from }, { col: 'started_at', op: 'lt', value: range.to }], order: [{ col: 'started_at', ascending: true }], limit: MAX_REPORT_ROWS } });
   const events = data?.rows || [];
   return { success: true, events, truncated: events.length >= MAX_REPORT_ROWS };

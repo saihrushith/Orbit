@@ -28,11 +28,11 @@ export function byPerson(events) {
 export function byLead(events) {
   const map = new Map();
   for (const e of events) {
-    if (!map.has(e.phone9)) map.set(e.phone9, { phone9: e.phone9, phone: e.phone, people: new Set(), ...blank(), last: e.started_at });
+    if (!map.has(e.phone9)) map.set(e.phone9, { phone9: e.phone9, phone: e.phone, people: new Set(), ...blank(), last: e.started_at, lastBody: '', lastDirection: '' });
     const row = map.get(e.phone9);
     add(row, e);
     row.people.add(e.person_name);
-    if (e.started_at > row.last) row.last = e.started_at;
+    if (e.started_at >= row.last) { row.last = e.started_at; if (e.body) { row.lastBody = e.body; row.lastDirection = e.direction; } }
   }
   return [...map.values()].map(({ people, ...r }) => ({
     ...r, people: [...people].sort(), talkSec: r.callSec + r.waCallSec,
@@ -82,7 +82,7 @@ export function replyStats(events) {
       // the first unanswered message of the final run of incoming ones
       let i = list.length - 1;
       while (i > 0 && list[i - 1].direction === 'in') i -= 1;
-      waiting.push({ phone9, phone: last.phone, since: list[i].started_at, person: last.person_name });
+      waiting.push({ phone9, phone: last.phone, since: list[i].started_at, person: last.person_name, text: last.body || '' });
     }
   }
   waiting.sort((a, b) => a.since.localeCompare(b.since));
