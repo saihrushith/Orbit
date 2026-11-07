@@ -4,7 +4,7 @@
 (function () {
   const core = globalThis.OrbitCore;
   const seen = new core.Seen();
-  const stats = { rows: 0, direct: 0, lid: 0, group: 0, counted: 0, numberFromHeader: 0, noNumber: 0, history: 0 };
+  const stats = { otherShapes: [], rows: 0, direct: 0, lid: 0, group: 0, counted: 0, numberFromHeader: 0, noNumber: 0, history: 0 };
 
   // Tell the extension which WhatsApp number this browser is signed in to (shown in the popup, used as the line label).
   function reportOwnNumber() {
@@ -38,6 +38,12 @@
     pending = new Set();
     const out = core.liveMessages(ids, seen);
     stats.rows += out.kinds.direct + out.kinds.lid + out.kinds.group + out.kinds.other;
+    ids.forEach(id => {
+      if (core.classifyId(id) === 'other') {
+        const shape = core.shapeOf(id);
+        if (!stats.otherShapes.includes(shape) && stats.otherShapes.length < 4) stats.otherShapes.push(shape);
+      }
+    });
     stats.direct += out.kinds.direct; stats.lid += out.kinds.lid; stats.group += out.kinds.group;
     if (out.history) stats.history += 1;
     const events = [];
@@ -55,6 +61,12 @@
 
   new MutationObserver((mutations) => {
     for (const mutation of mutations) {
+      if (mutation.type === 'attributes') {
+        // WhatsApp often reuses a row and only changes its id (for example when a sent message is confirmed)
+        const id = mutation.target.getAttribute && mutation.target.getAttribute('data-id');
+        if (id) pending.add(id);
+        continue;
+      }
       for (const node of mutation.addedNodes) {
         if (node.nodeType !== 1) continue;
         if (node.hasAttribute('data-id')) pending.add(node.getAttribute('data-id'));
@@ -62,7 +74,7 @@
       }
     }
     if (pending.size && !timer) timer = setTimeout(flush, 400); // group rows that appear together
-  }).observe(document.body, { childList: true, subtree: true });
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-id'] });
 
   // Once a minute: tell the dashboard the extension is alive and WhatsApp Web is open.
   setInterval(() => { reportOwnNumber(); chrome.runtime.sendMessage({ type: 'heartbeat' }); sendStats(); }, 60_000);

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages } = require('./core.js');
+const { shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages } = require('./core.js');
 
 test('message ids give direction and the lead number; groups are ignored; hidden numbers have no phone yet', () => {
   assert.deepEqual(parseMessageId('true_919876543210@c.us_3EB0ABC'), { outgoing: true, phone: '+919876543210', key: 'true_919876543210@c.us_3EB0ABC' });
@@ -62,4 +62,9 @@ test('Seen forgets the oldest ids past its limit', () => {
   const s = new Seen(2);
   s.firstTime('a'); s.firstTime('b'); s.firstTime('c');
   assert.equal(s.firstTime('a'), true);
+});
+
+test('shapes hide every digit and letter', () => {
+  assert.equal(shapeOf('true_919876543210@c.us_3EB0ABC'), 'xxxx_999999999999@x.xx_9xx9xxx');
+  assert.equal(shapeOf(''), '');
 });

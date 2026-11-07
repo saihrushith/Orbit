@@ -21,6 +21,11 @@
     return { outgoing: m[1] === 'true', phone: m[3] === 'c.us' ? '+' + m[2] : null, key: id };
   }
 
+  /** An id with digits and letters masked ("true_99999@c.us_xxxx"), safe to show so an unexpected id format can be reported without any number in it. */
+  function shapeOf(id) {
+    return String(id || '').replace(/\d/g, '9').replace(/[A-Za-z]/g, 'x').slice(0, 70);
+  }
+
   /** The chat header of an unsaved contact shows its number ("+91 98765 43210"); a saved contact shows a name, which gives null. */
   function phoneFromTitle(text) {
     const t = String(text || '').trim();
@@ -75,7 +80,7 @@
     return { messages: history ? [] : fresh.map(parseMessageId).filter(Boolean), history, kinds };
   }
 
-  const api = { classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages, HISTORY_BURST };
+  const api = { shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages, HISTORY_BURST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OrbitCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
