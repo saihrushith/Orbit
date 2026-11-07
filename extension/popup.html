@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 300px; font: 13px system-ui, sans-serif; margin: 0; padding: 14px; color: #1f2933; }
+  h1 { font-size: 16px; margin: 0 0 10px; }
+  label { display: block; margin: 10px 0 4px; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: 6px; }
+  button { margin-top: 10px; padding: 6px 12px; }
+  #status { margin-top: 12px; line-height: 1.5; }
+  .bad { color: #b42318; }
+</style>
+</head>
+<body>
+  <h1>Orbit Tracker</h1>
+  <label for="code">Setup code (from your admin)</label>
+  <input id="code" type="text" autocomplete="off" placeholder="Paste the code">
+  <button id="save">Save</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
