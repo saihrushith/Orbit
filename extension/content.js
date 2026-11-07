@@ -24,17 +24,30 @@
     } catch (e) { /* storage not readable: the popup just shows no number */ }
   }
 
+  // The open chat's header and pane. WhatsApp's own element ids change, so fall back to the last visible <header> (the chat list has the first)
+  // and to the nearest ancestor of that header that also holds the message rows.
+  function chatHeader() {
+    return document.querySelector('#main header') || [...document.querySelectorAll('header')].filter(h => h.offsetParent !== null).pop() || null;
+  }
+  function chatPane() {
+    const main = document.querySelector('#main');
+    if (main) return main;
+    let p = chatHeader();
+    while (p && p !== document.body && !p.querySelector('[data-id]')) p = p.parentElement;
+    return p || document.body;
+  }
+
   // The open chat's header: an unsaved lead shows its phone number there.
   function headerNumber() {
-    const header = document.querySelector('#main header');
+    const header = chatHeader();
     if (!header) return null;
     const candidates = [...header.querySelectorAll('span[title], span[dir="auto"]')].map(el => el.getAttribute('title') || el.textContent);
     for (const text of candidates) { const phone = core.phoneFromTitle(text); if (phone) return phone; }
     return null;
   }
   function headerTitle() {
-    const header = document.querySelector('#main header');
-    const el = header && header.querySelector('span[title]');
+    const header = chatHeader();
+    const el = header && (header.querySelector('span[title]') || header.querySelector('span[dir="auto"]'));
     return el ? (el.getAttribute('title') || el.textContent) : '';
   }
 
@@ -50,7 +63,7 @@
   // Where the bubble sits in the chat pane: right = sent, left = received. Needs the row to be on screen.
   function positionOf(el) {
     const target = el.querySelector('[data-pre-plain-text], .selectable-text, img, video') || el;
-    const pane = document.querySelector('#main');
+    const pane = chatPane();
     const b = target.getBoundingClientRect();
     return core.directionFromPosition(pane && b ? { left: b.left, right: b.right } : null, pane ? (r => ({ left: r.left, right: r.right }))(pane.getBoundingClientRect()) : null);
   }
@@ -175,10 +188,10 @@
   }
   function report() {
     const rows = [...document.querySelectorAll('[data-id]')].filter(isMessage).slice(-3);
-    const header = document.querySelector('#main header');
+    const header = chatHeader();
     const parts = [
-      'Orbit Tracker report', 'stats: ' + JSON.stringify(stats), 'url: ' + location.pathname.replace(/\d/g, '9'),
-      'header: ' + (header ? 'found, title shape "' + core.shapeOf(headerTitle()) + '", number from header: ' + !!headerNumber() : 'NOT FOUND (#main header)'),
+      'Orbit Tracker report', 'stats: ' + JSON.stringify(stats), 'url: ' + location.pathname.replace(/\d/g, '9'), '#main exists: ' + !!document.querySelector('#main') + ', headers on page: ' + document.querySelectorAll('header').length,
+      'header: ' + (header ? 'found, title shape "' + core.shapeOf(headerTitle()) + '", number from header: ' + !!headerNumber() : 'NOT FOUND (no header element)'),
       'message rows found: ' + rows.length
     ];
     rows.forEach((el, i) => {

@@ -41,8 +41,10 @@ document.getElementById('report').addEventListener('click', async () => {
   if (!tabs.length) { note.textContent = 'Open WhatsApp Web first, open a chat that has a few messages, then try again.'; return; }
   try {
     const res = await chrome.tabs.sendMessage(tabs[0].id, { type: 'report' });
-    await navigator.clipboard.writeText(res.report);
-    note.textContent = 'Report copied. Paste it into the chat with Claude.';
+    const out = document.getElementById('out');
+    out.value = res.report; out.style.display = 'block'; out.select();
+    try { await navigator.clipboard.writeText(res.report); note.textContent = 'Report copied. Paste it into the chat with Claude.'; }
+    catch (e) { note.textContent = 'Select all in the box below and copy it.'; }
   } catch (e) {
     note.textContent = 'Could not read the WhatsApp tab. Reload the extension, then reload WhatsApp Web once and try again.';
   }
