@@ -3,11 +3,11 @@ import { Download, RefreshCw } from 'lucide-react';
 import { getTrackReport, listTrackDevices, loadAts, registerTrackDevice, revokeTrackDevice } from '../lib/atsClient';
 import { downloadCsv } from '../lib/download';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
-import { byLead, byPerson, contactSplit, minutes } from '../lib/callTracking';
+import { byLead, byPerson, contactSplit, minutes, replyStats } from '../lib/callTracking';
 import { formatIstTime } from '../lib/phoneCopy';
 
-// Call tracking (admins only): per salesperson and per lead, from the Android app and the Chrome extension.
-// Only the work SIM and work WhatsApp each person chose are sent; no message text is ever stored.
+// Call tracking (admins only): per salesperson and per lead, from the Chrome extension on WhatsApp Web (messages sent and received).
+// No message text is ever stored.
 
 const box = { border: '1px solid var(--wa-border)', borderRadius: '10px', backgroundColor: 'var(--wa-sidebar-bg)', marginBottom: '14px', overflow: 'auto' };
 const th = { textAlign: 'left', padding: '8px 10px', fontSize: '11.5px', fontWeight: 700, color: 'var(--wa-text-secondary)', borderBottom: '1px solid var(--wa-border)', whiteSpace: 'nowrap', backgroundColor: 'var(--wa-header-bg)' };
@@ -105,14 +105,17 @@ export default function CallTracking() {
   const people = useMemo(() => byPerson(events), [events]);
   const shown = useMemo(() => (person ? events.filter(e => e.person_name === person) : events), [events, person]);
   const leads = useMemo(() => byLead(shown), [shown]);
+  const reply = useMemo(() => replyStats(shown), [shown]);
   const split = useMemo(() => contactSplit(ats, leads, from, to), [ats, leads, from, to]);
   const atsByPhone = useMemo(() => new Map(ats.map(r => [String(r.PhoneNumber ?? '').replace(/\D/g, '').slice(-9), r])), [ats]);
   const total = (key) => people.filter(p => !person || p.person === person).reduce((n, p) => n + p[key], 0);
 
-  const personHeader = ['Person', 'Calls out', 'Calls in', 'Missed', 'Call talk time', 'WhatsApp calls', 'WhatsApp talk time', 'Messages sent', 'Messages received', 'Leads'];
-  const personRows = people.map(p => [p.person, p.callsOut, p.callsIn, p.callsMissed, minutes(p.callSec), p.waCalls, minutes(p.waCallSec), p.msgsOut, p.msgsIn, p.leads]);
-  const leadHeader = ['Phone', 'Name', 'Position', 'Handled by', 'Calls', 'Talk time', 'Messages sent', 'Messages received', 'Last contact (IST)'];
-  const leadRows = leads.map(l => { const a = atsByPhone.get(l.phone9); return [l.phone, a?.['Full Name'] || '', a?.Position || '', l.people.join(', '), l.callsOut + l.callsIn + l.waCalls, minutes(l.talkSec), l.msgsOut, l.msgsIn, formatIstTime(l.last)]; });
+  const personHeader = ['Person', 'Messages sent', 'Messages received', 'Leads'];
+  const personRows = people.map(p => [p.person, p.msgsOut, p.msgsIn, p.leads]);
+  const leadHeader = ['Phone', 'Name', 'Position', 'Handled by', 'Messages sent', 'Messages received', 'Last message (IST)'];
+  const leadRows = leads.map(l => { const a = atsByPhone.get(l.phone9); return [l.phone, a?.['Full Name'] || '', a?.Position || '', l.people.join(', '), l.msgsOut, l.msgsIn, formatIstTime(l.last)]; });
+
+  const waitingRows = reply.waiting.map(w => [w.phone, atsByPhone.get(w.phone9)?.['Full Name'] || '', formatIstTime(w.since), w.person]);
 
   return (
     <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
@@ -130,10 +133,11 @@ export default function CallTracking() {
       {truncated && <div role="alert" style={{ color: '#f59e0b', marginBottom: 12 }}>Too many events for this period; the list is cut off. Pick fewer days.</div>}
 
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-        <Tile label="Calls (work SIM)" value={total('callsOut') + total('callsIn')} />
-        <Tile label="Call talk time" value={minutes(total('callSec'))} />
-        <Tile label="WhatsApp calls" value={total('waCalls')} />
         <Tile label="Messages sent" value={total('msgsOut')} />
+        <Tile label="Messages received" value={total('msgsIn')} />
+        <Tile label="Leads messaged" value={leads.length} />
+        <Tile label="Avg first reply time" value={reply.replied ? minutes(reply.avgReplySec) : '–'} />
+        <Tile label="Leads waiting for a reply" value={reply.waiting.length} />
         <Tile label="ATS leads contacted" value={split.contacted} />
         <Tile label="ATS leads not contacted" value={split.notContacted.length} />
       </div>
@@ -157,6 +161,16 @@ export default function CallTracking() {
           </tbody>
         </table>
         {leadRows.length > 500 && <div style={{ padding: 10, fontSize: 12 }}>Showing 500 of {leadRows.length}. Download for all.</div>}
+      </Panel>
+
+      <Panel title="Leads waiting for a reply (their last message is unanswered)" csv={{ name: 'call-tracking-waiting', header: ['Phone', 'Name', 'Waiting since (IST)', 'Person'], rows: waitingRows }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr><th style={th}>Phone</th><th style={th}>Name</th><th style={th}>Waiting since (IST)</th><th style={th}>Person</th></tr></thead>
+          <tbody>
+            {waitingRows.slice(0, 300).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} style={td}>{c}</td>)}</tr>)}
+            {!waitingRows.length && <tr><td style={td} colSpan={4}>Every lead who wrote has been answered.</td></tr>}
+          </tbody>
+        </table>
       </Panel>
 
       <Panel title="ATS leads added in this period but not contacted" csv={{ name: 'call-tracking-not-contacted', header: ['Date', 'Name', 'Phone', 'Position'], rows: split.notContacted.map(r => [r.Date, r['Full Name'] || '', r.PhoneNumber, r.Position || '']) }}>

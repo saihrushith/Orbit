@@ -45,3 +45,22 @@ describe('contactSplit', () => {
 describe('minutes', () => {
   it('formats', () => { expect(minutes(3725)).toBe('1h 2m 5s'); expect(minutes(95)).toBe('1m 35s'); });
 });
+
+import { replyStats } from './callTracking.js';
+
+describe('replyStats', () => {
+  const m = (phone9, direction, at, person = 'Asha') => ({ kind: 'whatsapp_message', phone9, phone: '+61' + phone9, direction, started_at: at, person_name: person });
+  it('averages the first reply time and lists leads still waiting, longest first', () => {
+    const out = replyStats([
+      m('400111222', 'in', '2026-11-05T04:00:00Z'), m('400111222', 'out', '2026-11-05T04:10:00Z'),           // replied in 10 min
+      m('400333444', 'in', '2026-11-05T05:00:00Z'), m('400333444', 'out', '2026-11-05T05:20:00Z'),           // replied in 20 min
+      m('400333444', 'in', '2026-11-05T06:00:00Z'), m('400333444', 'in', '2026-11-05T06:05:00Z'),           // then waiting since 06:00
+      m('400555666', 'in', '2026-11-05T03:00:00Z'),                                                           // never answered, since 03:00
+      m('400777888', 'out', '2026-11-05T03:00:00Z'),                                                          // we wrote first: not waiting
+      { kind: 'call', phone9: '400999000', direction: 'in', started_at: '2026-11-05T01:00:00Z' }
+    ]);
+    expect(out.replied).toBe(2);
+    expect(out.avgReplySec).toBe(15 * 60);
+    expect(out.waiting.map(w => [w.phone9, w.since])).toEqual([['400555666', '2026-11-05T03:00:00Z'], ['400333444', '2026-11-05T06:00:00Z']]);
+  });
+});

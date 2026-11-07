@@ -1,14 +1,29 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseMessageId, ownNumber, makeEvent, buildPayload, Seen, liveMessages } = require('./core.js');
+const { classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages } = require('./core.js');
 
-test('message ids give direction and the lead number, groups and hidden numbers are ignored', () => {
+test('message ids give direction and the lead number; groups are ignored; hidden numbers have no phone yet', () => {
   assert.deepEqual(parseMessageId('true_919876543210@c.us_3EB0ABC'), { outgoing: true, phone: '+919876543210', key: 'true_919876543210@c.us_3EB0ABC' });
   assert.equal(parseMessageId('false_61400111222@c.us_AAA').outgoing, false);
   assert.equal(parseMessageId('true_120363043210987654@g.us_3EB0_919876543210@c.us'), null);
-  assert.equal(parseMessageId('false_123456789012345@lid_XYZ'), null);
+  assert.deepEqual(parseMessageId('false_123456789012345@lid_XYZ'), { outgoing: false, phone: null, key: 'false_123456789012345@lid_XYZ' });
   assert.equal(parseMessageId('garbage'), null);
   assert.equal(parseMessageId(undefined), null);
+});
+
+test('classifying ids', () => {
+  assert.equal(classifyId('true_919876543210@c.us_A'), 'direct');
+  assert.equal(classifyId('false_123456789012345@lid_A'), 'lid');
+  assert.equal(classifyId('true_120363043210987654@g.us_A_x'), 'group');
+  assert.equal(classifyId('x'), 'other');
+});
+
+test('a chat header that is a number gives the phone; a saved name does not', () => {
+  assert.equal(phoneFromTitle('+91 98765 43210'), '+919876543210');
+  assert.equal(phoneFromTitle('+61 400 111 222'), '+61400111222');
+  assert.equal(phoneFromTitle('Priya Sharma'), null);
+  assert.equal(phoneFromTitle(''), null);
+  assert.equal(phoneFromTitle('12'), null);
 });
 
 test('own number from the WhatsApp Web session id', () => {
@@ -22,17 +37,25 @@ test('event and payload match what the server expects', () => {
   assert.deepEqual(e, { kind: 'whatsapp_message', direction: 'out', phone: '+919876543210', startedAt: '2026-11-07T10:00:00.000Z', durationSec: 0, missed: false, line: '+911111111111' });
   const body = JSON.parse(buildPayload('+911111111111', [e]));
   assert.equal(body.action, 'ingest'); assert.equal(body.workWhatsapp, '+911111111111'); assert.equal(body.events.length, 1);
+  assert.deepEqual(JSON.parse(buildPayload('+911111111111', [])).events, []); // heartbeat
 });
 
 test('live messages count, a page of history does not, and nothing is counted twice', () => {
   const seen = new Seen();
   const history = Array.from({ length: 20 }, (_, i) => `false_919876543210@c.us_H${i}`);
-  assert.deepEqual(liveMessages(history, seen), []);                    // chat opened: baseline only
-  assert.equal(liveMessages(['true_919876543210@c.us_N1'], seen).length, 1);
-  assert.equal(liveMessages(['true_919876543210@c.us_N1'], seen).length, 0); // redrawn
-  assert.equal(liveMessages(history.slice(0, 1), seen).length, 0);       // history row seen again
+  const opened = liveMessages(history, seen);
+  assert.deepEqual(opened.messages, []); assert.equal(opened.history, true); assert.equal(opened.kinds.direct, 20);
+  assert.equal(liveMessages(['true_919876543210@c.us_N1'], seen).messages.length, 1);
+  assert.equal(liveMessages(['true_919876543210@c.us_N1'], seen).messages.length, 0); // redrawn
+  assert.equal(liveMessages(history.slice(0, 1), seen).messages.length, 0);            // history row seen again
   const two = liveMessages(['false_61400111222@c.us_N2', 'true_61400111222@c.us_N3'], seen);
-  assert.deepEqual(two.map(m => m.outgoing), [false, true]);
+  assert.deepEqual(two.messages.map(m => m.outgoing), [false, true]);
+});
+
+test('hidden-number rows are returned without a phone so the page can read it from the header', () => {
+  const out = liveMessages(['false_123456789012345@lid_N1', 'true_120363043210987654@g.us_G1_x'], new Seen());
+  assert.equal(out.messages.length, 1); assert.equal(out.messages[0].phone, null);
+  assert.deepEqual(out.kinds, { direct: 0, lid: 1, group: 1, other: 0 });
 });
 
 test('Seen forgets the oldest ids past its limit', () => {

@@ -1,8 +1,10 @@
 // Runs inside WhatsApp Web. Watches for new message rows and reports who (number) and which way (sent or received).
-// It never reads or sends message text: only the row id, which holds the direction and the lead's number.
+// It never reads or sends message text: only the row id (direction and number) and, for chats where WhatsApp hides the number,
+// the chat header when it is itself a phone number.
 (function () {
   const core = globalThis.OrbitCore;
   const seen = new core.Seen();
+  const stats = { rows: 0, direct: 0, lid: 0, group: 0, counted: 0, numberFromHeader: 0, noNumber: 0, history: 0 };
 
   // Tell the extension which WhatsApp number this browser is signed in to (shown in the popup, used as the line label).
   function reportOwnNumber() {
@@ -13,20 +15,42 @@
     } catch (e) { /* storage not readable: the popup just shows no number */ }
   }
 
+  // The open chat's header: an unsaved lead shows its phone number there.
+  function headerNumber() {
+    const header = document.querySelector('#main header');
+    if (!header) return null;
+    const candidates = [...header.querySelectorAll('span[title], span[dir="auto"]')].map(el => el.getAttribute('title') || el.textContent);
+    for (const text of candidates) { const phone = core.phoneFromTitle(text); if (phone) return phone; }
+    return null;
+  }
+
   // Rows already on screen when the page loads are the baseline, never counted.
   document.querySelectorAll('[data-id]').forEach(el => seen.firstTime(el.getAttribute('data-id')));
   reportOwnNumber();
 
   let pending = new Set();
   let timer = null;
+  function sendStats() { chrome.runtime.sendMessage({ type: 'stats', stats }); }
+
   function flush() {
     timer = null;
     const ids = [...pending];
     pending = new Set();
-    const messages = core.liveMessages(ids, seen);
-    if (!messages.length) return;
+    const out = core.liveMessages(ids, seen);
+    stats.rows += out.kinds.direct + out.kinds.lid + out.kinds.group + out.kinds.other;
+    stats.direct += out.kinds.direct; stats.lid += out.kinds.lid; stats.group += out.kinds.group;
+    if (out.history) stats.history += 1;
+    const events = [];
     const now = Date.now();
-    chrome.runtime.sendMessage({ type: 'events', events: messages.map((m, i) => core.makeEvent(m, now + i, '')) });
+    for (const m of out.messages) {
+      let phone = m.phone;
+      if (!phone) { phone = headerNumber(); if (phone) stats.numberFromHeader += 1; }
+      if (!phone) { stats.noNumber += 1; continue; }
+      events.push(core.makeEvent({ ...m, phone }, now + events.length, ''));
+    }
+    stats.counted += events.length;
+    if (events.length) chrome.runtime.sendMessage({ type: 'events', events });
+    sendStats();
   }
 
   new MutationObserver((mutations) => {
@@ -40,5 +64,7 @@
     if (pending.size && !timer) timer = setTimeout(flush, 400); // group rows that appear together
   }).observe(document.body, { childList: true, subtree: true });
 
-  setInterval(reportOwnNumber, 60_000);
+  // Once a minute: tell the dashboard the extension is alive and WhatsApp Web is open.
+  setInterval(() => { reportOwnNumber(); chrome.runtime.sendMessage({ type: 'heartbeat' }); sendStats(); }, 60_000);
+  chrome.runtime.sendMessage({ type: 'heartbeat' });
 })();

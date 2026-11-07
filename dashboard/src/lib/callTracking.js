@@ -58,3 +58,33 @@ export function contactSplit(atsRows, leads, from, to) {
 }
 
 export const minutes = (sec) => `${Math.floor(sec / 3600) ? `${Math.floor(sec / 3600)}h ` : ''}${Math.floor((sec % 3600) / 60)}m ${sec % 60}s`;
+
+// Reply analytics from WhatsApp messages. events are newest-last (the report sorts them that way).
+// For every number: how long until the first reply to a lead's first message, and whether the lead is still waiting for a reply.
+// Returns { replied, avgReplySec, waiting: [{ phone9, phone, since, person }] } with the longest-waiting first.
+export function replyStats(events) {
+  const byPhone = new Map();
+  for (const e of events) {
+    if (e.kind !== 'whatsapp_message') continue;
+    if (!byPhone.has(e.phone9)) byPhone.set(e.phone9, []);
+    byPhone.get(e.phone9).push(e);
+  }
+  let replied = 0, total = 0;
+  const waiting = [];
+  for (const [phone9, list] of byPhone) {
+    const firstIn = list.findIndex(e => e.direction === 'in');
+    if (firstIn >= 0) {
+      const reply = list.slice(firstIn).find(e => e.direction === 'out');
+      if (reply) { replied += 1; total += (Date.parse(reply.started_at) - Date.parse(list[firstIn].started_at)) / 1000; }
+    }
+    const last = list[list.length - 1];
+    if (last.direction === 'in') {
+      // the first unanswered message of the final run of incoming ones
+      let i = list.length - 1;
+      while (i > 0 && list[i - 1].direction === 'in') i -= 1;
+      waiting.push({ phone9, phone: last.phone, since: list[i].started_at, person: last.person_name });
+    }
+  }
+  waiting.sort((a, b) => a.since.localeCompare(b.since));
+  return { replied, avgReplySec: replied ? Math.round(total / replied) : 0, waiting };
+}

@@ -1,4 +1,5 @@
 // Keeps events in a queue until the Orbit dashboard has accepted them, so nothing is lost offline or when the browser closes.
+// A heartbeat (an upload with no events) tells the dashboard the extension is alive while WhatsApp Web is open.
 importScripts('core.js');
 
 const INGEST_URL = 'https://orbit-plum-sigma.vercel.app/api/track';
@@ -17,16 +18,19 @@ async function addEvents(events) {
 }
 
 let flushing = false;
-async function flush() {
+// Sends everything waiting; with heartbeat = true it also makes one upload when nothing is waiting.
+async function flush(heartbeat = false) {
   if (flushing) return;
   flushing = true;
   try {
     const { token, own } = await get(['token', 'own']);
     if (!token) return;
     const line = own || 'WhatsApp Web';
+    let beat = heartbeat;
     for (;;) {
       const { queue = [] } = await get(['queue']);
-      if (!queue.length) return;
+      if (!queue.length && !beat) return;
+      beat = false;
       const batch = queue.slice(0, BATCH);
       let res;
       try {
@@ -48,9 +52,11 @@ async function flush() {
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg.type === 'events') addEvents(msg.events);
   else if (msg.type === 'own') chrome.storage.local.set({ own: msg.number });
+  else if (msg.type === 'stats') chrome.storage.local.set({ stats: msg.stats, statsAt: Date.now() });
+  else if (msg.type === 'heartbeat') flush(true);
   else if (msg.type === 'flush') flush();
 });
 
 chrome.alarms.create('orbit-flush', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'orbit-flush') flush(); });
-chrome.runtime.onStartup.addListener(flush);
+chrome.runtime.onStartup.addListener(() => flush());
