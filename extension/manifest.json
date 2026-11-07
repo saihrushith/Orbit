@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Orbit Tracker",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Tells the Orbit dashboard which leads you message on WhatsApp Web (number and time only, never the message text).",
   "permissions": ["storage", "alarms"],
   "host_permissions": ["https://web.whatsapp.com/*", "https://orbit-plum-sigma.vercel.app/*"],

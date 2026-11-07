@@ -15,6 +15,7 @@ test('classifying ids', () => {
   assert.equal(classifyId('true_919876543210@c.us_A'), 'direct');
   assert.equal(classifyId('false_123456789012345@lid_A'), 'lid');
   assert.equal(classifyId('true_120363043210987654@g.us_A_x'), 'group');
+  assert.equal(classifyId('3EB0A1B2C3D4E5F6A7B8C9'), 'plain');
   assert.equal(classifyId('x'), 'other');
 });
 
@@ -55,7 +56,7 @@ test('live messages count, a page of history does not, and nothing is counted tw
 test('hidden-number rows are returned without a phone so the page can read it from the header', () => {
   const out = liveMessages(['false_123456789012345@lid_N1', 'true_120363043210987654@g.us_G1_x'], new Seen());
   assert.equal(out.messages.length, 1); assert.equal(out.messages[0].phone, null);
-  assert.deepEqual(out.kinds, { direct: 0, lid: 1, group: 1, other: 0 });
+  assert.deepEqual(out.kinds, { direct: 0, lid: 1, group: 1, plain: 0, other: 0 });
 });
 
 test('Seen forgets the oldest ids past its limit', () => {
@@ -67,4 +68,10 @@ test('Seen forgets the oldest ids past its limit', () => {
 test('shapes hide every digit and letter', () => {
   assert.equal(shapeOf('true_919876543210@c.us_3EB0ABC'), 'xxxx_999999999999@x.xx_9xx9xxx');
   assert.equal(shapeOf(''), '');
+});
+
+test('plain message codes are messages whose direction and number come from the page', () => {
+  const out = liveMessages(['3EB0A1B2C3D4E5F6A7B8C9'], new Seen());
+  assert.deepEqual(out.messages, [{ outgoing: null, phone: null, key: '3EB0A1B2C3D4E5F6A7B8C9' }]);
+  assert.equal(out.kinds.plain, 1);
 });

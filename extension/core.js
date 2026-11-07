@@ -1,22 +1,24 @@
 // Pure logic of the Orbit Tracker extension. No browser APIs here, so it is tested with Node (node --test extension/core.test.js).
 // It is loaded as a plain script by the extension (it adds `OrbitCore` to the global scope) and with require() by the tests.
 (function (root) {
-  const ID = /^(true|false)_(\d{6,25})@(c\.us|g\.us|lid)_(.+)$/; // group ids are longer than phone numbers
+  const ID = /^(true|false)_(\d{6,25})@(c\.us|g\.us|lid)_(.+)$/; // older format: direction and number are in the id
+  const PLAIN = /^(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9]{16,40}$/;        // current format: just a message code, so the page must tell direction and number
 
-  /** What kind of chat a message-row id belongs to: 'direct' (number in the id), 'lid' (WhatsApp hides the number), 'group' or 'other'. */
+  /** What kind of message-row id this is: 'direct' (number in the id), 'lid' (number hidden), 'group', 'plain' (only a code) or 'other'. */
   function classifyId(id) {
     const m = ID.exec(String(id || ''));
-    if (!m) return 'other';
+    if (!m) return PLAIN.test(String(id || '')) ? 'plain' : 'other';
     if (m[3] === 'c.us') return m[2].length <= 15 ? 'direct' : 'other';
     return m[3] === 'lid' ? 'lid' : 'group';
   }
 
   /**
-   * A message-row id -> { outgoing, phone, key }. phone is null for chats where WhatsApp hides the number (the page then has to
-   * read it from the chat header). Groups and anything unrecognised give null.
+   * A message-row id -> { outgoing, phone, key }. phone is null when the id does not hold the number and outgoing is null when it
+   * does not hold the direction (the page then reads them from the bubble and the chat header). Groups and unknown ids give null.
    */
   function parseMessageId(id) {
     const m = ID.exec(String(id || ''));
+    if (!m && PLAIN.test(String(id || ''))) return { outgoing: null, phone: null, key: id };
     if (!m || m[3] === 'g.us' || (m[3] === 'c.us' && m[2].length > 15)) return null;
     return { outgoing: m[1] === 'true', phone: m[3] === 'c.us' ? '+' + m[2] : null, key: id };
   }
@@ -74,7 +76,7 @@
    */
   function liveMessages(ids, seen) {
     const fresh = ids.filter(id => seen.firstTime(id));
-    const kinds = { direct: 0, lid: 0, group: 0, other: 0 };
+    const kinds = { direct: 0, lid: 0, group: 0, plain: 0, other: 0 };
     fresh.forEach(id => { kinds[classifyId(id)] += 1; });
     const history = fresh.length > HISTORY_BURST;
     return { messages: history ? [] : fresh.map(parseMessageId).filter(Boolean), history, kinds };

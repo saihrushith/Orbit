@@ -4,7 +4,7 @@
 (function () {
   const core = globalThis.OrbitCore;
   const seen = new core.Seen();
-  const stats = { otherShapes: [], rows: 0, direct: 0, lid: 0, group: 0, counted: 0, numberFromHeader: 0, noNumber: 0, history: 0 };
+  const stats = { otherShapes: [], rows: 0, direct: 0, lid: 0, group: 0, plain: 0, counted: 0, numberFromHeader: 0, noNumber: 0, noDirection: 0, notMessage: 0, history: 0 };
 
   // Tell the extension which WhatsApp number this browser is signed in to (shown in the popup, used as the line label).
   function reportOwnNumber() {
@@ -24,6 +24,16 @@
     return null;
   }
 
+  // The message bubble for a row id, and which way it went. Sent bubbles carry the delivery ticks (data-icon msg-check / msg-dblcheck / msg-time)
+  // and WhatsApp's own message-out class; received ones have message-in. Returns 'out', 'in' or null when it is not clear.
+  function rowOf(id) { try { return document.querySelector('[data-id="' + CSS.escape(id) + '"]'); } catch (e) { return null; } }
+  function isMessage(el) { return !!el.querySelector('[data-pre-plain-text], .copyable-text, [data-icon^="msg-"], .message-in, .message-out') || /message-(in|out)/.test(el.className || ''); }
+  function directionOf(el) {
+    if (el.closest('.message-out') || el.querySelector('.message-out') || el.querySelector('[data-icon^="msg-"]')) return 'out';
+    if (el.closest('.message-in') || el.querySelector('.message-in')) return 'in';
+    return null;
+  }
+
   // Rows already on screen when the page loads are the baseline, never counted.
   document.querySelectorAll('[data-id]').forEach(el => seen.firstTime(el.getAttribute('data-id')));
   reportOwnNumber();
@@ -37,18 +47,26 @@
     const ids = [...pending];
     pending = new Set();
     const out = core.liveMessages(ids, seen);
-    stats.rows += out.kinds.direct + out.kinds.lid + out.kinds.group + out.kinds.other;
+    stats.rows += out.kinds.direct + out.kinds.lid + out.kinds.group + out.kinds.plain + out.kinds.other;
     ids.forEach(id => {
       if (core.classifyId(id) === 'other') {
         const shape = core.shapeOf(id);
         if (!stats.otherShapes.includes(shape) && stats.otherShapes.length < 4) stats.otherShapes.push(shape);
       }
     });
-    stats.direct += out.kinds.direct; stats.lid += out.kinds.lid; stats.group += out.kinds.group;
+    stats.direct += out.kinds.direct; stats.lid += out.kinds.lid; stats.group += out.kinds.group; stats.plain += out.kinds.plain;
     if (out.history) stats.history += 1;
     const events = [];
     const now = Date.now();
-    for (const m of out.messages) {
+    for (const found of out.messages) {
+      const m = { ...found };
+      if (m.outgoing === null) {
+        const el = rowOf(m.key);
+        if (!el || !isMessage(el)) { stats.notMessage += 1; continue; }
+        const dir = directionOf(el);
+        if (!dir) { stats.noDirection += 1; continue; }
+        m.outgoing = dir === 'out';
+      }
       let phone = m.phone;
       if (!phone) { phone = headerNumber(); if (phone) stats.numberFromHeader += 1; }
       if (!phone) { stats.noNumber += 1; continue; }

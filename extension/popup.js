@@ -17,9 +17,9 @@ async function render() {
   if (s.stats) {
     const t = s.stats;
     lines.push('<hr>What it has seen since WhatsApp Web was opened (' + when(s.statsAt) + '):');
-    lines.push('Message rows: ' + t.rows + ' (one-to-one ' + t.direct + ', hidden-number ' + t.lid + ', group ' + t.group + ')');
+    lines.push('Message rows: ' + t.rows + ' (message codes ' + (t.plain || 0) + ', one-to-one ' + t.direct + ', hidden-number ' + t.lid + ', group ' + t.group + ')');
     if (t.otherShapes && t.otherShapes.length) lines.push('Unrecognised row ids (digits hidden): ' + t.otherShapes.join(' | '));
-    lines.push('Counted: ' + t.counted + '. Number read from chat header: ' + t.numberFromHeader + '. No number found: ' + t.noNumber + '. Chats opened (history skipped): ' + t.history);
+    lines.push('Counted: ' + t.counted + '. Number read from chat header: ' + t.numberFromHeader + '. No number found: ' + t.noNumber + '. Direction unclear: ' + (t.noDirection || 0) + '. Not a message: ' + (t.notMessage || 0) + '. Chats opened (history skipped): ' + t.history);
   } else if (s.token) {
     lines.push('<hr>Nothing seen yet. Open WhatsApp Web (web.whatsapp.com) and reload it once.');
   }
