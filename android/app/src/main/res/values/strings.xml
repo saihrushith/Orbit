@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Orbit Tracker</string>
+    <string name="accessibility_description">Lets Orbit Tracker see that a call or a sent message happened in your work WhatsApp (time and number only, never the message text).</string>
+</resources>
