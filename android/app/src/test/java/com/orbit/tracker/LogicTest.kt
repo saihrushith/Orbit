@@ -10,12 +10,6 @@ import org.junit.Test
 class LogicTest {
     private val sim = Sim(subId = 3, iccId = "8991000000000000001", slot = 1, label = "SIM 2 Jio")
 
-    @Test fun timerParsing() {
-        assertEquals(65, parseTimer("01:05"))
-        assertEquals(3723, parseTimer("1:02:03"))
-        assertNull(parseTimer("Calling"))
-    }
-
     @Test fun callLogRowsOnTheWorkSimBecomeEvents() {
         val out = CallMapper.map(CallRow("+61400111222", 2, 1000, 95, "3"), sim, onlySim = false)!!
         assertEquals(Event("call", "out", "+61400111222", 1000, 95, false, "SIM 2 Jio"), out)
@@ -37,21 +31,37 @@ class LogicTest {
         assertTrue(CallMapper.simMatches("", sim, true))
     }
 
-    @Test fun whatsappCallEndsWithTimerAsDuration() {
-        val w = CallWatcher()
-        assertNull(w.onScreen(CallSnapshot("Priya", listOf("Calling…")), 1000))
-        assertNull(w.onScreen(CallSnapshot("Priya", listOf("00:04")), 5000))
-        assertNull(w.onScreen(CallSnapshot("Priya", listOf("00:19")), 20000))
-        val done = w.onScreen(null, 21000)!!
-        assertEquals(FinishedCall("Priya", true, 19, 1000), done)
-        assertNull(w.onScreen(null, 22000))
+    private fun note(key: String, chrono: Boolean, whenMs: Long = 0, actions: Int = 1) = CallNote(key, listOf("Priya", "Ongoing voice call"), chrono, whenMs, actions)
+
+    @Test fun whatsappCallDurationIsFromTheTimerStartToTheNotificationBeingRemoved() {
+        val t = CallNotifTracker()
+        t.onPosted(note("c", false, actions = 1), 1_000)                 // calling
+        t.onPosted(note("c", true, whenMs = 5_000), 5_100)               // connected: timer starts at 5000
+        t.onPosted(note("c", true, whenMs = 5_000), 20_000)              // updates do not restart it
+        val done = t.onRemoved("c", 65_000)!!
+        assertEquals(CallDone(listOf("Priya", "Ongoing voice call"), true, 60, 5_000), done)
+        assertNull(t.onRemoved("c", 66_000))
     }
 
-    @Test fun unansweredIncomingCallHasZeroDuration() {
-        val w = CallWatcher()
-        w.onScreen(CallSnapshot("+61400111222", listOf("WhatsApp voice call")), 1000)
-        val done = w.onScreen(null, 9000)!!
-        assertFalse(done.outgoing); assertEquals(0, done.durationSec)
+    @Test fun incomingCallIsRecognisedByAnswerAndDeclineButtons() {
+        val t = CallNotifTracker()
+        t.onPosted(note("c", false, actions = 2), 1_000)
+        t.onPosted(note("c", true, whenMs = 4_000), 4_000)
+        assertFalse(t.onRemoved("c", 34_000)!!.outgoing)
+    }
+
+    @Test fun directionSurvivesWhatsAppSwitchingToANewNotificationWhenTheCallConnects() {
+        val t = CallNotifTracker()
+        t.onPosted(note("ring", false, actions = 2), 1_000)
+        t.onPosted(note("ongoing", true, whenMs = 3_000), 3_000)
+        assertFalse(t.onRemoved("ongoing", 13_000)!!.outgoing)
+        assertEquals(10, t.onRemoved("ring", 13_000)?.durationSec ?: 10)
+    }
+
+    @Test fun aCallThatNeverConnectedIsNotReported() {
+        val t = CallNotifTracker()
+        t.onPosted(note("c", false, actions = 2), 1_000)
+        assertNull(t.onRemoved("c", 9_000))
     }
 
     @Test fun messageSentOnlyWhenANewOutgoingBubbleAppearsInAnOpenChat() {

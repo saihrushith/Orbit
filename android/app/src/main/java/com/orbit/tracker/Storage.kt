@@ -87,3 +87,15 @@ class Queue(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "queue.db",
 
     fun size(): Int = readableDatabase.rawQuery("SELECT count(*) FROM q", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 }
+
+/** The last few things the app noticed (no message text), shown on the status screen so a problem can be reported exactly. */
+object Diag {
+    private const val MAX = 25
+    @Synchronized fun log(ctx: Context, line: String) {
+        val sp = ctx.applicationContext.getSharedPreferences("orbit_tracker", Context.MODE_PRIVATE)
+        val stamp = java.text.SimpleDateFormat("dd MMM HH:mm:ss", java.util.Locale.ENGLISH).format(java.util.Date())
+        val lines = (sp.getString("diag", "") ?: "").split("\n").filter { it.isNotBlank() }.takeLast(MAX - 1) + "$stamp  $line"
+        sp.edit().putString("diag", lines.joinToString("\n")).apply()
+    }
+    fun read(ctx: Context): String = ctx.applicationContext.getSharedPreferences("orbit_tracker", Context.MODE_PRIVATE).getString("diag", "") ?: ""
+}

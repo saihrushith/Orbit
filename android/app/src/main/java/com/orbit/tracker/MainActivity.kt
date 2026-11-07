@@ -127,7 +127,7 @@ class MainActivity : Activity() {
             !prefs.ready -> "Not set up yet. Fill in steps 1 to 3, then tap Save and start."
             prefs.codeRejected -> "The setup code was not accepted. Ask your admin for a new one."
             else -> "Running on ${prefs.simLabel} and ${prefs.waLabel}.\nLast sent to the dashboard: $sent\nWaiting to send: ${Queue(this).size()}"
-        }
+        } + "\n\nRecent activity:\n" + Diag.read(this).ifBlank { "(nothing yet)" }
         status.visibility = View.VISIBLE
     }
 }

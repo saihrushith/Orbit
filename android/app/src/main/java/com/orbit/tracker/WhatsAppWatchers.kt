@@ -1,46 +1,48 @@
 package com.orbit.tracker
 
 /**
- * Pure logic behind the WhatsApp screen reading. The accessibility service turns what is on the screen into the small
- * snapshots below; these classes decide what happened. No Android classes here, so they are unit tested on a computer.
+ * Pure logic behind the WhatsApp detection. The Android services turn what they see (notifications, the open chat) into the small
+ * values below; these classes decide what happened. No Android classes here, so they are unit tested on a computer.
  */
 
-private val TIMER = Regex("^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$")
+/** What WhatsApp's call notification says. candidates = texts that may hold the other person's name or number. */
+data class CallNote(val key: String, val candidates: List<String>, val chronometer: Boolean, val whenMs: Long, val actions: Int)
 
-/** "01:05" -> 65, "1:02:03" -> 3723, anything else -> null. */
-fun parseTimer(text: String): Int? {
-    val m = TIMER.matchEntire(text.trim()) ?: return null
-    val a = m.groupValues[1].toInt(); val b = m.groupValues[2].toInt(); val c = m.groupValues[3]
-    return if (c.isEmpty()) a * 60 + b else a * 3600 + b * 60 + c.toInt()
-}
+data class CallDone(val candidates: List<String>, val outgoing: Boolean, val durationSec: Int, val startedAtMs: Long)
 
-/** What is on the WhatsApp call screen: the other person (name or number) and the texts shown. */
-data class CallSnapshot(val title: String, val texts: List<String>)
+/**
+ * Follows a WhatsApp call through its notification: ringing (no timer), connected (the notification shows a running timer, whose start
+ * time is the notification's `when`), ended (the notification is removed). Duration = end minus the moment it connected.
+ * A call that never connected is not reported here (an incoming one already arrives as WhatsApp's "missed call" notification).
+ */
+class CallNotifTracker {
+    private class Live(var candidates: List<String>, var incoming: Boolean, var sawRing: Boolean, var connectedAt: Long)
 
-data class FinishedCall(val title: String, val outgoing: Boolean, val durationSec: Int, val startedAtMs: Long)
+    private val live = HashMap<String, Live>()
+    private var lastRingIncoming: Boolean? = null
+    private var lastRingAt = 0L
 
-/** Follows one WhatsApp call from the moment its screen appears to the moment it closes. */
-class CallWatcher {
-    private var title: String? = null
-    private var startedAt = 0L
-    private var lastSec = 0
-    private var outgoing = false
-
-    /** Feed the call screen every time it changes (null when the call screen is not showing). Returns the call when it has just ended. */
-    fun onScreen(snap: CallSnapshot?, nowMs: Long): FinishedCall? {
-        if (snap == null) {
-            val t = title ?: return null
-            val done = FinishedCall(t, outgoing, lastSec, startedAt)
-            title = null; lastSec = 0; outgoing = false
-            return done
+    fun onPosted(n: CallNote, nowMs: Long) {
+        val l = live.getOrPut(n.key) { Live(n.candidates, false, false, 0L) }
+        l.candidates = n.candidates
+        if (!n.chronometer) {
+            if (l.connectedAt == 0L) {
+                l.sawRing = true
+                l.incoming = n.actions >= 2 // incoming rings show answer and decline; an outgoing call only has hang up
+                lastRingIncoming = l.incoming; lastRingAt = nowMs
+            }
+        } else if (l.connectedAt == 0L) {
+            l.connectedAt = if (n.whenMs in (nowMs - 6 * 3_600_000L)..nowMs) n.whenMs else nowMs
+            // WhatsApp may switch from the ringing notification to a new one when the call connects: keep the direction we saw
+            if (!l.sawRing && lastRingIncoming != null && nowMs - lastRingAt < 60_000) l.incoming = lastRingIncoming == true
         }
-        if (title == null) { title = snap.title; startedAt = nowMs }
-        for (text in snap.texts) {
-            val low = text.lowercase()
-            if (low.contains("calling") || low.contains("ringing")) outgoing = true
-            parseTimer(text)?.let { if (it > lastSec) lastSec = it }
-        }
-        return null
+    }
+
+    /** Returns the call when it ends after having connected. */
+    fun onRemoved(key: String, nowMs: Long): CallDone? {
+        val l = live.remove(key) ?: return null
+        if (l.connectedAt == 0L) return null
+        return CallDone(l.candidates, !l.incoming, ((nowMs - l.connectedAt) / 1000).toInt().coerceAtLeast(0), l.connectedAt)
     }
 }
 
