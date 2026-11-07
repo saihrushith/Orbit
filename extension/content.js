@@ -3,7 +3,7 @@
 (function () {
   const core = globalThis.OrbitCore;
   const seen = new core.Seen();
-  const stats = { otherShapes: [], rows: 0, direct: 0, lid: 0, group: 0, plain: 0, counted: 0, numberFromHeader: 0, noNumber: 0, noDirection: 0, notMessage: 0, history: 0, contactsMapped: 0, numberFromMap: 0 };
+  const stats = { otherShapes: [], rows: 0, direct: 0, lid: 0, group: 0, plain: 0, counted: 0, numberFromHeader: 0, noNumber: 0, noDirection: 0, byPosition: 0, notMessage: 0, history: 0, contactsMapped: 0, numberFromMap: 0 };
   let observer = null;
   let heartbeat = null;
 
@@ -46,6 +46,13 @@
     if (el.closest('.message-out') || el.querySelector('.message-out') || el.querySelector('[data-icon^="msg-"]')) return 'out';
     if (el.closest('.message-in') || el.querySelector('.message-in')) return 'in';
     return null;
+  }
+  // Where the bubble sits in the chat pane: right = sent, left = received. Needs the row to be on screen.
+  function positionOf(el) {
+    const target = el.querySelector('[data-pre-plain-text], .selectable-text, img, video') || el;
+    const pane = document.querySelector('#main');
+    const b = target.getBoundingClientRect();
+    return core.directionFromPosition(pane && b ? { left: b.left, right: b.right } : null, pane ? (r => ({ left: r.left, right: r.right }))(pane.getBoundingClientRect()) : null);
   }
   // The text of a bubble and who wrote it. WhatsApp writes "[time, date] Author: " on text bubbles.
   function bubbleOf(el) {
@@ -111,7 +118,8 @@
         const el = rowOf(m.key);
         if (!el || !isMessage(el)) { stats.notMessage += 1; continue; }
         const bubble = bubbleOf(el);
-        const dir = directionOf(el) || core.directionFromAuthor(bubble.author, headerTitle());
+        let dir = directionOf(el) || core.directionFromAuthor(bubble.author, headerTitle());
+        if (!dir) { dir = positionOf(el); if (dir) stats.byPosition += 1; }
         if (!dir) { stats.noDirection += 1; continue; }
         m.outgoing = dir === 'out';
         m.body = bubble.body;
@@ -176,7 +184,7 @@
     rows.forEach((el, i) => {
       const bubble = bubbleOf(el);
       parts.push('--- row ' + (i + 1) + ': id shape ' + core.shapeOf(el.getAttribute('data-id')) + ', direction ' + (directionOf(el) || 'unclear') +
-        ', author-vs-header ' + (core.directionFromAuthor(bubble.author, headerTitle()) || 'unclear') + ', text length ' + bubble.body.length);
+        ', author-vs-header ' + (core.directionFromAuthor(bubble.author, headerTitle()) || 'unclear') + ', by position ' + (positionOf(el) || 'unclear') + ', text length ' + bubble.body.length);
       parts.push(describe(el, 0));
     });
     return parts.join('\n').slice(0, 9000);

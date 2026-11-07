@@ -46,6 +46,12 @@
     return a === h ? 'in' : 'out';
   }
 
+  /** Sent bubbles sit on the right of the chat pane and received ones on the left. Rectangles are { left, right } in the same units. */
+  function directionFromPosition(bubble, pane) {
+    if (!bubble || !pane || !(bubble.right > bubble.left) || !(pane.right > pane.left)) return null;
+    return (bubble.left + bubble.right) / 2 > (pane.left + pane.right) / 2 ? 'out' : 'in';
+  }
+
   /** The chat header of an unsaved contact shows its number ("+91 98765 43210"); a saved contact shows a name, which gives null. */
   function phoneFromTitle(text) {
     const t = String(text || '').trim();
@@ -103,7 +109,7 @@
     return { messages: history ? [] : fresh.map(parseMessageId).filter(Boolean), history, kinds };
   }
 
-  const api = { parsePrePlain, normName, directionFromAuthor, shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages, HISTORY_BURST };
+  const api = { directionFromPosition, parsePrePlain, normName, directionFromAuthor, shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages, HISTORY_BURST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OrbitCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

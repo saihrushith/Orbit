@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parsePrePlain, normName, directionFromAuthor, shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages } = require('./core.js');
+const { directionFromPosition, parsePrePlain, normName, directionFromAuthor, shapeOf, classifyId, parseMessageId, phoneFromTitle, ownNumber, makeEvent, buildPayload, Seen, liveMessages } = require('./core.js');
 
 test('message ids give direction and the lead number; groups are ignored; hidden numbers have no phone yet', () => {
   assert.deepEqual(parseMessageId('true_919876543210@c.us_3EB0ABC'), { outgoing: true, phone: '+919876543210', key: 'true_919876543210@c.us_3EB0ABC' });
@@ -92,4 +92,12 @@ test('events carry the message text, trimmed and capped', () => {
   assert.equal(makeEvent(m, 0, 'x', 'a'.repeat(2000)).body.length, 1000);
   assert.equal('body' in makeEvent(m, 0, 'x', '   '), false);
   assert.equal('body' in makeEvent(m, 0, 'x'), false);
+});
+
+test('a bubble on the right of the pane was sent, on the left was received', () => {
+  const pane = { left: 400, right: 1400 };
+  assert.equal(directionFromPosition({ left: 1000, right: 1300 }, pane), 'out');
+  assert.equal(directionFromPosition({ left: 450, right: 800 }, pane), 'in');
+  assert.equal(directionFromPosition({ left: 0, right: 0 }, pane), null);   // not on screen
+  assert.equal(directionFromPosition(null, pane), null);
 });
