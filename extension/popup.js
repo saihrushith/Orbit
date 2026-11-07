@@ -33,3 +33,17 @@ document.getElementById('save').addEventListener('click', async () => {
 });
 
 render();
+
+// Copy report: asks the open WhatsApp Web tab to describe its page structure (all text, numbers and ids masked) and copies it.
+document.getElementById('report').addEventListener('click', async () => {
+  const note = document.getElementById('note');
+  const tabs = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+  if (!tabs.length) { note.textContent = 'Open WhatsApp Web first, open a chat that has a few messages, then try again.'; return; }
+  try {
+    const res = await chrome.tabs.sendMessage(tabs[0].id, { type: 'report' });
+    await navigator.clipboard.writeText(res.report);
+    note.textContent = 'Report copied. Paste it into the chat with Claude.';
+  } catch (e) {
+    note.textContent = 'Could not read the WhatsApp tab. Reload the extension, then reload WhatsApp Web once and try again.';
+  }
+});

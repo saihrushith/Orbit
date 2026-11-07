@@ -1,17 +1,26 @@
-// Runs inside WhatsApp Web. Watches for new message rows and reports who (number) and which way (sent or received).
-// It never reads or sends message text: only the row id (direction and number) and, for chats where WhatsApp hides the number,
-// the chat header when it is itself a phone number.
+// Runs inside WhatsApp Web. Watches for new message rows and reports who (number), which way (sent or received) and the text.
+// Direction comes from the bubble, the number from the chat header (an unsaved lead shows its number) or WhatsApp's contact list.
 (function () {
   const core = globalThis.OrbitCore;
   const seen = new core.Seen();
   const stats = { otherShapes: [], rows: 0, direct: 0, lid: 0, group: 0, plain: 0, counted: 0, numberFromHeader: 0, noNumber: 0, noDirection: 0, notMessage: 0, history: 0, contactsMapped: 0, numberFromMap: 0 };
+  let observer = null;
+  let heartbeat = null;
+
+  // When the extension is reloaded or updated, this copy of the script is cut off from it: stop quietly instead of throwing.
+  const alive = () => !!(chrome.runtime && chrome.runtime.id);
+  function shutdown() { if (observer) observer.disconnect(); if (heartbeat) clearInterval(heartbeat); observer = null; heartbeat = null; }
+  function send(msg) {
+    if (!alive()) { shutdown(); return; }
+    try { chrome.runtime.sendMessage(msg); } catch (e) { shutdown(); }
+  }
 
   // Tell the extension which WhatsApp number this browser is signed in to (shown in the popup, used as the line label).
   function reportOwnNumber() {
     try {
       const raw = localStorage.getItem('last-wid-md') || localStorage.getItem('last-wid');
       const own = core.ownNumber(raw);
-      if (own) chrome.runtime.sendMessage({ type: 'own', number: own });
+      if (own) send({ type: 'own', number: own });
     } catch (e) { /* storage not readable: the popup just shows no number */ }
   }
 
@@ -23,6 +32,11 @@
     for (const text of candidates) { const phone = core.phoneFromTitle(text); if (phone) return phone; }
     return null;
   }
+  function headerTitle() {
+    const header = document.querySelector('#main header');
+    const el = header && header.querySelector('span[title]');
+    return el ? (el.getAttribute('title') || el.textContent) : '';
+  }
 
   // The message bubble for a row id, and which way it went. Sent bubbles carry the delivery ticks (data-icon msg-check / msg-dblcheck / msg-time)
   // and WhatsApp's own message-out class; received ones have message-in. Returns 'out', 'in' or null when it is not clear.
@@ -32,6 +46,13 @@
     if (el.closest('.message-out') || el.querySelector('.message-out') || el.querySelector('[data-icon^="msg-"]')) return 'out';
     if (el.closest('.message-in') || el.querySelector('.message-in')) return 'in';
     return null;
+  }
+  // The text of a bubble and who wrote it. WhatsApp writes "[time, date] Author: " on text bubbles.
+  function bubbleOf(el) {
+    const copy = el.querySelector('[data-pre-plain-text]');
+    const author = copy ? (core.parsePrePlain(copy.getAttribute('data-pre-plain-text')) || {}).author : null;
+    const textEl = el.querySelector('span.selectable-text, .selectable-text');
+    return { author, body: textEl ? textEl.innerText : '' };
   }
 
   // Names -> phone numbers from WhatsApp Web's own contact list (read-only), so a lead saved under a name still gets a number.
@@ -60,26 +81,13 @@
     } catch (e) { /* no IndexedDB access */ }
   })();
 
-  // The text of a bubble and who wrote it. WhatsApp writes "[time, date] Author: " on text bubbles.
-  function bubbleOf(el) {
-    const copy = el.querySelector('[data-pre-plain-text]');
-    const author = copy ? (core.parsePrePlain(copy.getAttribute('data-pre-plain-text')) || {}).author : null;
-    const textEl = el.querySelector('span.selectable-text, .selectable-text');
-    return { author, body: textEl ? textEl.innerText : '' };
-  }
-  function headerTitle() {
-    const header = document.querySelector('#main header');
-    const el = header && header.querySelector('span[title]');
-    return el ? (el.getAttribute('title') || el.textContent) : '';
-  }
-
   // Rows already on screen when the page loads are the baseline, never counted.
   document.querySelectorAll('[data-id]').forEach(el => seen.firstTime(el.getAttribute('data-id')));
   reportOwnNumber();
 
   let pending = new Set();
   let timer = null;
-  function sendStats() { chrome.runtime.sendMessage({ type: 'stats', stats }); }
+  function sendStats() { send({ type: 'stats', stats }); }
 
   function flush() {
     timer = null;
@@ -115,11 +123,12 @@
       events.push(core.makeEvent({ ...m, phone }, now + events.length, '', m.body));
     }
     stats.counted += events.length;
-    if (events.length) chrome.runtime.sendMessage({ type: 'events', events });
+    if (events.length) send({ type: 'events', events });
     sendStats();
   }
 
-  new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
+    if (!alive()) { shutdown(); return; }
     for (const mutation of mutations) {
       if (mutation.type === 'attributes') {
         // WhatsApp often reuses a row and only changes its id (for example when a sent message is confirmed)
@@ -134,9 +143,45 @@
       }
     }
     if (pending.size && !timer) timer = setTimeout(flush, 400); // group rows that appear together
-  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-id'] });
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-id'] });
 
   // Once a minute: tell the dashboard the extension is alive and WhatsApp Web is open.
-  setInterval(() => { reportOwnNumber(); chrome.runtime.sendMessage({ type: 'heartbeat' }); sendStats(); }, 60_000);
-  chrome.runtime.sendMessage({ type: 'heartbeat' });
+  heartbeat = setInterval(() => { reportOwnNumber(); send({ type: 'heartbeat' }); sendStats(); }, 60_000);
+  send({ type: 'heartbeat' });
+
+  // ---- "Copy report" in the popup: the structure of the page (tag, class and attribute names; every text, number and id is masked),
+  // so a failing step can be found without anyone's messages being shared.
+  function describe(el, depth) {
+    const attrs = [...el.attributes].filter(a => /^(role|data-|aria-label$|title$)/.test(a.name)).map(a => {
+      const keep = a.name === 'data-icon' || a.name === 'role' || a.name === 'data-testid';
+      return a.name + '=' + (keep ? a.value : core.shapeOf(a.value).slice(0, 24));
+    }).join(' ');
+    const cls = String(el.getAttribute('class') || '').split(/\s+/).filter(Boolean).slice(0, 6).join('.');
+    let line = '  '.repeat(depth) + el.tagName.toLowerCase() + (cls ? '.' + cls : '') + (attrs ? ' [' + attrs + ']' : '');
+    const own = [...el.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim()).length;
+    if (own) line += ' #text';
+    const lines = [line];
+    if (depth < 7) [...el.children].slice(0, 8).forEach(c => lines.push(describe(c, depth + 1)));
+    return lines.join('\n');
+  }
+  function report() {
+    const rows = [...document.querySelectorAll('[data-id]')].filter(isMessage).slice(-3);
+    const header = document.querySelector('#main header');
+    const parts = [
+      'Orbit Tracker report', 'stats: ' + JSON.stringify(stats), 'url: ' + location.pathname.replace(/\d/g, '9'),
+      'header: ' + (header ? 'found, title shape "' + core.shapeOf(headerTitle()) + '", number from header: ' + !!headerNumber() : 'NOT FOUND (#main header)'),
+      'message rows found: ' + rows.length
+    ];
+    rows.forEach((el, i) => {
+      const bubble = bubbleOf(el);
+      parts.push('--- row ' + (i + 1) + ': id shape ' + core.shapeOf(el.getAttribute('data-id')) + ', direction ' + (directionOf(el) || 'unclear') +
+        ', author-vs-header ' + (core.directionFromAuthor(bubble.author, headerTitle()) || 'unclear') + ', text length ' + bubble.body.length);
+      parts.push(describe(el, 0));
+    });
+    return parts.join('\n').slice(0, 9000);
+  }
+  chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+    if (msg && msg.type === 'report') { respond({ report: report() }); }
+  });
 })();

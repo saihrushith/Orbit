@@ -57,6 +57,15 @@ chrome.runtime.onMessage.addListener((msg) => {
   else if (msg.type === 'flush') flush();
 });
 
+// Installing or reloading the extension does not touch tabs that are already open: put the current script into them,
+// so nobody has to reload WhatsApp Web by hand (the old copy in the tab stops itself).
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+  for (const tab of tabs) {
+    try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['core.js', 'content.js'] }); } catch (e) { /* tab not ready */ }
+  }
+});
+
 chrome.alarms.create('orbit-flush', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'orbit-flush') flush(); });
 chrome.runtime.onStartup.addListener(() => flush());
