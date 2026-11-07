@@ -57,6 +57,19 @@ async function callSales(body) {
 }
 export const getSalesDay = (day, to = day) => callSales({ action: 'day', day, to });
 export const getSalesDaily = (days = 30) => callSales({ action: 'daily', days });
+// Call tracking (admins only, api/track.js): devices of the salesperson phones / browsers, and the events they sent.
+async function callTrack(body) {
+  const token = await getAccessToken();
+  if (!token) throw new AtsError('Your session has expired. Please sign in again.', { status: 401 });
+  const res = await fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status });
+  return payload;
+}
+export const registerTrackDevice = (name, kind) => callTrack({ action: 'register', name, kind });
+export const listTrackDevices = () => callTrack({ action: 'devices' });
+export const revokeTrackDevice = (id) => callTrack({ action: 'revoke', id });
+export const getTrackReport = (from, to) => callTrack({ action: 'report', from, to });
 // Every other call works on one sheet; table defaults to 'ats' on the server.
 export const loadAts = (table) => callAts({ action: 'load', table });
 // { version, sheet_checked_at, server_time }: version changes whenever the data does.

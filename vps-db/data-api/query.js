@@ -42,6 +42,9 @@ const COLUMNS = {
   skilled_migration: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
   visa_417_form: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
   working_holiday_417: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
+  // Call tracking (admin-only, see dashboard/api/track.js). token_hash is only ever compared on the server.
+  track_devices: ['id', 'created_at', 'person_name', 'kind', 'token_hash', 'work_sim', 'work_whatsapp', 'last_seen_at', 'revoked'],
+  track_events: ['id', 'received_at', 'device_id', 'person_name', 'kind', 'direction', 'phone', 'phone9', 'started_at', 'duration_sec', 'missed'],
   ats_edit_log: ['id', 'at', 'user_email', 'user_name', 'action', 'row_id', 'column_name', 'old_value', 'new_value', 'table_name'],
   // password_hash is never readable or writable through this path (see auth.js)
   team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],

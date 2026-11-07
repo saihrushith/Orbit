@@ -35,6 +35,7 @@ const PINNED_SHEET = 'ats';
 const AtsAnalytics = lazy(() => import('./AtsAnalytics'));
 const SalesBoard = lazy(() => import('./SalesBoard'));
 const MetaAdsReport = lazy(() => import('./MetaAdsReport'));
+const CallTracking = lazy(() => import('./CallTracking'));
 const LAST_SHEET_KEY = 'orbit_last_sheet';
 
 function rememberedSheet() {
@@ -87,7 +88,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
   const [salesOpen, setSalesOpen] = useState(false); // the admin-only Sales analytics tab is open instead of a sheet
-  const [reportOpen, setReportOpen] = useState(false); // which performance report tab is open instead of a sheet: 'marketing', 'migration' or false
+  const [reportOpen, setReportOpen] = useState(false); // which performance report tab is open instead of a sheet: 'marketing', 'migration', 'calls' (admins) or false
   const [data, setData] = useState(null); // { pk, columns, rows } of the open sheet
   const [view, setView] = useState({ filters: {}, sort: null, widths: {} });
   const [search, setSearch] = useState('');
@@ -673,7 +674,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const sales = !embedded && isAdmin && allowedTables.includes(PINNED_SHEET) ? { open: salesOpen, onOpen: () => { setAnalyticsOpen(false); setReportOpen(false); setSalesOpen(true); } } : null;
   const report = !embedded && allowedTables.includes(PINNED_SHEET) ? { open: reportOpen === 'marketing', onOpen: () => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen('marketing'); } } : null;
   const migration = !embedded && allowedTables.includes(PINNED_SHEET) ? { open: reportOpen === 'migration', onOpen: () => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen('migration'); } } : null;
-  const shellProps = { member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet: (next) => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen(false); openSheet(next); }, embedded, analytics, sales, report, migration };
+  const calls = !embedded && isAdmin && allowedTables.includes(PINNED_SHEET) ? { open: reportOpen === 'calls', onOpen: () => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen('calls'); } } : null;
+  const shellProps = { member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet: (next) => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen(false); openSheet(next); }, embedded, analytics, sales, report, migration, calls };
 
   if (!data) {
     return (
@@ -957,7 +959,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   );
 }
 
-function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, embedded, analytics, sales, report, migration, children }) {
+function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, embedded, analytics, sales, report, migration, calls, children }) {
   const isMobile = useIsMobile();
   return (
     <div style={{ width: embedded ? '100%' : '100vw', height: embedded ? '100%' : '100vh', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: 'var(--wa-app-bg)' }}>
@@ -974,24 +976,24 @@ function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, e
         {!embedded && member?.name && !isMobile && <span style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)', whiteSpace: 'nowrap' }}>{member.name}</span>}
         {!embedded && <button style={toolbarButton} onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={14} />{!isMobile && 'Sign out'}</button>}
       </div>
-      <SheetTabs sheets={sheets} sheet={sheet} onOpenSheet={onOpenSheet} analytics={analytics} sales={sales} report={report} migration={migration} />
-      {analytics?.open ? <Suspense fallback={null}><AtsAnalytics /></Suspense> : sales?.open ? <Suspense fallback={null}><SalesBoard /></Suspense> : report?.open ? <Suspense fallback={null}><MetaAdsReport kind="marketing" /></Suspense> : migration?.open ? <Suspense fallback={null}><MetaAdsReport kind="migration" /></Suspense> : children}
+      <SheetTabs sheets={sheets} sheet={sheet} onOpenSheet={onOpenSheet} analytics={analytics} sales={sales} report={report} migration={migration} calls={calls} />
+      {analytics?.open ? <Suspense fallback={null}><AtsAnalytics /></Suspense> : sales?.open ? <Suspense fallback={null}><SalesBoard /></Suspense> : report?.open ? <Suspense fallback={null}><MetaAdsReport kind="marketing" /></Suspense> : migration?.open ? <Suspense fallback={null}><MetaAdsReport kind="migration" /></Suspense> : calls?.open ? <Suspense fallback={null}><CallTracking /></Suspense> : children}
     </div>
   );
 }
 
 // One tab per sheet, like the tabs along the bottom of Google Sheets. ATS is pinned first; the rest are A–Z.
-function SheetTabs({ sheets, sheet, onOpenSheet, analytics, sales, report, migration }) {
+function SheetTabs({ sheets, sheet, onOpenSheet, analytics, sales, report, migration, calls }) {
   const ordered = useMemo(() => {
     const pinned = sheets.filter(s => s.table_name === PINNED_SHEET);
     const rest = sheets.filter(s => s.table_name !== PINNED_SHEET).sort((a, b) => a.label.localeCompare(b.label));
     return [...pinned, ...rest];
   }, [sheets]);
-  if (ordered.length < 2 && !analytics && !sales && !report && !migration) return null; // a single sheet needs no tab bar
+  if (ordered.length < 2 && !analytics && !sales && !report && !migration && !calls) return null; // a single sheet needs no tab bar
   return (
     <div role="tablist" aria-label="Sheets" style={{ display: 'flex', gap: '2px', padding: '6px 12px 0', overflowX: 'auto', borderBottom: '1px solid var(--wa-border)', backgroundColor: 'var(--wa-header-bg)', flexShrink: 0 }}>
       {ordered.map(s => {
-        const active = s.table_name === sheet && !analytics?.open && !sales?.open && !report?.open && !migration?.open;
+        const active = s.table_name === sheet && !analytics?.open && !sales?.open && !report?.open && !migration?.open && !calls?.open;
         const pinned = s.table_name === PINNED_SHEET;
         return (
           <button
@@ -1080,6 +1082,23 @@ function SheetTabs({ sheets, sheet, onOpenSheet, analytics, sales, report, migra
         >
           <BarChart3 size={13} color="var(--wa-green)" aria-hidden="true" />
           <span>Migration performance</span>
+        </button>
+      )}
+      {calls && (
+        <button
+          role="tab"
+          aria-selected={calls.open}
+          onClick={calls.onOpen}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0, padding: '7px 12px', cursor: 'pointer',
+            border: '1px solid var(--wa-border)', borderBottom: calls.open ? '1px solid var(--wa-sidebar-bg)' : '1px solid var(--wa-border)',
+            borderRadius: '8px 8px 0 0', marginBottom: '-1px', fontSize: '12.5px', fontWeight: calls.open ? 700 : 500,
+            backgroundColor: calls.open ? 'var(--wa-sidebar-bg)' : 'transparent',
+            color: calls.open ? 'var(--wa-text-primary)' : 'var(--wa-text-secondary)'
+          }}
+        >
+          <BarChart3 size={13} color="var(--wa-green)" aria-hidden="true" />
+          <span>Call tracking</span>
         </button>
       )}
     </div>
