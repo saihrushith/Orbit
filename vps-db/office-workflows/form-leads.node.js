@@ -28,6 +28,40 @@ const dateOnly = (v) => {
 
 const todayIst = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
+// AU University sheet: the Date is written month/day/year (10/23/2026) -> ATS day/month/year; a blank or unreadable date becomes today (IST)
+const usDateToAts = (v) => {
+  const m = clean(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!m || +m[1] > 12 || +m[2] > 31) return todayIst();
+  return `${m[2].padStart(2, '0')}/${m[1].padStart(2, '0')}/${m[3]}`;
+};
+// AU University sheet phones are written many ways (07 4923 2668, +61 7 4923 2551, (07) 4930 9463, 61 (07) 3346 9872, 0 for none):
+// bring them to 61 + 9 digits; a cell with no number (0), a masked one (XXXX) or too few digits gives '' and the row is left out
+const auPhone = (row) => {
+  const raw = pick(row, 'Mobile NO');
+  if (/x/i.test(raw)) return '';
+  let d = digits(raw);
+  if (d.length < 8) return '';
+  if (d.startsWith('61')) { let rest = d.slice(2); if (rest.startsWith('0')) rest = rest.slice(1); d = '61' + rest; }
+  else if (d.startsWith('0')) d = '61' + d.slice(1);
+  else if (d.length === 9) d = '61' + d;
+  return d;
+};
+
+// Marketing Organic Leads sheet: a phone cell can hold two numbers ("27752453359\n+919390035466"), so the first number that looks like one is used.
+// Mobiles are often typed without the country code (Philippines 9066345853 or 0912-962-6404, India 9149641734): the City tells which country code to add.
+const COUNTRY_BY_CITY = [[/philippines|manila|cebu|cavite|quezon|davao|laguna|batangas|pampanga|makati|pasig|bulacan|iloilo/i, '63'], [/india/i, '91']];
+const mktPhone = (row) => {
+  const parts = clean(pick(row, 'Contact Number')).split(/[\n,;\/]+/).map(x => x.trim()).filter(Boolean);
+  const raw = parts.find(x => digits(x).length >= 8) || parts[0] || '';
+  const d = digits(raw);
+  const hit = COUNTRY_BY_CITY.find(([re]) => re.test(pick(row, 'City')));
+  if (!hit) return d.length === 11 && d.startsWith('09') ? '63' + d.slice(1) : d;
+  const cc = hit[1];
+  if (d.length === 10) return cc + d;
+  if (d.length === 11 && d[0] === '0') return cc + d.slice(1);
+  return d;
+};
+
 // name / email / phone / date: the column each source keeps these in
 const META = { name: 'full_name', email: 'email', phone: 'phone_number', date: 'created_time' };
 const SOURCES = [
@@ -90,6 +124,89 @@ const SOURCES = [
     fields: [
       ['Form Name', 'Form'], ['City', 'City'], ['How Can We Help You?', 'Message']
     ]
+  },
+  {
+    // The Marketing Organic Leads sheet ("Orbit AU Organic Leads"): social media and website enquiries typed in by the team.
+    // Position = the Role they wrote (General Candidate when blank), Reference = Marketing Organic Leads. A blank Date becomes today (IST).
+    trigger: 'Marketing Organic Leads: row added or updated',
+    marker: 'Source: Marketing Organic Leads',
+    name: 'Full Name', email: 'Email Id', phone: 'Contact Number', date: 'Date',
+    reference: 'Marketing Organic Leads',
+    phoneFn: mktPhone,
+    dateFn: (v) => dateOnly(v) || todayIst(),
+    position: (row) => pick(row, 'Role').replace(/\s+/g, ' ').replace(/[.\s]+$/, '') || 'General Candidate',
+    fields: [
+      ['Source', 'Lead Source'], ['City', 'City'], ['New Comments', 'Message']
+    ]
+  },
+  {
+    // University contacts (AU University tab). Position = their Designation, Reference = AU University. A row with no usable phone (0) is left out.
+    trigger: 'AU University: row added or updated',
+    marker: 'Source: AU University (contact sheet)',
+    name: 'Full name', email: 'Email ID', phone: 'Mobile NO', date: 'Date',
+    reference: 'AU University',
+    nameFallback: (row) => [pick(row, 'F1'), pick(row, 'F2')].filter(Boolean).join(' '),
+    phoneFn: auPhone,
+    dateFn: usDateToAts,
+    position: (row) => pick(row, 'Designation') || 'University Contact',
+    fields: [
+      ['Company Name', 'Company'], ['Job Title', 'Job Title'], ['Industry', 'Industry'], ['Employee Size', 'Employee Size'],
+      ['Website', 'Website'], ['Linkdln Link', 'LinkedIn'], ['Link', 'Link'], ['Source', 'Source'],
+      ['Region', 'Location'], ['State', 'State'], ['Country', 'Country'], ['Valid/Invalid', 'Valid/Invalid'],
+      ['Status', 'Outreach Status'], ['Response', 'Response'], ['Mailing Date', 'Mailing Date'], ['Followup Cold', 'Followup Cold']
+    ]
+  },
+  {
+    // Registered Nurse enquiries from the WhatsApp bot (Nurses tab). Position = Skilled Migration Nurses, Reference = Migration Leads.
+    trigger: 'Nurses: row added or updated',
+    marker: 'Source: Nurses (WhatsApp bot)',
+    name: 'Name', email: 'Email', phone: 'Phone', date: 'Timestamp',
+    refresh: true, // the answers grow during the chat: the block is replaced on every change, not added once
+    claimPosition: true, // a lead already in the ATS under another Position (for example from the raw-data campaign mapping) is moved to this Position
+    position: () => 'Skilled Migration Nurses',
+    fields: [
+      ['Visa_Interested', 'Visa Interested'], ['Working_As_RN', 'Working As RN'], ['Age', 'Age'],
+      ['Highest_Nursing_Qualification', 'Highest Nursing Qualification'], ['Nursing_Experience_Years', 'Experience (years)'],
+      ['Nursing_Registration', 'Nursing Registration'], ['Registration_Country', 'Registration Country'],
+      ['English_Test', 'English Test'], ['English_Scores', 'English Scores'], ['AHPRA_Status', 'AHPRA'], ['ANMAC_Status', 'ANMAC'],
+      ['Regional_Willingness', 'Regional'], ['Migration_Timeline', 'Migration Timeline'], ['Consultation_Choice', 'Consultation'],
+      ['Lead_Category', 'Lead Category'], ['Outcome', 'Outcome'], ['Recruiter_Notes', 'Recruiter Notes']
+    ]
+  },
+  {
+    // Family visa enquiries from the WhatsApp bot (Family Visa tab). Position = Family Visa, Reference = Migration Leads.
+    trigger: 'Family Visa: row added or updated',
+    marker: 'Source: Family Visa (WhatsApp bot)',
+    name: 'Name', email: 'Email', phone: 'Phone', date: 'Timestamp',
+    refresh: true, // the answers grow during the chat: the block is replaced on every change, not added once
+    claimPosition: true, // a lead already in the ATS under another Position (for example from the raw-data campaign mapping) is moved to this Position
+    position: () => 'Family Visa',
+    fields: [
+      ['Visa_Interested', 'Visa Interested'], ['Current_Location', 'Current Location'], ['Immigration_Status', 'Immigration Status'],
+      ['Family_Relationship', 'Family Member'], ['Family_Member_Country', 'Family Member Country'], ['Migration_Objective', 'Migration Objective'],
+      ['Previous_Application', 'Previous Application'], ['Migration_Timeline', 'Migration Timeline'], ['Consultation_Choice', 'Consultation'],
+      ['Appointment_Status', 'Appointment'], ['Lead_Category', 'Lead Category'], ['Outcome', 'Outcome'], ['Recruiter_Notes', 'Recruiter Notes']
+    ]
+  },
+  {
+    // Registered Nurse EOI Meta form (RN - EOI tab). Position = Skilled Migration Nurses, Reference = Migration Leads. A lead already in the ATS under another Position (still Sourced) is moved to it.
+    trigger: 'RN EOI: row added or updated',
+    ...META,
+    marker: 'Source: RN - EOI (Meta form)',
+    claimPosition: true,
+    position: () => 'Skilled Migration Nurses',
+    fields: [
+      ['what_is_your_current_ahpra_registration_status?', 'AHPRA Status'],
+      ['what_is_your_current_age?', 'Age'],
+      ['what_is_your_highest_nursing_qualification?', 'Highest Nursing Qualification'],
+      ['how_many_years_of_nursing_experience_do_you_have?', 'Nursing Experience'],
+      ['are_you_currently_registered_with_a_nursing_council?', 'Registered With Nursing Council'],
+      ['have_you_taken_an_english_language_test?', 'English Test'],
+      ['have_you_completed_your_anmac_skills_assessment?', 'ANMAC Skills Assessment'],
+      ['willing_to_live_and_work_in_regional_australia?', 'Regional Australia'],
+      ['country', 'Country'], ['campaign_name', 'Campaign'], ['form_name', 'Form'], ['platform', 'Platform'],
+      ['inbox_url', 'Inbox URL'], ['lead_status', 'Lead Status'], ['Priority', 'Priority']
+    ]
   }
 ];
 
@@ -100,6 +217,25 @@ for (const r of $('Read ATS rows').all().map(i => i.json)) {
   if (keyPhone(pick(r, 'PhoneNumber')) && !atsByKey.has(k)) atsByKey.set(k, r);
 }
 
+// The first (oldest) ATS row of each phone number, for sources that move a lead to their own Position.
+const atsByPhone = new Map();
+for (const r of $('Read ATS rows').all().map(i => i.json)) {
+  const k = keyPhone(pick(r, 'PhoneNumber'));
+  if (k && !atsByPhone.has(k)) atsByPhone.set(k, r);
+}
+const atsByPhonePos = new Map();
+for (const r of $('Read ATS rows').all().map(i => i.json)) {
+  const k = keyPhone(pick(r, 'PhoneNumber')) + '|' + norm(pick(r, 'Position'));
+  if (keyPhone(pick(r, 'PhoneNumber')) && !atsByPhonePos.has(k)) atsByPhonePos.set(k, r);
+}
+// The comment block of one source inside New Comments (it runs to the next blank line) is replaced by the fresh one.
+const swapBlock = (current, marker, block) => {
+  const start = current.indexOf(marker);
+  const rest = current.slice(start);
+  const end = rest.indexOf('\n\n');
+  return current.slice(0, start) + block + (end === -1 ? '' : rest.slice(end));
+};
+
 const mine = [];
 for (const source of SOURCES) {
   let leadRows = [];
@@ -109,20 +245,34 @@ for (const source of SOURCES) {
   // The latest row per phone number; the same phone can come twice in one run.
   const latest = new Map();
   for (const row of leadRows) {
-    const p = digits(pick(row, source.phone));
+    const p = source.phoneFn ? source.phoneFn(row) : digits(pick(row, source.phone));
     if (p.length >= 8) latest.set(keyPhone(p), { row, p });
   }
 
   for (const { row, p } of latest.values()) {
-    const name = pick(row, source.name);
+    const name = pick(row, source.name) || (source.nameFallback ? source.nameFallback(row) : '');
     const rawEmail = pick(row, source.email);
     const email = isEmail(rawEmail) ? rawEmail : '';
     const position = source.position(row);
     const reference = source.reference || DEFAULT_REFERENCE;
     const block = commentBlock(row);
-    const ex = atsByKey.get([keyPhone(p), norm(position), norm(reference)].join('|'));
+    let ex = atsByKey.get([keyPhone(p), norm(position), norm(reference)].join('|'));
+    if (!ex && source.claimPosition) ex = atsByPhonePos.get(keyPhone(p) + '|' + norm(position)); // already there under this Position (another Reference)
+    if (!ex && source.claimPosition) {
+      const any = atsByPhone.get(keyPhone(p));
+      const state = norm(pick(any || {}, 'Status'));
+      if (any && norm(pick(any, 'Position')) !== norm(position) && (!state || state === 'sourced')) {
+        const cur = pick(any, 'New Comments');
+        const claim = { op: 'update', __source: source.trigger, __update: 'row_claim', row_number: any.row_number, 'Position': position, 'References': reference,
+          'New Comments': cur.includes(source.marker) ? swapBlock(cur, source.marker, block) : (cur ? cur + '\n\n' + block : block) };
+        const claimName = pick(any, 'Full Name') || name; if (claimName) claim['Full Name'] = claimName;
+        const claimEmail = pick(any, 'Email') || email; if (claimEmail) claim['Email'] = claimEmail;
+        mine.push({ json: claim });
+        continue;
+      }
+    }
     if (!ex) {
-      mine.push({ json: { op: 'append', 'Created Date': source.date ? dateOnly(pick(row, source.date)) : todayIst(), 'Full Name': name, 'Email': email,
+      mine.push({ json: { op: 'append', 'Created Date': source.dateFn ? source.dateFn(pick(row, source.date)) : (source.date ? dateOnly(pick(row, source.date)) : todayIst()), 'Full Name': name, 'Email': email,
         'AlternateEmail': DEFAULT_ALT_EMAIL, 'PhoneNumber': '+' + p, 'Region': DEFAULT_REGION, 'Position': position,
         'References': reference, 'Status': DEFAULT_STATUS, 'New Comments': block, 'Latest Comments': '',
         'Screening Date': '', 'Candidate Follow-up Date': '', __source: source.trigger, __update: 'phone_position' } });
@@ -134,9 +284,13 @@ for (const source of SOURCES) {
     if (!current.name && name) changed['Full Name'] = name;
     if (!current.email && email) changed['Email'] = email;
     if (!current.comments.includes(source.marker)) changed['New Comments'] = current.comments ? current.comments + '\n\n' + block : block;
+    else if (source.refresh) {
+      const next = swapBlock(current.comments, source.marker, block);
+      if (next !== current.comments) changed['New Comments'] = next;
+    }
     if (!Object.keys(changed).length) continue;
-    mine.push({ json: { op: 'update', __source: source.trigger, __update: 'phone_position', ...changed,
-      'PhoneNumber': pick(ex, 'PhoneNumber'), 'Position': pick(ex, 'Position') } });
+    mine.push({ json: ex.row_number ? { op: 'update', __source: source.trigger, __update: 'row_edit', row_number: ex.row_number, ...changed }
+      : { op: 'update', __source: source.trigger, __update: 'phone_position', ...changed, 'PhoneNumber': pick(ex, 'PhoneNumber'), 'Position': pick(ex, 'Position') } });
   }
 }
 return [...passed, ...mine];

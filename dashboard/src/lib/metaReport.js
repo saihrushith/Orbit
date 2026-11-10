@@ -7,7 +7,7 @@ export const WHATSAPP_CAMPAIGNS = ['AHC - AD Sets', 'AHPRA Registered Radiograph
 export const FORM_CAMPAIGNS = ['Candidates AL'];
 export const REPORT_ROLES = ['OT', 'Radiographer', 'Sonographer', 'Speech Pathologist', 'Podiatrist'];
 export const OTHER_ROLE = 'Other healthcare ads';
-export const ORGANIC_REFERENCE = 'Orbit AU Organic Leads';   // nothing is fed under it yet, so it counts 0 until it is
+export const ORGANIC_REFERENCE = 'Marketing Organic Leads';   // fed by the Marketing Organic Leads sheet (tab Orbit AU Organic Leads) through Leads -> ATS
 const WEBSITE_REFERENCES = ['orbit au website', 'website leads'];
 export const SALES_PERSON = 'Vivek';   // the only person working the healthcare leads
 
@@ -80,7 +80,7 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
     fileName: `Orbit_Marketing_Performance_${from}_to_${to}.xlsx`,
     tiles: [
       { label: 'Meta Leads', value: top.metaLeads, sub: `Whatsapp ${top.whatsappLeads} · Form ${top.formLeads}`, color: 'blue' },
-      { label: 'Orbit AU Organic Leads', value: top.organic, sub: 'Reference: Orbit AU Organic Leads', color: 'green' },
+      { label: 'Orbit AU Organic Leads', value: top.organic, sub: 'Reference: Marketing Organic Leads', color: 'green' },
       { label: 'Total Leads', value: top.total, sub: 'Meta Leads + Organic Leads', color: 'orange' }
     ],
     blocks: [
@@ -105,7 +105,7 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
       'Meta leads are the numbers Meta Ads Manager reports for the named healthcare campaigns: chats for AHC AD SETS and AHPRA Registered Radiographer, form leads for Candidates AL.',
       'ATS leads from Meta are leads in the ATS that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',
       'Only the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist are relevant in the cost table, the sales table and the lead lists.',
-      'Organic leads are ATS rows with the Reference "Orbit AU Organic Leads". All days are India time (IST).'
+      'Organic leads are ATS rows with the Reference "Marketing Organic Leads". All days are India time (IST).'
     ]
   };
   return { from, to, top, spend, roles, cost, rows, rowHeader: header, sales, atsMetaLeads: atsMeta.length, layout };

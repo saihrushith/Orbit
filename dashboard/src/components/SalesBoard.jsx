@@ -336,7 +336,7 @@ export default function SalesBoard() {
           </div>
           <div style={{ marginTop: '8px', fontSize: '11.5px', color: 'var(--wa-text-muted)', lineHeight: 1.5 }}>
             A “~” after a time means it was worked out from the lead's first WhatsApp message (leads from before this board started recording).
-            Hover a row to see who copied the number and every comment update. Changes made directly in the Google Sheet are counted as “Sheet or workflow”. Only leads under Migration Leads, Marketing Leads, Website Leads, Scania Leads, Toyota Leads and Organic Leads Migration are counted; hand-entered lists such as Sales team or AU University are left out.
+            Hover a row to see who copied the number and every comment update. Changes made directly in the Google Sheet are counted as “Sheet or workflow”. Only leads under Migration Leads, Marketing Leads, Website Leads, Scania Leads, Toyota Leads, Organic Leads Migration and Marketing Organic Leads are counted; hand-entered lists such as Sales team or AU University are left out.
             Top priority and Category are the ATS columns of the same name: a lead becomes top priority when it messages after the last comment, and clears when the comment is updated.
           </div>
         </>

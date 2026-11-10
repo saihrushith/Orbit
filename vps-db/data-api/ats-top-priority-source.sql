@@ -64,7 +64,7 @@ BEGIN
     ('leads', 'Phone'), ('radiographer', 'Phone'), ('scania_technician', 'Phone'), ('toyota_technician', 'Phone'), ('raw_data', 'Phone'),
     ('nurses', 'Phone'), ('family_visa', 'Phone'), ('meta_leads', 'phone_number'), ('working_holiday_417', 'phone_number'),
     ('visa_417_form', 'phone_number'), ('skilled_migration', 'phone_number'), ('rn_eoi', 'phone_number'), ('au_candidates_form', 'phone_number'),
-    ('organic_form_leads', 'Contact Number'), ('visa_189', 'Phone'), ('visa_485', 'Phone'), ('visitor_visa', 'Phone'),
+    ('organic_form_leads', 'Contact Number'), ('marketing_organic_leads', 'Contact Number'), ('visa_189', 'Phone'), ('visa_485', 'Phone'), ('visitor_visa', 'Phone'),
     ('working_holiday_visa', 'Phone'), ('annie_leads', 'Phone No'), ('durgaprasad_leads', 'Mobile Number '), ('au_university', 'Mobile NO')
   ) AS v(t, c)
   LOOP

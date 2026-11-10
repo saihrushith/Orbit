@@ -18,6 +18,7 @@ FROM (
   UNION ALL SELECT phone_number, 'working_holiday_417', 'Australia Visa 417', '1NzM3BgfaAW3qrDIZ-FCzQHatEpvje0QExriFTUx77FY' FROM public.working_holiday_417
   UNION ALL SELECT "Phone No", 'annie_leads', 'Leads', '1a79V2t2I4JeUMnm-0RC_Ra-AVytXZmnbeIBoTxoorv4' FROM public.annie_leads
   UNION ALL SELECT "Mobile Number ", 'durgaprasad_leads', 'Sheet1', '1NPZad0ULmikSy-9y7qQ7ATMHgc57vNdYh2Eeram3Dzs' FROM public.durgaprasad_leads
+  UNION ALL SELECT "Contact Number", 'marketing_organic_leads', 'Orbit AU Organic Leads', '14zakTRpZM6nNdxMYBbS222a3y1d-pBXhbLelN9xfxBg' FROM public.marketing_organic_leads
 ) s
 WHERE length(regexp_replace(coalesce(phone, ''), '\D', '', 'g')) >= 7;
 
