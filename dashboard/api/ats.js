@@ -95,6 +95,7 @@ export default async function handler(req, res) {
     const { member } = await requireTeamMember(req);
     rateLimit(`ats:${member.id}`, 120, 60_000);
     const request = validateAtsRequest(req.body);
+    if (request.action === 'append' && member.role !== 'admin') throw new HttpError(403, 'Only an admin can add rows');
     if (!WEBHOOK_KEY) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
 
     let upstream;
