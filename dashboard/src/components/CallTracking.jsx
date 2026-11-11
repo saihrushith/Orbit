@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { getTrackReport, listTrackDevices, loadAts, registerTrackDevice, revokeTrackDevice } from '../lib/atsClient';
+import { marketingPhones, phoneAllowed, scopeRows } from '../lib/atsScope';
 import { downloadCsv } from '../lib/download';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { byLead, byPerson, contactSplit, minutes, replyStats } from '../lib/callTracking';
@@ -82,7 +83,7 @@ function Devices({ onChange }) {
   );
 }
 
-export default function CallTracking() {
+export default function CallTracking({ scope }) {
   const today = todayInIst();
   const [from, setFrom] = useState(addDays(today, -6));
   const [to, setTo] = useState(today);
@@ -97,9 +98,14 @@ export default function CallTracking() {
     setLoading(true); setError('');
     try {
       const [report, sheet] = await Promise.all([getTrackReport(from, to), loadAts('ats')]);
-      setEvents(report.events); setTruncated(report.truncated); setAts(sheet.rows);
+      // In a split dashboard only the chats with this dashboard's leads count: a phone follows its ATS row's Reference,
+      // and a number that is in no ATS row counts as migration.
+      const marketing = marketingPhones(sheet.rows);
+      setEvents(scope ? report.events.filter(e => phoneAllowed(String(e.phone9 ?? ''), scope, marketing)) : report.events);
+      setTruncated(report.truncated);
+      setAts(scopeRows(sheet.rows, scope));
     } catch (e) { setError(e.message); } finally { setLoading(false); }
-  }, [from, to]);
+  }, [from, to, scope]);
   useEffect(() => { load(); }, [load]);
 
   const people = useMemo(() => byPerson(events), [events]);

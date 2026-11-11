@@ -1,5 +1,6 @@
 // Browser client for /api/ats (the ATS sheet). Every call carries the signed-in user's token.
 import { getAccessToken } from './dbClient.js';
+import { scopeRows } from './atsScope.js';
 
 export class AtsError extends Error {
   constructor(message, { conflict = false, status = 0 } = {}) {
@@ -55,8 +56,8 @@ async function callSales(body) {
   if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status });
   return payload;
 }
-export const getSalesDay = (day, to = day) => callSales({ action: 'day', day, to });
-export const getSalesDaily = (days = 30) => callSales({ action: 'daily', days });
+export const getSalesDay = (day, to = day, scope) => callSales({ action: 'day', day, to, scope });
+export const getSalesDaily = (days = 30, scope) => callSales({ action: 'daily', days, scope });
 // Call tracking (admins only, api/track.js): devices of the salesperson phones / browsers, and the events they sent.
 async function callTrack(body) {
   const token = await getAccessToken();
@@ -71,7 +72,11 @@ export const listTrackDevices = () => callTrack({ action: 'devices' });
 export const revokeTrackDevice = (id) => callTrack({ action: 'revoke', id });
 export const getTrackReport = (from, to) => callTrack({ action: 'report', from, to });
 // Every other call works on one sheet; table defaults to 'ats' on the server.
-export const loadAts = (table) => callAts({ action: 'load', table });
+// scope ('marketing' | 'migration') narrows the ATS rows to one dashboard; without it every row comes back.
+export async function loadAts(table, scope) {
+  const payload = await callAts({ action: 'load', table });
+  return scope && (table ?? 'ats') === 'ats' ? { ...payload, rows: scopeRows(payload.rows, scope) } : payload;
+}
 // { version, sheet_checked_at, server_time }: version changes whenever the data does.
 export const getAtsVersion = (table) => callAts({ action: 'version', table });
 export const updateAtsCell = (table, id, column, value, expected) => callAts({ action: 'update', table, id, column, value, expected });

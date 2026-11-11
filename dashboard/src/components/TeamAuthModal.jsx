@@ -17,7 +17,7 @@ import {
 } from '../lib/teamAuth';
 
 export default function TeamAuthModal({ 
-  portal = 'sales', // 'admin' | 'sales' | 'ats'
+  portal = 'sales', // 'admin' | 'sales' | 'ats' | 'ats-marketing'
   onLoginSuccess, 
   onBackToGateway 
 }) {
@@ -34,7 +34,7 @@ export default function TeamAuthModal({
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regBranch, setRegBranch] = useState(portal === 'ats' ? 'ats' : 'recruitment');
+  const [regBranch, setRegBranch] = useState(portal === 'ats' || portal === 'ats-marketing' ? 'ats' : 'recruitment');
   
   // Feedback
   const [error, setError] = useState('');
@@ -43,7 +43,8 @@ export default function TeamAuthModal({
   const [isLoading, setIsLoading] = useState(false);
 
   const isAdmin = portal === 'admin';
-  const isAts = portal === 'ats';
+  const isAts = portal === 'ats' || portal === 'ats-marketing';
+  const atsName = portal === 'ats-marketing' ? 'ATS Sheet • Marketing' : 'ATS Sheet';
 
   // Handle Login
   const handleLogin = async (e) => {
@@ -219,7 +220,7 @@ export default function TeamAuthModal({
               color: 'var(--wa-text-primary)',
               margin: '0 0 6px 0'
             }}>
-              {isAdmin ? 'Admin Command Center' : isAts ? 'ATS Sheet' : 'Sales Team Workspace'}
+              {isAdmin ? 'Admin Command Center' : isAts ? atsName : 'Sales Team Workspace'}
             </h2>
 
             <p style={{
@@ -437,7 +438,7 @@ export default function TeamAuthModal({
                   boxShadow: `0 4px 14px ${isAdmin ? 'rgba(0, 168, 132, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`
                 }}
               >
-                <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : isAts ? 'ATS Sheet' : 'Sales Workspace'}`}</span>
+                <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : isAts ? atsName : 'Sales Workspace'}`}</span>
                 <ArrowRight size={16} />
               </button>
               <button

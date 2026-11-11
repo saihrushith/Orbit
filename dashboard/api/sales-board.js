@@ -1,6 +1,7 @@
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
 import { COUNTED_REFERENCES } from '../src/lib/salesReferences.js';
+import { scopeOfReference } from '../src/lib/atsScope.js';
 
 // Sales analytics (admins only). The events come from a database trigger on the ATS table (vps-db/data-api/ats-lead-events.sql):
 // one 'added' event per new ATS row and one 'comment' event (with the new comment text) per change of Latest Comments,
@@ -26,6 +27,13 @@ export function istDayRange(day) {
 
 const isDay = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day; // rejects 2026-02-31
 
+// The marketing / migration dashboards count only their own leads (by Reference, src/lib/atsScope.js); no scope counts them all.
+function validScope(scope) {
+  if (scope === undefined) return undefined;
+  if (scope !== 'marketing' && scope !== 'migration') throw new HttpError(400, 'Invalid dashboard');
+  return scope;
+}
+
 export function validateSalesRequest(body) {
   const { action } = body || {};
   if (action === 'day') {
@@ -34,12 +42,12 @@ export function validateSalesRequest(body) {
     const to = body.to === undefined ? day : body.to;
     if (!isDay(to) || to < day) throw new HttpError(400, 'Invalid day');
     if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000 >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
-    return { action, day, to };
+    return { action, day, to, scope: validScope(body.scope) };
   }
   if (action === 'daily') {
     const days = body.days === undefined ? 30 : body.days;
     if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw new HttpError(400, 'Invalid number of days');
-    return { action, days };
+    return { action, days, scope: validScope(body.scope) };
   }
   throw new HttpError(400, 'Unknown action');
 }
@@ -62,8 +70,8 @@ export function summarizeDaily(events) {
 
 const select = (table, columns, filters, order, limit = PAGE) => callData({ op: 'query', request: { op: 'select', table, columns, filters, order, limit } }).then(d => d?.rows || []);
 // Ids (as strings) of the leads that count, with their Reference and Position.
-const countedLeads = () => select('ats', 'id,References,Position', [{ col: 'References', op: 'in', value: COUNTED_REFERENCES }], [{ col: 'id', ascending: true }])
-  .then(rows => new Set(rows.map(r => String(r.id))));
+const countedLeads = (scope) => select('ats', 'id,References,Position', [{ col: 'References', op: 'in', value: COUNTED_REFERENCES }], [{ col: 'id', ascending: true }])
+  .then(rows => new Set(rows.filter(r => !scope || scopeOfReference(r.References) === scope).map(r => String(r.id))));
 const chunks = (list) => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK));
 
 export default async function handler(req, res) {
@@ -78,7 +86,7 @@ export default async function handler(req, res) {
     rateLimit(`sales:${member.id}`, 120, 60_000);
     const request = validateSalesRequest(req.body);
 
-    const counted = await countedLeads();
+    const counted = await countedLeads(request.scope);
     const isCounted = (e) => counted.has(String(e.row_id));
 
     if (request.action === 'daily') {

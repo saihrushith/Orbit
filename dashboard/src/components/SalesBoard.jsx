@@ -128,7 +128,7 @@ function HourBars({ hours }) {
   );
 }
 
-export default function SalesBoard() {
+export default function SalesBoard({ scope }) {
   const today = todayInIst();
   const [preset, setPreset] = useState('today');
   const [custom, setCustom] = useState({ from: today, to: today });
@@ -148,13 +148,13 @@ export default function SalesBoard() {
     const mine = ++seq.current;
     if (!quiet) setLoading(true);
     try {
-      const [ats, dayRes, dailyRes, copies] = await Promise.all([loadAts('ats'), getSalesDay(range.from, range.to), getSalesDaily(30), getCopyStatus('ats').catch(() => ({ rows: {} }))]);
+      const [ats, dayRes, dailyRes, copies] = await Promise.all([loadAts('ats', scope), getSalesDay(range.from, range.to, scope), getSalesDaily(30, scope), getCopyStatus('ats').catch(() => ({ rows: {} }))]);
       if (mine !== seq.current) return;
       const [pk, ...columns] = ats.columns || [];
       const byId = {};
       for (const r of ats.rows || []) byId[Number(r[pk])] = Object.fromEntries(columns.map(c => [c, r[c]]));
       setAtsById(byId);
-      setData(dayRes);
+      setData(dayRes); // the server already counted only this dashboard's leads (scope)
       setDaily(dailyRes.days || []);
       setCopyInfo(copies.rows || {});
       setError('');
@@ -163,7 +163,7 @@ export default function SalesBoard() {
     } finally {
       if (mine === seq.current) { setLoading(false); setNow(Date.now()); }
     }
-  }, [range.from, range.to]);
+  }, [range.from, range.to, scope]);
 
   useEffect(() => { setData(null); setTip(null); load(); }, [load]);
   useEffect(() => {

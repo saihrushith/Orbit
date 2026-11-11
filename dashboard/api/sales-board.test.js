@@ -21,6 +21,11 @@ describe('validateSalesRequest', () => {
     expect(() => validateSalesRequest({ action: 'daily', days: 500 })).toThrow(/Invalid number/);
     expect(() => validateSalesRequest({ action: 'purge' })).toThrow(/Unknown action/);
   });
+  it('takes an optional marketing / migration dashboard and refuses any other', () => {
+    expect(validateSalesRequest({ action: 'day', day: '2026-11-04', scope: 'marketing' }).scope).toBe('marketing');
+    expect(validateSalesRequest({ action: 'daily', scope: 'migration' }).scope).toBe('migration');
+    expect(() => validateSalesRequest({ action: 'daily', scope: 'ats' })).toThrow(/Invalid dashboard/);
+  });
   it('counts the same References as the shared list', () => {
     expect(COUNTED_REFERENCES).toContain('Migration Leads');
     expect(COUNTED_REFERENCES).not.toContain('Sales team');

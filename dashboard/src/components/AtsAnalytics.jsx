@@ -184,7 +184,7 @@ const recruitmentColumns = [
 const RECRUITMENT_POSITIONS = ['Radiographer', 'Sonographer', 'OT', 'Podiatrist', 'Speech Pathologist'];
 const withTotal = (rows, total) => (rows.length ? [...rows, { key: 'Total', ...total }] : rows);
 
-export default function AtsAnalytics() {
+export default function AtsAnalytics({ scope }) {
   const [ats, setAts] = useState(null);
   const [meta, setMeta] = useState(null);
   const [mail, setMail] = useState(null);
@@ -211,12 +211,12 @@ export default function AtsAnalytics() {
 
   const loadAtsRows = useCallback(async () => {
     try {
-      const res = await loadAts('ats');
+      const res = await loadAts('ats', scope);
       setAts(res.rows || []);
       version.current = res.version ?? null;
       clear('ats');
     } catch (e) { fail('ats', e); }
-  }, []);
+  }, [scope]);
   const loadOthers = useCallback(async () => {
     await Promise.all([
       fetchMeta().then(rows => { setMeta(rows); clear('meta'); }).catch(e => fail('meta', e)),

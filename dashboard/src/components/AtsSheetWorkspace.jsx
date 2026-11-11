@@ -9,6 +9,7 @@ import {
   normalizeView, parseClipboardTable, sortRows, toClipboardTable
 } from '../lib/atsGrid';
 import { toCsv, todayInIst } from '../lib/leadAnalytics';
+import { ATS_SCOPES, prepareScopedRows } from '../lib/atsScope';
 import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, getLeadActivity, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
 import { activityTipText, copyTipText, isPhoneColumn } from '../lib/phoneCopy';
 import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, pasteTargets, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
@@ -83,7 +84,8 @@ const toolbarButton = {
 };
 
 // allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false }) {
+// scope: 'marketing' | 'migration' shows only that dashboard's ATS rows (by Reference) and its own analytics; none shows every row.
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope }) {
   const [sheet, setSheet] = useState(() => { const last = rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
@@ -151,7 +153,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const refresh = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setIsRefreshing(true);
     try {
-      const payload = await loadAts(sheet);
+      const payload = await loadAts(sheet, scope);
       if (sheetRef.current !== sheet) return; // the person opened another sheet meanwhile
       const [pk, ...columns] = payload.columns || [];
       setData({ pk, columns, rows: payload.rows || [] });
@@ -167,7 +169,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     } finally {
       if (!quiet) setIsRefreshing(false);
     }
-  }, [sheet]);
+  }, [sheet, scope]);
 
   useEffect(() => {
     listSheets().then(res => setSheets((res.tables || []).filter(t => allowedTables.includes(t.table_name)))).catch(() => { /* the open sheet still works */ });
@@ -672,10 +674,10 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   // The Analytics tab belongs to the ATS dashboard (not the embedded email contacts); it needs the ATS to be allowed.
   const analytics = !embedded && allowedTables.includes(PINNED_SHEET) ? { open: analyticsOpen, onOpen: () => { setSalesOpen(false); setReportOpen(false); setAnalyticsOpen(true); } } : null;
   const sales = !embedded && isAdmin && allowedTables.includes(PINNED_SHEET) ? { open: salesOpen, onOpen: () => { setAnalyticsOpen(false); setReportOpen(false); setSalesOpen(true); } } : null;
-  const report = !embedded && allowedTables.includes(PINNED_SHEET) ? { open: reportOpen === 'marketing', onOpen: () => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen('marketing'); } } : null;
-  const migration = !embedded && allowedTables.includes(PINNED_SHEET) ? { open: reportOpen === 'migration', onOpen: () => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen('migration'); } } : null;
+  const report = !embedded && scope !== 'migration' && allowedTables.includes(PINNED_SHEET) ? { open: reportOpen === 'marketing', onOpen: () => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen('marketing'); } } : null;
+  const migration = !embedded && scope !== 'marketing' && allowedTables.includes(PINNED_SHEET) ? { open: reportOpen === 'migration', onOpen: () => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen('migration'); } } : null;
   const calls = !embedded && isAdmin && allowedTables.includes(PINNED_SHEET) ? { open: reportOpen === 'calls', onOpen: () => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen('calls'); } } : null;
-  const shellProps = { member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet: (next) => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen(false); openSheet(next); }, embedded, analytics, sales, report, migration, calls };
+  const shellProps = { member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet: (next) => { setAnalyticsOpen(false); setSalesOpen(false); setReportOpen(false); openSheet(next); }, embedded, analytics, sales, report, migration, calls, scope };
 
   if (!data) {
     return (
@@ -937,6 +939,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
       {addPanel && isAdmin && (
         <AddRowsPanel
           sheet={sheet}
+          scope={sheet === PINNED_SHEET ? scope : undefined}
           sheetLabel={sheetLabel}
           columns={columns}
           initialPaste={addPanel.paste}
@@ -961,7 +964,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   );
 }
 
-function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, embedded, analytics, sales, report, migration, calls, children }) {
+function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, embedded, analytics, sales, report, migration, calls, scope, children }) {
   const isMobile = useIsMobile();
   return (
     <div style={{ width: embedded ? '100%' : '100vw', height: embedded ? '100%' : '100vh', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: 'var(--wa-app-bg)' }}>
@@ -971,7 +974,7 @@ function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, e
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
           <FileSpreadsheet size={20} color="var(--wa-green)" style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>{embedded ? 'Email contacts' : 'Sheets'}</div>
+            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>{embedded ? 'Email contacts' : scope ? `Sheets • ${ATS_SCOPES[scope].label}` : 'Sheets'}</div>
             {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Synced with Google Sheets</div>}
           </div>
         </div>
@@ -979,7 +982,7 @@ function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, e
         {!embedded && <button style={toolbarButton} onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={14} />{!isMobile && 'Sign out'}</button>}
       </div>
       <SheetTabs sheets={sheets} sheet={sheet} onOpenSheet={onOpenSheet} analytics={analytics} sales={sales} report={report} migration={migration} calls={calls} />
-      {analytics?.open ? <Suspense fallback={null}><AtsAnalytics /></Suspense> : sales?.open ? <Suspense fallback={null}><SalesBoard /></Suspense> : report?.open ? <Suspense fallback={null}><MetaAdsReport kind="marketing" /></Suspense> : migration?.open ? <Suspense fallback={null}><MetaAdsReport kind="migration" /></Suspense> : calls?.open ? <Suspense fallback={null}><CallTracking /></Suspense> : children}
+      {analytics?.open ? <Suspense fallback={null}><AtsAnalytics scope={scope} /></Suspense> : sales?.open ? <Suspense fallback={null}><SalesBoard scope={scope} /></Suspense> : report?.open ? <Suspense fallback={null}><MetaAdsReport kind="marketing" /></Suspense> : migration?.open ? <Suspense fallback={null}><MetaAdsReport kind="migration" /></Suspense> : calls?.open ? <Suspense fallback={null}><CallTracking scope={scope} /></Suspense> : children}
     </div>
   );
 }
@@ -1152,7 +1155,7 @@ const tabStyle = (active) => ({ flex: 1, padding: '7px 12px', borderRadius: '8px
 
 // Adds rows to the bottom of the open sheet's Google Sheet tab: paste many rows copied from Excel / Google Sheets,
 // or fill in one row. Pasted columns are matched to sheet columns, and the person can adjust the match.
-function AddRowsPanel({ sheet, sheetLabel, columns, initialPaste, onClose, onAdded }) {
+function AddRowsPanel({ sheet, scope, sheetLabel, columns, initialPaste, onClose, onAdded }) {
   const [mode, setMode] = useState('paste');
   const [pasteText, setPasteText] = useState(initialPaste || '');
   const [headerChoice, setHeaderChoice] = useState(null); // null = detected automatically
@@ -1192,7 +1195,10 @@ function AddRowsPanel({ sheet, sheetLabel, columns, initialPaste, onClose, onAdd
       const rows = mode === 'paste'
         ? pasted.rows
         : [Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''))];
-      const result = await appendAtsRows(sheet, rows, (done, total) => setProgress(`${done} of ${total} added…`));
+      // In a split dashboard a blank Reference gets that dashboard's default, and a Reference of the other dashboard is refused.
+      const prepared = prepareScopedRows(rows, scope);
+      if (prepared.problem) { setError(prepared.problem); setIsSaving(false); return; }
+      const result = await appendAtsRows(sheet, prepared.rows, (done, total) => setProgress(`${done} of ${total} added…`));
       onAdded(result);
     } catch (err) {
       setError(err.message);

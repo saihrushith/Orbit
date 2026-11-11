@@ -101,7 +101,7 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'email' || p === 'ats' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'email' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -113,6 +113,7 @@ export default function App() {
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
   const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
+  const atsMarketingSession = useMemo(() => (canAccessPortal(member, 'ats-marketing') ? { user: member, portal: 'ats-marketing' } : null), [member]);
 
   // Admin Dashboard View Tabs ('chats' | 'analytics' | 'hot')
   const [currentTab, setCurrentTab] = useState('chats');
@@ -634,6 +635,7 @@ export default function App() {
           salesSession={salesSession}
           emailSession={emailSession}
           atsSession={atsSession}
+          atsMarketingSession={atsMarketingSession}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -704,12 +706,15 @@ export default function App() {
   // ============================================================================
   // RENDER 6: ATS SHEET (SHARED GRID, OPEN TO EVERY APPROVED TEAM MEMBER)
   // ============================================================================
-  if (portalMode === 'ats') {
-    if (!atsSession) {
+  // The ATS is split in two dashboards that share logins and features: Migration ('ats') and Marketing ('ats-marketing').
+  if (portalMode === 'ats' || portalMode === 'ats-marketing') {
+    const scope = portalMode === 'ats-marketing' ? 'marketing' : 'migration';
+    const session = scope === 'marketing' ? atsMarketingSession : atsSession;
+    if (!session) {
       return (
         <>
           <TeamAuthModal
-            portal="ats"
+            portal={portalMode}
             onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
@@ -724,7 +729,9 @@ export default function App() {
       <>
         <Suspense fallback={null}>
           <AtsSheetWorkspace
-            member={atsSession.user}
+            key={scope}
+            member={session.user}
+            scope={scope}
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}
           />

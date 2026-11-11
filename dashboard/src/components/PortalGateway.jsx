@@ -18,8 +18,14 @@ export default function PortalGateway({
   adminSession,
   salesSession,
   emailSession,
-  atsSession
+  atsSession,
+  atsMarketingSession
 }) {
+  // The ATS is shown in two dashboards with the same features and logins: leads whose Reference has "marketing" in it are in Marketing, everything else is in Migration.
+  const atsCards = [
+    { id: 'ats', session: atsSession, title: 'ATS Sheet • Migration', tag: 'Every lead except Marketing', blurb: 'The ATS candidate tracker for every lead whose Reference is not Marketing, with its own analytics. Every change is saved to the Google Sheet and the Orbit database at the same time.' },
+    { id: 'ats-marketing', session: atsMarketingSession, title: 'ATS Sheet • Marketing', tag: 'References containing Marketing', blurb: 'The same ATS tracker for leads whose Reference contains Marketing (Marketing Leads, Marketing Organic Leads ...), with its own analytics. Every change is saved to the Google Sheet and the Orbit database at the same time.' }
+  ];
   return (
     // The app locks page scrolling (html/body overflow: hidden), so the gateway scrolls itself.
     // The auto margins on the first and last children centre the content when it fits, and let
@@ -38,10 +44,11 @@ export default function PortalGateway({
       overflowY: 'auto',
       fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
     }}>
-      {/* Four portals: one row on wide screens, 2 x 2 on laptops/tablets, stacked on phones */}
+      {/* Five portals: one row on very wide screens, 3 or 2 columns on laptops/tablets, stacked on phones */}
       <style>{`
-        .portal-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-        @media (max-width: 1279px) { .portal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 820px; } }
+        .portal-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+        @media (max-width: 1699px) { .portal-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 1200px; } }
+        @media (max-width: 1099px) { .portal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 820px; } }
         @media (max-width: 719px) { .portal-grid { grid-template-columns: minmax(0, 1fr); max-width: 420px; } }
       `}</style>
 
@@ -128,9 +135,11 @@ export default function PortalGateway({
         maxWidth: '1640px',
         zIndex: 2
       }}>
-        {/* CARD 0: ATS SHEET (EVERY APPROVED TEAM MEMBER) */}
+        {/* CARD 0: ATS SHEETS, MIGRATION AND MARKETING (EVERY APPROVED TEAM MEMBER, SAME LOGINS) */}
+        {atsCards.map((card) => (
         <div
-          onClick={() => onSelectPortal('ats')}
+          key={card.id}
+          onClick={() => onSelectPortal(card.id)}
           style={{
             backgroundColor: 'var(--wa-sidebar-bg)',
             border: '1.5px solid var(--wa-border)',
@@ -156,7 +165,7 @@ export default function PortalGateway({
             e.currentTarget.style.boxShadow = 'var(--shadow-lg)';
           }}
         >
-          {atsSession && (
+          {card.session && (
             <div style={{
               position: 'absolute',
               top: '16px',
@@ -169,7 +178,7 @@ export default function PortalGateway({
               fontSize: '11px',
               fontWeight: 700
             }}>
-              Signed in ({atsSession.user?.name?.split(' ')[0]})
+              Signed in ({card.session.user?.name?.split(' ')[0]})
             </div>
           )}
 
@@ -194,7 +203,7 @@ export default function PortalGateway({
                 Whole Team
               </span>
               <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>•</span>
-              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>Synced with Google Sheets</span>
+              <span style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>{card.tag}</span>
             </div>
 
             <h2 style={{
@@ -203,7 +212,7 @@ export default function PortalGateway({
               color: 'var(--wa-text-primary)',
               margin: '0 0 10px 0'
             }}>
-              ATS Sheet
+              {card.title}
             </h2>
 
             <p style={{
@@ -212,7 +221,7 @@ export default function PortalGateway({
               lineHeight: '1.6',
               marginBottom: '20px'
             }}>
-              The ATS candidate tracker as a shared spreadsheet. Every change is saved to the Google Sheet and the Orbit database at the same time.
+              {card.blurb}
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '24px' }}>
@@ -236,7 +245,7 @@ export default function PortalGateway({
           </div>
 
           <button
-            id="portal-select-ats-btn"
+            id={`portal-select-${card.id}-btn`}
             style={{
               width: '100%',
               backgroundColor: '#188038',
@@ -254,10 +263,11 @@ export default function PortalGateway({
               boxShadow: '0 4px 14px rgba(24, 128, 56, 0.35)'
             }}
           >
-            <span>{atsSession ? 'Open ATS Sheet' : 'Sign In • ATS Sheet'}</span>
+            <span>{card.session ? `Open ${card.title}` : `Sign In • ${card.title}`}</span>
             <ArrowRight size={17} />
           </button>
         </div>
+        ))}
 
         {/* CARD 1: ADMIN COMMAND CENTER */}
         <div 
