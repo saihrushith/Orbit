@@ -4,9 +4,7 @@ import { ChevronDown, Download, Filter, RefreshCw, X } from 'lucide-react';
 import { downloadCsv, downloadSections } from '../lib/download';
 import { getAtsVersion, loadAts } from '../lib/atsClient';
 import { getDb } from '../lib/dbClient';
-import { fetchAdContacts, fetchMeta, fetchSheetLeads, fetchTabLeads } from '../lib/adData';
-import { reconcile } from '../lib/tabLeads';
-import MetaVsLeads from './MetaVsLeads';
+import { fetchAdContacts, fetchMeta, fetchSheetLeads } from '../lib/adData';
 import { inDays, rowsOfPhones, templateOnlyLeads } from '../lib/sheetLeads';
 import { fetchEmailLeads, fetchEmailMessagesForAnalytics } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis } from '../lib/emailAnalytics';
@@ -33,7 +31,7 @@ const EXTRA_STYLE = `
 .aa-table td.l,.aa-table th.l{text-align:left}
 .aa-sub{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--la-ink2)}
 `;
-const SECTIONS = [['overview', 'Overview'], ['ats', 'ATS leads'], ['meta', 'Meta ads'], ['match', 'Meta vs our leads'], ['email', 'Email marketing']];
+const SECTIONS = [['overview', 'Overview'], ['ats', 'ATS leads'], ['meta', 'Meta ads'], ['email', 'Email marketing']];
 const GROUP_COLORS = { 'Marketing Leads': 'var(--la-s1)', 'Migration Leads': 'var(--la-s2)', Organic: 'var(--la-s3)', 'Other sources': 'var(--la-s4)' };
 const GROUPS = Object.keys(GROUP_COLORS);
 const SIDE_COLORS = { Healthcare: 'var(--la-s1)', Migration: 'var(--la-s2)', Technicians: 'var(--la-s3)', 'Boost / other': 'var(--la-s4)' };
@@ -189,7 +187,6 @@ export default function AtsAnalytics({ scope }) {
   const [newChats, setNewChats] = useState(null);
   const [sheetLeads, setSheetLeads] = useState(null);   // null until the lead sheets are read (or when they cannot be)
   const [adContacts, setAdContacts] = useState({ raw: {}, forms: {}, formDays: {}, templates: {} });
-  const [tabLeads, setTabLeads] = useState({ rows: [], failed: [], loaded: false });   // every lead-tab row, by day (see lib/tabLeads.js)
   const version = useRef(null);
 
   const fail = (key, e) => setErrors(prev => ({ ...prev, [key]: e?.message || 'Could not load.' }));
@@ -208,7 +205,6 @@ export default function AtsAnalytics({ scope }) {
       fetchMeta().then(rows => { setMeta(rows); clear('meta'); }).catch(e => fail('meta', e)),
       fetchAdContacts().then(setAdContacts).catch(() => { /* leads are then recognised from their comments only */ }),
       fetchSheetLeads().then(setSheetLeads).catch(() => setSheetLeads(null)),
-      fetchTabLeads().then(r => setTabLeads({ ...r, loaded: true })).catch(() => setTabLeads({ rows: [], failed: ['all lead tabs'], loaded: true })),
       Promise.all([fetchEmailMessagesForAnalytics(), fetchEmailLeads().catch(() => [])]).then(([m, l]) => { setMail(m); setMailLeads(l); clear('mail'); }).catch(e => fail('mail', e))
     ]);
   }, []);
@@ -251,9 +247,6 @@ export default function AtsAnalytics({ scope }) {
     return () => { live = false; };
   }, [range.from, range.to]);
   const buckets = useMemo(() => bucketsFor(range), [range]);
-  // What Meta reports against the rows of our lead tabs, for the chosen period and this dashboard's side.
-  const matchSides = useMemo(() => (scope === 'marketing' ? ['Recruitment'] : scope === 'migration' ? ['Migration'] : ['Recruitment', 'Migration']), [scope]);
-  const match = useMemo(() => reconcile(metaAll, tabLeads.rows, range, matchSides), [metaAll, tabLeads.rows, range, matchSides]);
 
   const atsFiltered = useMemo(() => applyAtsFilters(atsAll, selected), [atsAll, selected]);
   const atsIn = useMemo(() => atsInRange(atsFiltered, range), [atsFiltered, range]);
@@ -300,7 +293,7 @@ export default function AtsAnalytics({ scope }) {
   const cost = useMemo(() => costPerAtsLead(metaIn, atsMetaIn).filter(c => SIDES.includes(c.side)), [metaIn, atsMetaIn, SIDES]);
   const compareRows = useMemo(() => compareMetaToAts(metaIn, atsMetaIn), [metaIn, atsMetaIn]);
   const compareTotal = useMemo(() => ({ key: 'Total', spend: metaTotals.spend, leads: metaTotals.leads, ats: atsMetaIn.length,
-    chats: metaIn.reduce((t, r) => t + r.chats, 0), chatsBeforeLog: compareRows.reduce((t, r) => t + r.chatsBeforeLog, 0), formLeads: metaIn.reduce((t, r) => t + r.formLeads, 0),
+    chats: metaIn.reduce((t, r) => t + r.chats, 0), formLeads: metaIn.reduce((t, r) => t + r.formLeads, 0),
     atsWhatsapp: atsMetaIn.filter(r => r.channel === 'whatsapp').length, atsForm: atsMetaIn.filter(r => r.channel === 'form').length,
     cpl: metaTotals.cpl, costPerAts: atsMetaIn.length > 0 && metaTotals.spend > 0 ? metaTotals.spend / atsMetaIn.length : null }), [metaTotals, atsMetaIn, metaIn]);
   const compareChart = useMemo(() => sumSeries([...metaIn.map(r => ({ date: r.date, g: 'Meta leads', v: r.leads })), ...atsMetaIn.map(r => ({ date: r.date, g: 'ATS leads (from Meta)', v: 1 }))],
@@ -335,8 +328,8 @@ export default function AtsAnalytics({ scope }) {
     { title: `Period: ${periodLabel}`, header: ['Measure', 'Value'], rows: [['ATS leads', atsSum.total], ['Healthcare (Marketing Leads)', atsSum.healthcare], ['Migration Leads', atsSum.migration], ['Qualified lead marked', atsSum.qualified],
       ['Sales qualified lead marked', atsSum.salesQualified], ['Interested / call arranged', atsSum.interested], ['Screenings booked', atsSum.screenings], ['Ad spend (₹)', Math.round(metaTotals.spend)], ['Meta leads', metaTotals.leads],
       ['ATS leads from Meta', atsMetaIn.length], ['First emails sent', mailKpis?.freshSent ?? 0], ['Email replies', mailKpis?.totalResponses ?? 0]] },
-    { title: 'Meta leads vs ATS leads from Meta, by campaign', header: ['Campaign', 'Spend', 'Meta chats', 'Meta chats before 10 Oct (not recorded)', 'Meta form leads', 'Meta leads', 'ATS from WhatsApp ad', 'ATS from form', 'ATS leads (from Meta)', 'Cost per Meta lead', 'Cost per ATS lead'],
-      rows: [...compareRows, compareTotal].map(r => [r.key, Math.round(r.spend), r.chats, r.chatsBeforeLog, r.formLeads, r.leads, r.atsWhatsapp, r.atsForm, r.ats, r.cpl === null ? '' : Math.round(r.cpl), r.costPerAts === null ? '' : Math.round(r.costPerAts)]) },
+    { title: 'Meta leads vs ATS leads from Meta, by campaign', header: ['Campaign', 'Spend', 'Meta chats', 'Meta form leads', 'Meta leads', 'ATS from WhatsApp ad', 'ATS from form', 'ATS leads (from Meta)', 'Cost per Meta lead', 'Cost per ATS lead'],
+      rows: [...compareRows, compareTotal].map(r => [r.key, Math.round(r.spend), r.chats, r.formLeads, r.leads, r.atsWhatsapp, r.atsForm, r.ats, r.cpl === null ? '' : Math.round(r.cpl), r.costPerAts === null ? '' : Math.round(r.costPerAts)]) },
     { title: 'Cost per ATS lead, by side', header: ['Side', 'Ad spend', 'ATS leads (from Meta)', 'Cost per ATS lead'], rows: cost.map(c => [c.side, Math.round(c.spend), c.leads, c.cost === null ? '' : Math.round(c.cost)]) },
     { title: 'Meta ads, each ad each day', header: ['Day', 'Side', 'Campaign', 'Ad set', 'Ad', 'Spend', 'Impressions', 'Reach', 'Clicks', 'Chats', 'Form leads', 'Leads'],
       rows: metaIn.map(r => [r.date, r.side, r.campaign, r.adset, r.ad, r.spend, r.impressions, r.reach, r.clicks, r.chats, r.formLeads, r.leads]) },
@@ -400,7 +393,6 @@ export default function AtsAnalytics({ scope }) {
           <div className="la-grid">
             <Tile label="ATS leads" value={atsSum.total}>{cmp && <Change cur={atsSum.total} prev={atsPrevSum.total} />}</Tile>
             <Tile label="Ad spend" value={Math.round(metaTotals.spend)}><span className="la-note">{rupees(metaTotals.spend)}</span>{cmp && <div><Change cur={metaTotals.spend} prev={metaPrevTotals.spend} money /></div>}</Tile>
-            {match.map(m => <Tile key={m.side} label={`${m.side}: our lead tabs vs Meta`} value={m.tabTotal}><span className="la-note">Meta reports {nf.format(m.metaTotal)} · we hold {m.metaTotal > 0 ? pct(m.tabTotal, m.metaTotal) : '–'}</span></Tile>)}
             <Tile label="Meta leads" value={metaLeadCount}><span className="la-note">Cost per lead {rupees(costPerLeadNow)}</span></Tile>
             {<Tile label="ATS leads from Meta" value={atsMetaIn.length}><span className="la-note">Only leads that came from a Meta ad</span>{cmp && <div><Change cur={atsMetaIn.length} prev={atsMetaPrev.length} /></div>}</Tile>}
             {cost.map(c => <Tile key={c.side} label={`${c.side}: cost per ATS lead`} value={c.cost === null ? 0 : Math.round(c.cost)}><span className="la-note">{c.cost === null ? 'No spend or no leads' : `${rupees(c.spend)} for ${nf.format(c.leads)} ATS leads from Meta`}</span></Tile>)}
@@ -522,7 +514,7 @@ export default function AtsAnalytics({ scope }) {
                 <p className="la-sub">Meta chats are every WhatsApp chat the ads started, counting repeat taps and people who never write. Our side counts a person once, when they first reach us. An ATS lead is a Meta lead when its comments show a Meta ad or form, its phone is in the raw data with an ad headline, or its phone is in the Meta form leads; it is placed on the Meta campaign that paid for it. ATS filters and the Meta filters above apply.</p>
                 <MetricTable rows={[...compareRows, ...(compareRows.length ? [compareTotal] : [])]} columns={[
                   { label: 'Campaign', left: true, cell: r => r.key }, { label: 'Spend', cell: r => rupees(r.spend) },
-                  { label: 'Meta chats', cell: r => nf.format(r.chats) }, { label: 'of which before 10 Oct (not recorded)', cell: r => nf.format(r.chatsBeforeLog) }, { label: 'Meta form leads', cell: r => nf.format(r.formLeads) }, { label: 'Meta leads', cell: r => nf.format(r.leads) },
+                  { label: 'Meta chats', cell: r => nf.format(r.chats) }, { label: 'Meta form leads', cell: r => nf.format(r.formLeads) }, { label: 'Meta leads', cell: r => nf.format(r.leads) },
                   { label: 'ATS: from WhatsApp ad', cell: r => nf.format(r.atsWhatsapp) }, { label: 'ATS: from form', cell: r => nf.format(r.atsForm) }, { label: 'ATS leads (from Meta)', cell: r => nf.format(r.ats) },
                   { label: 'ATS as % of Meta leads', cell: r => pct(r.ats, r.leads) }, { label: 'Cost per Meta lead', cell: r => rupees(r.cpl) }, { label: 'Cost per ATS lead', cell: r => rupees(r.costPerAts) }]} name={`meta-vs-ats-by-campaign-${period}`} />
               </section>
@@ -544,8 +536,6 @@ export default function AtsAnalytics({ scope }) {
           )}
         </>
       )}
-
-      {section === 'match' && <MetaVsLeads results={match} failed={tabLeads.failed} loading={!tabLeads.loaded} period={period} />}
 
       {section === 'email' && (
         <>

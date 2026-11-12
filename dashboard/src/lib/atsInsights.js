@@ -280,16 +280,13 @@ export function groupMeta(list, keyOf) {
 
 export const metaInRange = (records, { from, to }) => records.filter(r => r.date >= from && r.date <= to);
 
-// WhatsApp chats are recorded (Raw data tab, conversations) from this day; Meta chats before it have no record on our side.
-export const CHAT_LOG_START = '2026-10-10';
-
 // Meta leads (what the ads report) next to the ATS leads that came from Meta, per campaign. An ATS campaign the ads do not list still gets a row.
 export function compareMetaToAts(metaList, atsMetaList) {
   const rows = new Map();
-  const row = (key) => { if (!rows.has(key)) rows.set(key, { key, spend: 0, leads: 0, chats: 0, chatsBeforeLog: 0, formLeads: 0, ats: 0, atsWhatsapp: 0, atsForm: 0 }); return rows.get(key); };
-  for (const r of metaList) { const x = row(r.campaign); x.spend += r.spend; x.leads += r.leads; x.chats += r.chats; x.formLeads += r.formLeads; if (r.date < CHAT_LOG_START) x.chatsBeforeLog += r.chats; }
+  const row = (key) => { if (!rows.has(key)) rows.set(key, { key, spend: 0, leads: 0, chats: 0, formLeads: 0, ats: 0, atsWhatsapp: 0, atsForm: 0 }); return rows.get(key); };
+  for (const r of metaList) { const x = row(r.campaign); x.spend += r.spend; x.leads += r.leads; x.chats += r.chats; x.formLeads += r.formLeads; }
   for (const r of atsMetaList) {
-    const x = row(r.campaign || 'Campaign not recorded');
+    const x = row(r.campaign || 'No campaign');
     x.ats += 1;
     if (r.channel === 'whatsapp') x.atsWhatsapp += 1; else if (r.channel === 'form') x.atsForm += 1;
   }

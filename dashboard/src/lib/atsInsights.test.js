@@ -113,7 +113,7 @@ describe('Meta leads in the ATS', () => {
     const rows = compareMetaToAts(metaList, [{ campaign: 'Chat with us' }, { campaign: 'Chat with us' }, { campaign: '' }, { campaign: 'Old campaign' }]);
     expect(rows.find(r => r.key === 'Chat with us')).toMatchObject({ spend: 1500, leads: 30, ats: 2, cpl: 50, costPerAts: 750 });
     expect(rows.find(r => r.key === 'Skilled Migration Visa')).toMatchObject({ ats: 0, costPerAts: null });
-    expect(rows.find(r => r.key === 'Campaign not recorded').ats).toBe(1);
+    expect(rows.find(r => r.key === 'No campaign').ats).toBe(1);
     expect(rows.find(r => r.key === 'Old campaign')).toMatchObject({ spend: 0, leads: 0, ats: 1, cpl: null });
     expect(rows[0].key).toBe('Chat with us'); // biggest spend first
   });
@@ -223,7 +223,7 @@ describe('referenceCampaignRows', () => {
 
 describe('headline to Meta campaign', () => {
   it('names the Meta campaign for the migration ad headlines and merges one ad under two names', async () => {
-    const { adCampaignOf, campaignLabel, compareMetaToAts } = await import('./atsInsights.js');
+    const { adCampaignOf, campaignLabel } = await import('./atsInsights.js');
     expect(adCampaignOf('Check Your Subclass 189 Eligibility')).toBe('189 Visa (Whatsapp)');
     expect(adCampaignOf('Australia Working Holiday Visa')).toBe('Working Holiday Visa (417)');
     expect(adCampaignOf('Check Your Australia Visa Eligibility')).toBe('AUS - VISA');
@@ -231,7 +231,5 @@ describe('headline to Meta campaign', () => {
     expect(adCampaignOf('Start Your Australia PR Journey Today')).toBe('Skilled Migration Visa – Australia');
     expect(campaignLabel('Skilled Migration Visa')).toBe('Skilled Migration Visa – Australia');
     expect(campaignLabel('Subclass 462 — Work and Holiday Visa')).toBe('Working Holiday Visa (417)');
-    const rows = compareMetaToAts([{ campaign: 'Visitor Visa', date: '2026-10-05', spend: 1, leads: 4, chats: 4, formLeads: 0 }, { campaign: 'Visitor Visa', date: '2026-10-12', spend: 1, leads: 6, chats: 6, formLeads: 0 }], []);
-    expect(rows[0]).toMatchObject({ chats: 10, chatsBeforeLog: 4 });
   });
 });
