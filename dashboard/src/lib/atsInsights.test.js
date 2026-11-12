@@ -183,3 +183,17 @@ describe('Candidates AL form leads', () => {
     expect(metaAtsInRange([r], { from: '2026-10-30', to: '2026-11-05' })).toHaveLength(1);
   });
 });
+
+describe('referenceLabel', () => {
+  it('keeps each hand-written Reference as its own value instead of "Other"', async () => {
+    const { referenceLabel, isSalesTeamReference, toAtsRecords } = await import('./atsInsights.js');
+    expect(referenceLabel('AU University')).toBe('AU University');
+    expect(referenceLabel('Orbit AU Website')).toBe('Orbit AU Website');
+    expect(referenceLabel('naukri leads')).toBe('Naukri Leads');
+    expect(referenceLabel('Marketing leads')).toBe('Marketing Leads');
+    expect(referenceLabel('  ')).toBe('No reference');
+    expect(isSalesTeamReference(' Sales team ')).toBe(true);
+    expect(isSalesTeamReference('Sales team leads')).toBe(false);
+    expect(toAtsRecords([{ References: 'Sales team' }])[0]).toMatchObject({ reference: 'Sales Team', rawReference: 'Sales team' });
+  });
+});

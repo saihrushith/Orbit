@@ -63,6 +63,17 @@ export const canBeMeta = (reference) => META_REFERENCES.has(clean(reference).toL
 // A lead whose comments say Organic/Direct is not a Meta lead, whatever else matches.
 const isOrganic = (nc) => /Lead Source:\s*Organic/i.test(clean(nc));
 
+// The Reference as the team wrote it, so AU University, Orbit AU Website, Sales team ... each keep their own row instead of one "Other".
+// Known spellings merge (Marketing leads = Marketing Leads); any other text only gets capital first letters.
+export function referenceLabel(raw) {
+  const s = clean(raw).replace(/\s+/g, ' ');
+  if (!s) return 'No reference';
+  const known = normalizeReference(s);
+  return known !== 'Other' ? known : s.replace(/(^|\s)([a-z])/g, (_, space, letter) => space + letter.toUpperCase());
+}
+// "Sales team" rows are leads the team added by hand, not leads that came to us: the Migration dashboard leaves them out of its analytics.
+export const isSalesTeamReference = (reference) => /^sales team$/i.test(clean(reference));
+
 // ---- ATS rows -> one record per row with every filterable value worked out ----------------------------------------
 // Healthcare = Marketing Leads that are not a Toyota / Scania / visa position; Migration = Migration Leads.
 export function sideOfLead(reference, rawPosition) {
@@ -78,7 +89,7 @@ export function toAtsRecords(rows, adContacts = {}) {
   const templates = adContacts.templates || {};
   const formDays = adContacts.formDays || {};
   return (rows || []).map((r) => {
-    const reference = normalizeReference(r.References);
+    const reference = referenceLabel(r.References);
     const digits = clean(r.PhoneNumber).replace(/\D/g, '');
     const rawCampaign = digits.length >= 8 ? rawCampaigns[digits.slice(-9)] : '';
     const formCampaign = digits.length >= 8 ? formCampaigns[digits.slice(-9)] : '';
@@ -120,7 +131,7 @@ export function toAtsRecords(rows, adContacts = {}) {
 
 // The filters offered on the tab, in the order shown. `key` is the field on an ATS record.
 export const ATS_FILTERS = [
-  { key: 'reference', label: 'Source (References)' },
+  { key: 'reference', label: 'Reference' },
   { key: 'position', label: 'Position' },
   { key: 'region', label: 'Region' },
   { key: 'stage', label: 'Status' },

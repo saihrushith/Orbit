@@ -68,7 +68,7 @@ describe('AtsAnalytics', () => {
     await act(async () => { root.render(<AtsAnalytics />); });
     await flush();
     await click('ATS filters');
-    await click('Source (References)');
+    await click('Reference');
     const box = [...host.querySelectorAll('.aa-opt')].find(l => l.textContent.includes('Migration Leads')).querySelector('input');
     await act(async () => { box.click(); });
     expect(host.textContent).toContain('1 ATS filter on');
@@ -104,5 +104,17 @@ describe('AtsAnalytics', () => {
     const [name, sections] = downloadSections.mock.calls.at(-1);
     expect(name).toContain('analytics-everything');
     expect(sections.map(s => s.title)).toEqual(expect.arrayContaining(['Meta leads vs ATS leads from Meta, by campaign', 'ATS leads of the period']));
+  });
+
+  it('keeps each dashboard to its own ads', async () => {
+    await act(async () => { root.render(<AtsAnalytics scope="migration" />); });
+    await flush();
+    expect(host.textContent).not.toContain('Recruitment');       // healthcare ads belong to Marketing
+    expect(host.textContent).not.toContain('₹500');
+    expect(host.textContent).toContain('By reference');
+    await act(async () => { root.unmount(); root = createRoot(host); root.render(<AtsAnalytics scope="marketing" />); });
+    await flush();
+    expect(host.textContent).toContain('Recruitment');
+    expect(host.textContent).toContain('₹500');
   });
 });
