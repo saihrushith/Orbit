@@ -7,7 +7,7 @@ import { buildMetaReport, buildMigrationReport } from '../lib/metaReport';
 import { periodText } from '../lib/metaReportXlsx';
 import { downloadBlob, downloadCsv } from '../lib/download';
 import { STYLE, nf } from './LeadAnalytics';
-import RowFilters, { applyRowFilters, filterSummary } from './RowFilters';
+import RowFilters, { HeaderFilter, applyRowFilters, columnOptions, filterSummary } from './RowFilters';
 import SavedFilters from './SavedFilters';
 
 // The "Marketing performance" and "Migration performance" tabs: pick a start and an end date, check the numbers, download them as an Excel
@@ -36,11 +36,11 @@ const show = (c) => {
   return typeof c === 'number' ? nf.format(c) : String(c);
 };
 
-function Table({ head, rows, foot }) {
+function Table({ head, rows, foot, headExtra }) {
   return (
     <div style={{ overflowX: 'auto' }}>
       <table className="la-table aa-table">
-        <thead><tr>{head.map((h, i) => <th key={`${h}-${i}`} className={i ? '' : 'l'}>{h}</th>)}</tr></thead>
+        <thead><tr>{head.map((h, i) => <th key={`${h}-${i}`} className={i ? '' : 'l'}>{headExtra ? <span className="rf-h">{h}{headExtra(i)}</span> : h}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j ? '' : 'l'}>{show(c)}</td>)}</tr>)}
           {foot && <tr style={{ fontWeight: 700 }}>{foot.map((c, j) => <td key={j} className={j ? '' : 'l'}>{show(c)}</td>)}</tr>}
@@ -130,7 +130,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
             </section>
           ))}
           <p className="la-sub" style={{ margin: '14px 0 6px' }}>{layout.listNote}</p>
-          <RowFilters header={report.rowHeader} rows={allRows} sel={sel} onSel={setSel} q={q} onQ={setQ}
+          <RowFilters sel={sel} onSel={setSel} q={q} onQ={setQ}
             extra={<SavedFilters scope={`report:${kind}`} canSave={filtered} value={{ sel, q }} onApply={(v) => { setSel(v.sel || {}); setQ(v.q || ''); }} />} />
           {lists.map(l => (
             <section key={l.title} className="la-card" style={{ marginBottom: 12 }}>
@@ -139,9 +139,12 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
               {l.rows.length > 0 && <div className="la-dlrow" style={{ marginTop: 0, marginBottom: 6 }}>
                 <button type="button" className="la-btn la-dl" onClick={() => downloadCsv(`${kind}-${l.title.toLowerCase().replace(/\s+/g, '-')}-${from}_to_${to}${filtered ? '-filtered' : ''}`, report.rowHeader, l.rows)}><Download size={13} aria-hidden="true" />Download these {nf.format(l.rows.length)} rows (CSV)</button>
               </div>}
-              {l.rows.length
-                ? <div className="mr-rows"><Table head={report.rowHeader} rows={l.rows} /></div>
-                : <p className="la-note" role="status">{filtered ? 'No rows match the filters.' : 'No leads in this period.'}</p>}
+              {l.all > 0
+                ? <div className="mr-rows"><Table head={report.rowHeader} rows={l.rows} headExtra={(i) => (
+                  <HeaderFilter label={String(report.rowHeader[i])} getOptions={() => columnOptions(allRows, sel, q, i)} selected={sel[i]} onChange={(v) => setSel(s => ({ ...s, [i]: v }))} />
+                )} /></div>
+                : <p className="la-note" role="status">No leads in this period.</p>}
+              {l.all > 0 && l.rows.length === 0 && <p className="la-note" role="status">No rows match the filters.</p>}
             </section>
           ))}
         </>
