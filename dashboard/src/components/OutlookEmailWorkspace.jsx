@@ -58,6 +58,7 @@ import { sanitizeEmailHtml, escapeHtml } from '../lib/security';
 import { sortNewestFirst } from '../lib/emailSort';
 import { computeDailyBatches, computeEmailKpis } from '../lib/emailAnalytics';
 import { isFlatWrapper, readableText } from '../lib/emailText';
+import SavedFilters from './SavedFilters';
 
 export default function OutlookEmailWorkspace({
   onSwitchPortal,
@@ -971,6 +972,9 @@ export default function OutlookEmailWorkspace({
             </button>
           )}
         </div>
+
+        <SavedFilters scope="email-inbox" canSave={listFilter !== 'all' || Boolean(searchQuery)} value={{ listFilter, searchQuery }}
+          onApply={(v) => { setListFilter(v.listFilter || 'all'); setSearchQuery(v.searchQuery || ''); }} />
 
         {/* Right: Hostinger IMAP/SMTP Connection Badge & Profile */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>

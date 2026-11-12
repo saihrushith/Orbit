@@ -32,6 +32,8 @@ const COLUMNS = {
   // Who copied which ATS phone number and when (admin-only, see dashboard/api/phone-copy.js), and the ATS edit log it is compared with.
   ats_phone_copies: ['id', 'at', 'table_name', 'row_id', 'phone', 'user_id', 'user_email', 'user_name'],
   ats_lead_events: ['id', 'at', 'row_id', 'kind', 'by_name', 'estimated', 'detail'],
+  // Each person's named filters per dashboard screen (see dashboard/api/saved-filters.js).
+  saved_filters: ['id', 'user_id', 'scope', 'name', 'value', 'created_at', 'updated_at'],
   // Only the columns the sales analytics needs to know which leads count (admin API, see dashboard/api/sales-board.js).
   ats: ['id', 'References', 'Position'],
   // Raw WhatsApp ad-click contacts: the Campaign says the lead came from a Meta ad (Analytics > Meta ads).

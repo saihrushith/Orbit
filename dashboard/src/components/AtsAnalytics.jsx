@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import SavedFilters from './SavedFilters';
 import { ChevronDown, Download, Filter, RefreshCw, X } from 'lucide-react';
 import { downloadCsv, downloadSections } from '../lib/download';
 import { getAtsVersion, loadAts } from '../lib/atsClient';
@@ -381,6 +382,9 @@ export default function AtsAnalytics({ scope }) {
         <label className="la-field"><input type="checkbox" checked={compare} onChange={e => setCompare(e.target.checked)} /> Compare with previous period</label>
         <button type="button" className="la-btn" aria-expanded={showFilters} onClick={() => setShowFilters(s => !s)}><Filter size={14} aria-hidden="true" />ATS filters{filterCount > 0 ? ` (${filterCount})` : ''}</button>
         {filterCount > 0 && <button type="button" className="la-btn" onClick={() => setSelected({})}><X size={14} aria-hidden="true" />Clear filters</button>}
+        <SavedFilters scope={`ats-analytics:${scope || 'all'}`} canSave={filterCount > 0 || metaSide.length > 0 || metaCampaign.length > 0}
+          value={{ selected, metaSide, metaCampaign, preset, custom }}
+          onApply={(v) => { setSelected(v.selected || {}); setMetaSide(v.metaSide || []); setMetaCampaign(v.metaCampaign || []); if (v.preset) setPreset(v.preset); if (v.custom) setCustom(v.custom); }} />
       </div>
 
       {showFilters && (

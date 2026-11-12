@@ -11,6 +11,7 @@ import {
 import { toCsv, todayInIst } from '../lib/leadAnalytics';
 import { ATS_SCOPES, prepareScopedRows } from '../lib/atsScope';
 import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, getLeadActivity, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
+import SavedFilters from './SavedFilters';
 import { activityTipText, copyTipText, isPhoneColumn } from '../lib/phoneCopy';
 import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, pasteTargets, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
 
@@ -728,6 +729,14 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
             <X size={13} />Clear filters
           </button>
         )}
+        <SavedFilters scope={`ats:${sheet}`} canSave={hasFilters}
+          value={{ filters: view.filters, sort: view.sort, search: search.trim() }}
+          onApply={(v) => {
+            // A column that no longer exists in this sheet is dropped instead of hiding every row.
+            const filters = Object.fromEntries(Object.entries(v.filters || {}).filter(([c]) => columns.includes(c)));
+            setSearch(v.search || '');
+            updateView({ ...view, filters, sort: v.sort && columns.includes(v.sort.column) ? v.sort : null });
+          }} />
         <div style={{ flex: 1 }} />
         <span style={{ fontSize: '11.5px', color: sheetStale ? '#b45309' : 'var(--wa-text-muted)', whiteSpace: 'nowrap' }} title="This screen and the Google Sheet are kept in step about once a minute">
           {pending.size > 0 ? 'Saving…' : sheetAge !== null ? `Google Sheet checked ${formatAge(sheetAge)}` : ''}

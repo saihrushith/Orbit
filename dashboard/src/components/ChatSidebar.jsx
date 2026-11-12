@@ -16,6 +16,7 @@ import {
   CloudDownload,
   LogOut
 } from 'lucide-react';
+import SavedFilters from './SavedFilters';
 import { getCandidateTagline, formatPhoneNumber, formatTime, parseTimestamp, getConversationTimestamp, getConversationSortTime } from '../lib/formatters';
 
 export default function ChatSidebar({
@@ -614,6 +615,12 @@ export default function ChatSidebar({
                 <X size={12} /> Reset ({activeExtraFiltersCount})
               </button>
             )}
+            <SavedFilters scope="chats" canSave={activeExtraFiltersCount > 0 || activeFilter !== 'all' || Boolean(searchQuery)}
+              value={{ sectorFilter, lineFilter, atsFilter, dateRangeFilter, sortBy, activeFilter, searchQuery: searchQuery || '' }}
+              onApply={(v) => {
+                setSectorFilter(v.sectorFilter || 'all'); setLineFilter(v.lineFilter || 'all'); setAtsFilter(v.atsFilter || 'all');
+                setDateRangeFilter(v.dateRangeFilter || 'all'); setSortBy(v.sortBy || 'updated_desc'); setActiveFilter(v.activeFilter || 'all'); setSearchQuery(v.searchQuery || '');
+              }} />
           </div>
         </div>
       )}

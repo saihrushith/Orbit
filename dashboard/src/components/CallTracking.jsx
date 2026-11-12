@@ -6,6 +6,7 @@ import { downloadCsv } from '../lib/download';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { byLead, byPerson, contactSplit, minutes, replyStats } from '../lib/callTracking';
 import { formatIstTime } from '../lib/phoneCopy';
+import SavedFilters from './SavedFilters';
 
 // Call tracking (admins only): per salesperson and per lead, from the Chrome extension on WhatsApp Web (messages sent and received).
 // No message text is ever stored.
@@ -132,6 +133,9 @@ export default function CallTracking({ scope }) {
           <option value="">Everyone</option>
           {people.map(p => <option key={p.person} value={p.person}>{p.person}</option>)}
         </select>
+        {/* The days are saved as "the last N days up to today", so a saved filter stays useful tomorrow. */}
+        <SavedFilters scope={`call-tracking:${scope || 'all'}`} value={{ person, span: Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) }}
+          onApply={(v) => { setPerson(v.person || ''); if (Number.isInteger(v.span) && v.span >= 0 && v.span <= 366) { setTo(today); setFrom(addDays(today, -v.span)); } }} />
         <button type="button" style={btn} onClick={load} disabled={loading}><RefreshCw size={13} aria-hidden="true" />Refresh</button>
         <span style={{ fontSize: 11.5, color: 'var(--wa-text-muted)' }}>All times in IST</span>
       </div>

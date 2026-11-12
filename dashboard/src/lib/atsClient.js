@@ -161,3 +161,16 @@ export async function deleteAtsRows(table, ids, onProgress) {
   return deleted;
 }
 export const saveAtsView = (table, view) => callAts({ action: 'saveView', table, view });
+
+// Saved filters (api/saved-filters.js): each person's own named filters per screen.
+async function callFilters(body) {
+  const token = await getAccessToken();
+  if (!token) throw new AtsError('Your session has expired. Please sign in again.', { status: 401 });
+  const res = await fetch('/api/saved-filters', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status });
+  return payload;
+}
+export const listSavedFilters = async (scope) => (await callFilters({ action: 'list', scope })).filters;
+export const saveSavedFilter = (scope, name, value) => callFilters({ action: 'save', scope, name, value });
+export const removeSavedFilter = (scope, name) => callFilters({ action: 'remove', scope, name });

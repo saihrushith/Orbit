@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import SavedFilters from './SavedFilters';
 import { 
   Users, 
   Flame, 
@@ -3130,6 +3131,17 @@ export default function AnalyticsView({
                 </button>
               )}
             </div>
+
+            <SavedFilters scope="analytics-view" canSave={hasActiveFilters}
+              value={{ sheetFilters: Object.fromEntries(Object.entries(sheetFilters).map(([k, set]) => [k, set ? [...set] : null])), sortConfig, statusFilter, sectorFilter, professionFilter, countryFilter, atsStatusFilter, lineFilter, branchFilter, repFilter, timeRange, customStartDate, customEndDate, searchTerm }}
+              onApply={(v) => {
+                setSheetFilters(f => Object.fromEntries(Object.keys(f).map(k => [k, Array.isArray(v.sheetFilters?.[k]) ? new Set(v.sheetFilters[k]) : null])));
+                setSortConfig(v.sortConfig || { key: 'date', direction: 'desc' });
+                setStatusFilter(v.statusFilter || 'all'); setSectorFilter(v.sectorFilter || 'all'); setProfessionFilter(v.professionFilter || 'all');
+                setCountryFilter(v.countryFilter || 'all'); setAtsStatusFilter(v.atsStatusFilter || 'all'); setLineFilter(v.lineFilter || 'all');
+                setBranchFilter(v.branchFilter || 'all'); setRepFilter(v.repFilter || 'all'); setTimeRange(v.timeRange || 'all');
+                setCustomStartDate(v.customStartDate || ''); setCustomEndDate(v.customEndDate || ''); setSearchTerm(v.searchTerm || ''); setCurrentPage(1);
+              }} />
 
             {/* Copy Phones Button */}
             <button

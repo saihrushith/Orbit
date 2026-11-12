@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowUpRight, BarChart3, Download, Minus, RefreshCw, Ta
 import { getAtsVersion, loadAts } from '../lib/atsClient';
 import { parseTimestamp } from '../lib/formatters';
 import { downloadCsv } from '../lib/download';
+import SavedFilters from './SavedFilters';
 import {
   PIPELINE_STAGES, PRESETS, REFERENCES, REFERENCE_GROUPS, bucketedSeries, bucketsFor, change, countBy, dataQuality, inRange,
   previousRange, rangeFor, summarize, toChatLeadRecords, toCsv, todayInIst, istDayOf, topWithOther, weekdayOf
@@ -379,6 +380,8 @@ export default function LeadAnalytics({ conversations = [] }) {
               </select>
             </label>
             <label className="la-field"><input type="checkbox" checked={compare} onChange={e => setCompare(e.target.checked)} /> Compare with previous period</label>
+            <SavedFilters scope="lead-analytics" value={{ preset, custom, reference, position, compare }}
+              onApply={(v) => { if (v.preset) setPreset(v.preset); setCustom(v.custom || { from: '', to: '' }); setReference(v.reference || 'all'); setPosition(v.position || 'all'); setCompare(v.compare !== false); }} />
           </div>
           <p className="la-note" style={{ margin: '0 0 12px' }}>Showing <b>{periodLabel}</b>{filterNote ? ' · filtered' : ''}. The four tiles above always show today, yesterday, the last 7 days and this month for all leads.</p>
 

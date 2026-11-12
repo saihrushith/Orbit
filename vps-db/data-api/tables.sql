@@ -76,3 +76,8 @@ CREATE INDEX IF NOT EXISTS idx_email_msg_recipient ON public.email_messages (rec
 CREATE TABLE IF NOT EXISTS public.ats_phone_copies (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
  table_name text NOT NULL, row_id bigint NOT NULL, phone text, user_id text, user_email text, user_name text);
 CREATE INDEX IF NOT EXISTS idx_ats_phone_copies_row ON public.ats_phone_copies (table_name, row_id, at DESC);
+
+-- Each person's named filters per dashboard screen (api/saved-filters.js only ever reads and writes the signed-in person's rows).
+CREATE TABLE IF NOT EXISTS public.saved_filters (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id text NOT NULL, scope text NOT NULL,
+ name text NOT NULL, value jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE (user_id, scope, name));

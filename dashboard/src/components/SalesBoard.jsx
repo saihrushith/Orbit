@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import SavedFilters from './SavedFilters';
 import { Download, RefreshCw } from 'lucide-react';
 import { getCopyStatus, getSalesDaily, getSalesDay, loadAts } from '../lib/atsClient';
 import { downloadCsv, downloadSections } from '../lib/download';
@@ -295,6 +296,7 @@ export default function SalesBoard({ scope }) {
             <select aria-label="Category" value={filters.category} onChange={(e) => setFilter('category', e.target.value)} style={field}><option value="">Any category</option><option>Hot</option><option>Warm</option><option>Cold</option></select>
             <label style={{ ...field, cursor: 'pointer' }}><input type="checkbox" checked={filters.priorityOnly} onChange={(e) => setFilter('priorityOnly', e.target.checked)} />Top priority only</label>
             {filtered && <button type="button" onClick={() => setFilters({ q: '', person: '', reference: '', category: '', priorityOnly: false })} style={navButton}>Clear</button>}
+            <SavedFilters scope={`sales-board:${scope || "all"}`} canSave={filtered} value={filters} onApply={(v) => setFilters({ q: '', person: '', reference: '', category: '', priorityOnly: false, ...v })} />
             <button type="button" onClick={() => { const c = leadCsv(shownRows); downloadCsv(c.name, c.header, c.rows); }} style={{ ...navButton, marginLeft: 'auto' }} aria-label="Download these leads"><Download size={13} aria-hidden="true" />Download these leads</button>
           </div>
           <div style={{ ...box, overflow: 'auto', maxHeight: '60vh' }}>
