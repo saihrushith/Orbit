@@ -37,13 +37,25 @@ const COLUMNS = {
   // Only the columns the sales analytics needs to know which leads count (admin API, see dashboard/api/sales-board.js).
   ats: ['id', 'References', 'Position'],
   // Raw WhatsApp ad-click contacts: the Campaign says the lead came from a Meta ad (Analytics > Meta ads).
-  raw_data: ['id', 'Phone', 'Campaign', 'Lead_Source', 'First_Contact'],
+  raw_data: ['id', 'Phone', 'Campaign', 'Lead_Source', 'First_Contact', 'Line'],
   // Meta instant-form leads: a lead in the ATS with one of these phones came from a Meta form.
   meta_leads: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
   rn_eoi: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
   skilled_migration: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
   visa_417_form: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
   working_holiday_417: ['id', 'phone_number', 'campaign_name', 'is_organic', 'created_time'],
+  // The other lead tabs (Analytics > Meta vs our leads counts their rows per day; only the day, the source and the campaign are readable, never a phone).
+  au_candidates_form: ['id', 'campaign_name', 'is_organic', 'created_time'],
+  poss_copy: ['id', 'campaign_name', 'is_organic', 'created_time'],
+  leads: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
+  radiographer: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
+  scania_technician: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
+  toyota_technician: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
+  visa_189: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
+  visitor_visa: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
+  working_holiday_visa: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
+  visa_485: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
+  family_visa: ['id', 'Timestamp', 'Campaign', 'Lead_Source'],
   // Call tracking (admin-only, see dashboard/api/track.js). token_hash is only ever compared on the server.
   track_devices: ['id', 'created_at', 'person_name', 'kind', 'token_hash', 'work_sim', 'work_whatsapp', 'last_seen_at', 'revoked'],
   track_events: ['id', 'received_at', 'device_id', 'person_name', 'kind', 'direction', 'phone', 'phone9', 'started_at', 'duration_sec', 'missed', 'body'],

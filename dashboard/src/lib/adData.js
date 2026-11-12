@@ -2,6 +2,7 @@ import { getDb } from './dbClient';
 import { adCampaignOf } from './atsInsights';
 import { addDays, todayInIst } from './leadAnalytics';
 import { SHEET_FEEDS } from './sheetLeads';
+import { TAB_FEEDS, tabRowsOf } from './tabLeads';
 
 // What the Analytics tab and the Marketing performance report read from Orbit DB: Meta's daily ad numbers, and the phones of leads that
 // came from a Meta ad (WhatsApp ad-click contacts, Meta form leads, chats that opened with the ad's ready-made message).
@@ -108,4 +109,26 @@ export async function fetchSheetLeads() {
     }
   }));
   return rows;
+}
+
+// Every row of the lead tabs, reduced to day / side / kind / campaign (see tabLeads.js). A tab that cannot be read is reported in `failed`.
+export async function fetchTabLeads() {
+  const db = getDb();
+  if (!db) return { rows: [], failed: [] };
+  const rows = [];
+  const failed = [];
+  await Promise.all(TAB_FEEDS.map(async (f) => {
+    const cols = ['id', f.day, f.campaign, f.source, f.organic, f.line].filter(Boolean).join(',');
+    const part = [];
+    try {
+      for (let from = 0; from < 40 * PAGE; from += PAGE) {
+        const { data, error } = await db.from(f.table).select(cols).order('id', { ascending: true }).range(from, from + PAGE - 1);
+        if (error) throw error;
+        part.push(...data);
+        if (data.length < PAGE) break;
+      }
+      rows.push(...tabRowsOf(f, part));
+    } catch { failed.push(f.label); }
+  }));
+  return { rows, failed };
 }
