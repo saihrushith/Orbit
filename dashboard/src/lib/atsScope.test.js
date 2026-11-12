@@ -16,6 +16,8 @@ describe('ATS scope', () => {
     expect(scopeOfReference('Facebook MARKETING')).toBe('marketing');
     expect(scopeOfReference('Scania Leads')).toBe('marketing');
     expect(scopeOfReference('toyota leads')).toBe('marketing');
+    expect(scopeOfReference(' Orbit AU Website ')).toBe('marketing');
+    expect(scopeOfReference('Website Leads')).toBe('migration');
     expect(scopeOfReference('Migration Leads')).toBe('migration');
     expect(scopeOfReference('')).toBe('migration');
     expect(scopeOfReference(undefined)).toBe('migration');
