@@ -206,3 +206,17 @@ describe('sideOfCampaign technicians', () => {
     expect(sideOfCampaign('AUS - Visitor Visa')).toBe('Migration');
   });
 });
+
+describe('referenceCampaignRows', () => {
+  it('lists each Reference with a subtotal, then its campaigns, leads without a campaign last', async () => {
+    const { referenceCampaignRows } = await import('./atsInsights.js');
+    const rows = referenceCampaignRows([
+      { reference: 'Marketing Leads', campaign: '' }, { reference: 'Marketing Leads', campaign: 'Chat with us' }, { reference: 'Marketing Leads', campaign: 'Chat with us' },
+      { reference: 'Migration Leads', campaign: '' }
+    ]);
+    expect(rows.map(r => [r.reference, r.campaign, r.count, r.subtotal])).toEqual([
+      ['Marketing Leads', 'All campaigns', 3, true], ['Marketing Leads', 'Chat with us', 2, false], ['Marketing Leads', 'No campaign recorded', 1, false],
+      ['Migration Leads', 'All campaigns', 1, true], ['Migration Leads', 'No campaign recorded', 1, false]
+    ]);
+  });
+});

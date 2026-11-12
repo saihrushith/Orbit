@@ -13,7 +13,7 @@ import {
 } from '../lib/leadAnalytics';
 import {
   ATS_FILTERS, COMMENT_GROUPS, applyAtsFilters, atsInRange, metaAtsInRange, compareMetaToAts, costPerAtsLead, filterOptions, groupMeta, metaInRange, recruitmentRoleOfPosition, summarizeAts, sumSeries,
-  isSalesTeamReference, sideOfCampaign, toAtsRecords, toMetaRecords, totalsOf
+  NO_CAMPAIGN, isSalesTeamReference, referenceCampaignRows, sideOfCampaign, toAtsRecords, toMetaRecords, totalsOf
 } from '../lib/atsInsights';
 import { SCOPE_SIDES } from '../lib/atsScope';
 import { BarList, DownloadButton, STYLE, StackedBars, Tile, fullDay, nf, pct } from './LeadAnalytics';
@@ -316,6 +316,7 @@ export default function AtsAnalytics({ scope }) {
   const mailChart = useMemo(() => sumSeries(mailDays.flatMap(d => [{ date: d.summary_date, g: 'First emails', v: d.fresh_sent }, { date: d.summary_date, g: 'Follow-ups', v: d.total_followups }]),
     buckets, Object.keys(MAIL_COLORS), x => x.date, x => x.g, x => x.v), [mailDays, buckets]);
 
+  const refCampaignRows = useMemo(() => referenceCampaignRows(atsIn), [atsIn]);
   const atsSeries = useMemo(() => bucketedSeries(atsIn, buckets, r => r.group, GROUPS), [atsIn, buckets]);
   const periodLabel = range.from === range.to ? fullDay(range.from) : `${fullDay(range.from)} – ${fullDay(range.to)}`;
   const cmp = compare;
@@ -443,8 +444,16 @@ export default function AtsAnalytics({ scope }) {
                 <ul className="la-legend">{GROUPS.map(g => <li key={g}><span className="la-sw" style={{ background: GROUP_COLORS[g] }} />{g} <b>{nf.format(atsIn.filter(r => r.group === g).length)}</b></li>)}</ul>
                 <StackedBars series={atsSeries} groups={GROUPS} colors={GROUP_COLORS} name={`ats-leads-per-${buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}-${period}`} />
               </section>
+              <section className="la-card" style={{ marginBottom: 12 }}>
+                <h3>Each reference with its campaigns</h3>
+                <p className="la-sub">{periodLabel} · {nf.format(atsSum.total)} leads. The campaign is the one written in the lead's comments; leads with none are listed as "{NO_CAMPAIGN}".</p>
+                <MetricTable rows={refCampaignRows} name={`ats-reference-campaigns-${period}`} columns={[
+                  { label: 'Reference', left: true, cell: r => (r.subtotal ? <b>{r.reference}</b> : '') },
+                  { label: 'Campaign', left: true, cell: r => (r.subtotal ? <b>{r.campaign}</b> : r.campaign) },
+                  { label: 'Leads', cell: r => (r.subtotal ? <b>{nf.format(r.count)}</b> : nf.format(r.count)) },
+                  { label: 'Share of reference', cell: r => `${Math.round(r.share * 1000) / 10}%` }]} />
+              </section>
               <div className="la-grid wide">
-                <section className="la-card"><h3>By reference</h3><p className="la-sub">References column</p><BarList items={countBy(atsIn, r => r.reference)} total={atsSum.total} name={`ats-by-source-${period}`} /></section>
                 <section className="la-card"><h3>By position</h3><p className="la-sub">Top 12</p><BarList items={topWithOther(countBy(atsIn, r => r.position), 12)} total={atsSum.total} name={`ats-by-position-${period}`} /></section>
                 <section className="la-card"><h3>By region</h3><p className="la-sub">Region column</p><BarList items={topWithOther(countBy(atsIn, r => r.region), 12)} total={atsSum.total} name={`ats-by-region-${period}`} /></section>
                 <section className="la-card"><h3>Status</h3><p className="la-sub">Pipeline stage</p><BarList items={countBy(atsIn, r => r.stage)} total={atsSum.total} name={`ats-status-${period}`} /></section>

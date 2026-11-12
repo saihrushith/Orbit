@@ -157,6 +157,28 @@ export function filterOptions(records, key) {
   return [...m.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
 
+// Each Reference with the campaigns its leads came from, for the leads given: one subtotal row per Reference (biggest first) followed by its campaigns.
+// A lead whose comments name no ad campaign is counted under NO_CAMPAIGN.
+export const NO_CAMPAIGN = 'No campaign recorded';
+export function referenceCampaignRows(records) {
+  const refs = new Map();
+  for (const r of records) {
+    if (!refs.has(r.reference)) refs.set(r.reference, { total: 0, camps: new Map() });
+    const g = refs.get(r.reference);
+    const camp = r.campaign || NO_CAMPAIGN;
+    g.total += 1;
+    g.camps.set(camp, (g.camps.get(camp) || 0) + 1);
+  }
+  const out = [];
+  for (const [reference, g] of [...refs.entries()].sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]))) {
+    out.push({ key: `ref:${reference}`, reference, campaign: 'All campaigns', count: g.total, share: 1, subtotal: true });
+    for (const [campaign, count] of [...g.camps.entries()].sort((a, b) => (a[0] === NO_CAMPAIGN) - (b[0] === NO_CAMPAIGN) || b[1] - a[1] || a[0].localeCompare(b[0]))) {
+      out.push({ key: `camp:${reference}:${campaign}`, reference, campaign, count, share: count / g.total, subtotal: false });
+    }
+  }
+  return out;
+}
+
 export const atsInRange = (records, { from, to }) => records.filter(r => r.date && r.date >= from && r.date <= to);
 // Meta leads are placed on the day they came from Meta, not on the ATS Date of a person who was already in the ATS.
 export const metaAtsInRange = (records, { from, to }) => records.filter(r => r.metaDate && r.metaDate >= from && r.metaDate <= to);
