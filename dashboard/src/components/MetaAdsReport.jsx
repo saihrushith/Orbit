@@ -5,8 +5,10 @@ import { fetchAdContacts, fetchMeta } from '../lib/adData';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { buildMetaReport, buildMigrationReport } from '../lib/metaReport';
 import { periodText } from '../lib/metaReportXlsx';
-import { downloadBlob } from '../lib/download';
+import { downloadBlob, downloadCsv } from '../lib/download';
 import { STYLE, nf } from './LeadAnalytics';
+import RowFilters, { applyRowFilters, filterSummary } from './RowFilters';
+import SavedFilters from './SavedFilters';
 
 // The "Marketing performance" and "Migration performance" tabs: pick a start and an end date, check the numbers, download them as an Excel
 // report. All the numbers come from lib/metaReport.js (one `layout` per report) and the file from lib/metaReportXlsx.js; this only draws the layout.
@@ -55,6 +57,8 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState({});     // column filters of the lead lists, like the ATS sheet's
+  const [q, setQ] = useState('');
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to && to <= today;
 
   const loadAll = useCallback(async () => {
@@ -68,6 +72,9 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
 
   const report = useMemo(() => (data && valid ? BUILDERS[kind]({ ...data, from, to }) : null), [data, from, to, valid, kind]);
   const layout = report?.layout;
+  const allRows = useMemo(() => (layout ? layout.lists.flatMap(l => l.rows) : []), [layout]);
+  const lists = useMemo(() => (layout ? layout.lists.map(l => ({ ...l, all: l.rows.length, rows: applyRowFilters(l.rows, sel, q) })) : []), [layout, sel, q]);
+  const filtered = Object.values(sel).some(v => v && v.length) || q.trim() !== '';
 
   const download = async () => {
     if (!report) return;
@@ -75,8 +82,12 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
     try {
       const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
       const { buildWorkbook } = await import('../lib/metaReportXlsx');
-      const buffer = await buildWorkbook(ExcelJS, report).xlsx.writeBuffer();
-      downloadBlob(layout.fileName, new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      // With filters on, the lead lists in the file are the filtered rows, marked as filtered, with the filters written under "How this is counted".
+      const out = filtered
+        ? { ...report, layout: { ...layout, fileName: layout.fileName.replace(/\.xlsx$/, '_filtered.xlsx'), lists: lists.map(l => ({ ...l, title: `${l.title} (filtered)` })), notes: [...layout.notes, `Row filters applied to the lead lists: ${filterSummary(report.rowHeader, sel, q)}`] } }
+        : report;
+      const buffer = await buildWorkbook(ExcelJS, out).xlsx.writeBuffer();
+      downloadBlob(out.layout.fileName, new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     } catch (e) { setError(e?.message || 'Could not make the file.'); }
     setBusy(false);
   };
@@ -93,7 +104,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
           <label style={{ fontSize: 13 }}>Start <input type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} aria-label="Start date" /></label>
           <label style={{ fontSize: 13 }}>End <input type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} aria-label="End date" /></label>
           <button type="button" className="la-btn" onClick={loadAll} aria-label="Refresh"><RefreshCw size={14} aria-hidden="true" />Refresh</button>
-          <button type="button" className="la-btn" onClick={download} disabled={!report || busy}><Download size={14} aria-hidden="true" />{busy ? 'Making file…' : 'Download Excel'}</button>
+          <button type="button" className="la-btn" onClick={download} disabled={!report || busy}><Download size={14} aria-hidden="true" />{busy ? 'Making file…' : filtered ? 'Download Excel (filtered)' : 'Download Excel'}</button>
         </div>
       </div>
       {error && <div className="la-card" role="alert"><p className="la-note">{error}</p></div>}
@@ -119,13 +130,18 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
             </section>
           ))}
           <p className="la-sub" style={{ margin: '14px 0 6px' }}>{layout.listNote}</p>
-          {layout.lists.map(l => (
+          <RowFilters header={report.rowHeader} rows={allRows} sel={sel} onSel={setSel} q={q} onQ={setQ}
+            extra={<SavedFilters scope={`report:${kind}`} canSave={filtered} value={{ sel, q }} onApply={(v) => { setSel(v.sel || {}); setQ(v.q || ''); }} />} />
+          {lists.map(l => (
             <section key={l.title} className="la-card" style={{ marginBottom: 12 }}>
-              <h3>{l.title} ({nf.format(l.rows.length)})</h3>
+              <h3>{l.title} ({nf.format(l.rows.length)}{filtered ? ` of ${nf.format(l.all)}` : ''})</h3>
               <p className="la-sub">{l.note}</p>
+              {l.rows.length > 0 && <div className="la-dlrow" style={{ marginTop: 0, marginBottom: 6 }}>
+                <button type="button" className="la-btn la-dl" onClick={() => downloadCsv(`${kind}-${l.title.toLowerCase().replace(/\s+/g, '-')}-${from}_to_${to}${filtered ? '-filtered' : ''}`, report.rowHeader, l.rows)}><Download size={13} aria-hidden="true" />Download these {nf.format(l.rows.length)} rows (CSV)</button>
+              </div>}
               {l.rows.length
                 ? <div className="mr-rows"><Table head={report.rowHeader} rows={l.rows} /></div>
-                : <p className="la-note" role="status">No leads in this period.</p>}
+                : <p className="la-note" role="status">{filtered ? 'No rows match the filters.' : 'No leads in this period.'}</p>}
             </section>
           ))}
         </>
