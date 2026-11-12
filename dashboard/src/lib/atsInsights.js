@@ -49,7 +49,11 @@ export function adCampaignOf(name) {
   if (/career/i.test(s)) return campaignLabel(s);
   if (/occupational|sonograph|podiatr|speech/i.test(s)) return 'AHC - AD Sets';
   if (/rn\s*-?\s*eoi/i.test(s)) return 'RN - EOI - Forms';
-  if (/skilled migration/i.test(s)) return 'Skilled Migration Visa – Australia';
+  if (/skilled migration|pr (journey|eligibility)/i.test(s)) return 'Skilled Migration Visa – Australia';
+  if (/(^|\W)189(\W|$)/.test(s)) return '189 Visa (Whatsapp)';
+  if (/working holiday|subclass 4(17|62)/i.test(s)) return 'Working Holiday Visa (417)';
+  if (/check your australia visa eligibility/i.test(s)) return 'AUS - VISA';
+  if (/bring your family|family visa/i.test(s)) return 'Family Visa';
   if (/417/.test(s)) return campaignLabel('417 Visa - Forms');
   if (/candidates?\s*al/i.test(s)) return 'Candidates AL';
   return campaignLabel(s);
@@ -208,7 +212,12 @@ export function sideOfCampaign(name) {
   return HEALTH.test(s) ? 'Healthcare' : 'Migration';
 }
 // Both 417 campaigns are the Working Holiday visa; the other migration campaigns keep their own name.
-const CAMPAIGN_LABEL = { '417 Visa - LF': 'Working Holiday Visa (417)', '417 Visa - Forms': 'Working Holiday Visa (417)', 'AUS - Visitor Visa': 'Visitor Visa', '189 Whatsapp': '189 Visa (Whatsapp)' };
+const CAMPAIGN_LABEL = {
+  '417 Visa - LF': 'Working Holiday Visa (417)', '417 Visa - Forms': 'Working Holiday Visa (417)',
+  'Subclass 462 — Work and Holiday Visa': 'Working Holiday Visa (417)', 'Subclass 417 — Working Holiday Visa': 'Working Holiday Visa (417)',
+  'AUS - Visitor Visa': 'Visitor Visa', '189 Whatsapp': '189 Visa (Whatsapp)', '189 - Industry': '189 Visa (Whatsapp)',
+  'Skilled Migration Visa': 'Skilled Migration Visa – Australia'
+};
 export const campaignLabel = (name) => CAMPAIGN_LABEL[clean(name)] || clean(name) || 'Unnamed campaign';
 
 export function healthcareRole(r) {
@@ -271,11 +280,14 @@ export function groupMeta(list, keyOf) {
 
 export const metaInRange = (records, { from, to }) => records.filter(r => r.date >= from && r.date <= to);
 
+// WhatsApp chats are recorded (Raw data tab, conversations) from this day; Meta chats before it have no record on our side.
+export const CHAT_LOG_START = '2026-10-10';
+
 // Meta leads (what the ads report) next to the ATS leads that came from Meta, per campaign. An ATS campaign the ads do not list still gets a row.
 export function compareMetaToAts(metaList, atsMetaList) {
   const rows = new Map();
-  const row = (key) => { if (!rows.has(key)) rows.set(key, { key, spend: 0, leads: 0, chats: 0, formLeads: 0, ats: 0, atsWhatsapp: 0, atsForm: 0 }); return rows.get(key); };
-  for (const r of metaList) { const x = row(r.campaign); x.spend += r.spend; x.leads += r.leads; x.chats += r.chats; x.formLeads += r.formLeads; }
+  const row = (key) => { if (!rows.has(key)) rows.set(key, { key, spend: 0, leads: 0, chats: 0, chatsBeforeLog: 0, formLeads: 0, ats: 0, atsWhatsapp: 0, atsForm: 0 }); return rows.get(key); };
+  for (const r of metaList) { const x = row(r.campaign); x.spend += r.spend; x.leads += r.leads; x.chats += r.chats; x.formLeads += r.formLeads; if (r.date < CHAT_LOG_START) x.chatsBeforeLog += r.chats; }
   for (const r of atsMetaList) {
     const x = row(r.campaign || 'Campaign not recorded');
     x.ats += 1;

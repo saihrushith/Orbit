@@ -220,3 +220,18 @@ describe('referenceCampaignRows', () => {
     ]);
   });
 });
+
+describe('headline to Meta campaign', () => {
+  it('names the Meta campaign for the migration ad headlines and merges one ad under two names', async () => {
+    const { adCampaignOf, campaignLabel, compareMetaToAts } = await import('./atsInsights.js');
+    expect(adCampaignOf('Check Your Subclass 189 Eligibility')).toBe('189 Visa (Whatsapp)');
+    expect(adCampaignOf('Australia Working Holiday Visa')).toBe('Working Holiday Visa (417)');
+    expect(adCampaignOf('Check Your Australia Visa Eligibility')).toBe('AUS - VISA');
+    expect(adCampaignOf('Bring Your Family to Australia')).toBe('Family Visa');
+    expect(adCampaignOf('Start Your Australia PR Journey Today')).toBe('Skilled Migration Visa – Australia');
+    expect(campaignLabel('Skilled Migration Visa')).toBe('Skilled Migration Visa – Australia');
+    expect(campaignLabel('Subclass 462 — Work and Holiday Visa')).toBe('Working Holiday Visa (417)');
+    const rows = compareMetaToAts([{ campaign: 'Visitor Visa', date: '2026-10-05', spend: 1, leads: 4, chats: 4, formLeads: 0 }, { campaign: 'Visitor Visa', date: '2026-10-12', spend: 1, leads: 6, chats: 6, formLeads: 0 }], []);
+    expect(rows[0]).toMatchObject({ chats: 10, chatsBeforeLog: 4 });
+  });
+});
