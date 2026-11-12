@@ -5,7 +5,7 @@ import { downloadCsv, downloadSections } from '../lib/download';
 import { getAtsVersion, loadAts } from '../lib/atsClient';
 import { getDb } from '../lib/dbClient';
 import { fetchAdContacts, fetchMeta, fetchSheetLeads } from '../lib/adData';
-import { checkMetaLeads, inDays, rowsOfPhones, templateOnlyLeads } from '../lib/sheetLeads';
+import { inDays, rowsOfPhones, templateOnlyLeads } from '../lib/sheetLeads';
 import { fetchEmailLeads, fetchEmailMessagesForAnalytics } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis } from '../lib/emailAnalytics';
 import {
@@ -116,25 +116,6 @@ function ErrorNote({ message, what, onRetry }) {
 }
 
 // A table of figures. With a name it also offers the same table as a CSV file.
-// Shown instead of the Meta-vs-ATS numbers when the lead sheets and the ATS do not agree (rows = ATS leads from Meta + duplicates).
-function MismatchNotice({ check, period }) {
-  if (!check) {
-    return <div className="la-card" role="status" style={{ marginBottom: 12 }}><p className="la-note">The Meta and ATS lead comparison is hidden: the lead sheets could not be read, so it cannot be checked.</p></div>;
-  }
-  const rows = [...check.missingFromAts.map(p => ['In a lead sheet, not counted in the ATS', p]), ...check.notInSheets.map(p => ['Counted in the ATS, in no lead sheet', p])];
-  return (
-    <div className="la-card" role="status" style={{ marginBottom: 12, borderColor: '#d97706' }}>
-      <h3>The Meta and ATS lead comparison is hidden: the numbers do not match</h3>
-      <p className="la-sub">
-        Lead sheets: {nf.format(check.rows)} rows = {nf.format(check.rows - check.duplicates)} people + {nf.format(check.duplicates)} repeats. ATS leads from Meta: {nf.format(check.ats)}.
-        {' '}{nf.format(check.missingFromAts.length)} {check.missingFromAts.length === 1 ? 'person is' : 'people are'} in a lead sheet but not counted in the ATS; {nf.format(check.notInSheets.length)} {check.notInSheets.length === 1 ? 'is' : 'are'} counted in the ATS but in no lead sheet.
-        It shows again once they agree.
-      </p>
-      {rows.length > 0 && <button type="button" className="la-btn la-dl" onClick={() => downloadCsv(`meta-leads-mismatch-${period}`, ['Problem', 'Phone (last 9 digits)'], rows)}><Download size={13} aria-hidden="true" />Download the {nf.format(rows.length)} to check</button>}
-    </div>
-  );
-}
-
 function MetricTable({ rows, columns, name }) {
   return (
     <>
@@ -325,9 +306,6 @@ export default function AtsAnalytics({ scope }) {
   const metaLeadCount = sheetIn ? (filterCount > 0 ? rowsOfPhones(sheetIn, atsFiltered).length : sheetIn.length) : metaTotals.leads;
   const metaLeadPrevCount = sheetPrev ? (filterCount > 0 ? rowsOfPhones(sheetPrev, atsFiltered).length : sheetPrev.length) : metaPrevTotals.leads;
   const costPerLeadNow = metaLeadCount > 0 && metaTotals.spend > 0 ? metaTotals.spend / metaLeadCount : null;
-  // The check: lead sheet rows = ATS leads from Meta + duplicates. Only then are the Meta and ATS numbers shown side by side.
-  const check = useMemo(() => (sheetIn ? checkMetaLeads(sheetIn, metaAtsInRange(atsAll, range).filter(r => r.fromMeta)) : null), [sheetIn, atsAll, range]);
-  const trusted = !!check?.ok;
   const lastMetaDay = useMemo(() => metaAll.reduce((m, r) => (r.date > m ? r.date : m), ''), [metaAll]);
 
   const mailRange = useMemo(() => ({ from: range.from, to: range.to }), [range]);
@@ -357,7 +335,7 @@ export default function AtsAnalytics({ scope }) {
     { title: 'Email marketing', header: ['Measure', 'Value'], rows: mailKpis ? [['Emails sent', mailKpis.totalSent], ['First emails', mailKpis.freshSent], ['Follow-ups', mailKpis.totalFollowups], ['Delivered', mailKpis.totalDelivered], ['Bounced', mailKpis.totalBounced],
       ['Automatic replies', mailKpis.totalAutoReply], ['People who replied', mailKpis.totalResponses], ['Hot', mailKpis.totalHot], ['Warm', mailKpis.totalWarm], ['Cold', mailKpis.totalCold]] : [] },
     { title: 'ATS leads of the period', header: atsHeader, rows: atsIn.map(r => [r.date, r.reference, r.position, r.region, r.stage, r.relevancy, r.ql, r.sql, r.comment, r.source, r.fromMeta ? 'Yes' : 'No', r.campaign]) }
-  ].filter(sec => trusted || !/^(Meta leads vs ATS leads|Cost per ATS lead)/.test(sec.title)));
+  ]);
   const exportMetaRows = () => downloadCsv(`meta-ads-each-ad-each-day-${period}`, ['Day', 'Side', 'Campaign', 'Ad set', 'Ad', 'Spend', 'Impressions', 'Reach', 'Clicks', 'Chats', 'Form leads', 'Leads'],
     metaIn.map(r => [r.date, r.side, r.campaign, r.adset, r.ad, r.spend, r.impressions, r.reach, r.clicks, r.chats, r.formLeads, r.leads]));
 
@@ -415,8 +393,8 @@ export default function AtsAnalytics({ scope }) {
             <Tile label="ATS leads" value={atsSum.total}>{cmp && <Change cur={atsSum.total} prev={atsPrevSum.total} />}</Tile>
             <Tile label="Ad spend" value={Math.round(metaTotals.spend)}><span className="la-note">{rupees(metaTotals.spend)}</span>{cmp && <div><Change cur={metaTotals.spend} prev={metaPrevTotals.spend} money /></div>}</Tile>
             <Tile label="Meta leads" value={metaLeadCount}><span className="la-note">Cost per lead {rupees(costPerLeadNow)}</span></Tile>
-            {trusted && <Tile label="ATS leads from Meta" value={atsMetaIn.length}><span className="la-note">Only leads that came from a Meta ad</span>{cmp && <div><Change cur={atsMetaIn.length} prev={atsMetaPrev.length} /></div>}</Tile>}
-            {trusted && cost.map(c => <Tile key={c.side} label={`${c.side}: cost per ATS lead`} value={c.cost === null ? 0 : Math.round(c.cost)}><span className="la-note">{c.cost === null ? 'No spend or no leads' : `${rupees(c.spend)} for ${nf.format(c.leads)} ATS leads from Meta`}</span></Tile>)}
+            {<Tile label="ATS leads from Meta" value={atsMetaIn.length}><span className="la-note">Only leads that came from a Meta ad</span>{cmp && <div><Change cur={atsMetaIn.length} prev={atsMetaPrev.length} /></div>}</Tile>}
+            {cost.map(c => <Tile key={c.side} label={`${c.side}: cost per ATS lead`} value={c.cost === null ? 0 : Math.round(c.cost)}><span className="la-note">{c.cost === null ? 'No spend or no leads' : `${rupees(c.spend)} for ${nf.format(c.leads)} ATS leads from Meta`}</span></Tile>)}
             <Tile label="First emails sent" value={mailKpis?.freshSent ?? 0}>{cmp && mailKpis && <Change cur={mailKpis.freshSent} prev={mailPrevKpis.freshSent} />}</Tile>
             <Tile label="Email replies" value={mailKpis?.totalResponses ?? 0}><span className="la-note">Hot {mailKpis?.totalHot ?? 0} · Warm {mailKpis?.totalWarm ?? 0} · Cold {mailKpis?.totalCold ?? 0}</span></Tile>
           </div>
@@ -499,12 +477,11 @@ export default function AtsAnalytics({ scope }) {
                   ['Impressions', metaTotals.impressions], ['Reach (sum of ads)', metaTotals.reach], ['Clicks', metaTotals.clicks]]} />
                 <button type="button" className="la-btn la-dl" onClick={exportMetaRows}><Download size={13} aria-hidden="true" />Download every ad, every day</button>
               </div>
-              {!trusted && <MismatchNotice check={check} period={period} />}
               <div className="la-grid">
                 <Tile label="Ad spend" value={Math.round(metaTotals.spend)}><span className="la-note">{rupees2(metaTotals.spend)}</span>{cmp && <div><Change cur={metaTotals.spend} prev={metaPrevTotals.spend} money /></div>}</Tile>
                 <Tile label="Leads" value={metaLeadCount}><span className="la-note">From the lead sheets: Meta forms and WhatsApp ad contacts, repeats included{filterCount > 0 ? '; ATS filters on' : ''}</span>{cmp && <div><Change cur={metaLeadCount} prev={metaLeadPrevCount} /></div>}</Tile>
-                {trusted && <Tile label="ATS leads from Meta" value={atsMetaIn.length}><span className="la-note">{metaLeadCount > 0 ? `${pct(atsMetaIn.length, metaLeadCount)} of the Meta leads above` : 'Leads in the ATS that came from a Meta ad'}</span>{cmp && <div><Change cur={atsMetaIn.length} prev={atsMetaPrev.length} /></div>}</Tile>}
-                {trusted && <Tile label="Cost per ATS lead" value={compareTotal.costPerAts === null ? 0 : Math.round(compareTotal.costPerAts)}><span className="la-note">{compareTotal.costPerAts === null ? 'No spend or no ATS leads' : `${rupees(metaTotals.spend)} for ${nf.format(atsMetaIn.length)} ATS leads`}</span></Tile>}
+                {<Tile label="ATS leads from Meta" value={atsMetaIn.length}><span className="la-note">{metaLeadCount > 0 ? `${pct(atsMetaIn.length, metaLeadCount)} of the Meta leads above` : 'Leads in the ATS that came from a Meta ad'}</span>{cmp && <div><Change cur={atsMetaIn.length} prev={atsMetaPrev.length} /></div>}</Tile>}
+                {<Tile label="Cost per ATS lead" value={compareTotal.costPerAts === null ? 0 : Math.round(compareTotal.costPerAts)}><span className="la-note">{compareTotal.costPerAts === null ? 'No spend or no ATS leads' : `${rupees(metaTotals.spend)} for ${nf.format(atsMetaIn.length)} ATS leads`}</span></Tile>}
                 <Tile label="Cost per lead" value={costPerLeadNow === null ? 0 : Math.round(costPerLeadNow)}><span className="la-note">{costPerLeadNow === null ? 'No leads yet' : rupees2(costPerLeadNow)}</span></Tile>
                 <Tile label="Impressions" value={metaTotals.impressions}><span className="la-note">Reach (sum of ads) {nf.format(metaTotals.reach)}</span></Tile>
                 <Tile label="Clicks" value={metaTotals.clicks}><span className="la-note">CTR {metaTotals.ctr === null ? '–' : `${metaTotals.ctr.toFixed(2)}%`} · CPC {rupees2(metaTotals.cpc)}</span></Tile>
@@ -514,7 +491,7 @@ export default function AtsAnalytics({ scope }) {
                 <ul className="la-legend">{SIDES.map(s => <li key={s}><span className="la-sw" style={{ background: SIDE_COLORS[s] }} />{s} <b>{rupees(bySide.find(b => b.key === s)?.spend ?? 0)}</b></li>)}</ul>
                 <StackedBars series={metaChart} groups={SIDES} colors={SIDE_COLORS} name={`ad-spend-by-side-${period}`} />
               </section>
-              {trusted && (
+              {(
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Meta leads and ATS leads from Meta, per {buckets[0]?.from === buckets[0]?.to ? 'day' : 'week'}</h3>
                 <p className="la-sub">Leads the ads report next to the leads that reached the ATS from a Meta ad. Leads from the website, organic chats, LinkedIn and the sales team are not counted here.</p>
@@ -522,7 +499,7 @@ export default function AtsAnalytics({ scope }) {
                 <StackedBars series={compareChart} groups={Object.keys(COMPARE_COLORS)} colors={COMPARE_COLORS} name={`meta-leads-vs-ats-leads-${period}`} />
               </section>
               )}
-              {trusted && (
+              {(
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Meta leads vs ATS leads, by campaign</h3>
                 <p className="la-sub">Meta chats are every WhatsApp chat the ads started, counting repeat taps and people who never write. Our side counts a person once, when they first reach us. An ATS lead is a Meta lead when its comments show a Meta ad or form, its phone is in the raw data with an ad headline, or its phone is in the Meta form leads; it is placed on the Meta campaign that paid for it. ATS filters and the Meta filters above apply.</p>
@@ -533,7 +510,7 @@ export default function AtsAnalytics({ scope }) {
                   { label: 'ATS as % of Meta leads', cell: r => pct(r.ats, r.leads) }, { label: 'Cost per Meta lead', cell: r => rupees(r.cpl) }, { label: 'Cost per ATS lead', cell: r => rupees(r.costPerAts) }]} name={`meta-vs-ats-by-campaign-${period}`} />
               </section>
               )}
-              {trusted && (
+              {(
               <section className="la-card" style={{ marginBottom: 12 }}>
                 <h3>Cost per ATS lead, by side</h3><p className="la-sub">Ad spend of the side divided by its ATS leads from Meta in the same period</p>
                 <MetricTable rows={cost.map(c => ({ ...c, key: c.side }))} columns={[
