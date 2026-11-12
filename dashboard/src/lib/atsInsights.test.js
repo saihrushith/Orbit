@@ -197,3 +197,12 @@ describe('referenceLabel', () => {
     expect(toAtsRecords([{ References: 'Sales team' }])[0]).toMatchObject({ reference: 'Sales Team', rawReference: 'Sales team' });
   });
 });
+
+describe('sideOfCampaign technicians', () => {
+  it('puts the Scania and Toyota ads with Marketing, not Migration', async () => {
+    const { sideOfCampaign } = await import('./atsInsights.js');
+    expect(sideOfCampaign('Scania Whatsapp')).toBe('Technicians');
+    expect(sideOfCampaign('Toyota Technicians')).toBe('Technicians');
+    expect(sideOfCampaign('AUS - Visitor Visa')).toBe('Migration');
+  });
+});

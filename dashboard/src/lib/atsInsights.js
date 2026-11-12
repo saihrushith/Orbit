@@ -182,6 +182,7 @@ const HEALTH = /(^|\W)(ahc|ahpra)(\W|$)|radiograph|sonograph|podiatr|speech|occu
 export function sideOfCampaign(name) {
   const s = clean(name);
   if (/boost/i.test(s)) return 'Boost / other';
+  if (/scania|toyota/i.test(s)) return 'Technicians';   // their leads are Marketing leads
   return HEALTH.test(s) ? 'Healthcare' : 'Migration';
 }
 // Both 417 campaigns are the Working Holiday visa; the other migration campaigns keep their own name.

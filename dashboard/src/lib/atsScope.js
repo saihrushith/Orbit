@@ -37,7 +37,7 @@ export function prepareScopedRows(rows, scope) {
 }
 
 // Meta ad "sides" (atsInsights.sideOfCampaign): the healthcare recruitment ads and boosted posts belong to Marketing, the visa ads to Migration.
-export const SCOPE_SIDES = { marketing: ['Healthcare', 'Boost / other'], migration: ['Migration'] };
+export const SCOPE_SIDES = { marketing: ['Healthcare', 'Technicians', 'Boost / other'], migration: ['Migration'] };
 
 // Call events and sales events carry phones / row ids, not References: keep only those that belong to the dashboard.
 // A phone that is in no ATS row counts as migration (everything that is not marketing).
