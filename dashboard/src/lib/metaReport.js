@@ -8,7 +8,7 @@ export const FORM_CAMPAIGNS = ['Candidates AL'];
 export const REPORT_ROLES = ['OT', 'Radiographer', 'Sonographer', 'Speech Pathologist', 'Podiatrist'];
 export const OTHER_ROLE = 'Other healthcare ads';
 export const ORGANIC_REFERENCE = 'Marketing Organic Leads';   // fed by the Marketing Organic Leads sheet (tab Orbit AU Organic Leads) through Leads -> ATS
-const WEBSITE_REFERENCES = ['orbit au website', 'website leads'];
+const MARKETING_WEBSITE_REFERENCE = 'orbit au website';   // Website Leads belongs to the Migration report
 export const SALES_PERSON = 'Vivek';   // the only person working the healthcare leads
 
 // Migration: Meta's form ads are RN EOI, 417 Visa and Skilled Migration; every other migration ad is a WhatsApp chat ad.
@@ -62,7 +62,8 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
   const rows = {
     form: atsMeta.filter(r => r.channel === 'form' && relevant(r)).map(rowOut),
     whatsapp: atsMeta.filter(r => r.channel === 'whatsapp' && relevant(r)).map(rowOut),
-    website: inRange.filter(r => WEBSITE_REFERENCES.includes(r.rawReference.toLowerCase()) && relevant(r)).map(rowOut)
+    // Website enquiries come in with any position (mostly blank or non-healthcare), so every Orbit AU Website lead of the period is listed.
+    website: inRange.filter(r => r.rawReference.toLowerCase() === MARKETING_WEBSITE_REFERENCE).map(rowOut)
   };
 
   // Sales: the relevant leads added in the period, and how many of them have a latest comment (that is "worked").
@@ -98,9 +99,9 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
     lists: [
       { title: 'Form leads', note: 'Leads that came from a Meta form.', rows: rows.form },
       { title: 'Whatsapp leads', note: 'Leads that came from a WhatsApp ad.', rows: rows.whatsapp },
-      { title: 'Website leads', note: 'Leads from the website forms (Orbit AU Website, Website Leads).', rows: rows.website }
+      { title: 'Website leads', note: 'Leads from the website forms (Reference Orbit AU Website), every position.', rows: rows.website }
     ],
-    listNote: 'The ATS rows behind the numbers, exactly as in the ATS sheet, only for the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist.',
+    listNote: 'The ATS rows behind the numbers, exactly as in the ATS sheet. Form and WhatsApp leads are only for the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist; website leads show every position.',
     notes: [
       'Meta leads are the numbers Meta Ads Manager reports for the named healthcare campaigns: chats for AHC AD SETS and AHPRA Registered Radiographer, form leads for Candidates AL.',
       'ATS leads from Meta are leads in the ATS that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',

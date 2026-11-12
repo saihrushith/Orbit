@@ -23,6 +23,19 @@ const from = '2026-11-03';
 const to = '2026-11-05';
 const report = buildMetaReport({ insights, ats, adContacts, from, to });
 
+describe('website leads in the Marketing report', () => {
+  it('lists every Orbit AU Website lead of the period, whatever its position, and leaves Website Leads to Migration', () => {
+    const rows = [
+      ...ats,
+      { id: 6, 'Full Name': 'Fay', PhoneNumber: '+61400000006', Date: '04/11/2026', References: 'Orbit AU Website', Position: '', Status: 'Sourced', 'New Comments': 'x' },
+      { id: 7, 'Full Name': 'Gus', PhoneNumber: '+61400000007', Date: '04/11/2026', References: 'Orbit AU Website', Position: 'Automotive Technician', Status: 'Sourced', 'New Comments': 'x' },
+      { id: 8, 'Full Name': 'Hal', PhoneNumber: '+61400000008', Date: '04/11/2026', References: 'Website Leads', Position: 'Podiatrist', Status: 'Sourced', 'New Comments': 'x' }
+    ];
+    const r = buildMetaReport({ insights, ats: rows, adContacts, from, to });
+    expect(r.rows.website.map(x => x[0])).toEqual(['Di', 'Fay', 'Gus']);
+  });
+});
+
 describe('buildMetaReport', () => {
   it('counts only the named healthcare campaigns inside the dates', () => {
     expect(report.top).toEqual({ metaLeads: 13 + 2 + 5 - 0 + 0, whatsappLeads: 15, formLeads: 5, organic: 1, total: 21 });
