@@ -28,7 +28,16 @@ export function personOfMember(member) {
 export const istMinuteOfDay = (ms) => Math.floor(((ms + IST_MS) % 86_400_000) / 60_000);
 export const isNightMinute = (minute) => minute >= NIGHT_START_MINUTE || minute < NIGHT_END_MINUTE;
 // 0 = Sunday .. 6 = Saturday of an IST day string
-const weekdayOf = (day) => new Date(`${day}T00:00:00Z`).getUTCDay();
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const istWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short' });
+const weekdayOf = (day) => WEEKDAYS.indexOf(istWeekday.format(new Date(`${day}T12:00:00+05:30`)));
+
+// A moment as an IST timestamp ('2026-11-13T09:32:05+05:30'), the way every time is written to the database.
+const istParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+export function istIso(ms = Date.now()) {
+  const p = Object.fromEntries(istParts.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}+05:30`;
+}
 
 // holidays = Set of 'YYYY-MM-DD'. Sunday is always off.
 export const isWorkingDay = (day, holidays = new Set()) => weekdayOf(day) !== 0 && !holidays.has(day);

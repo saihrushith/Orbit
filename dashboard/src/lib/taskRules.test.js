@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, assignNewLead, bucketOf, decide, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, istIso, assignNewLead, bucketOf, decide, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
 
@@ -112,17 +112,24 @@ describe('buckets and labels', () => {
   });
 });
 
+describe('IST timestamps', () => {
+  it('writes a moment the way it is read in India', () => {
+    expect(istIso(Date.parse('2026-11-13T09:32:05+05:30'))).toBe('2026-11-13T09:32:05+05:30');
+    expect(istIso(Date.parse('2026-11-13T23:50:00+05:30'))).toBe('2026-11-13T23:50:00+05:30');
+  });
+});
+
 describe('admin summary', () => {
   it('counts per person and how long they take from opening to saving', () => {
     const tasks = [
-      { lead_id: 1, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-12', step: 0, created_at: '2026-11-12T04:00:00Z' },
-      { lead_id: 2, owner: 'Vivek', pool: 'new', state: 'closed', closed_reason: 'positive', due_date: null, step: 1, created_at: '2026-11-12T04:00:00Z' },
-      { lead_id: 3, owner: 'Harry', pool: 'existing', state: 'queued', due_date: null, step: 0, created_at: '2026-11-01T00:00:00Z' }
+      { lead_id: 1, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-12', step: 0, created_at: '2026-11-12T09:30:00+05:30' },
+      { lead_id: 2, owner: 'Vivek', pool: 'new', state: 'closed', closed_reason: 'positive', due_date: null, step: 1, created_at: '2026-11-12T09:30:00+05:30' },
+      { lead_id: 3, owner: 'Harry', pool: 'existing', state: 'queued', due_date: null, step: 0, created_at: '2026-11-01T05:30:00+05:30' }
     ];
     const events = [
-      { at: '2026-11-13T04:00:00Z', lead_id: 2, person: 'Vivek', kind: 'opened' },
-      { at: '2026-11-13T04:02:00Z', lead_id: 2, person: 'Vivek', kind: 'saved', detail: 'positive', opened_at: '2026-11-13T04:00:00Z' },
-      { at: '2026-11-13T05:00:00Z', lead_id: 1, person: 'Vivek', kind: 'opened' }
+      { at: '2026-11-13T09:30:00+05:30', lead_id: 2, person: 'Vivek', kind: 'opened' },
+      { at: '2026-11-13T09:32:00+05:30', lead_id: 2, person: 'Vivek', kind: 'saved', detail: 'positive', opened_at: '2026-11-13T09:30:00+05:30' },
+      { at: '2026-11-13T10:30:00+05:30', lead_id: 1, person: 'Vivek', kind: 'opened' }
     ];
     const s = summarizeTasks(tasks, events, { today: '2026-11-13', from: '2026-11-13', to: '2026-11-13' });
     expect(s.Vivek).toMatchObject({ total: 2, overdue: 1, positive: 1, saves: 1, opened: 2, openedNoSave: 1, avgSecondsToSave: 120 });
@@ -135,11 +142,11 @@ describe('admin summary', () => {
   });
   it('leaves the Nurses list out of every number and ages the overdue ones', () => {
     const tasks = [
-      { lead_id: 1, owner: 'Deeksha', pool: 'nurses', state: 'active', due_date: null, step: 0, created_at: '2026-11-01T00:00:00Z' },
-      { lead_id: 2, owner: 'Deeksha', pool: 'new', state: 'active', due_date: '2026-11-05', step: 0, created_at: '2026-11-01T00:00:00Z' },
-      { lead_id: 3, owner: 'Deeksha', pool: 'new', state: 'active', due_date: '2026-11-12', step: 0, created_at: '2026-11-01T00:00:00Z' }
+      { lead_id: 1, owner: 'Deeksha', pool: 'nurses', state: 'active', due_date: null, step: 0, created_at: '2026-11-01T05:30:00+05:30' },
+      { lead_id: 2, owner: 'Deeksha', pool: 'new', state: 'active', due_date: '2026-11-05', step: 0, created_at: '2026-11-01T05:30:00+05:30' },
+      { lead_id: 3, owner: 'Deeksha', pool: 'new', state: 'active', due_date: '2026-11-12', step: 0, created_at: '2026-11-01T05:30:00+05:30' }
     ];
-    const events = [{ at: '2026-11-13T04:02:00Z', lead_id: 1, person: 'Deeksha', kind: 'saved', detail: 'dead', opened_at: '2026-11-13T04:00:00Z' }];
+    const events = [{ at: '2026-11-13T09:32:00+05:30', lead_id: 1, person: 'Deeksha', kind: 'saved', detail: 'dead', opened_at: '2026-11-13T09:30:00+05:30' }];
     const s = summarizeTasks(tasks, events, { today: '2026-11-13', from: '2026-11-13', to: '2026-11-13' });
     expect(s.Deeksha.total).toBe(2);
     expect(s.Deeksha.saves).toBe(0);

@@ -18,8 +18,8 @@ import { TASKS_CSS } from './tasksStyles';
 const REFRESH_MS = 60_000;
 const SHOWN = 100;
 const nf = new Intl.NumberFormat('en-IN');
-const dayLabel = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short' }).format(new Date(`${day}T00:00:00Z`)) : '–');
-const longDay = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${day}T00:00:00Z`));
+const dayLabel = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short' }).format(new Date(`${day}T12:00:00+05:30`)) : '–');
+const longDay = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${day}T12:00:00+05:30`));
 const secs = (s) => (s === null || s === undefined ? '–' : formatDuration(Math.round(s) * 1000));
 // One colour per person in the charts: ink, a mid grey and the accent. Everywhere else people are neutral.
 const PERSON_COLORS = { Vivek: '#171717', Deeksha: '#a3a3a3', Harry: '#1f6b52' };
@@ -481,7 +481,7 @@ const AUTO_NEXT_KEY = 'orbit_tasks_auto_next';
 // Kept while the page is open, so coming back to the tab shows the lists at once and refreshes them behind the scenes.
 const cache = { tasks: {} };
 export const resetTasksCache = () => { cache.tasks = {}; }; // for the tests
-const weekdayInitial = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T00:00:00Z`)).slice(0, 2);
+const weekdayInitial = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(new Date(`${day}T12:00:00+05:30`)).slice(0, 2);
 const CHIPS = [['all', 'All'], ['none', 'No comment'], ['nr', 'Not responding'], ['dead', 'Dead'], ['pos', 'Interested'], ['other', 'Other']];
 function chipOf(lead) {
   const text = String(lead?.['Latest Comments'] || '').trim();

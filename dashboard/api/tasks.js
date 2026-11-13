@@ -1,7 +1,7 @@
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
-import { addDays, istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -22,7 +22,7 @@ const CHUNK = 500;
 const MAX_DRIP = 100;
 const MAX_RANGE_DAYS = 93;
 
-const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && istDayOf(Date.parse(`${v}T12:00:00+05:30`)) === v;
 const isId = (v) => Number.isInteger(v) && v >= 2 && v <= 10_000_000;
 const isPerson = (v) => PEOPLE.includes(v);
 
@@ -71,7 +71,7 @@ export function validateTasksRequest(body) {
     }
     case 'summary': {
       if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
-      if ((Date.parse(`${body.to}T00:00:00Z`) - Date.parse(`${body.from}T00:00:00Z`)) / 86_400_000 >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
+      if (daysBetween(body.from, body.to) >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
       if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
       return { action, from: body.from, to: body.to, person: body.person };
     }
@@ -114,7 +114,7 @@ async function adoptNewLeads(holidays, last) {
     if (!refs.has(id)) continue; // the lead was deleted again
     const { owner, pool } = assignNewLead({ reference: refs.get(id), atMs });
     // created_at is the moment the lead arrived (not when someone opened the screen), so the first-touch time counts from the real arrival.
-    rows.push({ lead_id: Number(id), owner, pool, state: 'active', due_date: pool === 'nurses' ? null : firstDueDay(atMs, holidays), step: 0, created_at: new Date(atMs).toISOString() });
+    rows.push({ lead_id: Number(id), owner, pool, state: 'active', due_date: pool === 'nurses' ? null : firstDueDay(atMs, holidays), step: 0, created_at: istIso(atMs) });
   }
   for (const part of chunks(rows)) {
     const made = await run({ op: 'upsert', table: 'lead_tasks', values: part, onConflict: 'lead_id', ignoreDuplicates: true, columns: 'lead_id,owner,pool' });
@@ -137,7 +137,7 @@ async function feedOlderLeads(today, holidays, last) {
     const next = await select('lead_tasks', 'lead_id', [{ col: 'owner', op: 'eq', value: person }, { col: 'pool', op: 'eq', value: 'existing' }, { col: 'state', op: 'eq', value: 'queued' }], [{ col: 'lead_id', ascending: false }], perDay);
     if (!next.length) return;
     const ids = next.map(r => r.lead_id);
-    await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', due_date: today, updated_at: new Date().toISOString() }, filters: [{ col: 'lead_id', op: 'in', value: ids }, { col: 'state', op: 'eq', value: 'queued' }], returning: false });
+    await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', due_date: today, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: ids }, { col: 'state', op: 'eq', value: 'queued' }], returning: false });
     await run({ op: 'update', table: 'task_drip', values: { count: ids.length }, filters: [{ col: 'person', op: 'eq', value: person }, { col: 'day', op: 'eq', value: today }], returning: false });
     await logEvent([{ lead_id: ids[0], person, kind: 'fed', detail: String(ids.length) }]);
   }));
@@ -241,7 +241,7 @@ export default async function handler(req, res) {
       let next;
       try { next = decide(task, { kind: request.kind, date: request.date }, { today, holidays }); } catch (e) { throw new HttpError(400, e.message); }
       await writeComment(member, request.leadId, commentTextFor(request.kind, request.text), request.current);
-      const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, updated_at: new Date().toISOString() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
+      const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
       if (!saved.length) return res.status(200).json({ success: true, task: await taskOf(request.leadId), already: true });
       const actor = actorOf(me, task);
       const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
@@ -258,7 +258,7 @@ export default async function handler(req, res) {
       const next = await select('lead_tasks', 'lead_id', [{ col: 'owner', op: 'eq', value: target }, { col: 'pool', op: 'eq', value: 'existing' }, { col: 'state', op: 'eq', value: 'queued' }], [{ col: 'lead_id', ascending: false }], perDay);
       if (next.length) {
         const ids = next.map(r => r.lead_id);
-        await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', due_date: today, updated_at: new Date().toISOString() }, filters: [{ col: 'lead_id', op: 'in', value: ids }, { col: 'state', op: 'eq', value: 'queued' }], returning: false });
+        await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', due_date: today, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: ids }, { col: 'state', op: 'eq', value: 'queued' }], returning: false });
         await logEvent([{ lead_id: ids[0], person: target, kind: 'fed', detail: `${ids.length} more, asked for` }]);
       }
       return res.status(200).json({ success: true, added: next.length });
@@ -270,7 +270,7 @@ export default async function handler(req, res) {
       if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       if (task.owner === request.to) throw new HttpError(400, `This lead is already with ${request.to}`);
       const holidays = await loadHolidays();
-      const values = { owner: request.to, state: 'active', due_date: nextWorkingDay(today, holidays), assigned_by: member.name || member.email, updated_at: new Date().toISOString() };
+      const values = { owner: request.to, state: 'active', due_date: nextWorkingDay(today, holidays), assigned_by: member.name || member.email, updated_at: istIso() };
       if (task.state === 'closed') { values.pool = 'new'; values.closed_reason = null; }
       if (task.pool === 'nurses' && task.state !== 'closed') { values.pool = 'new'; }
       const done = await run({ op: 'update', table: 'lead_tasks', values, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }] });
@@ -283,7 +283,7 @@ export default async function handler(req, res) {
       else await run({ op: 'delete', table: 'work_holidays', filters: [{ col: 'day', op: 'eq', value: request.day }], returning: false });
       // A followup already set for a day that is now off moves to the next working day.
       const holidays = await loadHolidays();
-      if (request.op === 'add') await run({ op: 'update', table: 'lead_tasks', values: { due_date: nextWorkingDay(request.day, holidays), updated_at: new Date().toISOString() }, filters: [{ col: 'due_date', op: 'eq', value: request.day }, { col: 'state', op: 'eq', value: 'active' }], returning: false });
+      if (request.op === 'add') await run({ op: 'update', table: 'lead_tasks', values: { due_date: nextWorkingDay(request.day, holidays), updated_at: istIso() }, filters: [{ col: 'due_date', op: 'eq', value: request.day }, { col: 'state', op: 'eq', value: 'active' }], returning: false });
       return res.status(200).json({ success: true, holidayRows: await select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) });
     }
 
@@ -294,7 +294,7 @@ export default async function handler(req, res) {
     }
 
     // summary
-    const range = [{ col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${istDayOf(Date.parse(`${request.to}T00:00:00Z`) + 86_400_000)}T00:00:00+05:30` }];
+    const range = [{ col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }];
     // Everyone's numbers for an admin; one person's (their own, or the one an admin picks) otherwise.
     const who = isAdmin ? request.person : me;
     const [tasks, events] = await Promise.all([

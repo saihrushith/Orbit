@@ -7,7 +7,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
   loadTasks: vi.fn(),
-  openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T05:00:00.000Z', by: 'Vivek', text: 'called, no answer' }], lead: { Email: 'rosa@example.com', Region: 'VIC', Status: 'Sourced', 'Qualified Lead': 'Yes', Date: '12/11/2026' } })),
+  openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T10:30:00+05:30', by: 'Vivek', text: 'called, no answer' }], lead: { Email: 'rosa@example.com', Region: 'VIC', Status: 'Sourced', 'Qualified Lead': 'Yes', Date: '12/11/2026' } })),
   moreTasks: vi.fn(async () => ({ success: true, added: 10 })),
   saveTask: vi.fn(async () => ({ success: true })),
   assignTask: vi.fn(async () => ({ success: true })),
