@@ -24,6 +24,7 @@ import EmailAuthModal from './components/EmailAuthModal';
 const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
 const OutlookEmailWorkspace = lazy(() => import('./components/OutlookEmailWorkspace'));
 const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
+const MailBoard = lazy(() => import('./components/MailBoard'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
 import {
@@ -102,7 +103,7 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'email' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -112,6 +113,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(() => !!getCachedMember());
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
+  const mailSession = useMemo(() => (canAccessPortal(member, 'mail') ? { user: member, portal: 'mail' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
   const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
   const atsMarketingSession = useMemo(() => (canAccessPortal(member, 'ats-marketing') ? { user: member, portal: 'ats-marketing' } : null), [member]);
@@ -216,10 +218,12 @@ export default function App() {
         : 'Sign In • Orbit AU Admin Command Center';
     } else if (portalMode === 'sales') {
       document.title = salesSession ? 'Orbit AU • Sales team tasks' : 'Sign In • Orbit AU Sales team';
+    } else if (portalMode === 'mail') {
+      document.title = mailSession ? 'Orbit AU • Email automation' : 'Sign In • Orbit AU Email automation';
     } else if (portalMode === '404') {
       document.title = '404 • Route Not Found | Orbit AU Command Center';
     }
-  }, [portalMode, adminSession, salesSession, conversations.length]);
+  }, [portalMode, adminSession, salesSession, mailSession, conversations.length]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -631,10 +635,11 @@ export default function App() {
           onSelectPortal={(chosen) => switchPortalMode(chosen)}
           adminSession={adminSession}
           salesSession={salesSession}
+          mailSession={mailSession}
           emailSession={emailSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
-          hiddenPortals={blockedPortals(member)}
+          hiddenPortals={[...blockedPortals(member), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : [])]}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -655,6 +660,28 @@ export default function App() {
           </Suspense>
         ) : (
           <TeamAuthModal portal="sales" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
+        )}
+        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+      </>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 3b: EMAIL AUTOMATION (Deeksha's mailbox: drafts, contacts, replies; admins too)
+  // ============================================================================
+  if (portalMode === 'mail') {
+    return (
+      <>
+        {mailSession ? (
+          <Suspense fallback={null}>
+            <div style={{ width: '100%', height: '100vh', display: 'flex', minHeight: 0 }}>
+              <MailBoard member={mailSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
+            </div>
+          </Suspense>
+        ) : (
+          <TeamAuthModal portal="mail" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />

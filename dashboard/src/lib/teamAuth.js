@@ -8,7 +8,7 @@
 
 import { getDb, getAccessToken } from './dbClient.js';
 import { BRANCHES, determineLeadBranch } from './branches.js';
-import { blockedPortals } from './portalAccess.js';
+import { blockedPortals, canUseMail } from './portalAccess.js';
 
 export { BRANCHES, determineLeadBranch, getAccessToken };
 
@@ -28,6 +28,7 @@ const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
   if (blockedPortals(member).includes(portal)) return false;
+  if (portal === 'mail') return canUseMail(member);
   if (portal === 'sales') return member.role === 'admin' || SALES_TEAM_FIRST_NAMES.includes(String(member.name || '').trim().split(/\s+/)[0].toLowerCase());
   return (PORTAL_ROLES[portal] || []).includes(member.role);
 }

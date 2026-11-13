@@ -4,6 +4,9 @@
 // The Sales team portal is open to all three whatever their ATS access is.
 const firstName = (member) => String(member?.name ?? '').trim().split(/\s+/)[0].toLowerCase();
 
+// The email automation (Deeksha's mailbox) is for Deeksha and admins.
+export const canUseMail = (member) => Boolean(member) && (member.role === 'admin' || firstName(member) === 'deeksha');
+
 // The ATS portals this person may not open.
 export function blockedPortals(member) {
   if (!member || member.role === 'admin') return [];

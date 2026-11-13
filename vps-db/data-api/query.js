@@ -66,6 +66,12 @@ const COLUMNS = {
   task_events: ['id', 'at', 'lead_id', 'person', 'kind', 'detail', 'opened_at'],
   work_holidays: ['day', 'name'],
   task_drip: ['person', 'day', 'count'],
+  // Email automation for one mailbox at a time (api/mail.js and the n8n workflow "Email automation - Deeksha").
+  mail_accounts: ['id', 'name', 'from_name', 'from_email', 'daily_cap', 'ramp_start', 'ramp_step', 'send_time', 'gaps', 'paused', 'connected_at', 'created_at'],
+  mail_templates: ['id', 'account_id', 'step', 'subject', 'body', 'active', 'updated_at'],
+  mail_contacts: ['id', 'account_id', 'email', 'name', 'company', 'role', 'status', 'step', 'last_sent_at', 'next_due', 'reply_class', 'reply_at', 'notes', 'created_at'],
+  mail_messages: ['id', 'account_id', 'contact_id', 'direction', 'step', 'subject', 'body', 'at', 'message_id', 'class'],
+  mail_daily: ['account_id', 'day', 'sent', 'replies', 'bounces'],
   // password_hash is never readable or writable through this path (see auth.js)
   team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],
 };

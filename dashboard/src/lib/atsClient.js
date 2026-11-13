@@ -75,6 +75,23 @@ export const moreTasks = (person) => callTasks({ action: 'more', person }); // a
 export const setHoliday = (op, day, name) => callTasks({ action: 'holiday', op, day, name });
 export const setTaskSettings = (settings) => callTasks({ action: 'settings', ...settings }); // { dripPerDay?, nursesVisible? }
 export const getTasksSummary = (from, to, person) => callTasks({ action: 'summary', from, to, person }); // person: one person's numbers (an admin picks; everyone else gets their own)
+// Email automation of one mailbox (api/mail.js): Deeksha and admins.
+async function callMail(body) {
+  const token = await getAccessToken();
+  if (!token) throw new AtsError('Your session has expired. Please sign in again.', { status: 401 });
+  const res = await fetch('/api/mail', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status });
+  return payload;
+}
+export const mailOverview = () => callMail({ action: 'overview' });
+export const mailContacts = (status, q, limit = 1000) => callMail({ action: 'contacts', status, q, limit });
+export const mailAddContacts = (text) => callMail({ action: 'addContacts', text });
+export const mailSetContact = (id, changes) => callMail({ action: 'setContact', id, ...changes });
+export const mailTemplates = () => callMail({ action: 'templates' });
+export const mailSaveTemplate = (step, subject, body, active) => callMail({ action: 'saveTemplate', step, subject, body, active });
+export const mailInbox = (limit) => callMail({ action: 'inbox', limit });
+export const mailSettings = (settings) => callMail({ action: 'settings', ...settings });
 // Call tracking (admins only, api/track.js): devices of the salesperson phones / browsers, and the events they sent.
 async function callTrack(body) {
   const token = await getAccessToken();
