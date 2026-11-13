@@ -9,7 +9,7 @@ describe('Excel sheets of the Sales team screens', () => {
   it('overview: the same tables as the screen, one row per person and one for everyone', () => {
     const sheets = overviewSheets(summary, '2026-11-07', '2026-11-13');
     expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'Workload right now', 'Activity']);
-    expect(sheets[2].header).toEqual(['Person', 'Leads owned', 'Due today', 'Overdue', 'Late 1–2d', 'Late 3–6d', 'Late 7d+', 'Upcoming', 'Older leads waiting', 'Positive', 'Dead', 'Closed', 'Finished']);
+    expect(sheets[2].header).toEqual(['Person', 'Leads owned', 'Due today', 'Overdue', 'Late 1–2 working days', 'Late 3–6 working days', 'Late 7+ working days', 'Upcoming', 'Older leads waiting', 'Positive', 'Dead', 'Closed', 'Finished']);
     expect(sheets[2].rows.map(r => r[0])).toEqual(['Vivek', 'Deeksha', 'Harry', 'Everyone']);
     expect(sheets[2].rows[0]).toEqual(['Vivek', 100, 6, 3, 1, 1, 0, 14, 40, 4, 9, 1, 2]);
     expect(sheets[3].rows[0].slice(0, 7)).toEqual(['Vivek', 30, 6, 17, 5, 2, 1]);
@@ -24,7 +24,7 @@ describe('Excel sheets of the Sales team screens', () => {
     expect(sheets[0].rows[2]).toEqual(['Positive rate', '17%', '5 positive']);
     expect(sheets[2].rows[1]).toEqual(['Not responding', 17, '55%']);
     expect(sheets[3].rows[11]).toEqual(['11:00-12:00', 5]);
-    expect(sheets[4].rows.find(r => r[0] === 'Overdue 1–2d late')[1]).toBe(1);
+    expect(sheets[4].rows.find(r => r[0] === 'Overdue 1–2 working days late')[1]).toBe(1);
   });
 
   it('a queue: every lead with the columns of the list', () => {

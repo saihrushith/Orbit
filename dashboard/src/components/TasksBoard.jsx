@@ -61,11 +61,11 @@ function commentPill(text) {
   return <span className={`st-tag ${tone}`} title={t}><i /><span>{t}</span></span>;
 }
 
-function dueCell(task, today) {
+function dueCell(task, today, holidays) {
   if (task.state === 'closed') return <span>{task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : task.closed_reason === 'closed' ? 'Closed' : 'Finished'}</span>;
   if (!task.due_date) return <span className="st-muted">Any day</span>;
-  const late = daysOverdue(task, today);
-  if (late) return <><span className="st-late">{late}d late</span> <span className="st-muted" style={{ marginLeft: 8 }}>{dayLabel(task.due_date)}</span></>;
+  const late = daysOverdue(task, today, holidays);
+  if (late) return <><span className="st-late" title="Working days late. Sundays and holidays do not count">{late}d late</span> <span className="st-muted" style={{ marginLeft: 8 }}>{dayLabel(task.due_date)}</span></>;
   if (task.due_date === today) return <span className="st-today">Today</span>;
   return <span className="st-muted">{dayLabel(task.due_date)}</span>;
 }
@@ -211,7 +211,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
 }
 
 // ---- The list of one queue ---------------------------------------------------------------------------------------------------------
-function TaskTable({ rows, today, onOpen, q, queue, loading }) {
+function TaskTable({ rows, today, holidays, onOpen, q, queue, loading }) {
   const [shown, setShown] = useState(SHOWN);
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
@@ -231,7 +231,7 @@ function TaskTable({ rows, today, onOpen, q, queue, loading }) {
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
                 <td><Steps task={r.task} /></td>
-                <td>{dueCell(r.task, today)}</td>
+                <td>{dueCell(r.task, today, holidays)}</td>
                 <td className="r"><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></td>
               </tr>
             ))}
@@ -297,7 +297,7 @@ function Overview({ today }) {
             <header><h3>Workload right now</h3><p>The Nurses list is not counted</p></header>
             <div className="st-scroll" style={{ maxHeight: 'none' }}>
               <table className="st-table">
-                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r" title="Overdue for 1-2 days, 3-6 days, 7 days or more">Late 1–2d · 3–6d · 7d+</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Closed</th><th className="r">Finished</th></tr></thead>
+                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r" title="Overdue for 1-2 days, 3-6 days, 7 days or more">Late 1–2 · 3–6 · 7+ working days</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Closed</th><th className="r">Finished</th></tr></thead>
                 <tbody>{rows.map(o => <tr key={o.person} style={{ cursor: 'default' }}><td>{personCell(o)}</td><td className="r">{nf.format(o.total)}</td><td className="r">{nf.format(o.today)}</td><td className="r" style={o.overdue ? { color: 'var(--st-red)', fontWeight: 700 } : undefined}>{nf.format(o.overdue)}</td><td className="r" style={{ color: 'var(--st-ink-3)' }}>{o.aging.d1} · {o.aging.d3} · {o.aging.d7}</td><td className="r">{nf.format(o.upcoming)}</td><td className="r">{nf.format(o.queued)}</td><td className="r">{nf.format(o.positive)}</td><td className="r">{nf.format(o.dead)}</td><td className="r">{nf.format(o.closed || 0)}</td><td className="r">{nf.format(o.finished)}</td></tr>)}</tbody>
               </table>
             </div>
@@ -474,7 +474,7 @@ function MyNumbers({ today, person }) {
             <div className="st-body">
               <dl className="st-facts" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))' }}>
                 <div><dt>Due today</dt><dd>{nf.format(o.today)}</dd></div>
-                <div><dt>Overdue</dt><dd>{nf.format(o.overdue)} <span style={{ color: 'var(--st-ink-3)', fontWeight: 400, fontSize: 12 }}>1–2d late {o.aging.d1} · 3–6d {o.aging.d3} · 7d+ {o.aging.d7}</span></dd></div>
+                <div><dt>Overdue</dt><dd>{nf.format(o.overdue)} <span style={{ color: 'var(--st-ink-3)', fontWeight: 400, fontSize: 12 }}>1–2 working days late {o.aging.d1} · 3–6 {o.aging.d3} · 7+ {o.aging.d7}</span></dd></div>
                 <div><dt>Upcoming followups</dt><dd>{nf.format(o.upcoming)}</dd></div>
                 <div><dt>Older leads waiting</dt><dd>{nf.format(o.queued)}</dd></div>
                 <div><dt>Positive</dt><dd>{nf.format(o.positive)}</dd></div>
@@ -627,13 +627,14 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   }, [load, view]);
 
   const today = data?.today || todayInIst();
-  const rows = useMemo(() => (data?.tasks || []).map(t => ({ task: t, lead: atsById[t.lead_id], bucket: bucketOf(t, today) })), [data, atsById, today]);
+  const holidays = useMemo(() => new Set(data?.holidays || []), [data]);
+  const rows = useMemo(() => (data?.tasks || []).map(t => ({ task: t, lead: atsById[t.lead_id], bucket: bucketOf(t, today, holidays) })), [data, atsById, today, holidays]);
   const touched = useMemo(() => new Set(data?.touched || []), [data]);
   const inTab = useMemo(() => {
     const out = { new: [], due: [], existing: [], nurses: [], upcoming: [], positive: [], closed: [] };
-    for (const r of rows) { const k = queueOf(r.task, today, touched); if (k) out[k].push(r); }
+    for (const r of rows) { const k = queueOf(r.task, today, touched, holidays); if (k) out[k].push(r); }
     return out;
-  }, [rows, today, touched]);
+  }, [rows, today, touched, holidays]);
   const byDue = (a, b) => (a.task.due_date || '').localeCompare(b.task.due_date || '') || a.task.lead_id - b.task.lead_id;
   const nursesOn = data?.person === 'Deeksha' && data.nursesVisible !== false;
   const queues = QUEUES.filter(([key]) => key !== 'nurses' || nursesOn);
@@ -736,7 +737,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           {view === 'tasks' && (
             <div className="st-head-tools">
               <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, comment" aria-label="Search" /></label>
-              <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${today}`, queueSheet(list, today, queueLabel, shownPerson)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
+              <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${today}`, queueSheet(list, today, queueLabel, shownPerson, holidays)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
               <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
             </div>
           )}
@@ -761,7 +762,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
                 {CHIPS.map(([key, label]) => <button key={key} type="button" className="st-chip" aria-pressed={chip === key} onClick={() => setChip(key)}>{label}<small>{nf.format(chipCounts[key])}</small></button>)}
               </div>
             )}
-            <TaskTable rows={list} today={today} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
+            <TaskTable rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
           </>
         )}
       </main>

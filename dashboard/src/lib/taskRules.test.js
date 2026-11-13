@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, istIso, assignNewLead, bucketOf, decide, queueOf, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, istIso, assignNewLead, bucketOf, decide, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
 
@@ -175,5 +175,29 @@ describe('which tab a task shows in', () => {
     expect(queueOf({ ...base, pool: 'nurses', due_date: null }, today)).toBe('nurses');
     expect(queueOf({ ...base, state: 'closed', closed_reason: 'positive' }, today)).toBe('positive');
     expect(queueOf({ ...base, state: 'closed', closed_reason: 'dead' }, today)).toBe('closed');
+  });
+});
+
+describe('only working days count for late and due leads', () => {
+  const hol = new Set(['2026-11-03']);
+  it('late days skip Sundays and holidays', () => {
+    const t = { state: 'active', due_date: '2026-11-13' }; // a Friday
+    expect(daysOverdue(t, '2026-11-14')).toBe(1);        // Saturday is a working day
+    expect(daysOverdue(t, '2026-11-15')).toBe(1);        // Sunday does not count
+    expect(daysOverdue(t, '2026-11-16')).toBe(2);        // Monday
+    expect(daysOverdue({ state: 'active', due_date: '2026-11-02' }, '2026-11-04', hol)).toBe(1); // Tuesday 3 Nov is a holiday
+  });
+  it('a lead due on Saturday is not overdue on Sunday', () => {
+    expect(bucketOf({ state: 'active', due_date: '2026-11-14' }, '2026-11-15')).toBe('today');
+    expect(bucketOf({ state: 'active', due_date: '2026-11-14' }, '2026-11-16')).toBe('overdue');
+  });
+  it('untouched leads move from New to Due on the next working day, not on a Sunday or holiday', () => {
+    const sat = { lead_id: 1, pool: 'new', state: 'active', due_date: '2026-11-14', step: 0, created_at: '2026-11-14T10:00:00+05:30' };
+    expect(queueOf(sat, '2026-11-14')).toBe('new');
+    expect(queueOf(sat, '2026-11-15')).toBe('new');   // Sunday: still the same working day
+    expect(queueOf(sat, '2026-11-16')).toBe('due');   // Monday
+    const sun = { ...sat, lead_id: 2, due_date: '2026-11-16', created_at: '2026-11-15T10:00:00+05:30' };
+    expect(queueOf(sun, '2026-11-15')).toBe('upcoming');
+    expect(queueOf(sun, '2026-11-16')).toBe('new');   // came on Sunday: a new lead on Monday
   });
 });

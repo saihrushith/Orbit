@@ -108,24 +108,34 @@ export function decide(task, input, { today, holidays = new Set() }) {
 }
 
 // Where a task shows: 'queued' (waiting to be fed in), 'closed', 'upcoming' (due later), 'today' (due today or no date), 'overdue'.
-export function bucketOf(task, today) {
+// Only working days count: a lead due on Saturday is not overdue on Sunday, it is due when work starts again.
+export function bucketOf(task, today, holidays = new Set()) {
   if (task.state === 'queued') return 'queued';
   if (task.state === 'closed') return 'closed';
   if (!task.due_date) return 'today';
   if (task.due_date > today) return 'upcoming';
-  return task.due_date === today ? 'today' : 'overdue';
+  return task.due_date === today || daysOverdue(task, today, holidays) === 0 ? 'today' : 'overdue';
 }
 
-// The tab a task shows in. 'new' = a new lead that arrived today and nobody has commented on yet (when the India day ends it moves to 'due');
+// The day the team is working "now": today, or the last working day when today is a Sunday or a holiday.
+export function workDay(today, holidays = new Set()) {
+  let d = today;
+  for (let i = 0; i < 400 && !isWorkingDay(d, holidays); i += 1) d = addDays(d, -1);
+  return d;
+}
+// The working day a lead belongs to: the day it arrived, or the next working day when it arrived on a Sunday or a holiday.
+export const arrivalDay = (task, holidays = new Set()) => (task.created_at ? nextWorkingDay(istDayOf(Date.parse(task.created_at)), holidays) : null);
+
+// The tab a task shows in. 'new' = a new lead that arrived today and nobody has commented on yet (when the next working day starts it moves to 'due');
 // 'due' = every other new lead or followup that is due: untouched leads from earlier days and all followups due today or late.
 // Older leads keep their own tab, the Nurses list is separate, later followups are 'upcoming'. `touched` = ids of leads that already have a saved comment.
-export function queueOf(task, today, touched = new Set()) {
+export function queueOf(task, today, touched = new Set(), holidays = new Set()) {
   if (task.state === 'closed') return task.closed_reason === 'positive' ? 'positive' : 'closed';
   if (task.state !== 'active') return null;
   if (task.pool === 'nurses') return 'nurses';
-  if (bucketOf(task, today) === 'upcoming') return 'upcoming';
+  if (bucketOf(task, today, holidays) === 'upcoming') return 'upcoming';
   if (task.pool === 'existing') return 'existing';
-  const arrivedToday = Boolean(task.created_at) && istDayOf(Date.parse(task.created_at)) === today;
+  const arrivedToday = arrivalDay(task, holidays) === workDay(today, holidays);
   const untouched = !task.step && !touched.has(task.lead_id);
   return arrivedToday && untouched ? 'new' : 'due';
 }
@@ -137,7 +147,7 @@ export const stepLabel = (task) => (task.pool === 'nurses' ? 'Nurses list' : !ta
 // tasks = [{ lead_id, owner, pool, state, due_date, step, closed_reason, created_at }], events = [{ at, lead_id, person, kind, detail, opened_at }].
 // Result: per person (and 'All'): what is open, overdue, waiting, finished, and how fast they work; `daily` = comments saved per day.
 // The Nurses list is a temporary work list, so it is left out of every number.
-export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
+export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays = new Set() }) {
   const nurseLeads = new Set(allTasks.filter(t => t.pool === 'nurses').map(t => String(t.lead_id)));
   const tasks = allTasks.filter(t => t.pool !== 'nurses');
   const events = allEvents.filter(e => !nurseLeads.has(String(e.lead_id)));
@@ -150,14 +160,14 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
   const bump = (p, f) => { f(out[p]); f(out.All); };
   for (const t of tasks) {
     if (!out[t.owner]) continue;
-    const b = bucketOf(t, today);
+    const b = bucketOf(t, today, holidays);
     bump(t.owner, (o) => {
       o.total += 1;
       o.byPool[t.pool] = (o.byPool[t.pool] || 0) + 1;
       if (b === 'queued') o.queued += 1; else if (b === 'today') o.today += 1; else if (b === 'upcoming') o.upcoming += 1;
       else if (b === 'overdue') {
         o.overdue += 1;
-        const late = daysOverdue(t, today);
+        const late = daysOverdue(t, today, holidays);
         if (late >= 7) o.aging.d7 += 1; else if (late >= 3) o.aging.d3 += 1; else o.aging.d1 += 1;
       }
       if (t.state === 'closed') { if (t.closed_reason === 'positive') o.positive += 1; else if (t.closed_reason === 'dead') o.dead += 1; else if (t.closed_reason === 'closed') o.closed += 1; else o.finished += 1; }
@@ -213,4 +223,10 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
 }
 
 // Whole days a task has been overdue (0 when it is not).
-export const daysOverdue = (task, today) => (task.state === 'active' && task.due_date && task.due_date < today ? daysBetween(task.due_date, today) : 0);
+// Working days late (Sundays and holidays do not count): the days after the due date up to today.
+export function daysOverdue(task, today, holidays = new Set()) {
+  if (task.state !== 'active' || !task.due_date || task.due_date >= today) return 0;
+  let n = 0;
+  for (let d = addDays(task.due_date, 1); d <= today; d = addDays(d, 1)) if (isWorkingDay(d, holidays)) n += 1;
+  return n;
+}

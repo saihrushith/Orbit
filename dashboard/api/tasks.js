@@ -1,7 +1,7 @@
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
 import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -231,7 +231,7 @@ export default async function handler(req, res) {
       const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
       const leads = await leadsOf(tasks.map(t => t.lead_id));
       // New leads that arrived today and already have a comment: they are not "new" any more (they leave that tab for Due leads).
-      const arrivedToday = tasks.filter(t => t.pool === 'new' && t.created_at && istDayOf(Date.parse(t.created_at)) === today).map(t => t.lead_id);
+      const arrivedToday = tasks.filter(t => t.pool === 'new' && arrivalDay(t, holidays) === workDay(today, holidays)).map(t => t.lead_id);
       const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
       const touched = [...new Set(touchedRows.map(r => r.lead_id))];
       return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
@@ -343,7 +343,7 @@ export default async function handler(req, res) {
       selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', who ? [{ col: 'owner', op: 'eq', value: who }] : [], [{ col: 'lead_id', ascending: true }]),
       selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', who ? [...range, { col: 'person', op: 'eq', value: who }] : range, [{ col: 'id', ascending: true }])
     ]);
-    const full = summarizeTasks(tasks, events, { today, from: request.from, to: request.to });
+    const full = summarizeTasks(tasks, events, { today, from: request.from, to: request.to, holidays: await loadHolidays() });
     const summary = who ? { [who]: full[who], daily: full.daily.map(d => ({ day: d.day, [who]: d[who] })) } : full;
     return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who || null, summary });
   } catch (err) {

@@ -25,7 +25,7 @@ export function overviewSheets(summary, from, to) {
       ['Older leads waiting', all.queued, 'fed in a few a day']
     ] },
     { name: 'Comments each day', title, header: ['Day', ...PEOPLE], rows: summary.daily.map(d => [d.day, ...PEOPLE.map(p => d[p] || 0)]) },
-    { name: 'Workload right now', title: `${title} · the Nurses list is not counted`, header: ['Person', 'Leads owned', 'Due today', 'Overdue', 'Late 1–2d', 'Late 3–6d', 'Late 7d+', 'Upcoming', 'Older leads waiting', 'Positive', 'Dead', 'Closed', 'Finished'],
+    { name: 'Workload right now', title: `${title} · the Nurses list is not counted`, header: ['Person', 'Leads owned', 'Due today', 'Overdue', 'Late 1–2 working days', 'Late 3–6 working days', 'Late 7+ working days', 'Upcoming', 'Older leads waiting', 'Positive', 'Dead', 'Closed', 'Finished'],
       rows: people.map(o => [name(o), o.total, o.today, o.overdue, o.aging.d1, o.aging.d3, o.aging.d7, o.upcoming, o.queued, o.positive, o.dead, o.closed || 0, o.finished]) },
     { name: 'Activity', title: `${title} · from ${from} to ${to}`, header: ['Person', 'Comments saved', 'Dead lead', 'Not responding', 'Positive', 'Other', 'Closed lead', 'Opened', 'Not saved', 'Avg time to save', 'Median', 'First touch (h)'],
       rows: people.map(o => [name(o), o.saves, o.outcomes.dead, o.outcomes.not_responding, o.outcomes.positive, o.outcomes.other, o.outcomes.closed || 0, o.opened, o.openedNoSave, secs(o.avgSecondsToSave), secs(o.medianSecondsToSave), o.avgFirstTouchHours === null ? '–' : Number(o.avgFirstTouchHours.toFixed(1))]) }
@@ -53,9 +53,9 @@ export function numbersSheets(o, daily, person, from, to) {
     { name: 'Right now', title: `${person} · right now · the Nurses list is not counted`, header: ['Measure', 'Value'], rows: [
       ['Due today', o.today],
       ['Overdue', o.overdue],
-      ['Overdue 1–2d late', o.aging.d1],
-      ['Overdue 3–6d late', o.aging.d3],
-      ['Overdue 7d+ late', o.aging.d7],
+      ['Overdue 1–2 working days late', o.aging.d1],
+      ['Overdue 3–6 working days late', o.aging.d3],
+      ['Overdue 7+ working days late', o.aging.d7],
       ['Upcoming followups', o.upcoming],
       ['Older leads waiting', o.queued],
       ['Positive', o.positive],
@@ -76,11 +76,11 @@ export function personLeadsSheet(rows, person, from, to, text) {
     rows: rows.map(r => [r.name, r.phone, r.reference, text.when(r.came), r.first ? text.when(r.first) : 'Not contacted', r.first ? text.gap(r.first, r.came) : '–', r.comment, r.last ? text.when(r.last) : '–', r.comments, text.status(r)]) }];
 }
 
-export function queueSheet(rows, today, label, person) {
+export function queueSheet(rows, today, label, person, holidays = new Set()) {
   const dueText = (task) => {
     if (task.state === 'closed') return task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : task.closed_reason === 'closed' ? 'Closed' : 'Finished';
     if (!task.due_date) return 'Any day';
-    const late = daysOverdue(task, today);
+    const late = daysOverdue(task, today, holidays);
     if (late) return `${late}d late · ${dayText(task.due_date)}`;
     return task.due_date === today ? 'Today' : dayText(task.due_date);
   };
