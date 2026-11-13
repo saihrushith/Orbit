@@ -16,7 +16,7 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLea
 //   summary   admin: numbers per person for a period
 //   personLeads  the new leads that came in a period for one person (or everyone, for the admin): when each came, first and latest comment, how many comments
 //   leadComments admin: every comment saved on one lead (who, when, what)
-//   number    the person previews or copies a lead's phone number (the number is only sent to a sales person on a preview; both are tracked)
+//   number    the person previews or copies a lead's phone number (the number is only sent on a preview or a copy; both are tracked)
 //   tracking  admin: one row per visit to a lead: opened, number previewed, number copied, comment saved
 const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
 const KEY_LAST_EVENT = 'tasks_last_event_id';
@@ -197,7 +197,7 @@ async function leadsOf(ids) {
   for (const rows of parts) for (const r of rows) out[r.id] = r;
   return out;
 }
-// A sales person never receives a phone number with the lead: it is sent only when they press Preview number (which is tracked).
+// Nobody receives a phone number with the lead, an admin included: it is sent only on Preview number or Copy (both tracked).
 const withoutPhone = (lead) => { const { PhoneNumber, ...rest } = lead || {}; return rest; };
 // Their own numbers are counts only: how many, never how fast or when.
 const COUNT_FIELDS = ['person', 'saves', 'leadsWorked', 'outcomes'];
@@ -248,7 +248,7 @@ export default async function handler(req, res) {
       for (const e of saves) if (!nurseLeads.has(String(e.lead_id))) { const d = istDayOf(Date.parse(e.at)); perDay.set(d, (perDay.get(d) || 0) + 1); }
       const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
       const allLeads = await leadsOf(tasks.map(t => t.lead_id));
-      const leads = isAdmin ? allLeads : Object.fromEntries(Object.entries(allLeads).map(([id, l]) => [id, withoutPhone(l)]));
+      const leads = Object.fromEntries(Object.entries(allLeads).map(([id, l]) => [id, withoutPhone(l)]));
       // New leads that arrived today and already have a comment: they are not "new" any more (they leave that tab for Due leads).
       const arrivedToday = tasks.filter(t => t.pool === 'new' && arrivalDay(t, holidays) === workDay(today, holidays)).map(t => t.lead_id);
       const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
@@ -269,7 +269,7 @@ export default async function handler(req, res) {
       for (const e of eventParts.flat()) { const t = touch.get(e.lead_id) || { first: e.at, last: e.at, n: 0 }; t.last = e.at; t.n += 1; touch.set(e.lead_id, t); }
       const rows = tasks.map(t => {
         const lead = leads[t.lead_id] || {}; const hit = touch.get(t.lead_id);
-        return { lead_id: t.lead_id, name: lead['Full Name'] || '', phone: lead.PhoneNumber || '', reference: lead.References || '', position: lead.Position || '', comment: lead['Latest Comments'] || '',
+        return { lead_id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', comment: lead['Latest Comments'] || '',
           came: t.created_at, first: hit?.first || null, last: hit?.last || null, comments: hit?.n || 0, state: t.state, due_date: t.due_date, step: t.step, closed_reason: t.closed_reason };
       });
       return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who, rows });
@@ -290,7 +290,7 @@ export default async function handler(req, res) {
       await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'opened' }]);
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
       const lead = (await select('ats', ATS_ROW_COLUMNS, [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0] || {};
-      return res.status(200).json({ success: true, task, lead: isAdmin ? lead : withoutPhone(lead), newComments: lead['New Comments'] || '', history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
+      return res.status(200).json({ success: true, task, lead: withoutPhone(lead), newComments: lead['New Comments'] || '', history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
     }
 
     if (request.action === 'number') {
@@ -308,7 +308,7 @@ export default async function handler(req, res) {
       const events = await selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', request.person ? [...range, { col: 'person', op: 'eq', value: request.person }] : range, [{ col: 'id', ascending: true }]);
       const visits = trackingVisits(events).slice(0, 3000);
       const leads = await leadsOf([...new Set(visits.map(v => v.lead_id))]);
-      const rows = visits.map(v => ({ ...v, name: leads[v.lead_id]?.['Full Name'] || '', phone: leads[v.lead_id]?.PhoneNumber || '', reference: leads[v.lead_id]?.References || '', comment: leads[v.lead_id]?.['Latest Comments'] || '' }));
+      const rows = visits.map(v => ({ ...v, name: leads[v.lead_id]?.['Full Name'] || '', reference: leads[v.lead_id]?.References || '', comment: leads[v.lead_id]?.['Latest Comments'] || '' }));
       return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: request.person || null, rows });
     }
 

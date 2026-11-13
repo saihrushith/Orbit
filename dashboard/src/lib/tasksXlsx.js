@@ -61,8 +61,8 @@ export function numbersSheets(o, daily, person, from, to, countsOnly = false) {
 // The admin tracker: one row per visit to a lead.
 export function trackingSheet(rows, from, to, text) {
   return [{ name: 'Tracking', title: `Lead tracking · ${from} to ${to} · ${TITLE_NOTE}`,
-    header: ['Person', 'Lead', 'Phone', 'Reference', 'Opened', 'Number previewed', 'Number copied', 'Comment saved', 'Choice', 'Open to save'],
-    rows: rows.map(r => [r.person, r.name, r.phone, r.reference, text.when(r.opened), text.when(r.previewed), text.when(r.copied), text.when(r.saved), r.choice || '–', r.opened && r.saved ? text.gap(r.saved, r.opened) : '–']) }];
+    header: ['Person', 'Lead', 'Reference', 'Opened', 'Number previewed', 'Number copied', 'Comment saved', 'Choice', 'Open to save'],
+    rows: rows.map(r => [r.person, r.name, r.reference, text.when(r.opened), text.when(r.previewed), text.when(r.copied), text.when(r.saved), r.choice || '–', r.opened && r.saved ? text.gap(r.saved, r.opened) : '–']) }];
 }
 
 // The list of one queue as the person sees it (every row, after the search and the filter).
@@ -87,15 +87,15 @@ export function personInsightsSheets(ins, person, from, to, text) {
     { name: 'New leads by day', title, header: ['Day', 'Came', 'Contacted', 'Contact rate', 'Average first touch', 'Comments', 'Positive'], rows: ins.byDay.map(d => [d.day, d.came, d.contacted, pct(d.contacted, d.came), ms(d.avgFirstTouchMs), d.comments, d.positive]) },
     { name: 'By reference', title, header: tallyHead('Reference'), rows: tallyRows(ins.byReference, 'reference') },
     { name: 'By position', title, header: tallyHead('Position'), rows: tallyRows(ins.byPosition, 'position') },
-    { name: 'Waiting longest', title: `${title} · ${ins.waitingTotal} not contacted`, header: ['Lead', 'Phone', 'Reference', 'Came', 'Waiting'], rows: ins.waiting.map(w => [w.name, w.phone, w.reference, text.when(w.came), text.duration(w.waitingMs)]) }
+    { name: 'Waiting longest', title: `${title} · ${ins.waitingTotal} not contacted`, header: ['Lead', 'Reference', 'Came', 'Waiting'], rows: ins.waiting.map(w => [w.name, w.reference, text.when(w.came), text.duration(w.waitingMs)]) }
   ];
 }
 
 // The per-lead table of one person: when each new lead came, the first and latest comment, and how many comments.
 export function personLeadsSheet(rows, person, from, to, text) {
   return [{ name: 'New leads', title: `${person} · new leads that came ${from} to ${to} · ${TITLE_NOTE}`,
-    header: ['Lead', 'Phone', 'Reference', 'Came', 'First comment', 'First touch', 'Latest comment', 'Last updated', 'Comments', 'Status'],
-    rows: rows.map(r => [r.name, r.phone, r.reference, text.when(r.came), r.first ? text.when(r.first) : 'Not contacted', r.first ? text.gap(r.first, r.came) : '–', r.comment, r.last ? text.when(r.last) : '–', r.comments, text.status(r)]) }];
+    header: ['Lead', 'Reference', 'Came', 'First comment', 'First touch', 'Latest comment', 'Last updated', 'Comments', 'Status'],
+    rows: rows.map(r => [r.name, r.reference, text.when(r.came), r.first ? text.when(r.first) : 'Not contacted', r.first ? text.gap(r.first, r.came) : '–', r.comment, r.last ? text.when(r.last) : '–', r.comments, text.status(r)]) }];
 }
 
 export function queueSheet(rows, today, label, person, holidays = new Set()) {

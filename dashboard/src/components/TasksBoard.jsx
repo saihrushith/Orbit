@@ -79,8 +79,16 @@ const Steps = ({ task }) => (
   </span>
 );
 
+// The number is never in the lists or the lead: Preview number shows it, Copy puts it on the clipboard. Both go through the server, which tracks them.
+async function copyNumber(leadId) {
+  const r = await numberTask(leadId, 'copy');
+  if (!r.phone) throw new Error('This lead has no phone number');
+  await navigator.clipboard.writeText(String(r.phone));
+  logPhoneCopy('ats', leadId, String(r.phone)).catch(() => {});
+}
+
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
+function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
   const [history, setHistory] = useState([]);
   const [newComments, setNewComments] = useState('');
   const [row, setRow] = useState(null);
@@ -90,7 +98,8 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
   const [assignTo, setAssignTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [phone, setPhone] = useState(null); // a sales person sees the number only after Preview number; null = still hidden
+  const [phone, setPhone] = useState(null); // null = hidden until Preview number
+  const [copied, setCopied] = useState(false);
   const opened = useRef(null);
   useEffect(() => {
     if (opened.current === task.lead_id) return;
@@ -125,16 +134,13 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
     try { const r = await assignTask(task.lead_id, assignTo); onAssigned(task.lead_id, r?.task); onClose(); } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
-  const shownPhone = isAdmin ? lead?.PhoneNumber : phone;
   const showNumber = async () => {
     setMsg('');
     try { const r = await numberTask(task.lead_id, 'preview'); setPhone(r.phone || ''); } catch (e) { setMsg(e.message); }
   };
-  const copy = () => {
-    if (!shownPhone) return;
-    navigator.clipboard?.writeText(String(shownPhone)).catch(() => {});
-    if (!isAdmin) numberTask(task.lead_id, 'copy').catch(() => {});
-    logPhoneCopy('ats', task.lead_id, String(shownPhone)).catch(() => {});
+  const copy = async () => {
+    setMsg('');
+    try { await copyNumber(task.lead_id); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch (e) { setMsg(e.message); }
   };
   const canSave = canEdit && kind && (kind !== 'other' || (text.trim() && (date || task.pool === 'nurses')));
   const name = lead?.['Full Name'] || 'No name';
@@ -147,9 +153,9 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2>{name}</h2>
             <div className="st-phone">
-              {shownPhone ? <>{shownPhone}<button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={16} />Copy</button></>
-                : isAdmin || phone === '' ? 'No phone'
-                  : <button type="button" className="st-btn sm" onClick={showNumber}><Eye size={16} />Preview number</button>}
+              {phone ? <span className="st-mono">{phone}</span> : phone === '' ? <span className="st-muted">No phone</span> : <span className="st-muted">Number hidden</span>}
+              {phone === null && <button type="button" className="st-btn sm" onClick={showNumber}><Eye size={16} />Preview number</button>}
+              {phone !== '' && <button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={16} />{copied ? 'Copied' : 'Copy number'}</button>}
             </div>
           </div>
           <button type="button" className="st-btn icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
@@ -163,7 +169,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
           <section className="st-sec">
             <h3>ATS row</h3>
             <dl className="st-facts">
-              {ATS_FIELDS.filter(([key]) => isAdmin || key !== 'PhoneNumber').map(([key, label]) => {
+              {ATS_FIELDS.filter(([key]) => key !== 'PhoneNumber').map(([key, label]) => {
                 const value = String((row ? row[key] : lead?.[key]) ?? '').trim();
                 return <div key={key}><dt>{label}</dt><dd className={value ? (key === 'PhoneNumber' ? 'st-mono' : '') : 'st-muted'} style={{ overflowWrap: 'anywhere' }}>{value || '–'}</dd></div>;
               })}
@@ -228,7 +234,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading }) {
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
   if (!rows.length) {
-    const [title, text] = q ? ['No lead matches your search', 'Try another name, phone number or comment.'] : EMPTY[queue];
+    const [title, text] = q ? ['No lead matches your search', 'Try another name or comment.'] : EMPTY[queue];
     return <div className="st-listwrap"><div className="st-empty"><ListChecks size={26} /><b>{title}</b><p>{text}</p></div></div>;
   }
   return (
@@ -239,12 +245,12 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading }) {
           <tbody>
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
-                <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b>{r.lead?.PhoneNumber && <span>{r.lead.PhoneNumber}</span>}</div></div></td>
+                <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>Number hidden</span></div></div></td>
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
                 <td><Steps task={r.task} /></td>
                 <td>{dueCell(r.task, today, holidays)}</td>
-                <td className="r"><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></td>
+                <td className="r"><span className="st-row" style={{ justifyContent: 'flex-end' }}><button type="button" className="st-btn sm ghost" onClick={(e) => { e.stopPropagation(); copyNumber(r.task.lead_id).catch(() => {}); }} aria-label={`Copy number of ${r.lead?.['Full Name'] || 'lead'}`}><Copy size={16} />Copy</button><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></span></td>
               </tr>
             ))}
           </tbody>
@@ -360,7 +366,7 @@ function PersonLeads({ rows, error: loadError, from, to, person, today }) {
             <tbody>{rows.slice(0, 300).map(r => (
               <React.Fragment key={r.lead_id}>
                 <tr onClick={() => setOpen(open === r.lead_id ? null : r.lead_id)} aria-expanded={open === r.lead_id}>
-                  <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.phone || '–'}</span></div></div></td>
+                  <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.reference || '–'}</span></div></div></td>
                   <td className="st-muted">{whenText(r.came)}</td>
                   <td className="st-muted">{r.first ? whenText(r.first) : 'Not contacted'}</td>
                   <td>{r.first ? gapText(r.first, r.came) : '–'}</td>
@@ -455,7 +461,7 @@ function PersonInsights({ o, ins, from, to }) {
               <div className="st-scroll" style={{ maxHeight: 'none' }}>
                 <table className="st-table">
                   <thead><tr><th>Lead</th><th>Reference</th><th>Came</th><th className="r">Waiting</th></tr></thead>
-                  <tbody>{ins.waiting.map(w => <tr key={w.lead_id} style={{ cursor: 'default' }}><td><div className="st-who"><Avatar name={w.name} size="sm" /><div><b>{w.name || '–'}</b><span>{w.phone || '–'}</span></div></div></td><td>{w.reference || '–'}</td><td className="st-muted">{whenText(w.came)}</td><td className="r">{formatDuration(w.waitingMs)}</td></tr>)}</tbody>
+                  <tbody>{ins.waiting.map(w => <tr key={w.lead_id} style={{ cursor: 'default' }}><td><div className="st-who"><Avatar name={w.name} size="sm" /><div><b>{w.name || '–'}</b></div></div></td><td>{w.reference || '–'}</td><td className="st-muted">{whenText(w.came)}</td><td className="r">{formatDuration(w.waitingMs)}</td></tr>)}</tbody>
                 </table>
               </div>
             </section>
@@ -569,7 +575,7 @@ function Tracking({ today }) {
   }, [from, to, who]);
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return (rows || []).filter(r => !needle || `${r.name} ${r.phone} ${r.reference} ${r.person}`.toLowerCase().includes(needle));
+    return (rows || []).filter(r => !needle || `${r.name} ${r.reference} ${r.person}`.toLowerCase().includes(needle));
   }, [rows, q]);
   const t = useMemo(() => trackingTotals(shown), [shown]);
   const text = { when: exactText, gap: gapText };
@@ -578,7 +584,7 @@ function Tracking({ today }) {
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
         <PeriodTools today={today} from={from} to={to} setFrom={setFrom} setTo={setTo} />
         <label className="st-label">Person <select className="st-input" value={who} onChange={e => setWho(e.target.value)} aria-label="Person"><option value="">Everyone</option>{PEOPLE.map(p => <option key={p} value={p}>{p}</option>)}<option value="Admin">Admin</option></select></label>
-        <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search lead, phone, reference" aria-label="Search" /></label>
+        <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search lead, reference" aria-label="Search" /></label>
         {rows && rows.length > 0 && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`tracking_${from}_to_${to}`, trackingSheet(shown, from, to, text)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
@@ -596,7 +602,7 @@ function Tracking({ today }) {
                   <tbody>{shown.slice(0, 500).map((r, i) => (
                     <tr key={`${r.person}-${r.lead_id}-${r.opened || r.saved}-${i}`} style={{ cursor: 'default' }}>
                       <td>{r.person}</td>
-                      <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.phone || '–'}</span></div></div></td>
+                      <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.reference || '–'}</span></div></div></td>
                       <td className="st-muted">{exactText(r.opened)}</td><td className="st-muted">{exactText(r.previewed)}</td><td className="st-muted">{exactText(r.copied)}</td><td>{exactText(r.saved)}</td>
                       <td>{r.choice ? (CHOICE_LABELS[r.choice] || r.choice) : '–'}</td>
                       <td className="r">{r.opened && r.saved ? gapText(r.saved, r.opened) : '–'}</td>
@@ -763,7 +769,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const searched = useMemo(() => {
     const base = [...(inTab[tab] || [])].sort(byDue);
     if (!needle) return base;
-    return base.filter(r => `${r.lead?.['Full Name'] || ''} ${r.lead?.PhoneNumber || ''} ${r.lead?.['Latest Comments'] || ''} ${r.lead?.References || ''} ${r.lead?.Position || ''}`.toLowerCase().includes(needle));
+    return base.filter(r => `${r.lead?.['Full Name'] || ''} ${r.lead?.['Latest Comments'] || ''} ${r.lead?.References || ''} ${r.lead?.Position || ''}`.toLowerCase().includes(needle));
   }, [inTab, tab, needle]);
   const chipCounts = useMemo(() => { const c = { all: searched.length, none: 0, nr: 0, dead: 0, pos: 0, other: 0 }; for (const r of searched) c[chipOf(r.lead)] += 1; return c; }, [searched]);
   const list = useMemo(() => (chip === 'all' ? searched : searched.filter(r => chipOf(r.lead) === chip)), [searched, chip]);
@@ -858,7 +864,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           )}
           {view === 'tasks' && (
             <div className="st-head-tools">
-              <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder={isAdmin ? 'Search name, phone, comment' : 'Search name, comment'} aria-label="Search" /></label>
+              <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, comment" aria-label="Search" /></label>
               <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${today}`, queueSheet(list, today, queueLabel, shownPerson, holidays)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
               <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
             </div>
@@ -891,7 +897,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       </main>
 
       {openTaskRow && (
-        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing} isAdmin={isAdmin}
+        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing}
           autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onAssigned={afterAssign} />
       )}
     </div>

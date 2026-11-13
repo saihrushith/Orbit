@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   logPhoneCopy: vi.fn(async () => ({})),
   getPersonLeads: vi.fn(async () => ({ rows: [] })),
   getLeadComments: vi.fn(async () => ({ history: [] })),
-  numberTask: vi.fn(async (id, step) => ({ success: true, phone: step === 'preview' ? `+6140000000${id}` : '' })),
+  numberTask: vi.fn(async (id, step) => ({ success: true, phone: `+6140000000${id}` })),
   getTracking: vi.fn(async () => ({ rows: [] })),
   getTasksSummary: vi.fn(async () => {
     const one = (person) => ({ person, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, aging: { d1: 0, d3: 0, d7: 0 }, leadsWorked: 0, hours: Array(24).fill(0), saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, avgSecondsToSave: null, medianSecondsToSave: null, avgFirstTouchHours: null });
@@ -79,7 +79,7 @@ describe('TasksBoard', () => {
 
   it('opens a lead (tracker) and saves "Not responding" with a preview of the next followup', async () => {
     await render();
-    await click(byText('tr', 'Lead 7').querySelector('button'));
+    await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     expect(mocks.openTask).toHaveBeenCalledWith(7);
     expect(host.textContent).toContain('called, no answer');
     await click(byText('label', 'Not responding').querySelector('input'));
@@ -90,7 +90,7 @@ describe('TasksBoard', () => {
 
   it('"Other" needs a comment and a date before it can be saved', async () => {
     await render();
-    await click(byText('tr', 'Lead 7').querySelector('button'));
+    await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     await click(byText('label', 'Other').querySelector('input'));
     expect(byText('button', 'Save comment').disabled).toBe(true);
   });
@@ -110,7 +110,7 @@ describe('TasksBoard', () => {
     mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, more], leads: { ...tasks.leads, 11: { id: 11, 'Full Name': 'Lead 11', PhoneNumber: '+61400000011', References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': '' } } });
     await render();
     await click(byText('[role=tab]', 'Due leads'));
-    await click(byText('tr', 'Lead 8').querySelector('button'));
+    await click(byText('tr', 'Lead 8').querySelector('button.primary'));
     await click(byText('label', 'Dead lead').querySelector('input'));
     await click(byText('button', 'Save comment'));
     expect(mocks.saveTask).toHaveBeenCalledWith(8, 'dead', '', undefined, 'Not responding');
@@ -124,7 +124,7 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain('Team overview');
     await click(byText('button.st-nav', 'Harry'));
     await act(async () => {});
-    await click(byText('tr', 'Lead 7').querySelector('button'));
+    await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     expect(host.textContent).toContain('working on Harry');
     await click(byText('label', 'Positive').querySelector('input'));
     expect(byText('button', 'Save comment').disabled).toBe(false);
@@ -157,24 +157,28 @@ describe('TasksBoard', () => {
     expect(host.textContent).not.toContain('When comments get saved');
     expect(mocks.getPersonLeads).not.toHaveBeenCalled();
     await click(byText('button', 'Tasks'));
-    await click(byText('tr', 'Lead 7').querySelector('button'));
+    await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     expect(host.querySelector('a[href^="https://wa.me/"]')).toBeNull(); // no WhatsApp or Call buttons in the lead panel
     expect(host.querySelector('a[href^="tel:"]')).toBeNull();
   });
 
   it('hides the phone number from a sales person until Preview number, and tracks the preview and the copy', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(async () => {}) }, configurable: true });
     await render();
-    await click(byText('tr', 'Lead 7').querySelector('button'));
+    expect(host.textContent).not.toContain('+61400000007'); // not in the list either
+    await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     const drawer = () => host.querySelector('[role=dialog]');
     expect(drawer().textContent).not.toContain('+61400000007');
     expect(drawer().textContent).toContain('Preview number');
     expect(mocks.numberTask).not.toHaveBeenCalled();
+    expect(drawer().textContent).toContain('Copy number'); // copy works without a preview too
     await click(byText('[role=dialog] button', 'Preview number'));
     await act(async () => {});
     expect(mocks.numberTask).toHaveBeenCalledWith(7, 'preview');
     expect(drawer().textContent).toContain('+61400000007');
     await click(drawer().querySelector('button[aria-label="Copy phone number"]'));
     expect(mocks.numberTask).toHaveBeenCalledWith(7, 'copy');
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('+61400000007');
   });
 
   it('the Tracking tab is only for the admin and lists every visit with the exact times', async () => {
@@ -230,7 +234,7 @@ describe('TasksBoard', () => {
 
   it('shows every field of the ATS row when a lead is opened', async () => {
     await render();
-    await click(byText('tr', 'Lead 7').querySelector('button'));
+    await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     expect(host.textContent).toContain('ATS row');
     expect(host.textContent).toContain('rosa@example.com');
     expect(host.textContent).toContain('VIC');
@@ -241,11 +245,11 @@ describe('TasksBoard', () => {
     const older = { lead_id: 40, owner: 'Vivek', pool: 'existing', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null };
     mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, older], leads: { ...tasks.leads, 40: { id: 40, 'Full Name': 'Older Olive', PhoneNumber: '+61400000040', References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': '' } } });
     await render();
-    await click(byText('tr', 'Lead 7').querySelector('button'));
+    await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     expect(byText('label', 'Close this lead')).toBeDefined(); // a new lead can be closed too
     await click(byText('button', 'Close')); // the panel's Close button
     await click(byText('[role=tab]', 'Existing leads'));
-    await click(byText('tr', 'Older Olive').querySelector('button'));
+    await click(byText('tr', 'Older Olive').querySelector('button.primary'));
     await click(byText('label', 'Close this lead').querySelector('input'));
     expect(host.textContent).toContain('The lead moves to Closed');
     await click(byText('button', 'Save comment'));
