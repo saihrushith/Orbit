@@ -113,7 +113,8 @@ async function adoptNewLeads(holidays, last) {
   for (const [id, atMs] of firstSeen) {
     if (!refs.has(id)) continue; // the lead was deleted again
     const { owner, pool } = assignNewLead({ reference: refs.get(id), atMs });
-    rows.push({ lead_id: Number(id), owner, pool, state: 'active', due_date: pool === 'nurses' ? null : firstDueDay(atMs, holidays), step: 0 });
+    // created_at is the moment the lead arrived (not when someone opened the screen), so the first-touch time counts from the real arrival.
+    rows.push({ lead_id: Number(id), owner, pool, state: 'active', due_date: pool === 'nurses' ? null : firstDueDay(atMs, holidays), step: 0, created_at: new Date(atMs).toISOString() });
   }
   for (const part of chunks(rows)) {
     const made = await run({ op: 'upsert', table: 'lead_tasks', values: part, onConflict: 'lead_id', ignoreDuplicates: true, columns: 'lead_id,owner,pool' });
