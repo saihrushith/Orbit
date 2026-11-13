@@ -298,7 +298,7 @@ function Overview({ today }) {
             <header><h3>Workload right now</h3><p>The Nurses list is not counted</p></header>
             <div className="st-scroll" style={{ maxHeight: 'none' }}>
               <table className="st-table">
-                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r" title="Overdue for 1-2 days, 3-6 days, 7 days or more">Overdue by age</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Closed</th><th className="r">Finished</th></tr></thead>
+                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r" title="Overdue for 1-2 days, 3-6 days, 7 days or more">Late 1–2d · 3–6d · 7d+</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Closed</th><th className="r">Finished</th></tr></thead>
                 <tbody>{rows.map(o => <tr key={o.person} style={{ cursor: 'default' }}><td>{personCell(o)}</td><td className="r">{nf.format(o.total)}</td><td className="r">{nf.format(o.today)}</td><td className="r" style={o.overdue ? { color: 'var(--st-red)', fontWeight: 700 } : undefined}>{nf.format(o.overdue)}</td><td className="r" style={{ color: 'var(--st-ink-3)' }}>{o.aging.d1} · {o.aging.d3} · {o.aging.d7}</td><td className="r">{nf.format(o.upcoming)}</td><td className="r">{nf.format(o.queued)}</td><td className="r">{nf.format(o.positive)}</td><td className="r">{nf.format(o.dead)}</td><td className="r">{nf.format(o.closed || 0)}</td><td className="r">{nf.format(o.finished)}</td></tr>)}</tbody>
               </table>
             </div>
@@ -412,7 +412,7 @@ function MyNumbers({ today, person }) {
             <div className="st-body">
               <dl className="st-facts" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))' }}>
                 <div><dt>Due today</dt><dd>{nf.format(o.today)}</dd></div>
-                <div><dt>Overdue</dt><dd>{nf.format(o.overdue)} <span style={{ color: 'var(--st-ink-3)', fontWeight: 500 }}>({o.aging.d1} · {o.aging.d3} · {o.aging.d7} by age)</span></dd></div>
+                <div><dt>Overdue</dt><dd>{nf.format(o.overdue)} <span style={{ color: 'var(--st-ink-3)', fontWeight: 400, fontSize: 12 }}>1–2d late {o.aging.d1} · 3–6d {o.aging.d3} · 7d+ {o.aging.d7}</span></dd></div>
                 <div><dt>Upcoming followups</dt><dd>{nf.format(o.upcoming)}</dd></div>
                 <div><dt>Older leads waiting</dt><dd>{nf.format(o.queued)}</dd></div>
                 <div><dt>Positive</dt><dd>{nf.format(o.positive)}</dd></div>
