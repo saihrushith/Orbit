@@ -16,6 +16,13 @@ const mocks = vi.hoisted(() => ({
   mailSettings: vi.fn(async () => ({ success: true }))
 }));
 vi.mock('../lib/atsClient', () => mocks);
+const mail = vi.hoisted(() => ({
+  fetchEmailMessages: vi.fn(async () => []), fetchEmailLeads: vi.fn(async () => []), sendEmailReply: vi.fn(), composeNewEmail: vi.fn(),
+  updateMessageClassification: vi.fn(), markEmailReadStatus: vi.fn(), deleteEmailMessage: vi.fn(), setMailbox: vi.fn(),
+  getAccountConfig: vi.fn(() => ({ displayName: 'Deeksha', email: 'deeksha@x.com' }))
+}));
+vi.mock('../lib/emailClient', () => mail);
+vi.mock('./AtsSheetWorkspace', () => ({ default: () => null }));
 
 import MailBoard from './MailBoard';
 
@@ -43,12 +50,14 @@ const click = async (el) => { await act(async () => { el.dispatchEvent(new Mouse
 const byText = (sel, t) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(t));
 
 describe('MailBoard', () => {
-  it('shows today against the daily limit and says what is missing before sending can start', async () => {
+  it('opens the same dashboard as Maria on her own mailbox, with her three extra pages', async () => {
     await render();
-    expect(host.textContent).toContain('Email overview');
-    expect(host.textContent).toContain('Write the main email in Drafts');
-    expect(host.textContent).toContain('120'); // waiting
-    expect(host.textContent).toContain('Asha Rao'); // the interested reply
+    expect(mail.setMailbox).toHaveBeenCalledWith('dk_', expect.objectContaining({ displayName: expect.any(String) }));
+    expect(host.textContent).toContain('Overview');
+    expect(host.textContent).toContain('Analytics');
+    expect(byText('button.st-nav', 'Add contacts')).toBeTruthy();
+    expect(byText('button.st-nav', 'Drafts')).toBeTruthy();
+    expect(byText('button.st-nav', 'Settings')).toBeTruthy();
   });
 
   it('drafts: a preview with a sample contact, and unknown merge fields are refused', async () => {
@@ -62,16 +71,11 @@ describe('MailBoard', () => {
     expect(byText('button', 'Save').disabled).toBe(true);
   });
 
-  it('contacts: lists them and adds pasted ones', async () => {
+  it('add contacts: pasted lines are parsed and sent', async () => {
     await render();
-    await click(byText('button.st-nav', 'Contacts'));
-    await act(async () => { await new Promise(r => setTimeout(r, 20)); });
-    expect(host.textContent).toContain('asha@acme.com');
-    expect(host.textContent).toContain('1 of 5');
-    await click(byText('button', 'Add contacts'));
+    await click(byText('button.st-nav', 'Add contacts'));
     const box = host.querySelector('#mail-paste');
     await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(box, 'b@corp.com, Bob\nc@corp.com'); box.dispatchEvent(new Event('input', { bubbles: true })); });
-    expect(byText('button', 'Add 2 contacts')).toBeDefined();
     await click(byText('button', 'Add 2 contacts'));
     expect(mocks.mailAddContacts).toHaveBeenCalledWith('b@corp.com, Bob\nc@corp.com');
   });

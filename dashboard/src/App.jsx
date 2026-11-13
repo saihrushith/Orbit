@@ -22,7 +22,7 @@ import EmailAuthModal from './components/EmailAuthModal';
 
 // The largest views load on demand so each portal only downloads what it uses
 const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
-const MariaMail = lazy(() => import('./components/MariaMail'));
+const EmailDashboard = lazy(() => import('./components/EmailDashboard'));
 const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
 const MailBoard = lazy(() => import('./components/MailBoard'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
@@ -758,7 +758,7 @@ export default function App() {
         backgroundColor: '#f3f2f1'
       }}>
         <Suspense fallback={null}>
-          <MariaMail
+          <EmailDashboard
             member={emailSession.user}
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}

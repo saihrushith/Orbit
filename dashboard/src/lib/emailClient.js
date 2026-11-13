@@ -24,11 +24,27 @@ const STORAGE_KEYS = {
   UNREAD_IDS: 'orbit_email_unread_ids_v1'
 };
 
+// Which mailbox the screen works on. '' = the office mailbox. 'dk_' = Deeksha's: the same tables with that prefix, its own copy in the browser and its own sender.
+let MAILBOX = '';
+let MAILBOX_ACCOUNT = null;
+export function setMailbox(prefix = '', account = null) { MAILBOX = prefix; MAILBOX_ACCOUNT = prefix ? account : null; }
+export const getMailbox = () => MAILBOX;
+export const getAccountConfig = () => (MAILBOX_ACCOUNT ? { ...HOSTINGER_ACCOUNT_CONFIG, ...MAILBOX_ACCOUNT, incoming: { ...HOSTINGER_ACCOUNT_CONFIG.incoming, ...MAILBOX_ACCOUNT.incoming }, outgoing: { ...HOSTINGER_ACCOUNT_CONFIG.outgoing, ...MAILBOX_ACCOUNT.outgoing } } : HOSTINGER_ACCOUNT_CONFIG);
+const T = (name) => MAILBOX + name;
+// The built-in letters and signatures are written as Maria; another mailbox signs as itself.
+const asMe = (text) => {
+  if (!MAILBOX || typeof text !== 'string') return text;
+  const me = getAccountConfig();
+  const first = String(me.displayName || '').split(/[\s•]/)[0] || 'Deeksha';
+  return text.replace(/maria@orbitmigrationadvisory\.com/g, me.email || '').replace(/\bMaria\b/g, first);
+};
+const skey = (name) => MAILBOX + STORAGE_KEYS[name];
 
 /**
  * Official Main Email HTML Template (Matches n8n "Build main email" node exactly)
  */
-export function buildMainEmailHtml(contactName = 'there', company = 'your organisation') {
+export const buildMainEmailHtml = (...args) => asMe(rawBuildMainEmailHtml(...args));
+function rawBuildMainEmailHtml(contactName = 'there', company = 'your organisation') {
   const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
   const comp = (company || 'your organisation').trim();
   return `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;">
@@ -47,7 +63,8 @@ export function buildMainEmailHtml(contactName = 'there', company = 'your organi
 /**
  * Official Follow-Up Email HTML Templates (Matches n8n "Build follow-up email" node exactly)
  */
-export function buildFollowupEmailHtml(contactName = 'there', company = 'your organisation', n = 1, mainSentDate = null, toEmail = '') {
+export const buildFollowupEmailHtml = (...args) => asMe(rawBuildFollowupEmailHtml(...args));
+function rawBuildFollowupEmailHtml(contactName = 'there', company = 'your organisation', n = 1, mainSentDate = null, toEmail = '') {
   const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
   const comp = (company || 'your organisation').trim();
   const F1 = firstName;
@@ -139,7 +156,8 @@ ${sigFinal}`
 /**
  * Official Main Email Plain Text Template
  */
-export function buildMainEmailText(contactName = 'there', company = 'your organisation') {
+export const buildMainEmailText = (...args) => asMe(rawBuildMainEmailText(...args));
+function rawBuildMainEmailText(contactName = 'there', company = 'your organisation') {
   const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
   const comp = (company || 'your organisation').trim();
   return `Hi ${firstName},
@@ -165,7 +183,8 @@ Disclaimer: The contents of this message are confidential and proprietary to Orb
 /**
  * Official Follow-Up Plain Text Templates
  */
-export function buildFollowupEmailText(contactName = 'there', company = 'your organisation', n = 1) {
+export const buildFollowupEmailText = (...args) => asMe(rawBuildFollowupEmailText(...args));
+function rawBuildFollowupEmailText(contactName = 'there', company = 'your organisation', n = 1) {
   const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
   const comp = (company || 'your organisation').trim();
   if (n === 1) {
@@ -249,7 +268,7 @@ export function enrichEmailMessage(msg) {
 
   const isOutbound = copy.direction === 'outbound' || 
     copy.folder === 'sent' || 
-    (copy.sender_email && copy.sender_email.includes('maria@orbit'));
+    (copy.sender_email && copy.sender_email.includes(getAccountConfig().email || 'maria@orbit'));
 
   const contact = copy.contact_name || (copy.recipient_name && !copy.recipient_name.includes('@') ? copy.recipient_name : 'there');
   const comp = copy.company || 'your organisation';
@@ -317,7 +336,7 @@ export function enrichEmailMessage(msg) {
 export function getStoredReadEmailIds() {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(STORAGE_KEYS.READ_IDS);
+    const raw = localStorage.getItem(skey('READ_IDS'));
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) return new Set(arr);
@@ -331,7 +350,7 @@ export function getStoredReadEmailIds() {
 export function getStoredReadThreadIds() {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(STORAGE_KEYS.READ_THREAD_IDS);
+    const raw = localStorage.getItem(skey('READ_THREAD_IDS'));
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) return new Set(arr);
@@ -345,7 +364,7 @@ export function getStoredReadThreadIds() {
 export function getStoredReadEmails() {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(STORAGE_KEYS.READ_EMAILS);
+    const raw = localStorage.getItem(skey('READ_EMAILS'));
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) return new Set(arr);
@@ -359,7 +378,7 @@ export function getStoredReadEmails() {
 export function getStoredUnreadEmailIds() {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(STORAGE_KEYS.UNREAD_IDS);
+    const raw = localStorage.getItem(skey('UNREAD_IDS'));
     if (raw) {
       const arr = JSON.parse(raw);
       if (Array.isArray(arr)) return new Set(arr);
@@ -373,15 +392,15 @@ export function getStoredUnreadEmailIds() {
 export function saveStoredReadEmailIds(readSet, unreadSet = null, readThreadSet = null, readEmailsSet = null) {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(STORAGE_KEYS.READ_IDS, JSON.stringify(Array.from(readSet)));
+    localStorage.setItem(skey('READ_IDS'), JSON.stringify(Array.from(readSet)));
     if (unreadSet) {
-      localStorage.setItem(STORAGE_KEYS.UNREAD_IDS, JSON.stringify(Array.from(unreadSet)));
+      localStorage.setItem(skey('UNREAD_IDS'), JSON.stringify(Array.from(unreadSet)));
     }
     if (readThreadSet) {
-      localStorage.setItem(STORAGE_KEYS.READ_THREAD_IDS, JSON.stringify(Array.from(readThreadSet)));
+      localStorage.setItem(skey('READ_THREAD_IDS'), JSON.stringify(Array.from(readThreadSet)));
     }
     if (readEmailsSet) {
-      localStorage.setItem(STORAGE_KEYS.READ_EMAILS, JSON.stringify(Array.from(readEmailsSet)));
+      localStorage.setItem(skey('READ_EMAILS'), JSON.stringify(Array.from(readEmailsSet)));
     }
   } catch (e) {
     console.warn('Error saving read email IDs:', e);
@@ -419,7 +438,7 @@ export function applyReadStatus(msg) {
 export function getLocalEmailMessages() {
   try {
     if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_MESSAGES);
+      const raw = localStorage.getItem(skey('EMAIL_MESSAGES'));
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -435,7 +454,7 @@ export function getLocalEmailMessages() {
 
 export function saveLocalEmailMessages(messages) {
   try {
-    localStorage.setItem(STORAGE_KEYS.EMAIL_MESSAGES, JSON.stringify(messages));
+    localStorage.setItem(skey('EMAIL_MESSAGES'), JSON.stringify(messages));
   } catch (e) {
     console.warn('Error saving local email messages:', e);
   }
@@ -443,7 +462,7 @@ export function saveLocalEmailMessages(messages) {
 
 export function getLocalEmailLeads() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_LEADS);
+    const raw = localStorage.getItem(skey('EMAIL_LEADS'));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -456,7 +475,7 @@ export function getLocalEmailLeads() {
 
 export function saveLocalEmailLeads(leads) {
   try {
-    localStorage.setItem(STORAGE_KEYS.EMAIL_LEADS, JSON.stringify(leads));
+    localStorage.setItem(skey('EMAIL_LEADS'), JSON.stringify(leads));
   } catch (e) {
     console.warn('Error saving local email leads:', e);
   }
@@ -464,7 +483,7 @@ export function saveLocalEmailLeads(leads) {
 
 export function getLocalEmailSummaries() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.EMAIL_SUMMARIES);
+    const raw = localStorage.getItem(skey('EMAIL_SUMMARIES'));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -477,7 +496,7 @@ export function getLocalEmailSummaries() {
 
 export function saveLocalEmailSummaries(summaries) {
   try {
-    localStorage.setItem(STORAGE_KEYS.EMAIL_SUMMARIES, JSON.stringify(summaries));
+    localStorage.setItem(skey('EMAIL_SUMMARIES'), JSON.stringify(summaries));
   } catch (e) {
     console.warn('Error saving local email summaries:', e);
   }
@@ -487,6 +506,7 @@ export function saveLocalEmailSummaries(summaries) {
 const num = (v) => Number(v) || 0;
 
 export async function fetchSummaryTotals() {
+  if (MAILBOX) return []; // the daily totals come from the mailbox's own summary table (fetchEmailSummaries)
   try {
     const { rows } = await loadAts('email_summary');
     return rows.map(r => ({
@@ -505,10 +525,25 @@ export async function fetchSummaryTotals() {
   }
 }
 
+// Every row of a table through the database client, page by page (a mailbox's contacts are not in the ATS sheet service).
+async function dbRows(table) {
+  const db = getDb();
+  const out = [];
+  for (let from = 0; from < 20 * 1000; from += 1000) {
+    const { data, error } = await db.from(table).select('*').order('id', { ascending: true }).range(from, from + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+
 export async function fetchEmailContacts() {
   try {
     // Contacts being mailed, plus the ones whose sequence is finished (replied, bounced, all follow-ups sent): both count in the analytics.
-    const [active, done] = await Promise.all([loadAts('email_contacts'), loadAts('email_contacts_completed').catch(() => ({ rows: [] }))]);
+    const [active, done] = MAILBOX
+      ? [{ rows: await dbRows(T('email_contacts')) }, { rows: [] }]
+      : await Promise.all([loadAts('email_contacts'), loadAts('email_contacts_completed').catch(() => ({ rows: [] }))]);
     const rows = [...active.rows, ...done.rows];
     return rows.map((r, idx) => {
       const email = String(r['Email'] || '').trim().toLowerCase();
@@ -572,7 +607,7 @@ export async function fetchEmailMessages(folder = 'inbox') {
     try {
       const rows = [];
       for (let from = 0; from < 50 * PAGE_SIZE; from += PAGE_SIZE) {
-        const { data, error } = await orbitDb.from('email_messages').select('*')
+        const { data, error } = await orbitDb.from(T('email_messages')).select('*')
           .order('date', { ascending: false }).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
         if (error) throw error;
         rows.push(...data);
@@ -594,7 +629,7 @@ export async function fetchEmailMessagesForAnalytics() {
   if (!orbitDb) return [];
   const rows = [];
   for (let from = 0; from < 50 * PAGE_SIZE; from += PAGE_SIZE) {
-    const { data, error } = await orbitDb.from('email_messages')
+    const { data, error } = await orbitDb.from(T('email_messages'))
       .select('id,thread_id,direction,folder,sender_email,recipient_email,subject,lead_class,headers,date,message_id')
       .order('date', { ascending: false }).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
@@ -612,7 +647,7 @@ export async function fetchEmailLeads() {
   if (orbitDb) {
     try {
       const { data, error } = await orbitDb
-        .from('email_campaign_leads')
+        .from(T('email_campaign_leads'))
         .select('*')
         .order('row_number', { ascending: true });
 
@@ -643,7 +678,7 @@ export async function fetchEmailSummaries() {
   if (orbitDb) {
     try {
       const { data, error } = await orbitDb
-        .from('email_daily_summaries')
+        .from(T('email_daily_summaries'))
         .select('*')
         .order('summary_date', { ascending: false });
 
@@ -680,7 +715,7 @@ async function dispatchEmail({ to, subject, html, text, inReplyTo, cc }) {
     res = await fetch('/api/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ to, subject, html, text, inReplyTo, cc: cc || undefined })
+      body: JSON.stringify({ to, subject, html, text, inReplyTo, cc: cc || undefined, mailbox: MAILBOX ? 'deeksha' : undefined })
     });
   } catch (netErr) {
     throw new Error(`Could not reach the server. The email was not sent. (${netErr.message})`);
@@ -726,8 +761,8 @@ export async function sendEmailReply({
     folder: 'sent',
     sequence_stage: effectiveStage,
     is_followup: Boolean(isFollowup),
-    sender_email: HOSTINGER_ACCOUNT_CONFIG.email,
-    sender_name: HOSTINGER_ACCOUNT_CONFIG.displayName,
+    sender_email: getAccountConfig().email,
+    sender_name: getAccountConfig().displayName,
     recipient_email: recipientEmail,
     recipient_name: recipientName || contactName || recipientEmail,
     cc: cc || undefined,
@@ -737,8 +772,8 @@ export async function sendEmailReply({
     body_text: bodyText || bodyHtml.replace(/<[^>]+>/g, ''),
     lead_class: leadClass,
     lead_reason: isFollowup 
-      ? `Follow-up (${effectiveStage}) sent through Maria's email via Hostinger SMTP.`
-      : `Direct email reply sent through Maria's email via Hostinger SMTP.`,
+      ? `Follow-up (${effectiveStage}) sent through ${getAccountConfig().displayName.split(/[\s•]/)[0]}'s email via Hostinger SMTP.`
+      : `Direct email reply sent through ${getAccountConfig().displayName.split(/[\s•]/)[0]}'s email via Hostinger SMTP.`,
     company: company,
     contact_name: contactName || recipientName,
     is_read: true,
@@ -806,7 +841,7 @@ export async function sendEmailReply({
         date: now
       };
 
-      const { data: inserted, error: insertErr } = await orbitDb.from('email_messages').insert([payload]).select();
+      const { data: inserted, error: insertErr } = await orbitDb.from(T('email_messages')).insert([payload]).select();
       if (insertErr) {
         console.error('Orbit DB email_messages insert error:', insertErr);
       } else if (inserted && inserted[0]) {
@@ -819,7 +854,7 @@ export async function sendEmailReply({
 
       if (isFollowup) {
         await orbitDb
-          .from('email_campaign_leads')
+          .from(T('email_campaign_leads'))
           .update({
             status: effectiveStage.includes('Follow-Up') ? `${effectiveStage} Sent` : 'Follow Up Sent',
             followup_sent_date: now,
@@ -869,8 +904,8 @@ export async function composeNewEmail({
     sequence_stage: stage,
     is_followup: isFollowup,
     followup_number: fuNum || undefined,
-    sender_email: HOSTINGER_ACCOUNT_CONFIG.email,
-    sender_name: HOSTINGER_ACCOUNT_CONFIG.displayName,
+    sender_email: getAccountConfig().email,
+    sender_name: getAccountConfig().displayName,
     recipient_email: recipientEmail,
     recipient_name: recipientName || recipientEmail,
     subject: subject,
@@ -942,7 +977,7 @@ export async function composeNewEmail({
         date: now
       };
 
-      const { data: inserted, error: insertErr } = await orbitDb.from('email_messages').insert([payload]).select();
+      const { data: inserted, error: insertErr } = await orbitDb.from(T('email_messages')).insert([payload]).select();
       if (insertErr) {
         console.error('Orbit DB compose insert error:', insertErr);
       } else if (inserted && inserted[0]) {
@@ -955,7 +990,7 @@ export async function composeNewEmail({
       if (isFollowup) {
         const stageNum = fuNum >= 1 && fuNum <= 4 ? fuNum : 1;
         await orbitDb
-          .from('email_campaign_leads')
+          .from(T('email_campaign_leads'))
           .update({
             status: `Follow Up ${stageNum} Sent`,
             [`followup_${stageNum}_sent_date`]: now,
@@ -990,7 +1025,7 @@ export async function updateMessageClassification(messageId, newClass, reason = 
   if (orbitDb) {
     try {
       await orbitDb
-        .from('email_messages')
+        .from(T('email_messages'))
         .update({ lead_class: newClass, lead_reason: reason })
         .eq('id', messageId);
     } catch (e) {
@@ -1052,13 +1087,13 @@ export async function markEmailReadStatus(messageId, isRead = true, threadId = n
   if (orbitDb) {
     try {
       if (isUUID(messageId)) {
-        await orbitDb.from('email_messages').update({ is_read: isRead }).eq('id', messageId);
+        await orbitDb.from(T('email_messages')).update({ is_read: isRead }).eq('id', messageId);
       }
       if (threadId) {
-        await orbitDb.from('email_messages').update({ is_read: isRead }).eq('thread_id', threadId);
+        await orbitDb.from(T('email_messages')).update({ is_read: isRead }).eq('thread_id', threadId);
       }
       if (senderEmail) {
-        await orbitDb.from('email_messages').update({ is_read: isRead }).eq('sender_email', senderEmail);
+        await orbitDb.from(T('email_messages')).update({ is_read: isRead }).eq('sender_email', senderEmail);
       }
     } catch (e) {
       console.warn('Error syncing read status to Orbit DB:', e);
@@ -1084,7 +1119,7 @@ export async function deleteEmailMessage(messageId) {
   if (orbitDb) {
     try {
       await orbitDb
-        .from('email_messages')
+        .from(T('email_messages'))
         .update({ folder: 'trash' })
         .eq('id', messageId);
     } catch {}

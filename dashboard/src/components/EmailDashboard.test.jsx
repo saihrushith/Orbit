@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   fetchEmailMessages: vi.fn(), fetchEmailLeads: vi.fn(), sendEmailReply: vi.fn(), composeNewEmail: vi.fn(),
-  updateMessageClassification: vi.fn(), markEmailReadStatus: vi.fn(), deleteEmailMessage: vi.fn()
+  updateMessageClassification: vi.fn(), markEmailReadStatus: vi.fn(), deleteEmailMessage: vi.fn(), setMailbox: vi.fn(), getAccountConfig: vi.fn(() => ({ displayName: 'Maria', email: 'maria@x.com' }))
 }));
 vi.mock('../lib/emailClient', () => mocks);
 vi.mock('./AtsSheetWorkspace', () => ({ default: () => null }));
 vi.mock('../lib/tasksXlsx', () => ({ downloadTasksWorkbook: vi.fn() }));
 
-import MariaMail from './MariaMail';
+import EmailDashboard from './EmailDashboard';
 
 const msgs = [
   { id: 'a', thread_id: 't1', direction: 'inbound', folder: 'inbox', sender_email: 'asha@acme.com', sender_name: 'Asha Rao', recipient_email: 'maria@x.com', subject: 'Interested in nurses', body_text: 'Yes please call me', lead_class: 'Hot', is_read: false, date: '2026-11-12T05:30:00+05:30' },
@@ -25,11 +25,11 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host);
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
-const render = async () => { await act(async () => { root.render(<MariaMail member={{ name: 'Admin', role: 'admin' }} />); }); await act(async () => {}); };
+const render = async () => { await act(async () => { root.render(<EmailDashboard member={{ name: 'Admin', role: 'admin' }} />); }); await act(async () => {}); };
 const click = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await act(async () => {}); };
 const byText = (sel, t) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(t));
 
-describe('MariaMail', () => {
+describe('EmailDashboard', () => {
   it('overview shows the sends and the latest replies', async () => {
     await render();
     expect(host.textContent).toContain('Sent');

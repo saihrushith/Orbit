@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, BarChart3, Download, Inbox, LayoutDashboard, LogOut, Mail, PenLine, Search, Table2, Trash2, Users, X } from 'lucide-react';
 import {
-  composeNewEmail, deleteEmailMessage, fetchEmailLeads, fetchEmailMessages, markEmailReadStatus, sendEmailReply, updateMessageClassification
+  composeNewEmail, deleteEmailMessage, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
 } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis, isOutbound, outboundKind } from '../lib/emailAnalytics';
 import { isFlatWrapper, readableText } from '../lib/emailText';
@@ -11,7 +11,8 @@ import { formatIstTime } from '../lib/phoneCopy';
 import { downloadTasksWorkbook } from '../lib/tasksXlsx';
 import { TASKS_CSS } from './tasksStyles';
 
-// Maria's email dashboard (the office mailbox). Its own screen, its own tables (email_*), its own sender. Deeksha's is MailBoard.jsx.
+// The email dashboard. One screen for both mailboxes: Maria's (the office mailbox, email_* tables) and Deeksha's (dk_email_* tables, her own sender).
+// Which one is open is set by the `mailbox` prop; the data, the sender and the signature follow it.
 // Same look as the other team portals (tasksStyles.js) with a blue accent; the few extra styles are below.
 const AtsSheetWorkspace = lazy(() => import('./AtsSheetWorkspace'));
 const EMAIL_SHEET_TABLES = ['email_contacts', 'email_contacts_all', 'email_contacts_completed'];
@@ -34,13 +35,13 @@ const MARIA_CSS = `
 const nf = new Intl.NumberFormat('en-IN');
 const dayShort = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' }).format(new Date(`${day}T12:00:00+05:30`)) : '–');
 const initials = (v) => (String(v || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
-const NAME = 'Maria';
+const nameOf = () => (getAccountConfig().displayName || 'Maria').split(/[\s•]/)[0];
 const CLASS_TONE = { Hot: 'green', Warm: 'blue', Cold: '' };
 
-const SIGNATURE = `<p style="margin:16px 0 2px 0;">Kind regards,<br><strong>${NAME}</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
+const signature = () => `<p style="margin:16px 0 2px 0;">Kind regards,<br><strong>${nameOf()}</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
 <p style="margin:4px 0 16px 0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
 <p style="font-size:11px;color:#777;line-height:1.4;border-top:1px solid #e1dfdd;padding-top:10px;margin-top:16px;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory.</p>`;
-const letter = (text) => `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;"><p style="margin:0 0 14px 0;">${escapeHtml(text).replace(/\n/g, '<br/>')}</p>${SIGNATURE}</div>`;
+const letter = (text) => `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;"><p style="margin:0 0 14px 0;">${escapeHtml(text).replace(/\n/g, '<br/>')}</p>${signature()}</div>`;
 
 // What a mail looks like on screen. Inbound mails come from strangers: HTML is cleaned, plain text is escaped.
 function bodyHtml(m) {
@@ -220,7 +221,7 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
     const sent = await sendEmailReply({ threadId: mail.thread_id, recipientEmail: String(to).toLowerCase(), recipientName: toName || to, subject, bodyHtml: letter(text), bodyText: text, leadClass: mail.lead_class || 'Neutral', company: mail.company || '', contactName: toName || '', inReplyTo: mail.id, sequenceStage: 'Direct Reply' });
     onSent(sent); setText(''); setReplying(false); setMsg(`Sent to ${to}`);
   });
-  const classify = (cls) => run(async () => { await updateMessageClassification(mail.id, cls, `Sorted as ${cls} by ${NAME}`); onChanged({ ...mail, lead_class: cls }); });
+  const classify = (cls) => run(async () => { await updateMessageClassification(mail.id, cls, `Sorted as ${cls} by ${nameOf()}`); onChanged({ ...mail, lead_class: cls }); });
   const read = (isRead) => run(async () => { await markEmailReadStatus(mail.id, isRead, mail.thread_id); onChanged({ ...mail, is_read: isRead }); });
   const remove = () => run(async () => { await deleteEmailMessage(mail.id); onChanged({ ...mail, folder: 'deleted' }, true); }, onClose);
   return (
@@ -240,12 +241,12 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
           <section className="st-sec"><h3>Message</h3><div className="mm-body" dangerouslySetInnerHTML={{ __html: bodyHtml(mail) }} /></section>
           {thread.length > 0 && (
             <section className="st-sec"><h3>Earlier in this conversation</h3>
-              <div className="mm-thread">{thread.map(m => <div key={m.id} className="mm-body" style={{ maxHeight: 200 }}><div className="st-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isOutbound(m) ? `${NAME} sent` : `${m.sender_name || m.sender_email} wrote`} · {formatIstTime(m.date)}</div><div dangerouslySetInnerHTML={{ __html: bodyHtml(m) }} /></div>)}</div>
+              <div className="mm-thread">{thread.map(m => <div key={m.id} className="mm-body" style={{ maxHeight: 200 }}><div className="st-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isOutbound(m) ? `${nameOf()} sent` : `${m.sender_name || m.sender_email} wrote`} · {formatIstTime(m.date)}</div><div dangerouslySetInnerHTML={{ __html: bodyHtml(m) }} /></div>)}</div>
             </section>
           )}
           {replying && (
             <section className="st-sec"><h3>Reply to {to}</h3>
-              <textarea className="st-input" rows={8} value={text} onChange={e => setText(e.target.value)} aria-label="Reply" placeholder={`Write your reply. ${NAME}'s signature is added when it is sent`} />
+              <textarea className="st-input" rows={8} value={text} onChange={e => setText(e.target.value)} aria-label="Reply" placeholder={`Write your reply. ${nameOf()}'s signature is added when it is sent`} />
             </section>
           )}
           {msg && <p role="status" className="st-hint">{msg}</p>}
@@ -373,7 +374,7 @@ function ComposeView({ onSent }) {
       <label className="st-label">To <input className="st-input" type="email" value={form.to} onChange={set('to')} placeholder="name@company.com.au" /></label>
       <label className="st-label">Company <input className="st-input" value={form.company} onChange={set('company')} /></label>
       <label className="st-label">Subject <input className="st-input" value={form.subject} onChange={set('subject')} /></label>
-      <label className="st-label">Email <textarea className="st-input" value={form.body} onChange={set('body')} placeholder={`${NAME}'s signature is added when it is sent`} /></label>
+      <label className="st-label">Email <textarea className="st-input" value={form.body} onChange={set('body')} placeholder={`${nameOf()}'s signature is added when it is sent`} /></label>
       <div className="st-row"><button type="button" className="st-btn primary" disabled={!ok || busy} onClick={send}>Send email</button>{msg && <span role="status" className="st-hint">{msg}</span>}</div>
     </div>
   );
@@ -383,7 +384,8 @@ function ComposeView({ onSent }) {
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['analytics', 'Analytics', BarChart3], ['inbox', 'Inbox', Inbox], ['contacts', 'Contacts', Users], ['compose', 'New email', PenLine], ['sheet', 'Sheet', Table2]];
 const SUB = { overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The email automation sheet' };
 
-export default function MariaMail({ member, onSwitchPortal, onLogout }) {
+export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailbox = '', account = null, sheetUrl = '', extras = [] }) {
+  setMailbox(mailbox, account); // before any load below reads the mailbox's tables
   const [view, setView] = useState('overview');
   const [messages, setMessages] = useState(null);
   const [leads, setLeads] = useState([]);
@@ -399,21 +401,26 @@ export default function MariaMail({ member, onSwitchPortal, onLogout }) {
     <div className="st maria">
       <style>{TASKS_CSS}{MARIA_CSS}</style>
       <nav className="st-side" aria-label="Email">
-        <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>{NAME}</span></div></div>
+        <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>{nameOf()}</span></div></div>
         <div className="st-group">
           <div className="st-group-title">Campaign</div>
-          {VIEWS.map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
+          {[...VIEWS, ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
         </div>
         <div className="st-side-foot">
-          <div className="st-me"><span className="st-avatar sm">{initials(member?.name || NAME)}</span><div><b>{member?.name || NAME}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
+          <div className="st-me"><span className="st-avatar sm">{initials(member?.name || nameOf())}</span><div><b>{member?.name || nameOf()}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
           {onSwitchPortal && <button type="button" className="st-nav" onClick={onSwitchPortal}><ArrowLeft size={16} />Portals</button>}
           {onLogout && <button type="button" className="st-nav" onClick={onLogout}><LogOut size={16} />Sign out</button>}
         </div>
       </nav>
       <main className="st-main">
-        <header className="st-head"><div><h1>{VIEWS.find(v => v[0] === view)[1]}</h1><p>{SUB[view]}</p></div></header>
+        <header className="st-head"><div><h1>{(extras.find(x => x.key === view)?.title) || VIEWS.find(v => v[0] === view)?.[1]}</h1><p>{extras.find(x => x.key === view)?.sub || SUB[view]}</p></div></header>
         {error && <p role="alert" className="st-alert">{error}</p>}
-        {view === 'sheet' ? (
+        {extras.find(x => x.key === view) ? extras.find(x => x.key === view).node : view === 'sheet' && mailbox ? (
+          <div style={{ maxWidth: 640 }}>
+            <p style={{ margin: '0 0 16px', color: 'var(--st-ink-2)', lineHeight: '24px' }}>The contacts of this mailbox live in a Google Sheet with the tabs Sheet6 (everyone, with the automation columns), Contact Pool (paste new contacts here), Completed Contact and Summary. New rows are picked up every few minutes, and the automation writes the status back into the same rows.</p>
+            {sheetUrl && <a className="st-btn primary" href={sheetUrl} target="_blank" rel="noopener noreferrer"><Table2 size={16} />Open the Google Sheet</a>}
+          </div>
+        ) : view === 'sheet' ? (
           <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded allowedTables={EMAIL_SHEET_TABLES} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
         ) : !messages ? <Loading /> : (
           <>

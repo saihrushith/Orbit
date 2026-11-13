@@ -84,7 +84,7 @@ DECLARE
   folder text := CASE cls WHEN 'bounce' THEN 'bounced' WHEN 'auto' THEN 'auto_reply' ELSE 'inbox' END;
   email text := lower(trim(p->>'from_email'));
   status text := CASE cls WHEN 'bounce' THEN 'Bounced' WHEN 'unsubscribe' THEN 'Unsubscribed' WHEN 'auto' THEN NULL ELSE 'Responded' END;
-  reason text := CASE cls WHEN 'hot' THEN 'Interested in the offer' WHEN 'cold' THEN 'Not interested' WHEN 'warm' THEN 'Replied, interest unclear' WHEN 'unsubscribe' THEN 'Asked to stop emails' WHEN 'bounce' THEN 'Address rejected the email' ELSE 'Automatic reply' END;
+  reason text := coalesce(nullif(left(p->>'reason', 300), ''), CASE cls WHEN 'hot' THEN 'Interested in the offer' WHEN 'cold' THEN 'Not interested' WHEN 'warm' THEN 'Replied, interest unclear' WHEN 'unsubscribe' THEN 'Asked to stop emails' WHEN 'bounce' THEN 'Address rejected the email' ELSE 'Automatic reply' END);
 BEGIN
   SELECT m.email, m.name, m.company INTO c FROM public.mail_contacts m WHERE m.id = cid;
   IF FOUND THEN email := c.email; END IF;
