@@ -207,12 +207,12 @@ function TaskTable({ rows, today, onOpen, q, queue, loading }) {
     <div className="st-listwrap">
       <div className="st-scroll">
         <table className="st-table">
-          <thead><tr><th>Lead</th><th>Reference</th><th>Latest comment</th><th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
+          <thead><tr><th>Lead</th><th className="st-col-ref">Reference</th><th>Latest comment</th><th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
           <tbody>
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
                 <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{r.lead?.PhoneNumber || '–'}</span></div></div></td>
-                <td><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
+                <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
                 <td><Steps task={r.task} /></td>
                 <td>{dueCell(r.task, today)}</td>
@@ -281,7 +281,7 @@ function Overview({ today }) {
             <header><h3>Activity in the period</h3><p>{from} to {to}</p></header>
             <div className="st-scroll" style={{ maxHeight: 'none' }}>
               <table className="st-table">
-                <thead><tr><th>Person</th><th className="r">Comments saved</th><th>What they chose</th><th className="r">Opened</th><th className="r">Opened, not saved</th><th className="r">Average time to save</th><th className="r">Median</th><th className="r">First touch (hours)</th></tr></thead>
+                <thead><tr><th>Person</th><th className="r">Comments saved</th><th>What they chose</th><th className="r">Opened</th><th className="r">Not saved</th><th className="r">Avg time to save</th><th className="r">Median</th><th className="r">First touch (h)</th></tr></thead>
                 <tbody>{rows.map(o => {
                   const total = Math.max(1, o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other);
                   const pct = (n) => `${(n / total) * 100}%`;
@@ -576,7 +576,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             {data && !data.live && <p className="st-note" style={{ marginBottom: 12 }}>The tasks are not switched on yet.</p>}
             {data && tab !== 'nurses' && (
               <>
-                <TodayPanel name={shownPerson} dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />
+                {(tab === 'new' || tab === 'existing') && <TodayPanel name={shownPerson} dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
                 <Strip items={[['Due today', nf.format(work.length - overdueNow)], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : ''], ['Upcoming followups', nf.format(inTab.upcoming.length)], ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`]]} />
               </>
             )}
