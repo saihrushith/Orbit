@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
+import { buildTasksWorkbook, numbersSheets, overviewSheets, queueSheet } from './tasksXlsx';
+
+const person = (name, k) => ({ person: name, total: 100 * k, queued: 40 * k, today: 6 * k, overdue: 3 * k, upcoming: 14 * k, positive: 4 * k, dead: 9 * k, closed: k, finished: 2 * k, aging: { d1: k, d3: k, d7: 0 }, leadsWorked: 20 * k, hours: Array.from({ length: 24 }, (_, h) => (h === 11 ? 5 * k : 0)), saves: 30 * k, opened: 36 * k, openedNoSave: 5 * k, outcomes: { dead: 6 * k, not_responding: 17 * k, positive: 5 * k, other: 2 * k, closed: k }, avgSecondsToSave: 115, medianSecondsToSave: 80, avgFirstTouchHours: 2.44 });
+const summary = { Vivek: person('Vivek', 1), Deeksha: person('Deeksha', 2), Harry: person('Harry', 3), All: person('All', 6), daily: [{ day: '2026-11-12', Vivek: 3, Deeksha: 5, Harry: 2 }, { day: '2026-11-13', Vivek: 4, Deeksha: 1, Harry: 0 }] };
+
+describe('Excel sheets of the Sales team screens', () => {
+  it('overview: the same tables as the screen, one row per person and one for everyone', () => {
+    const sheets = overviewSheets(summary, '2026-11-07', '2026-11-13');
+    expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'Workload right now', 'Activity']);
+    expect(sheets[2].header).toEqual(['Person', 'Leads owned', 'Due today', 'Overdue', 'Late 1–2d', 'Late 3–6d', 'Late 7d+', 'Upcoming', 'Older leads waiting', 'Positive', 'Dead', 'Closed', 'Finished']);
+    expect(sheets[2].rows.map(r => r[0])).toEqual(['Vivek', 'Deeksha', 'Harry', 'Everyone']);
+    expect(sheets[2].rows[0]).toEqual(['Vivek', 100, 6, 3, 1, 1, 0, 14, 40, 4, 9, 1, 2]);
+    expect(sheets[3].rows[0].slice(0, 7)).toEqual(['Vivek', 30, 6, 17, 5, 2, 1]);
+    expect(sheets[3].rows[0].slice(9)).toEqual(['1m 55s', '1m 20s', 2.4]); // the same time wording as the screen
+    expect(sheets[1].rows).toEqual([['2026-11-12', 3, 5, 2], ['2026-11-13', 4, 1, 0]]);
+    expect(sheets[0].title).toContain('India time');
+  });
+
+  it('numbers: summary, per day, choices with their share, by hour and what is waiting', () => {
+    const sheets = numbersSheets(summary.Vivek, summary.daily, 'Vivek', '2026-11-07', '2026-11-13');
+    expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'What was chosen', 'When comments get saved', 'Right now']);
+    expect(sheets[0].rows[2]).toEqual(['Positive rate', '17%', '5 positive']);
+    expect(sheets[2].rows[1]).toEqual(['Not responding', 17, '55%']);
+    expect(sheets[3].rows[11]).toEqual(['11:00-12:00', 5]);
+    expect(sheets[4].rows.find(r => r[0] === 'Overdue 1–2d late')[1]).toBe(1);
+  });
+
+  it('a queue: every lead with the columns of the list', () => {
+    const rows = [
+      { task: { pool: 'new', state: 'active', due_date: '2026-11-11', step: 2 }, lead: { 'Full Name': 'Rosa', PhoneNumber: '+61400000001', References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': 'Not responding' } },
+      { task: { pool: 'new', state: 'active', due_date: '2026-11-13', step: 0 }, lead: { 'Full Name': 'Tom' } }
+    ];
+    const [sheet] = queueSheet(rows, '2026-11-13', 'New leads', 'Vivek');
+    expect(sheet.header).toEqual(['Lead', 'Phone', 'Reference', 'Position', 'Latest comment', 'Step', 'Due']);
+    expect(sheet.rows[0]).toEqual(['Rosa', '+61400000001', 'Marketing Leads', 'Radiographer', 'Not responding', 'Followup 2 of 4', '2d late · Wed 11 Nov']);
+    expect(sheet.rows[1]).toEqual(['Tom', '–', '–', '–', 'No comment yet', 'First contact', 'Today']);
+  });
+
+  it('writes a real workbook: title, heading row, the values and a frozen heading', async () => {
+    const wb = buildTasksWorkbook(ExcelJS, overviewSheets(summary, '2026-11-07', '2026-11-13'));
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(await wb.xlsx.writeBuffer());
+    expect(back.worksheets.map(w => w.name)).toEqual(['Summary', 'Comments each day', 'Workload right now', 'Activity']);
+    const ws = back.getWorksheet('Workload right now');
+    expect(ws.getRow(1).getCell(1).value).toContain('Team overview');
+    expect(ws.getRow(3).values.slice(1, 4)).toEqual(['Person', 'Leads owned', 'Due today']);
+    expect(ws.getRow(4).values.slice(1, 4)).toEqual(['Vivek', 100, 6]);
+    expect(ws.views[0].ySplit).toBe(3);
+  });
+});

@@ -4,7 +4,7 @@ import {
   PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
 import { assignTask, getTasksSummary, loadTasks, logPhoneCopy, moreTasks, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
-import { downloadCsv } from '../lib/download';
+import { downloadTasksWorkbook, numbersSheets, overviewSheets, queueSheet } from '../lib/tasksXlsx';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstTime } from '../lib/phoneCopy';
@@ -272,8 +272,6 @@ function Overview({ today }) {
     return () => { live = false; };
   }, [from, to]);
   const rows = data ? [...PEOPLE, 'All'].map(p => data[p]) : [];
-  const header = ['Person', 'Leads owned', 'Due today', 'Overdue', 'Upcoming', 'Older leads waiting', 'Positive', 'Dead', 'Finished', 'Comments saved', 'Opened', 'Opened, not saved', 'Average time to save', 'Median time to save', 'Average first touch (hours)'];
-  const body = rows.map(o => [o.person, o.total, o.today, o.overdue, o.upcoming, o.queued, o.positive, o.dead, o.finished, o.saves, o.opened, o.openedNoSave, secs(o.avgSecondsToSave), secs(o.medianSecondsToSave), o.avgFirstTouchHours === null ? '–' : o.avgFirstTouchHours.toFixed(1)]);
   const preset = (a, b) => from === a && to === b;
   const personCell = (o) => (o.person === 'All' ? <b>Everyone</b> : <div className="st-who" style={{ minWidth: 0 }}><Avatar name={o.person} size="sm" /><b>{o.person}</b></div>);
   return (
@@ -286,7 +284,7 @@ function Overview({ today }) {
         </div>
         <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
         <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
-        {data && <button type="button" className="st-btn" onClick={() => downloadCsv(`task-numbers-${from}_to_${to}`, header, body)}><Download size={16} />Download</button>}
+        {data && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`team-overview_${from}_to_${to}`, overviewSheets(data, from, to)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!data && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
@@ -384,6 +382,7 @@ function MyNumbers({ today, person }) {
         </div>
         <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
         <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
+        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${person}-numbers_${from}_to_${to}`, numbersSheets(o, data.summary.daily, person, from, to)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
@@ -604,6 +603,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const canEdit = Boolean(openTaskRow) && (isAdmin || openTaskRow.task.owner === me);
   const adminActing = isAdmin && Boolean(openTaskRow) && openTaskRow.task.owner !== me;
   const shownPerson = isAdmin ? person : me;
+  const queueLabel = (QUEUES.find(([key]) => key === tab) || [tab, tab])[1];
   const closeDrawer = useCallback(() => setOpenId(null), []);
   // A save or an assign changes the screen at once; the server answer only fills in the details, and the next refresh confirms.
   const patchTask = (leadId, task) => {
@@ -675,6 +675,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           {view === 'tasks' && (
             <div className="st-head-tools">
               <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, comment" aria-label="Search" /></label>
+              <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${today}`, queueSheet(list, today, queueLabel, shownPerson)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
               <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
             </div>
           )}
