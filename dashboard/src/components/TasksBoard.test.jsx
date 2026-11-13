@@ -7,7 +7,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
   loadTasks: vi.fn(),
-  loadAts: vi.fn(),
   openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T05:00:00.000Z', by: 'Vivek', text: 'called, no answer' }] })),
   saveTask: vi.fn(async () => ({ success: true })),
   assignTask: vi.fn(async () => ({ success: true })),
@@ -19,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../lib/atsClient', () => ({ ...mocks, setHoliday: vi.fn(), setTaskSettings: vi.fn() }));
 
-import TasksBoard from './TasksBoard';
+import TasksBoard, { resetTasksCache } from './TasksBoard';
 
 const tasks = {
   success: true, person: 'Vivek', people: ['Vivek'], today: '2026-11-13', holidays: [], queued: 40, dripPerDay: 10, live: true, nursesVisible: true, doneToday: 3, activity: [0, 1, 2, 3, 4, 5, 3].map((saves, i) => ({ day: `2026-11-${String(7 + i).padStart(2, '0')}`, saves })),
@@ -32,10 +31,12 @@ const tasks = {
 };
 const ats = { rows: [7, 8, 9, 10].map(id => ({ id, 'Full Name': `Lead ${id}`, PhoneNumber: `+6140000000${id}`, References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': id === 8 ? 'Not responding' : '' })) };
 
+tasks.leads = Object.fromEntries(ats.rows.map(r => [r.id, r]));
+
 let root; let host;
 beforeEach(() => {
+  resetTasksCache();
   mocks.loadTasks.mockResolvedValue(tasks);
-  mocks.loadAts.mockResolvedValue(ats);
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -112,8 +113,8 @@ describe('TasksBoard', () => {
 
   it('hides the Nurses list when the admin switches it off, and keeps it out of the day numbers', async () => {
     const nurse = { lead_id: 30, owner: 'Deeksha', pool: 'nurses', state: 'active', due_date: null, step: 0, closed_reason: null };
-    mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', tasks: [...tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })), nurse] });
-    mocks.loadAts.mockResolvedValue({ rows: [...ats.rows, { id: 30, 'Full Name': 'Nurse Nora', PhoneNumber: '+61400000030', References: 'Sales team', Position: 'Nurse', 'Latest Comments': '' }] });
+    const leads = { ...tasks.leads, 30: { id: 30, 'Full Name': 'Nurse Nora', PhoneNumber: '+61400000030', References: 'Sales team', Position: 'Nurse', 'Latest Comments': '' } };
+    mocks.loadTasks.mockResolvedValue({ ...tasks, leads, person: 'Deeksha', tasks: [...tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })), nurse] });
     await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); });
     await act(async () => {});
     expect(byText('[role=tab]', 'Nurses')).toBeDefined();

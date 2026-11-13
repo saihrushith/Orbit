@@ -67,7 +67,7 @@ async function callTasks(body) {
   if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status, conflict: res.status === 409 });
   return payload;
 }
-export const loadTasks = (person) => callTasks({ action: 'load', person });
+export const loadTasks = (person, nurses) => callTasks({ action: 'load', person, nurses }); // nurses: also send the Nurses list rows
 export const openTask = (leadId) => callTasks({ action: 'open', leadId });
 export const saveTask = (leadId, kind, text, date, current) => callTasks({ action: 'save', leadId, kind, text, date, current });
 export const assignTask = (leadId, to) => callTasks({ action: 'assign', leadId, to });

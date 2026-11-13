@@ -35,7 +35,8 @@ const COLUMNS = {
   // Each person's named filters per dashboard screen (see dashboard/api/saved-filters.js).
   saved_filters: ['id', 'user_id', 'scope', 'name', 'value', 'created_at', 'updated_at'],
   // Only the columns the sales analytics needs to know which leads count (admin API, see dashboard/api/sales-board.js).
-  ats: ['id', 'References', 'Position'],
+  // The Sales team Tasks screen reads the lead details it shows (name, phone, latest comment) from here.
+  ats: ['id', 'References', 'Position', 'Full Name', 'PhoneNumber', 'Latest Comments', 'New Comments'],
   // Raw WhatsApp ad-click contacts: the Campaign says the lead came from a Meta ad (Analytics > Meta ads).
   raw_data: ['id', 'Phone', 'Campaign', 'Lead_Source', 'First_Contact', 'Line'],
   // Meta instant-form leads: a lead in the ATS with one of these phones came from a Meta form.

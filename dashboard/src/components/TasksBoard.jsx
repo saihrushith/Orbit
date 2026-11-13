@@ -3,12 +3,12 @@ import {
   Archive, ArrowLeft, ArrowRight, Ban, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
-import { assignTask, getTasksSummary, loadAts, loadTasks, logPhoneCopy, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { assignTask, getTasksSummary, loadTasks, logPhoneCopy, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { downloadCsv } from '../lib/download';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstTime } from '../lib/phoneCopy';
-import { MAX_FOLLOWUPS, PEOPLE, bucketOf, daysOverdue, decide, personOfMember, stepLabel } from '../lib/taskRules';
+import { MAX_FOLLOWUPS, PEOPLE, bucketOf, commentTextFor, daysOverdue, decide, personOfMember, stepLabel } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
@@ -70,8 +70,9 @@ const Steps = ({ task }) => (
 );
 
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNext, onAutoNext, onClose, onSaved, onChanged }) {
+function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
   const [history, setHistory] = useState([]);
+  const [newComments, setNewComments] = useState('');
   const [kind, setKind] = useState('');
   const [text, setText] = useState('');
   const [date, setDate] = useState('');
@@ -82,7 +83,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   useEffect(() => {
     if (opened.current === task.lead_id) return;
     opened.current = task.lead_id;
-    openTask(task.lead_id).then(r => setHistory(r.history || [])).catch(e => setMsg(e.message));
+    openTask(task.lead_id).then(r => { setHistory(r.history || []); setNewComments(r.newComments || ''); }).catch(e => setMsg(e.message));
   }, [task.lead_id]);
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape') onClose(); };
@@ -102,14 +103,14 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   const save = async () => {
     setBusy(true); setMsg('');
     try {
-      await saveTask(task.lead_id, kind, text, date || undefined, lead?.['Latest Comments'] || '');
-      onSaved(task.lead_id);
+      const r = await saveTask(task.lead_id, kind, text, date || undefined, lead?.['Latest Comments'] || '');
+      onSaved(task.lead_id, r?.task, commentTextFor(kind, text));
     } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
   const assign = async () => {
     setBusy(true); setMsg('');
-    try { await assignTask(task.lead_id, assignTo); onChanged(); onClose(); } catch (e) { setMsg(e.message); }
+    try { const r = await assignTask(task.lead_id, assignTo); onAssigned(task.lead_id, r?.task); onClose(); } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
   const copy = () => {
@@ -140,7 +141,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
             <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
             <div className="wide"><dt>Latest comment</dt><dd>{commentPill(lead?.['Latest Comments'])}</dd></div>
           </dl>
-          {lead?.['New Comments'] && <details className="st-details"><summary>How the lead came in</summary><p className="st-note" style={{ marginTop: 8 }}>{lead['New Comments']}</p></details>}
+          {newComments && <details className="st-details"><summary>How the lead came in</summary><p className="st-note" style={{ marginTop: 8 }}>{newComments}</p></details>}
           <section className="st-sec">
             <h3>Comment history</h3>
             {history.length ? (
@@ -378,6 +379,9 @@ function Settings({ holidayRows, dripPerDay, nursesVisible, onChanged }) {
 }
 
 const AUTO_NEXT_KEY = 'orbit_tasks_auto_next';
+// Kept while the page is open, so coming back to the tab shows the lists at once and refreshes them behind the scenes.
+const cache = { tasks: {} };
+export const resetTasksCache = () => { cache.tasks = {}; }; // for the tests
 const greetingOf = () => {
   const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -430,8 +434,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const me = personOfMember(member);
   const [view, setView] = useState(isAdmin ? 'overview' : 'tasks'); // admin: overview | tasks | settings
   const [person, setPerson] = useState(me || 'Vivek');
-  const [data, setData] = useState(null);
-  const [atsById, setAtsById] = useState({});
+  const key = isAdmin ? person : me;
+  const [data, setData] = useState(() => cache.tasks[key] || null);
+  const atsById = data?.leads || {};
   const [tab, setTab] = useState('new');
   const [chip, setChip] = useState('all');
   const [q, setQ] = useState('');
@@ -441,16 +446,18 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const [autoNext, setAutoNext] = useState(() => { try { return localStorage.getItem(AUTO_NEXT_KEY) !== '0'; } catch { return true; } });
   const changeAutoNext = (on) => { setAutoNext(on); try { localStorage.setItem(AUTO_NEXT_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
 
+  const withNurses = tab === 'nurses';
   const load = useCallback(async (quiet) => {
     if (!quiet) setBusy(true);
     setError('');
     try {
-      const [t, ats] = await Promise.all([loadTasks(isAdmin ? person : undefined), loadAts('ats')]);
+      const t = await loadTasks(isAdmin ? person : undefined, withNurses);
+      cache.tasks[key] = t;
       setData(t);
-      setAtsById(Object.fromEntries((ats.rows || []).map(r => [r.id, r])));
     } catch (e) { setError(e.message); }
     setBusy(false);
-  }, [isAdmin, person]);
+  }, [isAdmin, person, key, withNurses]);
+  useEffect(() => { setData(cache.tasks[key] || null); }, [key]);
   useEffect(() => { if (view === 'tasks' || view === 'settings') load(); }, [load, view]);
   useEffect(() => {
     if (view !== 'tasks') return undefined;
@@ -492,11 +499,30 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const adminActing = isAdmin && Boolean(openTaskRow) && openTaskRow.task.owner !== me;
   const shownPerson = isAdmin ? person : me;
   const closeDrawer = useCallback(() => setOpenId(null), []);
-  const afterSave = (leadId) => {
+  // A save or an assign changes the screen at once; the server answer only fills in the details, and the next refresh confirms.
+  const patchTask = (leadId, task) => {
+    if (!data) return;
+    const tasks = task && task.owner && task.owner !== data.person ? data.tasks.filter(t => t.lead_id !== leadId) : data.tasks.map(t => (t.lead_id === leadId ? { ...t, ...(task || {}) } : t));
+    return tasks;
+  };
+  const afterSave = (leadId, task, commentText) => {
     const i = list.findIndex(r => r.task.lead_id === leadId);
     const next = autoNext && i >= 0 ? list[i + 1] : null;
+    const nurse = openTaskRow?.task.pool === 'nurses';
+    if (data) {
+      const activity = (data.activity || []).map((a, n, all) => (n === all.length - 1 && !nurse ? { ...a, saves: a.saves + 1 } : a));
+      const leads = data.leads?.[leadId] ? { ...data.leads, [leadId]: { ...data.leads[leadId], 'Latest Comments': commentText } } : data.leads;
+      const updated = { ...data, leads, tasks: patchTask(leadId, task), doneToday: (data.doneToday || 0) + (nurse ? 0 : 1), activity };
+      cache.tasks[key] = updated;
+      setData(updated);
+    }
     setOpenId(next ? next.task.lead_id : null);
-    load(true);
+  };
+  const afterAssign = (leadId, task) => {
+    if (!data) return;
+    const updated = { ...data, tasks: patchTask(leadId, task) };
+    cache.tasks[key] = updated;
+    setData(updated);
   };
   const title = !isAdmin ? `My tasks${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'settings' ? 'Holidays & settings' : `${person}'s tasks`;
   const subtitle = view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : 'Days off, the older leads and the Nurses list';
@@ -519,7 +545,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             <div className="st-group-title">Queues</div>
             {queues.map(([key, label, Icon]) => (
               <button key={key} role="tab" type="button" className="st-nav" aria-selected={tab === key} onClick={() => setTab(key)}>
-                <Icon size={16} />{label}<span className="st-nav-count">{nf.format(inTab[key].length)}</span>
+                <Icon size={16} />{label}<span className="st-nav-count">{nf.format(key === 'nurses' && !data?.includesNurses ? (data?.nursesCount || 0) : inTab[key].length)}</span>
               </button>
             ))}
           </div>
@@ -559,14 +585,14 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
                 {CHIPS.map(([key, label]) => <button key={key} type="button" className="st-chip" aria-pressed={chip === key} onClick={() => setChip(key)}>{label}<small>{nf.format(chipCounts[key])}</small></button>)}
               </div>
             )}
-            <TaskTable rows={list} today={today} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} loading={!data && !error} />
+            <TaskTable rows={list} today={today} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
           </>
         )}
       </main>
 
       {openTaskRow && (
         <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing}
-          autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onChanged={() => load(true)} />
+          autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onAssigned={afterAssign} />
       )}
     </div>
   );

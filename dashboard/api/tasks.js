@@ -31,7 +31,7 @@ export function validateTasksRequest(body) {
   switch (action) {
     case 'load':
       if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
-      return { action, person: body.person };
+      return { action, person: body.person, nurses: body.nurses === true };
     case 'open':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       return { action, leadId: body.leadId };
@@ -95,8 +95,7 @@ const logEvent = (rows) => (rows.length ? run({ op: 'insert', table: 'task_event
 const loadHolidays = async () => new Set((await select('work_holidays', 'day', [], [{ col: 'day', ascending: true }])).map(r => r.day));
 
 // New leads since the last look become tasks (the owner follows the time the lead entered the ATS).
-async function adoptNewLeads(holidays) {
-  const last = await getSetting(KEY_LAST_EVENT);
+async function adoptNewLeads(holidays, last) {
   if (last === null) return; // the tasks are not switched on yet (seed script)
   const events = await select('ats_lead_events', 'id,row_id,at,estimated', [{ col: 'kind', op: 'eq', value: 'added' }, { col: 'id', op: 'gt', value: last }], [{ col: 'id', ascending: true }], PAGE);
   if (!events.length) return;
@@ -120,21 +119,23 @@ async function adoptNewLeads(holidays) {
 }
 
 // Once per working day per person, the older leads are fed in (a few a day, newest first).
-async function feedOlderLeads(today, holidays) {
-  if (!isWorkingDay(today, holidays)) return;
-  if ((await getSetting(KEY_LAST_EVENT)) === null) return;
+async function feedOlderLeads(today, holidays, last) {
+  if (!isWorkingDay(today, holidays) || last === null) return;
+  const fed = new Set((await select('task_drip', 'person', [{ col: 'day', op: 'eq', value: today }])).map(r => r.person));
+  const todo = PEOPLE.filter(p => !fed.has(p));
+  if (!todo.length) return;
   const setting = await getSetting(KEY_DRIP);
   const perDay = setting === null ? DEFAULT_DRIP_PER_DAY : Number(setting);
-  for (const person of PEOPLE) {
+  await Promise.all(todo.map(async (person) => {
     const won = await run({ op: 'upsert', table: 'task_drip', values: [{ person, day: today, count: 0 }], onConflict: 'person,day', ignoreDuplicates: true });
-    if (!won.length) continue; // already fed today (this request lost the race, or it ran earlier)
+    if (!won.length) return; // another request fed them first
     const next = await select('lead_tasks', 'lead_id', [{ col: 'owner', op: 'eq', value: person }, { col: 'pool', op: 'eq', value: 'existing' }, { col: 'state', op: 'eq', value: 'queued' }], [{ col: 'lead_id', ascending: false }], perDay);
-    if (!next.length) continue;
+    if (!next.length) return;
     const ids = next.map(r => r.lead_id);
     await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', due_date: today, updated_at: new Date().toISOString() }, filters: [{ col: 'lead_id', op: 'in', value: ids }, { col: 'state', op: 'eq', value: 'queued' }], returning: false });
     await run({ op: 'update', table: 'task_drip', values: { count: ids.length }, filters: [{ col: 'person', op: 'eq', value: person }, { col: 'day', op: 'eq', value: today }], returning: false });
     await logEvent([{ lead_id: ids[0], person, kind: 'fed', detail: String(ids.length) }]);
-  }
+  }));
 }
 
 // The Latest Comments cell, written the way every other edit is (sheet, database, edit log).
@@ -157,6 +158,14 @@ async function writeComment(member, leadId, value, expected) {
   if (!upstream.ok || !payload?.success) throw new HttpError(502, payload?.error || 'The comment could not be saved. Please try again.');
 }
 
+// The lead details the lists show, straight from the database (no need to load the whole ATS sheet): { [id]: { 'Full Name', PhoneNumber, References, Position, 'Latest Comments' } }.
+const LEAD_COLUMNS = 'id,Full Name,PhoneNumber,References,Position,Latest Comments';
+async function leadsOf(ids) {
+  const out = {};
+  const parts = await Promise.all(chunks(ids, 1000).map(part => select('ats', LEAD_COLUMNS, [{ col: 'id', op: 'in', value: part }], undefined, PAGE)));
+  for (const rows of parts) for (const r of rows) out[r.id] = r;
+  return out;
+}
 const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
 const canAct = (member, person, task) => member.role === 'admin' || (person && task.owner === person);
 // Who the tracker records: the owner, or 'Admin' when an admin works someone else's lead (so the owner's numbers stay their own).
@@ -181,22 +190,28 @@ export default async function handler(req, res) {
     if (request.action === 'load') {
       const person = isAdmin ? (request.person || me) : me;
       if (!person) throw new HttpError(400, 'Pick a person');
-      const holidays = await loadHolidays();
-      await adoptNewLeads(holidays);
-      await feedOlderLeads(today, holidays);
-      const tasks = await selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'neq', value: 'queued' }], [{ col: 'lead_id', ascending: true }]);
-      const queuedCount = Number((await callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters: [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'eq', value: 'queued' }], limit: 1, count: true } }))?.count || 0);
-      const dripSetting = await getSetting(KEY_DRIP);
-      const nursesVisible = (await getSetting(KEY_NURSES)) !== 'false';
-      // What the person finished: comments saved per IST day over the last week (the Nurses list is not counted).
-      const nurseLeads = new Set(tasks.filter(t => t.pool === 'nurses').map(t => String(t.lead_id)));
+      const [holidays, last] = await Promise.all([loadHolidays(), getSetting(KEY_LAST_EVENT)]);
+      await Promise.all([adoptNewLeads(holidays, last), feedOlderLeads(today, holidays, last)]);
       const weekStart = addDays(today, -6);
-      const saves = await selectAll('task_events', 'at,lead_id', [{ col: 'person', op: 'eq', value: person }, { col: 'kind', op: 'eq', value: 'saved' }, { col: 'at', op: 'gte', value: `${weekStart}T00:00:00+05:30` }], [{ col: 'id', ascending: true }]);
+      const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
+      const owner = { col: 'owner', op: 'eq', value: person };
+      const [tasks, queued, nursesCount, dripSetting, nursesSetting, saves, holidayRows] = await Promise.all([
+        selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', [owner, { col: 'state', op: 'neq', value: 'queued' }, ...(request.nurses ? [] : [{ col: 'pool', op: 'neq', value: 'nurses' }])], [{ col: 'lead_id', ascending: true }]),
+        count([owner, { col: 'state', op: 'eq', value: 'queued' }]),
+        count([owner, { col: 'pool', op: 'eq', value: 'nurses' }, { col: 'state', op: 'eq', value: 'active' }]),
+        getSetting(KEY_DRIP),
+        getSetting(KEY_NURSES),
+        selectAll('task_events', 'at,lead_id', [{ col: 'person', op: 'eq', value: person }, { col: 'kind', op: 'eq', value: 'saved' }, { col: 'at', op: 'gte', value: `${weekStart}T00:00:00+05:30` }], [{ col: 'id', ascending: true }]),
+        isAdmin ? select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) : Promise.resolve(undefined)
+      ]);
+      // What the person finished: comments saved per IST day over the last week (the Nurses list is not counted).
+      const savedLeads = [...new Set(saves.map(e => e.lead_id))];
+      const nurseLeads = new Set(savedLeads.length ? (await select('lead_tasks', 'lead_id', [{ col: 'lead_id', op: 'in', value: savedLeads }, { col: 'pool', op: 'eq', value: 'nurses' }])).map(r => String(r.lead_id)) : []);
       const perDay = new Map();
       for (const e of saves) if (!nurseLeads.has(String(e.lead_id))) { const d = istDayOf(Date.parse(e.at)); perDay.set(d, (perDay.get(d) || 0) + 1); }
       const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
-      const holidayRows = isAdmin ? await select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) : undefined;
-      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, queued: queuedCount, holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible, doneToday: activity[6].saves, activity, live: (await getSetting(KEY_LAST_EVENT)) !== null });
+      const leads = await leadsOf(tasks.map(t => t.lead_id));
+      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
     }
 
     if (request.action === 'open') {
@@ -205,7 +220,8 @@ export default async function handler(req, res) {
       if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'opened' }]);
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
-      return res.status(200).json({ success: true, task, history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
+      const lead = (await select('ats', 'id,New Comments', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0];
+      return res.status(200).json({ success: true, task, newComments: lead?.['New Comments'] || '', history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
     }
 
     if (request.action === 'save') {
