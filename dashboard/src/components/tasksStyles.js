@@ -3,7 +3,7 @@
 // Warm ledger paper, one deep green, and a few earth hues that each carry a meaning: amber is due, clay is overdue, slate is upcoming.
 // The colour sits in the Today panel and in the data; the chrome stays quiet.
 export const TASKS_CSS = `
-.st{--st-bg:#f6f3ec;--st-surface:#fffdf8;--st-raised:#eeeadf;--st-line:rgba(58,44,20,.11);--st-line-2:rgba(58,44,20,.18);
+.st{--st-bg:#fff;--st-hover:#faf9f6;--st-surface:#fff;--st-raised:#eeeadf;--st-line:rgba(58,44,20,.11);--st-line-2:rgba(58,44,20,.18);
   --st-ink:#1f1b14;--st-ink-2:#524c3d;--st-ink-3:#6f6957;--st-accent:#1f6b52;--st-accent-ink:#17543f;--st-accent-soft:rgba(31,107,82,.11);
   --st-red:#b4332b;--st-amber:#8a5a0e;--st-amber-dot:#d29a2e;--st-blue:#2f6aa3;--st-clay:#c2663a;--st-taupe:#8a806c;--st-green:#1f6b52;--st-ease:cubic-bezier(.22,1,.36,1);
   --st-mono:ui-monospace,'SF Mono','JetBrains Mono',Consolas,'Liberation Mono',monospace;
@@ -86,7 +86,7 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
 .st-table th{position:sticky;top:0;z-index:1;height:36px;padding:0 12px;background:var(--st-surface);border-bottom:1px solid var(--st-line-2);color:var(--st-ink-3);font-size:12px;font-weight:400;text-align:left;white-space:nowrap}
 .st-table td{white-space:nowrap;height:52px;padding:0 12px;border-bottom:1px solid var(--st-line);vertical-align:middle}
 .st-table tbody tr{cursor:pointer;transition:background-color .12s var(--st-ease)}
-.st-table tbody tr:hover{background:var(--st-bg)}
+.st-table tbody tr:hover{background:var(--st-hover)}
 .st-table tbody tr:last-child td{border-bottom:0}
 .st-panel .st-table th,.st-panel .st-table td{height:44px;padding-left:12px;padding-right:12px}
 .st-who{display:flex;align-items:center;gap:12px;min-width:0}
@@ -129,7 +129,7 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
 .st-d-head h2{margin:0;font-size:16px;line-height:20px;font-weight:500}
 .st-d-head .st-phone{display:flex;align-items:center;gap:4px;margin-top:2px;color:var(--st-ink-2);font-family:var(--st-mono);font-size:13px}
 .st-d-body{flex:1;min-height:0;overflow-y:auto;padding:20px;display:grid;gap:24px;align-content:start}
-.st-d-foot{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:12px 20px;border-top:1px solid var(--st-line);background:var(--st-bg)}
+.st-d-foot{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:12px 20px;border-top:1px solid var(--st-line);background:var(--st-hover)}
 .st-facts{display:grid;grid-template-columns:1fr 1fr;gap:16px 24px;margin:0}
 .st-facts dt{color:var(--st-ink-3);font-size:12px;line-height:16px}
 .st-facts dd{margin:4px 0 0}
@@ -146,7 +146,7 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
 .st-timeline time{display:block;color:var(--st-ink-3);font-size:12px;line-height:16px}
 .st-options{display:grid;gap:8px;margin:0;padding:0;border:0}
 .st-opt{position:relative;display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--st-line-2);border-radius:8px;background:var(--st-surface);cursor:pointer;transition:border-color .15s var(--st-ease),background-color .15s var(--st-ease)}
-.st-opt:hover{background:var(--st-bg)}
+.st-opt:hover{background:var(--st-hover)}
 .st-opt input{position:absolute;opacity:0;pointer-events:none}
 .st-opt:has(input:checked){border-color:var(--st-accent);background:var(--st-accent-soft);box-shadow:0 0 0 1px var(--st-accent) inset}
 .st-opt:has(input:focus-visible){outline:2px solid var(--st-accent);outline-offset:2px}
