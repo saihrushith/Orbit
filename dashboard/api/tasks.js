@@ -1,6 +1,6 @@
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
-import { istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
+import { addDays, istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
 import { PEOPLE, DEFAULT_DRIP_PER_DAY, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
@@ -16,6 +16,7 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, assignNewLead, commentTextFor, decide, fi
 const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
 const KEY_LAST_EVENT = 'tasks_last_event_id';
 const KEY_DRIP = 'tasks_drip_per_day';
+const KEY_NURSES = 'tasks_nurses_visible';
 const PAGE = 5000;
 const CHUNK = 500;
 const MAX_DRIP = 100;
@@ -52,9 +53,19 @@ export function validateTasksRequest(body) {
       if (!['add', 'remove'].includes(body.op)) throw new HttpError(400, 'Unknown holiday action');
       if (!isDay(body.day)) throw new HttpError(400, 'Invalid day');
       return { action, op: body.op, day: body.day, name: typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '' };
-    case 'settings':
-      if (!Number.isInteger(body.dripPerDay) || body.dripPerDay < 0 || body.dripPerDay > MAX_DRIP) throw new HttpError(400, `Between 0 and ${MAX_DRIP} leads a day`);
-      return { action, dripPerDay: body.dripPerDay };
+    case 'settings': {
+      const out = { action };
+      if (body.dripPerDay !== undefined) {
+        if (!Number.isInteger(body.dripPerDay) || body.dripPerDay < 0 || body.dripPerDay > MAX_DRIP) throw new HttpError(400, `Between 0 and ${MAX_DRIP} leads a day`);
+        out.dripPerDay = body.dripPerDay;
+      }
+      if (body.nursesVisible !== undefined) {
+        if (typeof body.nursesVisible !== 'boolean') throw new HttpError(400, 'Invalid setting');
+        out.nursesVisible = body.nursesVisible;
+      }
+      if (out.dripPerDay === undefined && out.nursesVisible === undefined) throw new HttpError(400, 'Nothing to save');
+      return out;
+    }
     case 'summary': {
       if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
       if ((Date.parse(`${body.to}T00:00:00Z`) - Date.parse(`${body.from}T00:00:00Z`)) / 86_400_000 >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
@@ -148,6 +159,8 @@ async function writeComment(member, leadId, value, expected) {
 
 const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
 const canAct = (member, person, task) => member.role === 'admin' || (person && task.owner === person);
+// Who the tracker records: the owner, or 'Admin' when an admin works someone else's lead (so the owner's numbers stay their own).
+const actorOf = (person, task) => (person && task.owner === person ? person : 'Admin');
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -174,15 +187,23 @@ export default async function handler(req, res) {
       const tasks = await selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'neq', value: 'queued' }], [{ col: 'lead_id', ascending: true }]);
       const queuedCount = Number((await callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters: [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'eq', value: 'queued' }], limit: 1, count: true } }))?.count || 0);
       const dripSetting = await getSetting(KEY_DRIP);
+      const nursesVisible = (await getSetting(KEY_NURSES)) !== 'false';
+      // What the person finished: comments saved per IST day over the last week (the Nurses list is not counted).
+      const nurseLeads = new Set(tasks.filter(t => t.pool === 'nurses').map(t => String(t.lead_id)));
+      const weekStart = addDays(today, -6);
+      const saves = await selectAll('task_events', 'at,lead_id', [{ col: 'person', op: 'eq', value: person }, { col: 'kind', op: 'eq', value: 'saved' }, { col: 'at', op: 'gte', value: `${weekStart}T00:00:00+05:30` }], [{ col: 'id', ascending: true }]);
+      const perDay = new Map();
+      for (const e of saves) if (!nurseLeads.has(String(e.lead_id))) { const d = istDayOf(Date.parse(e.at)); perDay.set(d, (perDay.get(d) || 0) + 1); }
+      const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
       const holidayRows = isAdmin ? await select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) : undefined;
-      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, queued: queuedCount, holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), live: (await getSetting(KEY_LAST_EVENT)) !== null });
+      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, queued: queuedCount, holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible, doneToday: activity[6].saves, activity, live: (await getSetting(KEY_LAST_EVENT)) !== null });
     }
 
     if (request.action === 'open') {
       const task = await taskOf(request.leadId);
       if (!task) throw new HttpError(404, 'This lead has no task');
       if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
-      if (task.owner === me) await logEvent([{ lead_id: task.lead_id, person: me, kind: 'opened' }]);
+      await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'opened' }]);
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
       return res.status(200).json({ success: true, task, history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
     }
@@ -190,7 +211,7 @@ export default async function handler(req, res) {
     if (request.action === 'save') {
       const task = await taskOf(request.leadId);
       if (!task) throw new HttpError(404, 'This lead has no task');
-      if (task.owner !== me) throw new HttpError(403, 'Only the person who owns this lead can update it');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       if (task.state !== 'active') throw new HttpError(409, 'This lead is not an open task');
       const holidays = await loadHolidays();
       let next;
@@ -198,8 +219,9 @@ export default async function handler(req, res) {
       await writeComment(member, request.leadId, commentTextFor(request.kind, request.text), request.current);
       const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, updated_at: new Date().toISOString() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
       if (!saved.length) return res.status(200).json({ success: true, task: await taskOf(request.leadId), already: true });
-      const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: me }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
-      await logEvent([{ lead_id: request.leadId, person: me, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }]);
+      const actor = actorOf(me, task);
+      const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
+      await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }]);
       return res.status(200).json({ success: true, task: saved[0] });
     }
 
@@ -227,8 +249,9 @@ export default async function handler(req, res) {
     }
 
     if (request.action === 'settings') {
-      await setSetting(KEY_DRIP, request.dripPerDay, 'Sales tasks: older leads fed in per person per working day');
-      return res.status(200).json({ success: true, dripPerDay: request.dripPerDay });
+      if (request.dripPerDay !== undefined) await setSetting(KEY_DRIP, request.dripPerDay, 'Sales tasks: older leads fed in per person per working day');
+      if (request.nursesVisible !== undefined) await setSetting(KEY_NURSES, request.nursesVisible ? 'true' : 'false', 'Sales tasks: show the Nurses list to Deeksha');
+      return res.status(200).json({ success: true, dripPerDay: request.dripPerDay, nursesVisible: request.nursesVisible });
     }
 
     // summary

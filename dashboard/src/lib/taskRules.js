@@ -110,13 +110,17 @@ export const stepLabel = (task) => (task.pool === 'nurses' ? 'Nurses list' : !ta
 
 // ---- Admin analytics ---------------------------------------------------------------------------------------------------------------
 // tasks = [{ lead_id, owner, pool, state, due_date, step, closed_reason, created_at }], events = [{ at, lead_id, person, kind, detail, opened_at }].
-// Result: per person (and 'All'): what is open, overdue, waiting, finished, and how fast they work.
-export function summarizeTasks(tasks, events, { today, from, to }) {
+// Result: per person (and 'All'): what is open, overdue, waiting, finished, and how fast they work; `daily` = comments saved per day.
+// The Nurses list is a temporary work list, so it is left out of every number.
+export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
+  const nurseLeads = new Set(allTasks.filter(t => t.pool === 'nurses').map(t => String(t.lead_id)));
+  const tasks = allTasks.filter(t => t.pool !== 'nurses');
+  const events = allEvents.filter(e => !nurseLeads.has(String(e.lead_id)));
   const inRange = (iso) => { const d = istDayOf(Date.parse(iso)); return d >= from && d <= to; };
   const people = [...PEOPLE, 'All'];
   const out = {};
   for (const p of people) {
-    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0 };
+    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0 };
   }
   const bump = (p, f) => { f(out[p]); f(out.All); };
   for (const t of tasks) {
@@ -125,12 +129,20 @@ export function summarizeTasks(tasks, events, { today, from, to }) {
     bump(t.owner, (o) => {
       o.total += 1;
       o.byPool[t.pool] = (o.byPool[t.pool] || 0) + 1;
-      if (b === 'queued') o.queued += 1; else if (b === 'today') o.today += 1; else if (b === 'overdue') o.overdue += 1; else if (b === 'upcoming') o.upcoming += 1;
+      if (b === 'queued') o.queued += 1; else if (b === 'today') o.today += 1; else if (b === 'upcoming') o.upcoming += 1;
+      else if (b === 'overdue') {
+        o.overdue += 1;
+        const late = daysOverdue(t, today);
+        if (late >= 7) o.aging.d7 += 1; else if (late >= 3) o.aging.d3 += 1; else o.aging.d1 += 1;
+      }
       if (t.state === 'closed') { if (t.closed_reason === 'positive') o.positive += 1; else if (t.closed_reason === 'dead') o.dead += 1; else o.finished += 1; }
     });
   }
   const created = new Map(tasks.map(t => [String(t.lead_id), t.created_at]));
   const firstSave = new Map();
+  const daily = [];
+  for (let d = from; d <= to && daily.length < 366; d = addDays(d, 1)) daily.push({ day: d, Vivek: 0, Deeksha: 0, Harry: 0 });
+  const dailyOf = new Map(daily.map(x => [x.day, x]));
   for (const e of events) {
     if (!inRange(e.at) || !out[e.person]) continue;
     if (e.kind === 'opened') bump(e.person, (o) => { o.opened += 1; });
@@ -142,6 +154,8 @@ export function summarizeTasks(tasks, events, { today, from, to }) {
         o.outcomes[kind] += 1;
         if (secs !== null) o.secondsToSave.push(secs);
       });
+      const slot = dailyOf.get(istDayOf(Date.parse(e.at)));
+      if (slot) slot[e.person] += 1;
       if (!firstSave.has(String(e.lead_id))) firstSave.set(String(e.lead_id), e);
     } else if (e.kind === 'assigned') {
       bump(e.person, (o) => { o.assignedIn += 1; });
@@ -165,6 +179,7 @@ export function summarizeTasks(tasks, events, { today, from, to }) {
     delete o.secondsToSave;
     delete o.firstTouchHours;
   }
+  out.daily = daily;
   return out;
 }
 

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive, ArrowLeft, ArrowRight, Ban, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
-  PencilLine, PhoneOff, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
+  PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
 import { assignTask, getTasksSummary, loadAts, loadTasks, logPhoneCopy, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { downloadCsv } from '../lib/download';
@@ -70,7 +70,7 @@ const Steps = ({ task }) => (
 );
 
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged }) {
+function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNext, onAutoNext, onClose, onSaved, onChanged }) {
   const [history, setHistory] = useState([]);
   const [kind, setKind] = useState('');
   const [text, setText] = useState('');
@@ -103,8 +103,7 @@ function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged }) {
     setBusy(true); setMsg('');
     try {
       await saveTask(task.lead_id, kind, text, date || undefined, lead?.['Latest Comments'] || '');
-      onChanged();
-      onClose();
+      onSaved(task.lead_id);
     } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
@@ -119,7 +118,7 @@ function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged }) {
     navigator.clipboard?.writeText(String(phone)).catch(() => {});
     logPhoneCopy('ats', task.lead_id, String(phone)).catch(() => {});
   };
-  const canSave = mine && kind && (kind !== 'other' || (text.trim() && (date || task.pool === 'nurses')));
+  const canSave = canEdit && kind && (kind !== 'other' || (text.trim() && (date || task.pool === 'nurses')));
   const name = lead?.['Full Name'] || 'No name';
 
   return (
@@ -148,8 +147,8 @@ function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged }) {
               <ol className="st-timeline">{history.map((h, i) => <li key={i}><time>{formatIstTime(h.at)}{h.by ? ` · ${h.by}` : ''}</time>{h.text}</li>)}</ol>
             ) : <p className="st-hint">No comments yet.</p>}
           </section>
-          {!mine && <p className="st-note">You are looking at {task.owner}'s lead. Use Assign to take it over.</p>}
-          {mine && task.state === 'active' && (
+          {adminActing && <p className="st-note">You are working on {task.owner}'s lead as admin. Your changes are saved exactly like theirs.</p>}
+          {canEdit && task.state === 'active' && (
             <div className="st-options" role="radiogroup" aria-label="Latest comment">
               <div className="st-sec"><h3>Latest comment</h3></div>
               {OPTIONS.map(({ kind: k, label, hint, Icon }) => (
@@ -182,7 +181,12 @@ function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged }) {
         </div>
         <div className="st-d-foot">
           <button type="button" className="st-btn" onClick={onClose}>Close</button>
-          {mine && task.state === 'active' && <button type="button" className="st-btn primary" disabled={!canSave || busy} onClick={save}>Save comment</button>}
+          {canEdit && task.state === 'active' && (
+            <>
+              <label className="st-foot-opt"><input type="checkbox" checked={autoNext} onChange={e => onAutoNext(e.target.checked)} />Open the next lead after saving</label>
+              <button type="button" className="st-btn primary" disabled={!canSave || busy} onClick={save}>Save comment</button>
+            </>
+          )}
         </div>
       </aside>
     </div>
@@ -262,12 +266,13 @@ function Overview({ today }) {
       {data && (
         <>
           <Strip items={[['Comments saved', nf.format(data.All.saves), `${from} to ${to}`], ['Due today', nf.format(data.All.today)], ['Overdue', nf.format(data.All.overdue), 'stay until updated', data.All.overdue ? 'red' : ''], ['Upcoming followups', nf.format(data.All.upcoming)], ['Older leads waiting', nf.format(data.All.queued), 'fed in a few a day']]} />
+          <DailyChart daily={data.daily} />
           <section className="st-panel">
-            <header><h3>Workload right now</h3></header>
+            <header><h3>Workload right now</h3><p>The Nurses list is not counted</p></header>
             <div className="st-scroll" style={{ maxHeight: 'none' }}>
               <table className="st-table">
-                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Finished</th></tr></thead>
-                <tbody>{rows.map(o => <tr key={o.person} style={{ cursor: 'default' }}><td>{personCell(o)}</td><td className="r">{nf.format(o.total)}</td><td className="r">{nf.format(o.today)}</td><td className="r" style={o.overdue ? { color: 'var(--st-red)', fontWeight: 700 } : undefined}>{nf.format(o.overdue)}</td><td className="r">{nf.format(o.upcoming)}</td><td className="r">{nf.format(o.queued)}</td><td className="r">{nf.format(o.positive)}</td><td className="r">{nf.format(o.dead)}</td><td className="r">{nf.format(o.finished)}</td></tr>)}</tbody>
+                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r" title="Overdue for 1-2 days, 3-6 days, 7 days or more">Overdue by age</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Finished</th></tr></thead>
+                <tbody>{rows.map(o => <tr key={o.person} style={{ cursor: 'default' }}><td>{personCell(o)}</td><td className="r">{nf.format(o.total)}</td><td className="r">{nf.format(o.today)}</td><td className="r" style={o.overdue ? { color: 'var(--st-red)', fontWeight: 700 } : undefined}>{nf.format(o.overdue)}</td><td className="r" style={{ color: 'var(--st-ink-3)' }}>{o.aging.d1} · {o.aging.d3} · {o.aging.d7}</td><td className="r">{nf.format(o.upcoming)}</td><td className="r">{nf.format(o.queued)}</td><td className="r">{nf.format(o.positive)}</td><td className="r">{nf.format(o.dead)}</td><td className="r">{nf.format(o.finished)}</td></tr>)}</tbody>
               </table>
             </div>
           </section>
@@ -301,8 +306,29 @@ function Overview({ today }) {
   );
 }
 
+// Comments saved per day, one stacked column a day, one colour a person.
+function DailyChart({ daily }) {
+  const top = Math.max(1, ...daily.map(d => PEOPLE.reduce((n, p) => n + d[p], 0)));
+  const step = Math.max(1, Math.ceil(daily.length / 10));
+  return (
+    <section className="st-panel">
+      <header><h3>Comments saved each day</h3><p>{PEOPLE.map(p => <span key={p} style={{ marginRight: 12 }}><i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 3, background: hueOf(p), marginRight: 5 }} />{p}</span>)}</p></header>
+      <div className="st-body">
+        <div className="st-daily" role="img" aria-label="Comments saved each day">
+          {daily.map(d => (
+            <div key={d.day} title={`${dayLabel(d.day)}: ${PEOPLE.map(p => `${p} ${d[p]}`).join(', ')}`}>
+              {PEOPLE.map(p => <i key={p} style={{ height: `${(d[p] / top) * 100}%`, background: hueOf(p) }} />)}
+            </div>
+          ))}
+        </div>
+        <div className="st-daily-x">{daily.map((d, i) => <span key={d.day}>{i % step === 0 ? d.day.slice(8) : ''}</span>)}</div>
+      </div>
+    </section>
+  );
+}
+
 // ---- Admin: days off and how many older leads are fed in ----------------------------------------------------------------------------
-function Settings({ holidayRows, dripPerDay, onChanged }) {
+function Settings({ holidayRows, dripPerDay, nursesVisible, onChanged }) {
   const [day, setDay] = useState('');
   const [name, setName] = useState('');
   const [drip, setDrip] = useState(String(dripPerDay));
@@ -334,11 +360,68 @@ function Settings({ holidayRows, dripPerDay, onChanged }) {
           <p className="st-hint">How many older leads each person gets as new tasks on every working day.</p>
           <div className="st-row">
             <input type="number" min={0} max={100} className="st-input" style={{ width: 90 }} value={drip} onChange={e => setDrip(e.target.value)} aria-label="Older leads per day" />
-            <button type="button" className="st-btn primary" onClick={() => act(() => setTaskSettings(Number(drip)))}>Save</button>
+            <button type="button" className="st-btn primary" onClick={() => act(() => setTaskSettings({ dripPerDay: Number(drip) }))}>Save</button>
           </div>
         </div>
       </section>
+      <section className="st-panel">
+        <header><h3>Nurses list</h3><p>Temporary</p></header>
+        <div className="st-body">
+          <label className="st-switch">
+            <input type="checkbox" checked={nursesVisible} onChange={e => act(() => setTaskSettings({ nursesVisible: e.target.checked }))} />
+            <span><b>Show the Nurses list to Deeksha</b><span className="st-hint" style={{ display: 'block' }}>It is a work list for now, not daily work. Switch it off when it is finished. Nurse leads are never counted in the numbers.</span></span>
+          </label>
+        </div>
+      </section>
     </div>
+  );
+}
+
+const AUTO_NEXT_KEY = 'orbit_tasks_auto_next';
+const greetingOf = () => {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+};
+const weekdayInitial = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T00:00:00Z`)).slice(0, 2);
+const CHIPS = [['all', 'All'], ['none', 'No comment'], ['nr', 'Not responding'], ['dead', 'Dead'], ['pos', 'Interested'], ['other', 'Other']];
+function chipOf(lead) {
+  const text = String(lead?.['Latest Comments'] || '').trim();
+  if (!text) return 'none';
+  const g = commentGroupOf(text);
+  if (/^Not responding|Waiting/.test(g)) return 'nr';
+  if (/^Dead|Not interested|Not eligible/.test(g)) return 'dead';
+  if (/^Interested/.test(g)) return 'pos';
+  return 'other';
+}
+
+// ---- Today: the greeting, how much of the day is done and the last seven days ---------------------------------------------------------
+function TodayPanel({ name, dueNow, overdue, done, activity, today, onStart }) {
+  const total = done + dueNow;
+  const pct = total ? Math.round((done / total) * 100) : 100;
+  const top = Math.max(1, ...activity.map(a => a.saves));
+  const first = String(name || '').split(/\s+/)[0];
+  return (
+    <section className="st-hero" aria-label="Today">
+      <div className="st-hero-main">
+        <h2>{greetingOf()}{first ? `, ${first}` : ''}</h2>
+        <p>{dueNow ? `${nf.format(dueNow)} lead${dueNow === 1 ? '' : 's'} to work today${overdue ? `, ${nf.format(overdue)} of them overdue` : ''}.` : 'Everything that was due is done. New leads and followups show up here.'}</p>
+        <div>
+          <div className="st-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Today's progress"><i style={{ width: `${pct}%` }} /></div>
+          <div className="st-progress-meta"><span>{nf.format(done)} done today</span><span>{nf.format(dueNow)} left</span></div>
+        </div>
+        <div className="st-row"><button type="button" className="st-btn primary" onClick={onStart} disabled={!dueNow}><Play size={14} />Start next task</button></div>
+      </div>
+      <div className="st-hero-chart">
+        <h3>Comments saved, last 7 days</h3>
+        <div className="st-cols">
+          {activity.map(a => (
+            <div key={a.day} className={a.day === today ? 'today' : ''} title={`${dayLabel(a.day)}: ${a.saves}`}>
+              <b>{a.saves}</b><i style={{ height: `${Math.max(4, (a.saves / top) * 100)}%` }} /><em>{weekdayInitial(a.day)}</em>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -350,10 +433,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const [data, setData] = useState(null);
   const [atsById, setAtsById] = useState({});
   const [tab, setTab] = useState('new');
+  const [chip, setChip] = useState('all');
   const [q, setQ] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [autoNext, setAutoNext] = useState(() => { try { return localStorage.getItem(AUTO_NEXT_KEY) !== '0'; } catch { return true; } });
+  const changeAutoNext = (on) => { setAutoNext(on); try { localStorage.setItem(AUTO_NEXT_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
 
   const load = useCallback(async (quiet) => {
     if (!quiet) setBusy(true);
@@ -378,26 +464,42 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     new: rows.filter(r => r.task.pool !== 'existing' && r.task.pool !== 'nurses' && (r.bucket === 'today' || r.bucket === 'overdue')),
     existing: rows.filter(r => r.task.pool === 'existing' && (r.bucket === 'today' || r.bucket === 'overdue')),
     nurses: rows.filter(r => r.task.pool === 'nurses' && r.task.state === 'active'),
-    upcoming: rows.filter(r => r.bucket === 'upcoming'),
+    upcoming: rows.filter(r => r.task.pool !== 'nurses' && r.bucket === 'upcoming'),
     positive: rows.filter(r => r.task.state === 'closed' && r.task.closed_reason === 'positive'),
     closed: rows.filter(r => r.task.state === 'closed' && r.task.closed_reason !== 'positive')
   }), [rows]);
   const byDue = (a, b) => (a.task.due_date || '').localeCompare(b.task.due_date || '') || a.task.lead_id - b.task.lead_id;
-  const queues = QUEUES.filter(([key]) => key !== 'nurses' || data?.person === 'Deeksha');
+  const nursesOn = data?.person === 'Deeksha' && data.nursesVisible !== false;
+  const queues = QUEUES.filter(([key]) => key !== 'nurses' || nursesOn);
   const needle = q.trim().toLowerCase();
-  const list = useMemo(() => {
+  const searched = useMemo(() => {
     const base = [...(inTab[tab] || [])].sort(byDue);
     if (!needle) return base;
     return base.filter(r => `${r.lead?.['Full Name'] || ''} ${r.lead?.PhoneNumber || ''} ${r.lead?.['Latest Comments'] || ''} ${r.lead?.References || ''} ${r.lead?.Position || ''}`.toLowerCase().includes(needle));
   }, [inTab, tab, needle]);
-  useEffect(() => { if (tab === 'nurses' && data && data.person !== 'Deeksha') setTab('new'); }, [tab, data]);
+  const chipCounts = useMemo(() => { const c = { all: searched.length, none: 0, nr: 0, dead: 0, pos: 0, other: 0 }; for (const r of searched) c[chipOf(r.lead)] += 1; return c; }, [searched]);
+  const list = useMemo(() => (chip === 'all' ? searched : searched.filter(r => chipOf(r.lead) === chip)), [searched, chip]);
+  useEffect(() => { setChip('all'); }, [tab, person, view]);
+  useEffect(() => { if (tab === 'nurses' && data && !nursesOn) setTab('new'); }, [tab, data, nursesOn]);
+
+  // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
+  const work = useMemo(() => [...inTab.new, ...inTab.existing].sort(byDue), [inTab]);
+  const overdueNow = work.filter(r => r.bucket === 'overdue').length;
+  const startNext = () => { if (work.length) setOpenId(work[0].task.lead_id); };
 
   const openTaskRow = rows.find(r => r.task.lead_id === openId);
-  const mine = Boolean(openTaskRow) && openTaskRow.task.owner === me;
+  const canEdit = Boolean(openTaskRow) && (isAdmin || openTaskRow.task.owner === me);
+  const adminActing = isAdmin && Boolean(openTaskRow) && openTaskRow.task.owner !== me;
   const shownPerson = isAdmin ? person : me;
   const closeDrawer = useCallback(() => setOpenId(null), []);
+  const afterSave = (leadId) => {
+    const i = list.findIndex(r => r.task.lead_id === leadId);
+    const next = autoNext && i >= 0 ? list[i + 1] : null;
+    setOpenId(next ? next.task.lead_id : null);
+    load(true);
+  };
   const title = !isAdmin ? `My tasks${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'settings' ? 'Holidays & settings' : `${person}'s tasks`;
-  const subtitle = view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : 'Days off and how many older leads are fed in';
+  const subtitle = view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : 'Days off, the older leads and the Nurses list';
 
   return (
     <div className="st">
@@ -442,24 +544,30 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {error && <p role="alert" className="st-alert">{error}</p>}
 
         {view === 'overview' && <Overview today={todayInIst()} />}
-        {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} onChanged={() => load(true)} />}
+        {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
           <>
             {data && !data.live && <p className="st-note" style={{ marginBottom: 12 }}>The tasks are not switched on yet.</p>}
-            {data && (
-              <Strip items={[
-                ['Due today', nf.format(rows.filter(r => r.bucket === 'today').length)],
-                ['Overdue', nf.format(rows.filter(r => r.bucket === 'overdue').length), 'stay until you update them', rows.some(r => r.bucket === 'overdue') ? 'red' : ''],
-                ['Upcoming followups', nf.format(inTab.upcoming.length)],
-                ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`]
-              ]} />
+            {data && tab !== 'nurses' && (
+              <>
+                <TodayPanel name={shownPerson} dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />
+                <Strip items={[['Due today', nf.format(work.length - overdueNow)], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : ''], ['Upcoming followups', nf.format(inTab.upcoming.length)], ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`]]} />
+              </>
             )}
-            <TaskTable rows={list} today={today} onOpen={setOpenId} q={needle} queue={tab} loading={!data && !error} />
+            {data && (
+              <div className="st-chips" role="group" aria-label="Latest comment">
+                {CHIPS.map(([key, label]) => <button key={key} type="button" className="st-chip" aria-pressed={chip === key} onClick={() => setChip(key)}>{label}<small>{nf.format(chipCounts[key])}</small></button>)}
+              </div>
+            )}
+            <TaskTable rows={list} today={today} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} loading={!data && !error} />
           </>
         )}
       </main>
 
-      {openTaskRow && <LeadDrawer task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} mine={mine} onClose={closeDrawer} onChanged={() => load(true)} />}
+      {openTaskRow && (
+        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing}
+          autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onChanged={() => load(true)} />
+      )}
     </div>
   );
 }

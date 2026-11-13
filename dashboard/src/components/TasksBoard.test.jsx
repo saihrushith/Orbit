@@ -11,14 +11,18 @@ const mocks = vi.hoisted(() => ({
   openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T05:00:00.000Z', by: 'Vivek', text: 'called, no answer' }] })),
   saveTask: vi.fn(async () => ({ success: true })),
   assignTask: vi.fn(async () => ({ success: true })),
-  logPhoneCopy: vi.fn(async () => ({}))
+  logPhoneCopy: vi.fn(async () => ({})),
+  getTasksSummary: vi.fn(async () => {
+    const one = (person) => ({ person, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, aging: { d1: 0, d3: 0, d7: 0 }, saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, avgSecondsToSave: null, medianSecondsToSave: null, avgFirstTouchHours: null });
+    return { summary: { daily: [], Vivek: one('Vivek'), Deeksha: one('Deeksha'), Harry: one('Harry'), All: one('All') } };
+  })
 }));
-vi.mock('../lib/atsClient', () => ({ ...mocks, getTasksSummary: vi.fn(), setHoliday: vi.fn(), setTaskSettings: vi.fn() }));
+vi.mock('../lib/atsClient', () => ({ ...mocks, setHoliday: vi.fn(), setTaskSettings: vi.fn() }));
 
 import TasksBoard from './TasksBoard';
 
 const tasks = {
-  success: true, person: 'Vivek', people: ['Vivek'], today: '2026-11-13', holidays: [], queued: 40, dripPerDay: 10, live: true,
+  success: true, person: 'Vivek', people: ['Vivek'], today: '2026-11-13', holidays: [], queued: 40, dripPerDay: 10, live: true, nursesVisible: true, doneToday: 3, activity: [0, 1, 2, 3, 4, 5, 3].map((saves, i) => ({ day: `2026-11-${String(7 + i).padStart(2, '0')}`, saves })),
   tasks: [
     { lead_id: 7, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null },
     { lead_id: 8, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-11', step: 2, closed_reason: null },
@@ -73,5 +77,49 @@ describe('TasksBoard', () => {
     await click(byText('tr', 'Lead 7').querySelector('button'));
     await click(byText('label', 'Other').querySelector('input'));
     expect(byText('button', 'Save comment').disabled).toBe(true);
+  });
+
+  it("shows today's progress and filters the list by the latest comment", async () => {
+    await render();
+    expect(host.textContent).toContain('3 done today');
+    expect(host.textContent).toContain('2 leads to work today, 1 of them overdue');
+    await click(byText('button.st-chip', 'Not responding'));
+    expect(host.textContent).toContain('Lead 8');
+    expect(host.textContent).not.toContain('Lead 7');
+  });
+
+  it('opens the next lead after saving', async () => {
+    await render();
+    await click(byText('tr', 'Lead 8').querySelector('button'));
+    await click(byText('label', 'Dead lead').querySelector('input'));
+    await click(byText('button', 'Save comment'));
+    expect(mocks.saveTask).toHaveBeenCalledWith(8, 'dead', '', undefined, 'Not responding');
+    expect(mocks.openTask).toHaveBeenCalledWith(7);
+  });
+
+  it("lets an admin work any person's lead", async () => {
+    mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Harry', tasks: tasks.tasks.map(t => ({ ...t, owner: 'Harry' })) });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
+    await act(async () => {});
+    expect(host.textContent).toContain('Team overview');
+    await click(byText('button.st-nav', 'Harry'));
+    await act(async () => {});
+    await click(byText('tr', 'Lead 7').querySelector('button'));
+    expect(host.textContent).toContain('working on Harry');
+    await click(byText('label', 'Positive').querySelector('input'));
+    expect(byText('button', 'Save comment').disabled).toBe(false);
+  });
+
+  it('hides the Nurses list when the admin switches it off, and keeps it out of the day numbers', async () => {
+    const nurse = { lead_id: 30, owner: 'Deeksha', pool: 'nurses', state: 'active', due_date: null, step: 0, closed_reason: null };
+    mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', tasks: [...tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })), nurse] });
+    mocks.loadAts.mockResolvedValue({ rows: [...ats.rows, { id: 30, 'Full Name': 'Nurse Nora', PhoneNumber: '+61400000030', References: 'Sales team', Position: 'Nurse', 'Latest Comments': '' }] });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); });
+    await act(async () => {});
+    expect(byText('[role=tab]', 'Nurses')).toBeDefined();
+    expect(host.textContent).toContain('2 leads to work today'); // the nurse lead is not daily work
+    mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', nursesVisible: false, tasks: [...tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })), nurse] });
+    await click(byText('button', 'Refresh'));
+    expect(byText('[role=tab]', 'Nurses')).toBeUndefined();
   });
 });

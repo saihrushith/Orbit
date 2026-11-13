@@ -125,5 +125,19 @@ describe('admin summary', () => {
     expect(s.Vivek.outcomes.positive).toBe(1);
     expect(s.Harry.queued).toBe(1);
     expect(s.All.total).toBe(3);
+    expect(s.daily).toEqual([{ day: '2026-11-13', Vivek: 1, Deeksha: 0, Harry: 0 }]);
+  });
+  it('leaves the Nurses list out of every number and ages the overdue ones', () => {
+    const tasks = [
+      { lead_id: 1, owner: 'Deeksha', pool: 'nurses', state: 'active', due_date: null, step: 0, created_at: '2026-11-01T00:00:00Z' },
+      { lead_id: 2, owner: 'Deeksha', pool: 'new', state: 'active', due_date: '2026-11-05', step: 0, created_at: '2026-11-01T00:00:00Z' },
+      { lead_id: 3, owner: 'Deeksha', pool: 'new', state: 'active', due_date: '2026-11-12', step: 0, created_at: '2026-11-01T00:00:00Z' }
+    ];
+    const events = [{ at: '2026-11-13T04:02:00Z', lead_id: 1, person: 'Deeksha', kind: 'saved', detail: 'dead', opened_at: '2026-11-13T04:00:00Z' }];
+    const s = summarizeTasks(tasks, events, { today: '2026-11-13', from: '2026-11-13', to: '2026-11-13' });
+    expect(s.Deeksha.total).toBe(2);
+    expect(s.Deeksha.saves).toBe(0);
+    expect(s.Deeksha.byPool.nurses).toBeUndefined();
+    expect(s.Deeksha.aging).toEqual({ d1: 1, d3: 0, d7: 1 });
   });
 });

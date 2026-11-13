@@ -72,7 +72,7 @@ export const openTask = (leadId) => callTasks({ action: 'open', leadId });
 export const saveTask = (leadId, kind, text, date, current) => callTasks({ action: 'save', leadId, kind, text, date, current });
 export const assignTask = (leadId, to) => callTasks({ action: 'assign', leadId, to });
 export const setHoliday = (op, day, name) => callTasks({ action: 'holiday', op, day, name });
-export const setTaskSettings = (dripPerDay) => callTasks({ action: 'settings', dripPerDay });
+export const setTaskSettings = (settings) => callTasks({ action: 'settings', ...settings }); // { dripPerDay?, nursesVisible? }
 export const getTasksSummary = (from, to) => callTasks({ action: 'summary', from, to });
 // Call tracking (admins only, api/track.js): devices of the salesperson phones / browsers, and the events they sent.
 async function callTrack(body) {
