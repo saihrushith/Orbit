@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../lib/atsClient', () => mocks);
 
-import MailBoard from './MailBoard';
+import { MailAutomation as MailBoard } from './MailBoard';
 
 const overview = {
   success: true, today: '2026-11-13', cap: 20, sentToday: 5, sendingDays: 0, ready: [], replies30: 3, replyClasses: { hot: 1 },

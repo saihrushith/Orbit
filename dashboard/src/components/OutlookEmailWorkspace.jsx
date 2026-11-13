@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Users,
   Table,
+  SlidersHorizontal,
   BarChart3,
   Settings,
   Plus,
@@ -68,7 +69,8 @@ export default function OutlookEmailWorkspace({
   onLogout,
   mailbox = '',      // '' = the office mailbox; 'dk_' = Deeksha's (its own tables, sender and browser copy)
   account = null,    // { email, displayName, ... } of that mailbox
-  sheetUrl = ''      // the Google Sheet of that mailbox
+  sheetUrl = '',     // the Google Sheet of that mailbox
+  extraView = null   // { title, node }: one more section of the rail (Deeksha's automation pages)
 }) {
   setMailbox(mailbox, account); // before any state below reads the mailbox's saved copy
   const meAccount = getAccountConfig();
@@ -932,7 +934,7 @@ export default function OutlookEmailWorkspace({
                 onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.28)'}
                 onMouseLeave={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.18)'}
               >
-                <span>{mailbox ? '← Automation' : '← Gateway'}</span>
+                <span>{mailbox ? '← Portals' : '← Gateway'}</span>
               </button>
             )}
           </div>
@@ -1191,6 +1193,20 @@ export default function OutlookEmailWorkspace({
           >
             <Table size={19} />
           </button>
+
+          {extraView && (
+            <button
+              title={extraView.title}
+              onClick={() => setActiveView('automation')}
+              style={{
+                width: '38px', height: '38px', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                backgroundColor: activeView === 'automation' ? '#ffffff' : 'transparent', color: activeView === 'automation' ? '#0078d4' : '#605e5c',
+                border: 'none', cursor: 'pointer', boxShadow: activeView === 'automation' ? '0 1px 4px rgba(0,0,0,0.1)' : 'none'
+              }}
+            >
+              <SlidersHorizontal size={19} />
+            </button>
+          )}
 
           <div style={{ flex: 1 }} />
 
@@ -2428,6 +2444,10 @@ export default function OutlookEmailWorkspace({
               )}
             </main>
           </div>
+        )}
+
+        {extraView && activeView === 'automation' && (
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden' }}>{extraView.node}</div>
         )}
 
         {activeView === 'sheet' && (
