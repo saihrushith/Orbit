@@ -72,6 +72,20 @@ const COLUMNS = {
   mail_contacts: ['id', 'account_id', 'email', 'name', 'company', 'role', 'status', 'step', 'last_sent_at', 'next_due', 'reply_class', 'reply_at', 'notes', 'created_at'],
   mail_messages: ['id', 'account_id', 'contact_id', 'direction', 'step', 'subject', 'body', 'at', 'message_id', 'class'],
   mail_daily: ['account_id', 'day', 'sent', 'replies', 'bounces'],
+  // Deeksha mailbox in the shape of the old email system (the Outlook-style screen reads these): same columns as the email_* tables.
+  dk_email_messages: ['id', 'thread_id', 'lead_id', 'direction', 'folder', 'sender_email', 'sender_name', 'recipient_email', 'recipient_name',
+    'subject', 'body_html', 'body_text', 'lead_class', 'lead_reason', 'company', 'contact_name', 'is_read', 'is_flagged', 'message_id',
+    'in_reply_to', 'headers', 'date', 'created_at'],
+  dk_email_campaign_leads: ['id', 'row_number', 'email', 'company', 'contact_name', 'role', 'status', 'main_sent_date', 'followup_sent_date',
+    'responded_date', 'reply_type', 'reply_snippet', 'auto_reply_date', 'bounce_date', 'lead_class', 'lead_reason', 'assigned_to', 'industry',
+    'state', 'created_at', 'updated_at'],
+  dk_email_daily_summaries: ['id', 'summary_date', 'total_sent', 'bounced', 'automated_reply', 'hot', 'warm', 'cold', 'delivery_rate', 'response_rate',
+    'notes', 'created_at', 'updated_at'],
+  dk_email_contacts: ['id', 'Date', 'Full name ', 'First Name', 'Last Name', 'Designation', 'Linkdln Link', 'Email', 'Company Name', 'Website', 'Employee Size',
+    'Industry', 'Source', 'Link', 'Job Title', 'Region', 'Target Priority', 'Likely Overseas Hiring', 'Number of Facilities', 'Sponsorship',
+    'Prospecting Hypothesis', 'State', 'Country', 'Valid/Invalid', 'Status', 'Main Sent Date', 'Follow-up 1 Sent Date', 'Follow-up 2 Sent Date',
+    'Follow-up 3 Sent Date', 'Follow-up 4 Sent Date', 'Responded Date', 'Original Message ID', 'Last Message ID', 'Reply Type', 'Reply Snippet',
+    'Auto Reply Date', 'Bounce Date', 'Lead Class', 'Lead Reason', 'Input Hash', 'Email Validation Date', 'Validation Detail', 'Reoon Status', 'Reoon Score'],
   // password_hash is never readable or writable through this path (see auth.js)
   team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],
 };

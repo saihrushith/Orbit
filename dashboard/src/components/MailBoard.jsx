@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Play, Search, SlidersHorizontal, Users, X } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, MailOpen, Play, Search, SlidersHorizontal, Users, X } from 'lucide-react';
 import { mailAddContacts, mailContacts, mailInbox, mailOverview, mailSaveTemplate, mailSetContact, mailSettings, mailTemplates } from '../lib/atsClient';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { CLASS_LABELS, MAX_EMAILS, STATUS_LABELS, parseContacts, renderTemplate, stepName, unknownFields } from '../lib/mailRules';
 import { formatIstTime } from '../lib/phoneCopy';
 import { downloadTasksWorkbook } from '../lib/tasksXlsx';
 import { TASKS_CSS } from './tasksStyles';
+
+// The Outlook-style mailbox (folders, threads, compose, analytics) is the same screen as the office one, pointed at Deeksha's tables.
+const OutlookEmailWorkspace = lazy(() => import('./OutlookEmailWorkspace'));
 
 // The email automation of one mailbox (Deeksha's). Overview, Contacts, Drafts, Replies and Settings. The sending itself is the n8n workflow.
 // Same look as the Sales team portal (tasksStyles.js); the few extra styles are below.
@@ -327,8 +330,8 @@ function Settings({ account, ready, onChanged }) {
   );
 }
 
-const VIEWS = [['overview', 'Overview', LayoutDashboard], ['contacts', 'Contacts', Users], ['drafts', 'Drafts', FileText], ['replies', 'Replies', Inbox], ['settings', 'Settings', SlidersHorizontal]];
-const TITLES = { overview: 'Email overview', contacts: 'Contacts', drafts: 'Drafts', replies: 'Replies', settings: 'Email settings' };
+const VIEWS = [['overview', 'Overview', LayoutDashboard], ['mailbox', 'Mailbox', MailOpen], ['contacts', 'Contacts', Users], ['drafts', 'Drafts', FileText], ['replies', 'Replies', Inbox], ['settings', 'Settings', SlidersHorizontal]];
+const TITLES = { overview: 'Email overview', mailbox: 'Mailbox', contacts: 'Contacts', drafts: 'Drafts', replies: 'Replies', settings: 'Email settings' };
 
 export default function MailBoard({ member, onSwitchPortal, onLogout }) {
   const [view, setView] = useState('overview');
@@ -340,6 +343,15 @@ export default function MailBoard({ member, onSwitchPortal, onLogout }) {
     { name: 'Summary', title: `Email overview · ${data.today} · India time`, header: ['Measure', 'Value'], rows: [['Sent today', data.sentToday], ['Allowed today', data.cap], ...Object.entries(data.counts).map(([k, n]) => [STATUS_LABELS[k], n]), ['Interested replies (30 days)', data.replyClasses.hot || 0], ['Replies (30 days)', data.replies30]] },
     { name: 'Emails sent each day', title: `Emails sent · last 14 days · India time`, header: ['Day', 'Sent', 'Replies', 'Bounces'], rows: data.daily.map(d => [d.day, d.sent, d.replies, d.bounces]) }
   ]).catch(e => setError(e.message));
+  if (view === 'mailbox' && data) {
+    const a = data.account || {};
+    const account = { email: a.from_email || '', displayName: a.from_name || 'Deeksha', incoming: { user: 'Set in n8n (Deeksha credential)' }, outgoing: { user: 'Set in n8n (Deeksha credential)' } };
+    return (
+      <Suspense fallback={<div className="st"><div className="st-listwrap"><div className="st-skel" aria-label="Loading"><i /><i /><i /></div></div></div>}>
+        <OutlookEmailWorkspace mailbox="dk_" account={account} sheetUrl={data.sheetUrl || ''} isAdmin onSwitchPortal={() => setView('overview')} onLogout={onLogout} />
+      </Suspense>
+    );
+  }
   return (
     <div className="st">
       <style>{TASKS_CSS}{MAIL_CSS}</style>
@@ -357,7 +369,7 @@ export default function MailBoard({ member, onSwitchPortal, onLogout }) {
       </nav>
       <main className="st-main">
         <header className="st-head">
-          <div><h1>{TITLES[view]}</h1><p>{view === 'overview' ? 'Sends, replies and where every contact stands · India time' : view === 'contacts' ? 'Everyone in the sequence' : view === 'drafts' ? 'The main email and four follow-ups' : view === 'replies' ? 'Replies sorted by what they mean' : 'Pace, send time and the pause switch'}</p></div>
+          <div><h1>{TITLES[view]}</h1><p>{view === 'overview' ? 'Sends, replies and where every contact stands · India time' : view === 'contacts' ? 'Everyone in the sequence' : view === 'mailbox' ? 'Inbox, sent and threads' : view === 'drafts' ? 'The main email and four follow-ups' : view === 'replies' ? 'Replies sorted by what they mean' : 'Pace, send time and the pause switch'}</p></div>
           {view === 'overview' && data && <div className="st-head-tools"><button type="button" className="st-btn" onClick={download}><Download size={16} />Download Excel</button></div>}
         </header>
         {error && <p role="alert" className="st-alert">{error}</p>}

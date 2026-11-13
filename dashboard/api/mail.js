@@ -70,6 +70,7 @@ export function validateMailRequest(body) {
   }
 }
 
+const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1-Yg47IO2YTq34XwuZ1SfGH4hnc6xuI5WKFuRuDykBCE/edit';
 const run = (request) => callData({ op: 'query', request }).then(d => d?.rows || []);
 const select = (table, columns, filters, order, limit = PAGE, offset = 0) => run({ op: 'select', table, columns, filters, order, limit, offset });
 const count = (table, filters) => callData({ op: 'query', request: { op: 'select', table, columns: 'account_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
@@ -111,7 +112,7 @@ export default async function handler(req, res) {
       const sentToday = daily.find(d => d.day === today)?.sent || 0;
       const ready = templates.filter(t => t.active && t.subject && t.body).map(t => t.step);
       return res.status(200).json({
-        success: true, today, account: { ...account }, counts: Object.fromEntries(statuses.map((s, i) => [s, counts[i]])), daily,
+        success: true, today, sheetUrl: SHEET_URL, account: { ...account }, counts: Object.fromEntries(statuses.map((s, i) => [s, counts[i]])), daily,
         sentToday, cap: effectiveCap(account, sendingDays), sendingDays, ready, replyClasses: byClass, replies30: replies.length,
         hot: hot.map(m => ({ at: m.at, subject: m.subject, contact: byId[m.contact_id] || null }))
       });
@@ -132,6 +133,15 @@ export default async function handler(req, res) {
       for (let i = 0; i < rows.length; i += 500) {
         const made = await run({ op: 'upsert', table: 'mail_contacts', values: rows.slice(i, i + 500).map(r => ({ ...r, account_id: id, status: 'queued', step: 0 })), onConflict: 'account_id,email', ignoreDuplicates: true, columns: 'id' });
         added += made.length;
+      }
+      // The same people go into the mailbox copy (the Google Sheet and the Outlook-style screen read it).
+      const emails = rows.map(r => r.email);
+      for (let i = 0; i < emails.length; i += 500) {
+        const slice = emails.slice(i, i + 500);
+        const there = new Set((await select('dk_email_contacts', 'Email', [{ col: 'Email', op: 'in', value: slice }], undefined, 1000)).map(r => String(r.Email || '').toLowerCase()));
+        const [y, m, d] = todayInIst().split('-'); const date = `${Number(m)}/${Number(d)}/${y}`; // the sheet's own date style
+        const fresh = rows.slice(i, i + 500).filter(r => !there.has(r.email)).map(r => ({ Date: date, 'Full name ': r.name || '', 'First Name': (r.name || '').split(' ')[0] || '', 'Last Name': (r.name || '').split(' ').slice(1).join(' '), Email: r.email, 'Company Name': r.company || '', Designation: r.role || '', Status: 'Not Responded' }));
+        if (fresh.length) await run({ op: 'insert', table: 'dk_email_contacts', values: fresh, columns: 'id' });
       }
       return res.status(200).json({ success: true, added, alreadyThere: rows.length - added, invalid });
     }

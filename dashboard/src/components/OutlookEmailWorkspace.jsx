@@ -38,7 +38,6 @@ import {
 } from 'lucide-react';
 
 import {
-  HOSTINGER_ACCOUNT_CONFIG,
   INITIAL_EMAIL_LEADS
 } from '../lib/emailMockData';
 
@@ -53,6 +52,8 @@ import {
   deleteEmailMessage,
   buildMainEmailHtml,
   buildFollowupEmailHtml,
+  getAccountConfig,
+  setMailbox,
 } from '../lib/emailClient';
 import { sanitizeEmailHtml, escapeHtml } from '../lib/security';
 import { sortNewestFirst } from '../lib/emailSort';
@@ -64,8 +65,12 @@ export default function OutlookEmailWorkspace({
   onSwitchPortal,
   isAdmin = true,
   rep = null,
-  onLogout
+  onLogout,
+  mailbox = '',      // '' = the office mailbox; 'dk_' = Deeksha's (its own tables, sender and browser copy)
+  account = null,    // { email, displayName, ... } of that mailbox
+  sheetUrl = ''      // the Google Sheet of that mailbox
 }) {
+  setMailbox(mailbox, account); // before any state below reads the mailbox's saved copy
   // Primary Views: 'mail' | 'contacts' | 'analytics' | 'settings'
   const [activeView, setActiveView] = useState('mail');
 
@@ -435,7 +440,7 @@ export default function OutlookEmailWorkspace({
     if (isReplyAll) {
       if (selectedMessage.cc) {
         targetCc = selectedMessage.cc;
-      } else if (selectedMessage.direction === 'inbound' && selectedMessage.recipient_email && selectedMessage.recipient_email !== HOSTINGER_ACCOUNT_CONFIG.email) {
+      } else if (selectedMessage.direction === 'inbound' && selectedMessage.recipient_email && selectedMessage.recipient_email !== getAccountConfig().email) {
         targetCc = selectedMessage.recipient_email;
       }
     }
@@ -1262,7 +1267,7 @@ export default function OutlookEmailWorkspace({
                   Account
                 </div>
                 <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#201f1e', marginTop: '2px', wordBreak: 'break-all' }}>
-                  {HOSTINGER_ACCOUNT_CONFIG.email}
+                  {getAccountConfig().email}
                 </div>
                 <div style={{ fontSize: '10.5px', color: '#10b981', fontWeight: 700, marginTop: '2px', display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <span>●</span>
@@ -1348,10 +1353,10 @@ export default function OutlookEmailWorkspace({
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#605e5c', marginBottom: '4px' }}>
                   <span>Daily Hostinger Quota</span>
-                  <strong>{HOSTINGER_ACCOUNT_CONFIG.dailySentCount} / {HOSTINGER_ACCOUNT_CONFIG.dailyQuota}</strong>
+                  <strong>{getAccountConfig().dailySentCount} / {getAccountConfig().dailyQuota}</strong>
                 </div>
                 <div style={{ width: '100%', height: '5px', backgroundColor: '#edebe9', borderRadius: '3px', overflow: 'hidden' }}>
-                  <div style={{ width: `${(HOSTINGER_ACCOUNT_CONFIG.dailySentCount / HOSTINGER_ACCOUNT_CONFIG.dailyQuota) * 100}%`, height: '100%', backgroundColor: '#0078d4' }} />
+                  <div style={{ width: `${(getAccountConfig().dailySentCount / getAccountConfig().dailyQuota) * 100}%`, height: '100%', backgroundColor: '#0078d4' }} />
                 </div>
                 <div style={{ fontSize: '10px', color: '#8a8886', marginTop: '6px' }}>
                   Next automated wave: 5:30 AM
@@ -2191,7 +2196,7 @@ export default function OutlookEmailWorkspace({
                               {replyCc ? 'Reply All' : 'Reply'}
                             </span>
                             <span style={{ fontSize: '12.5px', color: '#1e293b', fontWeight: 600 }}>
-                              From: <strong>{HOSTINGER_ACCOUNT_CONFIG.email}</strong> (Hostinger SMTP SSL 465)
+                              From: <strong>{getAccountConfig().email}</strong> (Hostinger SMTP SSL 465)
                             </span>
                           </div>
                           <span style={{
@@ -2424,12 +2429,20 @@ export default function OutlookEmailWorkspace({
         {activeView === 'sheet' && (
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             <Suspense fallback={null}>
+              {mailbox ? (
+                <div style={{ padding: 32, maxWidth: 640, fontFamily: 'inherit' }}>
+                  <h2 style={{ margin: '0 0 8px', fontSize: 20, fontWeight: 600 }}>Email automation sheet</h2>
+                  <p style={{ margin: '0 0 16px', color: '#605e5c', lineHeight: 1.6 }}>The contacts of this mailbox live in a Google Sheet with the tabs Sheet6 (everyone, with the automation columns), Contact Pool (paste new contacts here), Completed Contact and Summary. New rows are picked up every few minutes, and the automation writes the status back into the same rows.</p>
+                  {sheetUrl && <a href={sheetUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', padding: '8px 14px', borderRadius: 6, background: '#0078d4', color: '#fff', textDecoration: 'none', fontWeight: 600 }}>Open the Google Sheet</a>}
+                </div>
+              ) : (
               <AtsSheetWorkspace
                 embedded
                 allowedTables={EMAIL_SHEET_TABLES}
                 onSwitchPortal={() => setActiveView('mail')}
                 onLogout={onLogout}
               />
+              )}
             </Suspense>
           </div>
         )}
@@ -3701,7 +3714,7 @@ export default function OutlookEmailWorkspace({
 
             <div style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div style={{ fontSize: '13px', color: '#605e5c' }}>
-                Account: <strong>{HOSTINGER_ACCOUNT_CONFIG.email}</strong>
+                Account: <strong>{getAccountConfig().email}</strong>
               </div>
 
               {/* Incoming Mail Section */}
@@ -3711,13 +3724,13 @@ export default function OutlookEmailWorkspace({
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '6px', fontSize: '12.5px' }}>
                   <span style={{ color: '#64748b' }}>User name:</span>
-                  <strong>{HOSTINGER_ACCOUNT_CONFIG.incoming.username}</strong>
+                  <strong>{getAccountConfig().incoming.username}</strong>
                   <span style={{ color: '#64748b' }}>Server:</span>
-                  <strong>{HOSTINGER_ACCOUNT_CONFIG.incoming.server}</strong>
+                  <strong>{getAccountConfig().incoming.server}</strong>
                   <span style={{ color: '#64748b' }}>Port:</span>
-                  <strong>{HOSTINGER_ACCOUNT_CONFIG.incoming.port} (SSL/TLS)</strong>
+                  <strong>{getAccountConfig().incoming.port} (SSL/TLS)</strong>
                   <span style={{ color: '#64748b' }}>Encryption:</span>
-                  <strong>{HOSTINGER_ACCOUNT_CONFIG.incoming.encryption}</strong>
+                  <strong>{getAccountConfig().incoming.encryption}</strong>
                 </div>
               </div>
 
@@ -3728,9 +3741,9 @@ export default function OutlookEmailWorkspace({
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '6px', fontSize: '12.5px' }}>
                   <span style={{ color: '#64748b' }}>Server:</span>
-                  <strong>{HOSTINGER_ACCOUNT_CONFIG.outgoing.server}</strong>
+                  <strong>{getAccountConfig().outgoing.server}</strong>
                   <span style={{ color: '#64748b' }}>Port:</span>
-                  <strong>{HOSTINGER_ACCOUNT_CONFIG.outgoing.port} (SSL/TLS)</strong>
+                  <strong>{getAccountConfig().outgoing.port} (SSL/TLS)</strong>
                   <span style={{ color: '#64748b' }}>Authentication:</span>
                   <strong>Required (Same as incoming)</strong>
                 </div>
