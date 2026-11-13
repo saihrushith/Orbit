@@ -89,7 +89,6 @@ export function decide(task, input, { today, holidays = new Set() }) {
     case 'dead': return { state: 'closed', due_date: null, step, closed_reason: 'dead' };
     case 'positive': return { state: 'closed', due_date: null, step, closed_reason: 'positive' };
     case 'closed':
-      if (task?.pool !== 'existing') throw new Error('Only older leads can be closed this way.');
       return { state: 'closed', due_date: null, step, closed_reason: 'closed' };
     case 'not_responding': {
       if (nurses) return { state: 'active', due_date: null, step: step + 1, closed_reason: null }; // the Nurses list has no automatic followups

@@ -182,12 +182,12 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain('Sourced');
   });
 
-  it('offers Close only for older leads, and saves it', async () => {
+  it('offers Close on new and older leads, and saves it', async () => {
     const older = { lead_id: 40, owner: 'Vivek', pool: 'existing', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null };
     mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, older], leads: { ...tasks.leads, 40: { id: 40, 'Full Name': 'Older Olive', PhoneNumber: '+61400000040', References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': '' } } });
     await render();
     await click(byText('tr', 'Lead 7').querySelector('button'));
-    expect(byText('label', 'Close this lead')).toBeUndefined();
+    expect(byText('label', 'Close this lead')).toBeDefined(); // a new lead can be closed too
     await click(byText('button', 'Close')); // the panel's Close button
     await click(byText('[role=tab]', 'Existing leads'));
     await click(byText('tr', 'Older Olive').querySelector('button'));

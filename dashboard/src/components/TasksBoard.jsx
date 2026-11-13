@@ -35,7 +35,7 @@ const OPTIONS = [
   { kind: 'not_responding', label: 'Not responding', hint: 'The next followup is scheduled for you', Icon: PhoneOff },
   { kind: 'positive', label: 'Positive', hint: 'No more followups; the lead moves to Positive', Icon: ThumbsUp },
   { kind: 'other', label: 'Other (write your own)', hint: 'Write the comment and pick the followup date', Icon: PencilLine },
-  { kind: 'closed', label: 'Close this lead', hint: 'Do not contact this lead again', Icon: Archive, existingOnly: true }
+  { kind: 'closed', label: 'Close this lead', hint: 'Do not contact this lead again', Icon: Archive }
 ];
 // Every field of the ATS row, in the order of the sheet.
 const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', 'Email'], ['AlternateEmail', 'Alternate email'], ['Date', 'Date'], ['Region', 'Region'], ['Position', 'Position'], ['References', 'Reference'], ['Status', 'Status'], ['Qualified Lead', 'Qualified lead'], ['Sales Qualified Lead', 'Sales qualified lead'], ['Lead Relevancy', 'Lead relevancy'], ['Top Priority', 'Top priority'], ['Category', 'Category'], ['Screening Date', 'Screening date'], ['Candidate Follow-up Date', 'Candidate follow-up date']];
@@ -168,7 +168,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
           {canEdit && task.state === 'active' && (
             <div className="st-options" role="radiogroup" aria-label="Latest comment">
               <div className="st-sec"><h3>Latest comment</h3></div>
-              {OPTIONS.filter(o => !o.existingOnly || task.pool === 'existing').map(({ kind: k, label, hint, Icon }) => (
+              {OPTIONS.map(({ kind: k, label, hint, Icon }) => (
                 <label key={k} className="st-opt" data-kind={k}>
                   <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
                   <span className="st-opt-ico"><Icon size={16} /></span>
