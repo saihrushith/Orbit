@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, FileSpreadsheet, Mail, ShieldCheck, Users } from 'lucide-react';
+import { ArrowRight, FileSpreadsheet, Mail, ShieldCheck } from 'lucide-react';
 
 // The front door: one short card per workspace. "Signed in" comes from the one Orbit DB session.
 // The ATS is shown in two dashboards with the same features and logins: leads whose Reference has "marketing" in it
@@ -7,7 +7,6 @@ import { ArrowRight, FileSpreadsheet, Mail, ShieldCheck, Users } from 'lucide-re
 export default function PortalGateway({
   onSelectPortal,
   adminSession,
-  salesSession,
   emailSession,
   atsSession,
   atsMarketingSession
@@ -16,7 +15,6 @@ export default function PortalGateway({
     { id: 'ats', title: 'ATS • Migration', text: 'Candidate tracker for every lead except Marketing.', Icon: FileSpreadsheet, color: '#188038', session: atsSession },
     { id: 'ats-marketing', title: 'ATS • Marketing', text: 'Candidate tracker for Marketing leads.', Icon: FileSpreadsheet, color: '#0d9488', session: atsMarketingSession },
     { id: 'admin', title: 'Admin', text: 'Team oversight, approvals and analytics.', Icon: ShieldCheck, color: '#00a884', session: adminSession },
-    { id: 'sales', title: 'Sales team', text: 'Assigned leads and WhatsApp conversations.', Icon: Users, color: '#3b82f6', session: salesSession },
     { id: 'email', title: 'Email', text: 'Outlook-style inbox and campaigns.', Icon: Mail, color: '#0078d4', session: emailSession }
   ];
 

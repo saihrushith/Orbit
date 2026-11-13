@@ -632,7 +632,6 @@ export default function App() {
         <PortalGateway
           onSelectPortal={(chosen) => switchPortalMode(chosen)}
           adminSession={adminSession}
-          salesSession={salesSession}
           emailSession={emailSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
