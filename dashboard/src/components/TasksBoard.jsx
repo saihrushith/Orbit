@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  Activity, AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
-import { assignTask, getLeadComments, getPersonLeads, getTasksSummary, loadTasks, logPhoneCopy, moreTasks, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
-import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet } from '../lib/tasksXlsx';
+import { assignTask, getLeadComments, getPersonLeads, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet, trackingSheet } from '../lib/tasksXlsx';
+import { trackingTotals } from '../lib/tracking';
 import { personInsights } from '../lib/personInsights';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
-import { formatDuration, formatIstTime } from '../lib/phoneCopy';
+import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
 import { CLOSED_REASONS, MAX_FOLLOWUPS, PEOPLE, bucketOf, commentTextFor, daysOverdue, decide, personOfMember, queueOf, stepLabel } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
 
@@ -79,7 +80,7 @@ const Steps = ({ task }) => (
 );
 
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
+function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
   const [history, setHistory] = useState([]);
   const [newComments, setNewComments] = useState('');
   const [row, setRow] = useState(null);
@@ -89,6 +90,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   const [assignTo, setAssignTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [phone, setPhone] = useState(null); // a sales person sees the number only after Preview number; null = still hidden
   const opened = useRef(null);
   useEffect(() => {
     if (opened.current === task.lead_id) return;
@@ -123,11 +125,16 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
     try { const r = await assignTask(task.lead_id, assignTo); onAssigned(task.lead_id, r?.task); onClose(); } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
+  const shownPhone = isAdmin ? lead?.PhoneNumber : phone;
+  const showNumber = async () => {
+    setMsg('');
+    try { const r = await numberTask(task.lead_id, 'preview'); setPhone(r.phone || ''); } catch (e) { setMsg(e.message); }
+  };
   const copy = () => {
-    const phone = lead?.PhoneNumber;
-    if (!phone) return;
-    navigator.clipboard?.writeText(String(phone)).catch(() => {});
-    logPhoneCopy('ats', task.lead_id, String(phone)).catch(() => {});
+    if (!shownPhone) return;
+    navigator.clipboard?.writeText(String(shownPhone)).catch(() => {});
+    if (!isAdmin) numberTask(task.lead_id, 'copy').catch(() => {});
+    logPhoneCopy('ats', task.lead_id, String(shownPhone)).catch(() => {});
   };
   const canSave = canEdit && kind && (kind !== 'other' || (text.trim() && (date || task.pool === 'nurses')));
   const name = lead?.['Full Name'] || 'No name';
@@ -139,7 +146,11 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
           <Avatar name={name} size="lg" />
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2>{name}</h2>
-            <div className="st-phone">{lead?.PhoneNumber || 'No phone'}{lead?.PhoneNumber && <button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={16} />Copy</button>}</div>
+            <div className="st-phone">
+              {shownPhone ? <>{shownPhone}<button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={16} />Copy</button></>
+                : isAdmin || phone === '' ? 'No phone'
+                  : <button type="button" className="st-btn sm" onClick={showNumber}><Eye size={16} />Preview number</button>}
+            </div>
           </div>
           <button type="button" className="st-btn icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
@@ -152,7 +163,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
           <section className="st-sec">
             <h3>ATS row</h3>
             <dl className="st-facts">
-              {ATS_FIELDS.map(([key, label]) => {
+              {ATS_FIELDS.filter(([key]) => isAdmin || key !== 'PhoneNumber').map(([key, label]) => {
                 const value = String((row ? row[key] : lead?.[key]) ?? '').trim();
                 return <div key={key}><dt>{label}</dt><dd className={value ? (key === 'PhoneNumber' ? 'st-mono' : '') : 'st-muted'} style={{ overflowWrap: 'anywhere' }}>{value || '–'}</dd></div>;
               })}
@@ -228,7 +239,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading }) {
           <tbody>
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
-                <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{r.lead?.PhoneNumber || '–'}</span></div></div></td>
+                <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b>{r.lead?.PhoneNumber && <span>{r.lead.PhoneNumber}</span>}</div></div></td>
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
                 <td><Steps task={r.task} /></td>
@@ -457,8 +468,24 @@ function PersonInsights({ o, ins, from, to }) {
 
 // ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
 const OUTCOME_ROWS = [['dead', 'Dead lead', '#6f6957'], ['not_responding', 'Not responding', '#d29a2e'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#5b8fc2'], ['closed', 'Closed lead', '#b8ad94']];
+// The period buttons and the two dates, shared by the numbers and the tracker.
+function PeriodTools({ today, from, to, setFrom, setTo }) {
+  const preset = (a, b) => from === a && to === b;
+  return (
+    <>
+      <div className="st-seg" role="group" aria-label="Period">
+        <button type="button" aria-pressed={preset(today, today)} onClick={() => { setFrom(today); setTo(today); }}>Today</button>
+        <button type="button" aria-pressed={preset(addDays(today, -6), today)} onClick={() => { setFrom(addDays(today, -6)); setTo(today); }}>Last 7 days</button>
+        <button type="button" aria-pressed={preset(addDays(today, -29), today)} onClick={() => { setFrom(addDays(today, -29)); setTo(today); }}>Last 30 days</button>
+      </div>
+      <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
+      <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
+    </>
+  );
+}
+
 // person is Vivek, Deeksha or Harry, or 'All' for the whole team (the admin Overview, whose rows open one person).
-function MyNumbers({ today, person, onPick }) {
+function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sales person sees how many, never how fast or when
   const everyone = person === 'All';
   const label = everyone ? 'Everyone' : person;
   const [from, setFrom] = useState(addDays(today, -6));
@@ -476,34 +503,28 @@ function MyNumbers({ today, person, onPick }) {
   useEffect(() => {
     let live = true;
     setLeadRows(null); setLeadError('');
+    if (counts) return undefined;
     getPersonLeads(from, to, person).then(r => { if (live) setLeadRows(r.rows); }).catch(e => { if (live) setLeadError(e.message); });
     return () => { live = false; };
-  }, [from, to, person]);
+  }, [from, to, person, counts]);
   const ins = useMemo(() => (leadRows ? personInsights(leadRows) : null), [leadRows]);
-  const preset = (a, b) => from === a && to === b;
   const o = data?.summary?.[person];
   const chosen = o ? o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0) : 0;
-  const top = o ? Math.max(1, ...o.hours) : 1;
-  const best = o && o.saves ? o.hours.indexOf(Math.max(...o.hours)) : -1;
+  const top = o?.hours ? Math.max(1, ...o.hours) : 1;
+  const best = o?.hours && o.saves ? o.hours.indexOf(Math.max(...o.hours)) : -1;
   const hh = (h) => `${String(h % 24).padStart(2, '0')}:00`;
   const rate = o && o.saves ? `${Math.round((o.outcomes.positive / o.saves) * 100)}%` : '–';
   return (
     <>
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
-        <div className="st-seg" role="group" aria-label="Period">
-          <button type="button" aria-pressed={preset(today, today)} onClick={() => { setFrom(today); setTo(today); }}>Today</button>
-          <button type="button" aria-pressed={preset(addDays(today, -6), today)} onClick={() => { setFrom(addDays(today, -6)); setTo(today); }}>Last 7 days</button>
-          <button type="button" aria-pressed={preset(addDays(today, -29), today)} onClick={() => { setFrom(addDays(today, -29)); setTo(today); }}>Last 30 days</button>
-        </div>
-        <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
-        <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
-        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
+        <PeriodTools today={today} from={from} to={to} setFrom={setFrom} setTo={setTo} />
+        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to, counts), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
       {o && (
         <>
-          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber']]} />
+          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ...(counts ? [] : [['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber']])]} />
           {everyone && <PeopleTable summary={data.summary} from={from} to={to} onPick={onPick} />}
           <DailyChart daily={data.summary.daily} people={everyone ? PEOPLE : [person]} title="Comments saved each day" />
           <section className="st-panel">
@@ -513,7 +534,7 @@ function MyNumbers({ today, person, onPick }) {
               <div className="st-legend">{OUTCOME_ROWS.map(([k, label, c]) => <span key={k}><i style={{ background: c }} />{label} <b style={{ color: 'var(--st-ink)' }}>{o.outcomes[k] || 0}</b>{chosen ? ` (${Math.round(((o.outcomes[k] || 0) / chosen) * 100)}%)` : ''}</span>)}</div>
             </div>
           </section>
-          <section className="st-panel">
+          {!counts && <section className="st-panel">
             <header><h3>When comments get saved</h3><p>India time{best >= 0 ? ` · busiest ${hh(best)}-${hh(best + 1)}` : ''}</p></header>
             <div className="st-body">
               <div className="st-daily" role="img" aria-label="Comments saved by hour of the day" style={{ height: 110 }}>
@@ -521,9 +542,71 @@ function MyNumbers({ today, person, onPick }) {
               </div>
               <div className="st-daily-x">{o.hours.map((_, h) => <span key={h}>{h % 3 === 0 ? h : ''}</span>)}</div>
             </div>
+          </section>}
+          {!counts && <PersonInsights o={o} ins={ins} from={from} to={to} />}
+          {!counts && <PersonLeads rows={leadRows} error={leadError} from={from} to={to} person={label} today={today} />}
+        </>
+      )}
+    </>
+  );
+}
+
+// ---- Admin only: the tracker. Per visit to a lead: opened, number previewed, number copied, comment saved ---------------------------------
+const CHOICE_LABELS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', other: 'Other', closed: 'Closed lead' };
+const exactText = (iso) => (iso ? `${formatIstTime(iso).split(',')[0]}, ${formatIstClock(iso)}` : '–');
+function Tracking({ today }) {
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [who, setWho] = useState('');
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    setRows(null); setError('');
+    getTracking(from, to, who || undefined).then(r => { if (live) setRows(r.rows); }).catch(e => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [from, to, who]);
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (rows || []).filter(r => !needle || `${r.name} ${r.phone} ${r.reference} ${r.person}`.toLowerCase().includes(needle));
+  }, [rows, q]);
+  const t = useMemo(() => trackingTotals(shown), [shown]);
+  const text = { when: exactText, gap: gapText };
+  return (
+    <>
+      <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
+        <PeriodTools today={today} from={from} to={to} setFrom={setFrom} setTo={setTo} />
+        <label className="st-label">Person <select className="st-input" value={who} onChange={e => setWho(e.target.value)} aria-label="Person"><option value="">Everyone</option>{PEOPLE.map(p => <option key={p} value={p}>{p}</option>)}<option value="Admin">Admin</option></select></label>
+        <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search lead, phone, reference" aria-label="Search" /></label>
+        {rows && rows.length > 0 && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`tracking_${from}_to_${to}`, trackingSheet(shown, from, to, text)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
+      </div>
+      {error && <p role="alert" className="st-alert">{error}</p>}
+      {!rows && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
+      {rows && (
+        <>
+          <Strip items={[['Leads opened', nf.format(t.visits), `${from} to ${to}`, '', 'blue'], ['Comments saved', nf.format(t.saved), null, '', 'green'], ['Opened, not saved', nf.format(t.notSaved), null, t.notSaved ? 'red' : '', 'amber'], ['Numbers previewed', nf.format(t.previewed), null, '', 'blue'], ['Numbers copied', nf.format(t.copied), null, '', 'green'], ['Average open to save', t.avgOpenToSaveMs === null ? '–' : formatDuration(t.avgOpenToSaveMs), null, '', 'amber']]} />
+          <section className="st-panel">
+            <header><h3>Every visit to a lead</h3><p>Newest first · exact India time{rows.length >= 3000 ? ' · the latest 3,000 visits' : ''}</p></header>
+            {!shown.length && <p className="st-hint" style={{ padding: 16 }}>Nothing was opened in this period</p>}
+            {shown.length > 0 && (
+              <div className="st-scroll">
+                <table className="st-table">
+                  <thead><tr><th>Person</th><th>Lead</th><th>Opened</th><th>Number previewed</th><th>Number copied</th><th>Comment saved</th><th>Choice</th><th className="r">Open to save</th></tr></thead>
+                  <tbody>{shown.slice(0, 500).map((r, i) => (
+                    <tr key={`${r.person}-${r.lead_id}-${r.opened || r.saved}-${i}`} style={{ cursor: 'default' }}>
+                      <td>{r.person}</td>
+                      <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.phone || '–'}</span></div></div></td>
+                      <td className="st-muted">{exactText(r.opened)}</td><td className="st-muted">{exactText(r.previewed)}</td><td className="st-muted">{exactText(r.copied)}</td><td>{exactText(r.saved)}</td>
+                      <td>{r.choice ? (CHOICE_LABELS[r.choice] || r.choice) : '–'}</td>
+                      <td className="r">{r.opened && r.saved ? gapText(r.saved, r.opened) : '–'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                {shown.length > 500 && <div className="st-more"><span className="st-hint">Showing 500 of {nf.format(shown.length)}. Pick fewer days or one person, or download the Excel for all of them</span></div>}
+              </div>
+            )}
           </section>
-          <PersonInsights o={o} ins={ins} from={from} to={to} />
-          <PersonLeads rows={leadRows} error={leadError} from={from} to={to} person={label} today={today} />
         </>
       )}
     </>
@@ -730,8 +813,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     cache.tasks[key] = updated;
     setData(updated);
   };
-  const title = !isAdmin ? `${view === 'numbers' ? 'My numbers' : 'My tasks'}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${view === 'numbers' ? 'numbers' : 'tasks'}`;
-  const subtitle = view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : 'Days off, the older leads and the Nurses list';
+  const title = !isAdmin ? `${view === 'numbers' ? 'My numbers' : 'My tasks'}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${view === 'numbers' ? 'numbers' : 'tasks'}`;
+  const subtitle = view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
 
   return (
     <div className="st">
@@ -743,6 +826,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             <div className="st-group-title">Team</div>
             <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
             {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={(view === 'tasks' || view === 'numbers') && person === p} onClick={() => { setPerson(p); setView(view === 'numbers' ? 'numbers' : 'tasks'); }}><UserRound size={16} />{p}</button>)}
+            <button type="button" className="st-nav" aria-current={view === 'tracking'} onClick={() => setView('tracking')}><Activity size={16} />Tracking</button>
             <button type="button" className="st-nav" aria-current={view === 'settings'} onClick={() => setView('settings')}><SlidersHorizontal size={16} />Holidays &amp; settings</button>
           </div>
         )}
@@ -774,7 +858,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           )}
           {view === 'tasks' && (
             <div className="st-head-tools">
-              <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, comment" aria-label="Search" /></label>
+              <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder={isAdmin ? 'Search name, phone, comment' : 'Search name, comment'} aria-label="Search" /></label>
               <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${today}`, queueSheet(list, today, queueLabel, shownPerson, holidays)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
               <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
             </div>
@@ -783,7 +867,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {error && <p role="alert" className="st-alert">{error}</p>}
 
         {view === 'overview' && <MyNumbers key="All" today={todayInIst()} person="All" onPick={(p) => { setPerson(p); setView('numbers'); }} />}
-        {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={todayInIst()} person={shownPerson} />}
+        {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={todayInIst()} person={shownPerson} counts={!isAdmin} />}
+        {view === 'tracking' && isAdmin && <Tracking today={todayInIst()} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
           <>
@@ -806,7 +891,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       </main>
 
       {openTaskRow && (
-        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing}
+        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing} isAdmin={isAdmin}
           autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onAssigned={afterAssign} />
       )}
     </div>

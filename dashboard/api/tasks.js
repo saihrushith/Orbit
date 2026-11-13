@@ -1,6 +1,7 @@
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
 import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
+import { trackingVisits } from '../src/lib/tracking.js';
 import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
@@ -14,7 +15,9 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLea
 //   settings  admin: how many older leads are fed in per person per working day
 //   summary   admin: numbers per person for a period
 //   personLeads  the new leads that came in a period for one person (or everyone, for the admin): when each came, first and latest comment, how many comments
-//   leadComments every comment saved on one lead (who, when, what)
+//   leadComments admin: every comment saved on one lead (who, when, what)
+//   number    the person previews or copies a lead's phone number (the number is only sent to a sales person on a preview; both are tracked)
+//   tracking  admin: one row per visit to a lead: opened, number previewed, number copied, comment saved
 const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
 const KEY_LAST_EVENT = 'tasks_last_event_id';
 const KEY_DRIP = 'tasks_drip_per_day';
@@ -56,6 +59,16 @@ export function validateTasksRequest(body) {
     case 'leadComments':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       return { action, leadId: body.leadId };
+    case 'number':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      if (!['preview', 'copy'].includes(body.step)) throw new HttpError(400, 'Unknown step');
+      return { action, leadId: body.leadId, step: body.step };
+    case 'tracking': {
+      if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
+      if (daysBetween(body.from, body.to) >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
+      if (body.person !== undefined && body.person !== 'Admin' && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, from: body.from, to: body.to, person: body.person };
+    }
     case 'more':
       if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
       return { action, person: body.person };
@@ -184,6 +197,11 @@ async function leadsOf(ids) {
   for (const rows of parts) for (const r of rows) out[r.id] = r;
   return out;
 }
+// A sales person never receives a phone number with the lead: it is sent only when they press Preview number (which is tracked).
+const withoutPhone = (lead) => { const { PhoneNumber, ...rest } = lead || {}; return rest; };
+// Their own numbers are counts only: how many, never how fast or when.
+const COUNT_FIELDS = ['person', 'saves', 'leadsWorked', 'outcomes'];
+const countsOnly = (o) => (o ? Object.fromEntries(COUNT_FIELDS.map(k => [k, o[k]])) : o);
 const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
 const canAct = (member, person, task) => member.role === 'admin' || (person && task.owner === person);
 // Who the tracker records: the owner, or 'Admin' when an admin works someone else's lead (so the owner's numbers stay their own).
@@ -229,7 +247,8 @@ export default async function handler(req, res) {
       const perDay = new Map();
       for (const e of saves) if (!nurseLeads.has(String(e.lead_id))) { const d = istDayOf(Date.parse(e.at)); perDay.set(d, (perDay.get(d) || 0) + 1); }
       const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
-      const leads = await leadsOf(tasks.map(t => t.lead_id));
+      const allLeads = await leadsOf(tasks.map(t => t.lead_id));
+      const leads = isAdmin ? allLeads : Object.fromEntries(Object.entries(allLeads).map(([id, l]) => [id, withoutPhone(l)]));
       // New leads that arrived today and already have a comment: they are not "new" any more (they leave that tab for Due leads).
       const arrivedToday = tasks.filter(t => t.pool === 'new' && arrivalDay(t, holidays) === workDay(today, holidays)).map(t => t.lead_id);
       const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
@@ -238,9 +257,9 @@ export default async function handler(req, res) {
     }
 
     if (request.action === 'personLeads') {
-      const who = isAdmin ? (request.person || me) : me;
+      if (!isAdmin) throw new HttpError(403, 'Only an admin can see this');
+      const who = request.person || me;
       if (!who) throw new HttpError(400, 'Pick a person');
-      if (!isAdmin && request.person && request.person !== me) throw new HttpError(403, 'You can only see your own leads');
       const tasks = await selectAll('lead_tasks', 'lead_id,state,due_date,step,closed_reason,created_at',
         [...(who === 'All' ? [] : [{ col: 'owner', op: 'eq', value: who }]), { col: 'pool', op: 'eq', value: 'new' }, { col: 'created_at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'created_at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }],
         [{ col: 'created_at', ascending: false }]);
@@ -257,9 +276,9 @@ export default async function handler(req, res) {
     }
 
     if (request.action === 'leadComments') {
+      if (!isAdmin) throw new HttpError(403, 'Only an admin can see this');
       const task = await taskOf(request.leadId);
       if (!task) throw new HttpError(404, 'This lead has no task');
-      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 200);
       return res.status(200).json({ success: true, history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
     }
@@ -271,7 +290,26 @@ export default async function handler(req, res) {
       await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'opened' }]);
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
       const lead = (await select('ats', ATS_ROW_COLUMNS, [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0] || {};
-      return res.status(200).json({ success: true, task, lead, newComments: lead['New Comments'] || '', history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
+      return res.status(200).json({ success: true, task, lead: isAdmin ? lead : withoutPhone(lead), newComments: lead['New Comments'] || '', history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
+    }
+
+    if (request.action === 'number') {
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      const phone = (await select('ats', 'PhoneNumber', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0]?.PhoneNumber || '';
+      await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: request.step === 'copy' ? 'copied' : 'previewed' }]);
+      return res.status(200).json({ success: true, phone: String(phone) });
+    }
+
+    if (request.action === 'tracking') {
+      if (!isAdmin) throw new HttpError(403, 'Only an admin can see this');
+      const range = [{ col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }, { col: 'kind', op: 'in', value: ['opened', 'previewed', 'copied', 'saved'] }];
+      const events = await selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', request.person ? [...range, { col: 'person', op: 'eq', value: request.person }] : range, [{ col: 'id', ascending: true }]);
+      const visits = trackingVisits(events).slice(0, 3000);
+      const leads = await leadsOf([...new Set(visits.map(v => v.lead_id))]);
+      const rows = visits.map(v => ({ ...v, name: leads[v.lead_id]?.['Full Name'] || '', phone: leads[v.lead_id]?.PhoneNumber || '', reference: leads[v.lead_id]?.References || '', comment: leads[v.lead_id]?.['Latest Comments'] || '' }));
+      return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: request.person || null, rows });
     }
 
     if (request.action === 'save') {
@@ -344,7 +382,7 @@ export default async function handler(req, res) {
       selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', who ? [...range, { col: 'person', op: 'eq', value: who }] : range, [{ col: 'id', ascending: true }])
     ]);
     const full = summarizeTasks(tasks, events, { today, from: request.from, to: request.to, holidays: await loadHolidays() });
-    const summary = who ? { [who]: full[who], daily: full.daily.map(d => ({ day: d.day, [who]: d[who] })) } : full;
+    const summary = who ? { [who]: isAdmin ? full[who] : countsOnly(full[who]), daily: full.daily.map(d => ({ day: d.day, [who]: d[who] })) } : full;
     return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who || null, summary });
   } catch (err) {
     return sendError(res, err);

@@ -24,6 +24,12 @@ describe('validateTasksRequest', () => {
 });
 
 describe('validateTasksRequest: the person page', () => {
+  it('number and tracking need a real lead, step, days and person', () => {
+    expect(validateTasksRequest({ action: 'number', leadId: 7, step: 'preview' })).toMatchObject({ step: 'preview' });
+    expect(() => validateTasksRequest({ action: 'number', leadId: 7, step: 'show' })).toThrow();
+    expect(validateTasksRequest({ action: 'tracking', from: '2026-11-01', to: '2026-11-13', person: 'Admin' })).toMatchObject({ person: 'Admin' });
+    expect(() => validateTasksRequest({ action: 'tracking', from: '2026-11-01', to: '2026-11-13', person: 'Eve' })).toThrow();
+  });
   it('personLeads needs real days and a known person', () => {
     expect(validateTasksRequest({ action: 'personLeads', from: '2026-11-01', to: '2026-11-13', person: 'Vivek' })).toMatchObject({ action: 'personLeads', person: 'Vivek' });
     expect(validateTasksRequest({ action: 'personLeads', from: '2026-11-01', to: '2026-11-13', person: 'All' })).toMatchObject({ person: 'All' });

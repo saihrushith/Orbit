@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   logPhoneCopy: vi.fn(async () => ({})),
   getPersonLeads: vi.fn(async () => ({ rows: [] })),
   getLeadComments: vi.fn(async () => ({ history: [] })),
+  numberTask: vi.fn(async (id, step) => ({ success: true, phone: step === 'preview' ? `+6140000000${id}` : '' })),
+  getTracking: vi.fn(async () => ({ rows: [] })),
   getTasksSummary: vi.fn(async () => {
     const one = (person) => ({ person, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, aging: { d1: 0, d3: 0, d7: 0 }, leadsWorked: 0, hours: Array(24).fill(0), saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, avgSecondsToSave: null, medianSecondsToSave: null, avgFirstTouchHours: null });
     return { summary: { daily: [{ day: '2026-11-13', Vivek: 0, Deeksha: 0, Harry: 0 }], Vivek: one('Vivek'), Deeksha: one('Deeksha'), Harry: one('Harry'), All: one('All') } };
@@ -150,11 +152,46 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain('My numbers – Vivek');
     expect(host.textContent).toContain('Leads worked');
     expect(host.textContent).toContain('25%'); // 3 positive out of 12
-    expect(host.textContent).toContain('busiest 11:00-12:00');
+    expect(host.textContent).not.toContain('busiest'); // a sales person sees how many, never how fast or when
+    expect(host.textContent).not.toContain('Average time to save');
+    expect(host.textContent).not.toContain('When comments get saved');
+    expect(mocks.getPersonLeads).not.toHaveBeenCalled();
     await click(byText('button', 'Tasks'));
     await click(byText('tr', 'Lead 7').querySelector('button'));
     expect(host.querySelector('a[href^="https://wa.me/"]')).toBeNull(); // no WhatsApp or Call buttons in the lead panel
     expect(host.querySelector('a[href^="tel:"]')).toBeNull();
+  });
+
+  it('hides the phone number from a sales person until Preview number, and tracks the preview and the copy', async () => {
+    await render();
+    await click(byText('tr', 'Lead 7').querySelector('button'));
+    const drawer = () => host.querySelector('[role=dialog]');
+    expect(drawer().textContent).not.toContain('+61400000007');
+    expect(drawer().textContent).toContain('Preview number');
+    expect(mocks.numberTask).not.toHaveBeenCalled();
+    await click(byText('[role=dialog] button', 'Preview number'));
+    await act(async () => {});
+    expect(mocks.numberTask).toHaveBeenCalledWith(7, 'preview');
+    expect(drawer().textContent).toContain('+61400000007');
+    await click(drawer().querySelector('button[aria-label="Copy phone number"]'));
+    expect(mocks.numberTask).toHaveBeenCalledWith(7, 'copy');
+  });
+
+  it('the Tracking tab is only for the admin and lists every visit with the exact times', async () => {
+    await render();
+    expect(byText('button.st-nav', 'Tracking')).toBeUndefined();
+    act(() => root.unmount());
+    root = createRoot(host);
+    mocks.getTracking.mockResolvedValueOnce({ rows: [{ person: 'Vivek', lead_id: 7, name: 'Lead 7', phone: '+61400000007', reference: 'Marketing Leads', comment: '', opened: '2026-11-13T10:00:05+05:30', previewed: '2026-11-13T10:00:20+05:30', copied: '2026-11-13T10:00:25+05:30', saved: '2026-11-13T10:05:05+05:30', choice: 'positive' }] });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
+    await act(async () => {});
+    await click(byText('button.st-nav', 'Tracking'));
+    await act(async () => {});
+    expect(mocks.getTracking).toHaveBeenCalledWith(expect.any(String), expect.any(String), undefined);
+    expect(host.textContent).toContain('10:00:05 am');
+    expect(host.textContent).toContain('10:00:20 am');
+    expect(host.textContent).toContain('5m 0s');
+    expect(host.textContent).toContain('Positive');
   });
 
   it('the admin Overview shows the analytics of everyone, and a click on a person opens that person', async () => {
@@ -173,10 +210,12 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain("Deeksha's numbers");
   });
 
-  it('a person page lists the new leads with when they came, the first and latest comment, and shows every comment on click', async () => {
-    mocks.getPersonLeads.mockResolvedValueOnce({ rows: [{ lead_id: 7, name: 'Lead 7', phone: '+61400000007', reference: 'Marketing Leads', position: 'Radiographer', comment: 'Not responding', came: '2026-11-13T09:30:00+05:30', first: '2026-11-13T10:15:00+05:30', last: '2026-11-13T15:00:00+05:30', comments: 2, state: 'active', due_date: '2026-11-16', step: 1, closed_reason: null }] });
+  it('a person page (admin) lists the new leads with when they came, the first and latest comment, and shows every comment on click', async () => {
     mocks.getLeadComments.mockResolvedValueOnce({ history: [{ at: '2026-11-13T15:00:00+05:30', by: 'Vivek', text: 'Not responding' }, { at: '2026-11-13T10:15:00+05:30', by: 'Vivek', text: 'called, no answer' }] });
-    await render();
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
+    await act(async () => {});
+    mocks.getPersonLeads.mockResolvedValueOnce({ rows: [{ lead_id: 7, name: 'Lead 7', phone: '+61400000007', reference: 'Marketing Leads', position: 'Radiographer', comment: 'Not responding', came: '2026-11-13T09:30:00+05:30', first: '2026-11-13T10:15:00+05:30', last: '2026-11-13T15:00:00+05:30', comments: 2, state: 'active', due_date: '2026-11-16', step: 1, closed_reason: null }] });
+    await click(byText('button.st-nav', 'Vivek'));
     await click(byText('button', 'Numbers'));
     await act(async () => {});
     expect(mocks.getPersonLeads).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'Vivek');

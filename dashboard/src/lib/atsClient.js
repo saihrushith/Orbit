@@ -76,7 +76,9 @@ export const setHoliday = (op, day, name) => callTasks({ action: 'holiday', op, 
 export const setTaskSettings = (settings) => callTasks({ action: 'settings', ...settings }); // { dripPerDay?, nursesVisible? }
 export const getTasksSummary = (from, to, person) => callTasks({ action: 'summary', from, to, person }); // person: one person's numbers (an admin picks; everyone else gets their own)
 export const getPersonLeads = (from, to, person) => callTasks({ action: 'personLeads', from, to, person }); // the new leads that came in the period, with first and latest comment
-export const getLeadComments = (leadId) => callTasks({ action: 'leadComments', leadId }); // every comment saved on a lead
+export const getLeadComments = (leadId) => callTasks({ action: 'leadComments', leadId }); // every comment saved on a lead (admin)
+export const numberTask = (leadId, step) => callTasks({ action: 'number', leadId, step }); // step: 'preview' returns the phone number, 'copy' tracks the copy; both are tracked
+export const getTracking = (from, to, person) => callTasks({ action: 'tracking', from, to, person }); // admin: one row per visit to a lead
 // Email automation of one mailbox (api/mail.js): Deeksha and admins.
 async function callMail(body) {
   const token = await getAccessToken();

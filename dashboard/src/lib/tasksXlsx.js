@@ -29,14 +29,15 @@ export function overviewSheets(summary, from, to) {
 }
 
 // The sheets of one person's Numbers page.
-export function numbersSheets(o, daily, person, from, to) {
+// countsOnly: what a sales person gets, only how many (no times, no speeds).
+export function numbersSheets(o, daily, person, from, to, countsOnly = false) {
   const everyone = person === 'All';
   const title = `${everyone ? 'Everyone' : person} · numbers · ${from} to ${to} · ${TITLE_NOTE}`;
   const chosen = o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0);
   const share = (n) => (chosen ? `${Math.round((n / chosen) * 100)}%` : '–');
   const rate = o.saves ? `${Math.round((o.outcomes.positive / o.saves) * 100)}%` : '–';
   const choices = [['Dead lead', o.outcomes.dead], ['Not responding', o.outcomes.not_responding], ['Positive', o.outcomes.positive], ['Other', o.outcomes.other], ['Closed lead', o.outcomes.closed || 0]];
-  return [
+  const sheets = [
     { name: 'Summary', title, header: ['Measure', 'Value', 'Note'], rows: [
       ['Comments saved', o.saves, `${from} to ${to}`],
       ['Leads worked', o.leadsWorked, ''],
@@ -52,6 +53,16 @@ export function numbersSheets(o, daily, person, from, to) {
     { name: 'By weekday', title, header: ['Weekday', 'Comments'], rows: [1, 2, 3, 4, 5, 6, 0].map(i => [['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i], (o.weekdays || [])[i] || 0]) },
     { name: 'When comments get saved', title: `${title} · by hour of the day`, header: ['Hour (India time)', 'Comments'], rows: o.hours.map((n, h) => [`${hh(h)}-${hh(h + 1)}`, n]) }
   ];
+  if (!countsOnly) return sheets;
+  const [summary, perDay, chosenSheet] = sheets;
+  return [{ ...summary, rows: summary.rows.slice(0, 3) }, perDay, chosenSheet];
+}
+
+// The admin tracker: one row per visit to a lead.
+export function trackingSheet(rows, from, to, text) {
+  return [{ name: 'Tracking', title: `Lead tracking · ${from} to ${to} · ${TITLE_NOTE}`,
+    header: ['Person', 'Lead', 'Phone', 'Reference', 'Opened', 'Number previewed', 'Number copied', 'Comment saved', 'Choice', 'Open to save'],
+    rows: rows.map(r => [r.person, r.name, r.phone, r.reference, text.when(r.opened), text.when(r.previewed), text.when(r.copied), text.when(r.saved), r.choice || '–', r.opened && r.saved ? text.gap(r.saved, r.opened) : '–']) }];
 }
 
 // The list of one queue as the person sees it (every row, after the search and the filter).
@@ -95,11 +106,13 @@ export function queueSheet(rows, today, label, person, holidays = new Set()) {
     if (late) return `${late}d late · ${dayText(task.due_date)}`;
     return task.due_date === today ? 'Today' : dayText(task.due_date);
   };
+  const withPhone = rows.some(r => r.lead?.PhoneNumber); // a sales person's lists carry no numbers
+  const drop = (cells) => (withPhone ? cells : cells.filter((_, i) => i !== 1));
   return [{
     name: label,
     title: `${person} · ${label} · ${today} · ${TITLE_NOTE}`,
-    header: ['Lead', 'Phone', 'Reference', 'Position', 'Latest comment', 'Step', 'Due'],
-    rows: rows.map(r => [r.lead?.['Full Name'] || '–', r.lead?.PhoneNumber || '–', r.lead?.References || '–', r.lead?.Position || '–', r.lead?.['Latest Comments'] || 'No comment yet', stepLabel(r.task), dueText(r.task)])
+    header: drop(['Lead', 'Phone', 'Reference', 'Position', 'Latest comment', 'Step', 'Due']),
+    rows: rows.map(r => drop([r.lead?.['Full Name'] || '–', r.lead?.PhoneNumber || '–', r.lead?.References || '–', r.lead?.Position || '–', r.lead?.['Latest Comments'] || 'No comment yet', stepLabel(r.task), dueText(r.task)]))
   }];
 }
 
