@@ -19,14 +19,10 @@ export function overviewSheets(summary, from, to) {
   return [
     { name: 'Summary', title, header: ['Measure', 'Value', 'Note'], rows: [
       ['Comments saved', all.saves, `${from} to ${to}`],
-      ['Due today', all.today, ''],
-      ['Overdue', all.overdue, 'stay until updated'],
-      ['Upcoming followups', all.upcoming, ''],
-      ['Older leads waiting', all.queued, 'fed in a few a day']
+      ['Opened, not saved', all.openedNoSave, ''],
+      ['Leads worked', all.leadsWorked, '']
     ] },
     { name: 'Comments each day', title, header: ['Day', ...PEOPLE], rows: summary.daily.map(d => [d.day, ...PEOPLE.map(p => d[p] || 0)]) },
-    { name: 'Workload right now', title: `${title} · the Nurses list is not counted`, header: ['Person', 'Leads owned', 'Due today', 'Overdue', 'Late 1–2 working days', 'Late 3–6 working days', 'Late 7+ working days', 'Upcoming', 'Older leads waiting', 'Positive', 'Dead', 'Closed', 'Finished'],
-      rows: people.map(o => [name(o), o.total, o.today, o.overdue, o.aging.d1, o.aging.d3, o.aging.d7, o.upcoming, o.queued, o.positive, o.dead, o.closed || 0, o.finished]) },
     { name: 'Activity', title: `${title} · from ${from} to ${to}`, header: ['Person', 'Comments saved', 'Dead lead', 'Not responding', 'Positive', 'Other', 'Closed lead', 'Opened', 'Not saved', 'Avg time to save', 'Median', 'First touch (h)'],
       rows: people.map(o => [name(o), o.saves, o.outcomes.dead, o.outcomes.not_responding, o.outcomes.positive, o.outcomes.other, o.outcomes.closed || 0, o.opened, o.openedNoSave, secs(o.avgSecondsToSave), secs(o.medianSecondsToSave), o.avgFirstTouchHours === null ? '–' : Number(o.avgFirstTouchHours.toFixed(1))]) }
   ];
@@ -44,27 +40,11 @@ export function numbersSheets(o, daily, person, from, to) {
       ['Comments saved', o.saves, `${from} to ${to}`],
       ['Leads worked', o.leadsWorked, ''],
       ['Positive rate', rate, `${o.outcomes.positive} positive`],
-      ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`],
-      ['Overdue now', o.overdue, 'stay until updated']
+      ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`]
     ] },
     { name: 'Comments each day', title, header: ['Day', person], rows: daily.map(d => [d.day, d[person] || 0]) },
     { name: 'What was chosen', title, header: ['Choice', 'Comments', 'Share'], rows: choices.map(([label, n]) => [label, n, share(n)]) },
-    { name: 'When comments get saved', title: `${title} · by hour of the day`, header: ['Hour (India time)', 'Comments'], rows: o.hours.map((n, h) => [`${hh(h)}-${hh(h + 1)}`, n]) },
-    { name: 'Right now', title: `${person} · right now · the Nurses list is not counted`, header: ['Measure', 'Value'], rows: [
-      ['Due today', o.today],
-      ['Overdue', o.overdue],
-      ['Overdue 1–2 working days late', o.aging.d1],
-      ['Overdue 3–6 working days late', o.aging.d3],
-      ['Overdue 7+ working days late', o.aging.d7],
-      ['Upcoming followups', o.upcoming],
-      ['Older leads waiting', o.queued],
-      ['Positive', o.positive],
-      ['Dead', o.dead],
-      ['Closed by hand', o.closed || 0],
-      ['Finished followups', o.finished],
-      ['Opened, not saved', o.openedNoSave],
-      ['First touch on new leads (h)', o.avgFirstTouchHours === null ? '–' : Number(o.avgFirstTouchHours.toFixed(1))]
-    ] }
+    { name: 'When comments get saved', title: `${title} · by hour of the day`, header: ['Hour (India time)', 'Comments'], rows: o.hours.map((n, h) => [`${hh(h)}-${hh(h + 1)}`, n]) }
   ];
 }
 

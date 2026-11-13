@@ -291,17 +291,8 @@ function Overview({ today }) {
       {!data && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
       {data && (
         <>
-          <Strip items={[['Comments saved', nf.format(data.All.saves), `${from} to ${to}`, '', 'green'], ['Due today', nf.format(data.All.today), null, '', 'amber'], ['Overdue', nf.format(data.All.overdue), 'stay until updated', data.All.overdue ? 'red' : '', 'red'], ['Upcoming followups', nf.format(data.All.upcoming), null, '', 'blue'], ['Older leads waiting', nf.format(data.All.queued), 'fed in a few a day', '', 'taupe']]} />
+          <Strip items={[['Comments saved', nf.format(data.All.saves), `${from} to ${to}`, '', 'green'], ['Opened, not saved', nf.format(data.All.openedNoSave), null, '', 'amber'], ['Leads worked', nf.format(data.All.leadsWorked), null, '', 'blue']]} />
           <DailyChart daily={data.daily} />
-          <section className="st-panel">
-            <header><h3>Workload right now</h3><p>The Nurses list is not counted</p></header>
-            <div className="st-scroll" style={{ maxHeight: 'none' }}>
-              <table className="st-table">
-                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r" title="Overdue for 1-2 days, 3-6 days, 7 days or more">Late 1–2 · 3–6 · 7+ working days</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Closed</th><th className="r">Finished</th></tr></thead>
-                <tbody>{rows.map(o => <tr key={o.person} style={{ cursor: 'default' }}><td>{personCell(o)}</td><td className="r">{nf.format(o.total)}</td><td className="r">{nf.format(o.today)}</td><td className="r" style={o.overdue ? { color: 'var(--st-red)', fontWeight: 700 } : undefined}>{nf.format(o.overdue)}</td><td className="r" style={{ color: 'var(--st-ink-3)' }}>{o.aging.d1} · {o.aging.d3} · {o.aging.d7}</td><td className="r">{nf.format(o.upcoming)}</td><td className="r">{nf.format(o.queued)}</td><td className="r">{nf.format(o.positive)}</td><td className="r">{nf.format(o.dead)}</td><td className="r">{nf.format(o.closed || 0)}</td><td className="r">{nf.format(o.finished)}</td></tr>)}</tbody>
-              </table>
-            </div>
-          </section>
           <section className="st-panel">
             <header><h3>Activity in the period</h3><p>{from} to {to}</p></header>
             <div className="st-scroll" style={{ maxHeight: 'none' }}>
@@ -469,23 +460,6 @@ function MyNumbers({ today, person }) {
             </div>
           </section>
           <PersonLeads from={from} to={to} person={person} today={today} />
-          <section className="st-panel">
-            <header><h3>Right now</h3><p>The Nurses list is not counted</p></header>
-            <div className="st-body">
-              <dl className="st-facts" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))' }}>
-                <div><dt>Due today</dt><dd>{nf.format(o.today)}</dd></div>
-                <div><dt>Overdue</dt><dd>{nf.format(o.overdue)} <span style={{ color: 'var(--st-ink-3)', fontWeight: 400, fontSize: 12 }}>1–2 working days late {o.aging.d1} · 3–6 {o.aging.d3} · 7+ {o.aging.d7}</span></dd></div>
-                <div><dt>Upcoming followups</dt><dd>{nf.format(o.upcoming)}</dd></div>
-                <div><dt>Older leads waiting</dt><dd>{nf.format(o.queued)}</dd></div>
-                <div><dt>Positive</dt><dd>{nf.format(o.positive)}</dd></div>
-                <div><dt>Dead</dt><dd>{nf.format(o.dead)}</dd></div>
-                <div><dt>Closed by hand</dt><dd>{nf.format(o.closed || 0)}</dd></div>
-                <div><dt>Finished followups</dt><dd>{nf.format(o.finished)}</dd></div>
-                <div><dt>Opened, not saved</dt><dd>{nf.format(o.openedNoSave)}</dd></div>
-                <div><dt>First touch on new leads</dt><dd>{o.avgFirstTouchHours === null ? '–' : `${o.avgFirstTouchHours.toFixed(1)} h`}</dd></div>
-              </dl>
-            </div>
-          </section>
         </>
       )}
     </>
