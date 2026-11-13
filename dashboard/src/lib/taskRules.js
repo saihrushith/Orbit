@@ -117,6 +117,20 @@ export function bucketOf(task, today) {
   return task.due_date === today ? 'today' : 'overdue';
 }
 
+// The tab a task shows in. 'new' = a new lead that arrived today and nobody has commented on yet (when the India day ends it moves to 'due');
+// 'due' = every other new lead or followup that is due: untouched leads from earlier days and all followups due today or late.
+// Older leads keep their own tab, the Nurses list is separate, later followups are 'upcoming'. `touched` = ids of leads that already have a saved comment.
+export function queueOf(task, today, touched = new Set()) {
+  if (task.state === 'closed') return task.closed_reason === 'positive' ? 'positive' : 'closed';
+  if (task.state !== 'active') return null;
+  if (task.pool === 'nurses') return 'nurses';
+  if (bucketOf(task, today) === 'upcoming') return 'upcoming';
+  if (task.pool === 'existing') return 'existing';
+  const arrivedToday = Boolean(task.created_at) && istDayOf(Date.parse(task.created_at)) === today;
+  const untouched = !task.step && !touched.has(task.lead_id);
+  return arrivedToday && untouched ? 'new' : 'due';
+}
+
 // "Followup 2 of 4" for the step a task is on; step 0 is the first contact.
 export const stepLabel = (task) => (task.pool === 'nurses' ? 'Nurses list' : !task.step ? 'First contact' : `Followup ${Math.min(task.step, MAX_FOLLOWUPS)} of ${MAX_FOLLOWUPS}`);
 

@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   saveTask: vi.fn(async () => ({ success: true })),
   assignTask: vi.fn(async () => ({ success: true })),
   logPhoneCopy: vi.fn(async () => ({})),
+  getPersonLeads: vi.fn(async () => ({ rows: [] })),
+  getLeadComments: vi.fn(async () => ({ history: [] })),
   getTasksSummary: vi.fn(async () => {
     const one = (person) => ({ person, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, aging: { d1: 0, d3: 0, d7: 0 }, leadsWorked: 0, hours: Array(24).fill(0), saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, avgSecondsToSave: null, medianSecondsToSave: null, avgFirstTouchHours: null });
     return { summary: { daily: [{ day: '2026-11-13', Vivek: 0, Deeksha: 0, Harry: 0 }], Vivek: one('Vivek'), Deeksha: one('Deeksha'), Harry: one('Harry'), All: one('All') } };
@@ -24,8 +26,8 @@ import TasksBoard, { resetTasksCache } from './TasksBoard';
 const tasks = {
   success: true, person: 'Vivek', people: ['Vivek'], today: '2026-11-13', holidays: [], queued: 40, dripPerDay: 10, live: true, nursesVisible: true, doneToday: 3, activity: [0, 1, 2, 3, 4, 5, 3].map((saves, i) => ({ day: `2026-11-${String(7 + i).padStart(2, '0')}`, saves })),
   tasks: [
-    { lead_id: 7, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null },
-    { lead_id: 8, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-11', step: 2, closed_reason: null },
+    { lead_id: 7, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null, created_at: '2026-11-13T09:30:00+05:30' },
+    { lead_id: 8, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-11', step: 2, closed_reason: null, created_at: '2026-11-05T09:30:00+05:30' },
     { lead_id: 9, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-16', step: 1, closed_reason: null },
     { lead_id: 10, owner: 'Vivek', pool: 'new', state: 'closed', due_date: null, step: 1, closed_reason: 'positive' }
   ]
@@ -49,18 +51,28 @@ const click = async (el) => { await act(async () => { el.dispatchEvent(new Mouse
 const byText = (sel, text) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(text));
 
 describe('TasksBoard', () => {
-  it('lists what is due and what is overdue, with the ATS comment', async () => {
+  it('puts a lead that came today in New leads and the late followup in Due leads, with the ATS comment', async () => {
     await render();
     expect(host.textContent).toContain('My tasks – Vivek');
     expect(host.textContent).toContain('Lead 7');
-    expect(host.textContent).toContain('Lead 8');
-    expect(host.textContent).toContain('2d late');
-    expect(host.textContent).toContain('Followup 2 of 4');
+    expect(host.textContent).not.toContain('Lead 8'); // a followup: under Due leads
     expect(host.textContent).not.toContain('Lead 9'); // due Monday: under Upcoming
-    expect(byText('[role=tab]', 'New leads').textContent).toMatch(/New leads\s*2/);
+    expect(byText('[role=tab]', 'New leads').textContent).toMatch(/New leads\s*1/);
+    expect(byText('[role=tab]', 'Due leads').textContent).toMatch(/Due leads\s*1/);
     expect(byText('[role=tab]', 'Upcoming').textContent).toMatch(/Upcoming\s*1/);
     expect(byText('[role=tab]', 'Positive').textContent).toMatch(/Positive\s*1/);
     expect(byText('[role=tab]', 'Nurses')).toBeUndefined(); // only Deeksha has the Nurses list
+    await click(byText('[role=tab]', 'Due leads'));
+    expect(host.textContent).toContain('Lead 8');
+    expect(host.textContent).toContain('2d late');
+    expect(host.textContent).toContain('Followup 2 of 4');
+  });
+
+  it('a new lead that already has a comment, or came on an earlier day, is a Due lead', async () => {
+    mocks.loadTasks.mockResolvedValue({ ...tasks, touched: [7] });
+    await render();
+    expect(byText('[role=tab]', 'New leads').textContent).toMatch(/New leads\s*0/);
+    expect(byText('[role=tab]', 'Due leads').textContent).toMatch(/Due leads\s*2/);
   });
 
   it('opens a lead (tracker) and saves "Not responding" with a preview of the next followup', async () => {
@@ -85,18 +97,22 @@ describe('TasksBoard', () => {
     await render();
     expect(host.textContent).toContain('3 done today');
     expect(host.textContent).toContain('2 leads to work today, 1 of them overdue');
+    await click(byText('[role=tab]', 'Due leads'));
     await click(byText('button.st-chip', 'Not responding'));
     expect(host.textContent).toContain('Lead 8');
     expect(host.textContent).not.toContain('Lead 7');
   });
 
   it('opens the next lead after saving', async () => {
+    const more = { lead_id: 11, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-12', step: 1, closed_reason: null, created_at: '2026-11-05T10:30:00+05:30' };
+    mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, more], leads: { ...tasks.leads, 11: { id: 11, 'Full Name': 'Lead 11', PhoneNumber: '+61400000011', References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': '' } } });
     await render();
+    await click(byText('[role=tab]', 'Due leads'));
     await click(byText('tr', 'Lead 8').querySelector('button'));
     await click(byText('label', 'Dead lead').querySelector('input'));
     await click(byText('button', 'Save comment'));
     expect(mocks.saveTask).toHaveBeenCalledWith(8, 'dead', '', undefined, 'Not responding');
-    expect(mocks.openTask).toHaveBeenCalledWith(7);
+    expect(mocks.openTask).toHaveBeenCalledWith(11);
   });
 
   it("lets an admin work any person's lead", async () => {
@@ -139,6 +155,22 @@ describe('TasksBoard', () => {
     await click(byText('tr', 'Lead 7').querySelector('button'));
     expect(host.querySelector('a[href^="https://wa.me/"]')).toBeNull(); // no WhatsApp or Call buttons in the lead panel
     expect(host.querySelector('a[href^="tel:"]')).toBeNull();
+  });
+
+  it('a person page lists the new leads with when they came, the first and latest comment, and shows every comment on click', async () => {
+    mocks.getPersonLeads.mockResolvedValueOnce({ rows: [{ lead_id: 7, name: 'Lead 7', phone: '+61400000007', reference: 'Marketing Leads', position: 'Radiographer', comment: 'Not responding', came: '2026-11-13T09:30:00+05:30', first: '2026-11-13T10:15:00+05:30', last: '2026-11-13T15:00:00+05:30', comments: 2, state: 'active', due_date: '2026-11-16', step: 1, closed_reason: null }] });
+    mocks.getLeadComments.mockResolvedValueOnce({ history: [{ at: '2026-11-13T15:00:00+05:30', by: 'Vivek', text: 'Not responding' }, { at: '2026-11-13T10:15:00+05:30', by: 'Vivek', text: 'called, no answer' }] });
+    await render();
+    await click(byText('button', 'Numbers'));
+    await act(async () => {});
+    expect(mocks.getPersonLeads).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'Vivek');
+    expect(host.textContent).toContain('New leads that came');
+    expect(host.textContent).toContain('45m 0s'); // first touch: 9:30 to 10:15
+    expect(host.textContent).toContain('Followup Mon');
+    await click(byText('tr', 'Lead 7'));
+    await act(async () => {});
+    expect(mocks.getLeadComments).toHaveBeenCalledWith(7);
+    expect(host.textContent).toContain('called, no answer');
   });
 
   it('shows every field of the ATS row when a lead is opened', async () => {

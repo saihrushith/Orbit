@@ -1,18 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
-import { assignTask, getTasksSummary, loadTasks, logPhoneCopy, moreTasks, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
-import { downloadTasksWorkbook, numbersSheets, overviewSheets, queueSheet } from '../lib/tasksXlsx';
+import { assignTask, getLeadComments, getPersonLeads, getTasksSummary, loadTasks, logPhoneCopy, moreTasks, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { downloadTasksWorkbook, numbersSheets, overviewSheets, personLeadsSheet, queueSheet } from '../lib/tasksXlsx';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstTime } from '../lib/phoneCopy';
-import { MAX_FOLLOWUPS, PEOPLE, bucketOf, commentTextFor, daysOverdue, decide, personOfMember, stepLabel } from '../lib/taskRules';
+import { CLOSED_REASONS, MAX_FOLLOWUPS, PEOPLE, bucketOf, commentTextFor, daysOverdue, decide, personOfMember, queueOf, stepLabel } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
-// Queues: New leads (came after go-live), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
+// Queues: New leads (arrived today, not contacted yet), Due leads (untouched leads from earlier days and every followup due), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
 // Positive and Closed. The Latest Comments shown are the ATS ones, so every screen shows the same comment.
 
 const REFRESH_MS = 60_000;
@@ -42,13 +42,14 @@ const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', '
 
 const EMPTY = {
   new: ['No new leads due', 'New leads appear here as soon as they arrive'],
+  due: ['No leads are due', 'Leads nobody has contacted yet and every followup that is due show up here'],
   existing: ['No older leads due', 'A few older leads are added every working day'],
   nurses: ['No nurse leads', 'Nurse leads assigned to you appear here'],
   upcoming: ['No followups coming up', 'A lead marked as not responding is listed here until its next followup'],
   positive: ['No positive leads yet', 'Leads marked as positive are kept here'],
   closed: ['Nothing closed', 'Dead leads and leads that finished their followups are kept here']
 };
-const QUEUES = [['new', 'New leads', Inbox], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
+const QUEUES = [['new', 'New leads', Inbox], ['due', 'Due leads', AlarmClock], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
 
 const Avatar = ({ name, size = '' }) => { const [bg, fg] = tintOf(name); return <span className={`st-avatar ${size}`} style={{ background: bg, color: fg }} aria-hidden="true">{initials(name)}</span>; };
 
@@ -352,6 +353,67 @@ function DailyChart({ daily, people = PEOPLE, title = 'Comments saved each day' 
   );
 }
 
+// ---- One person's new leads: when each came, the first and the latest comment ------------------------------------------------------------
+const whenText = (iso) => (iso ? formatIstTime(iso) : '–');
+const gapText = (later, earlier) => formatDuration(Math.max(0, Date.parse(later) - Date.parse(earlier)));
+const statusText = (r, today) => (r.state === 'closed' ? (CLOSED_REASONS[r.closed_reason] || 'Closed')
+  : !r.first ? (r.due_date && r.due_date > today ? `Waiting for ${dayLabel(r.due_date)}` : 'Not contacted')
+    : r.due_date ? (r.due_date > today ? `Followup ${dayLabel(r.due_date)}` : r.due_date === today ? 'Followup today' : 'Followup overdue') : 'Open');
+function LeadComments({ leadId }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { let live = true; getLeadComments(leadId).then(r => { if (live) setRows(r.history); }).catch(e => { if (live) setError(e.message); }); return () => { live = false; }; }, [leadId]);
+  if (error) return <p role="alert" className="st-alert">{error}</p>;
+  if (!rows) return <p className="st-hint">Loading the comments</p>;
+  if (!rows.length) return <p className="st-hint">No comments have been saved on this lead</p>;
+  return <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 8 }}>{rows.map((h, i) => <li key={i}><span className="st-muted" style={{ fontSize: 12 }}>{formatIstTime(h.at)}{h.by ? ` · ${h.by}` : ''}</span><div>{h.text || '–'}</div></li>)}</ol>;
+}
+function PersonLeads({ from, to, person, today }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setRows(null); setError(''); setOpen(null);
+    getPersonLeads(from, to, person).then(r => { if (live) setRows(r.rows); }).catch(e => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [from, to, person]);
+  const text = { when: whenText, gap: gapText, status: (r) => statusText(r, today) };
+  const touched = (rows || []).filter(r => r.first);
+  const avg = touched.length ? formatDuration(touched.reduce((n, r) => n + Math.max(0, Date.parse(r.first) - Date.parse(r.came)), 0) / touched.length) : '–';
+  return (
+    <section className="st-panel">
+      <header><h3>New leads that came {from === to ? dayLabel(from) : `${dayLabel(from)} to ${dayLabel(to)}`}</h3><p>{rows ? `${nf.format(rows.length)} lead${rows.length === 1 ? '' : 's'} · ${nf.format(touched.length)} contacted · average first touch ${avg}` : 'Loading'} · India time</p></header>
+      {error && <p role="alert" className="st-alert" style={{ margin: 16 }}>{error}</p>}
+      {rows && rows.length > 0 && <div style={{ padding: '0 16px 12px' }}><button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${person}-new-leads_${from}_to_${to}`, personLeadsSheet(rows, person, from, to, text)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button></div>}
+      {rows && !rows.length && <p className="st-hint" style={{ padding: 16 }}>No new leads came in this period</p>}
+      {rows && rows.length > 0 && (
+        <div className="st-scroll">
+          <table className="st-table">
+            <thead><tr><th>Lead</th><th>Came</th><th>First comment</th><th>First touch</th><th>Latest comment</th><th>Last updated</th><th className="r">Comments</th><th>Status</th></tr></thead>
+            <tbody>{rows.slice(0, 300).map(r => (
+              <React.Fragment key={r.lead_id}>
+                <tr onClick={() => setOpen(open === r.lead_id ? null : r.lead_id)} aria-expanded={open === r.lead_id}>
+                  <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.phone || '–'}</span></div></div></td>
+                  <td className="st-muted">{whenText(r.came)}</td>
+                  <td className="st-muted">{r.first ? whenText(r.first) : 'Not contacted'}</td>
+                  <td>{r.first ? gapText(r.first, r.came) : '–'}</td>
+                  <td>{commentPill(r.comment)}</td>
+                  <td className="st-muted">{whenText(r.last)}</td>
+                  <td className="r">{nf.format(r.comments)}</td>
+                  <td>{statusText(r, today)}</td>
+                </tr>
+                {open === r.lead_id && <tr><td colSpan={8} style={{ background: 'var(--st-hover)', cursor: 'default' }}><LeadComments leadId={r.lead_id} /></td></tr>}
+              </React.Fragment>
+            ))}</tbody>
+          </table>
+          {rows.length > 300 && <div className="st-more"><span className="st-hint">Showing 300 of {nf.format(rows.length)}. Pick fewer days to see the rest</span></div>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
 const OUTCOME_ROWS = [['dead', 'Dead lead', '#6f6957'], ['not_responding', 'Not responding', '#d29a2e'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#5b8fc2'], ['closed', 'Closed lead', '#b8ad94']];
 function MyNumbers({ today, person }) {
@@ -406,6 +468,7 @@ function MyNumbers({ today, person }) {
               <div className="st-daily-x">{o.hours.map((_, h) => <span key={h}>{h % 3 === 0 ? h : ''}</span>)}</div>
             </div>
           </section>
+          <PersonLeads from={from} to={to} person={person} today={today} />
           <section className="st-panel">
             <header><h3>Right now</h3><p>The Nurses list is not counted</p></header>
             <div className="st-body">
@@ -565,14 +628,12 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
 
   const today = data?.today || todayInIst();
   const rows = useMemo(() => (data?.tasks || []).map(t => ({ task: t, lead: atsById[t.lead_id], bucket: bucketOf(t, today) })), [data, atsById, today]);
-  const inTab = useMemo(() => ({
-    new: rows.filter(r => r.task.pool !== 'existing' && r.task.pool !== 'nurses' && (r.bucket === 'today' || r.bucket === 'overdue')),
-    existing: rows.filter(r => r.task.pool === 'existing' && (r.bucket === 'today' || r.bucket === 'overdue')),
-    nurses: rows.filter(r => r.task.pool === 'nurses' && r.task.state === 'active'),
-    upcoming: rows.filter(r => r.task.pool !== 'nurses' && r.bucket === 'upcoming'),
-    positive: rows.filter(r => r.task.state === 'closed' && r.task.closed_reason === 'positive'),
-    closed: rows.filter(r => r.task.state === 'closed' && r.task.closed_reason !== 'positive')
-  }), [rows]);
+  const touched = useMemo(() => new Set(data?.touched || []), [data]);
+  const inTab = useMemo(() => {
+    const out = { new: [], due: [], existing: [], nurses: [], upcoming: [], positive: [], closed: [] };
+    for (const r of rows) { const k = queueOf(r.task, today, touched); if (k) out[k].push(r); }
+    return out;
+  }, [rows, today, touched]);
   const byDue = (a, b) => (a.task.due_date || '').localeCompare(b.task.due_date || '') || a.task.lead_id - b.task.lead_id;
   const nursesOn = data?.person === 'Deeksha' && data.nursesVisible !== false;
   const queues = QUEUES.filter(([key]) => key !== 'nurses' || nursesOn);
@@ -588,7 +649,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   useEffect(() => { if (tab === 'nurses' && data && !nursesOn) setTab('new'); }, [tab, data, nursesOn]);
 
   // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
-  const work = useMemo(() => [...inTab.new, ...inTab.existing].sort(byDue), [inTab]);
+  const work = useMemo(() => [...inTab.new, ...inTab.due, ...inTab.existing].sort(byDue), [inTab]);
   const overdueNow = work.filter(r => r.bucket === 'overdue').length;
   const needMore = Boolean(data) && (tab === 'new' || tab === 'existing') && inTab.existing.length === 0 && data.queued > 0 && !skipMore;
   useEffect(() => { setSkipMore(false); }, [person, tab, view]);
@@ -618,7 +679,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     if (data) {
       const activity = (data.activity || []).map((a, n, all) => (n === all.length - 1 && !nurse ? { ...a, saves: a.saves + 1 } : a));
       const leads = data.leads?.[leadId] ? { ...data.leads, [leadId]: { ...data.leads[leadId], 'Latest Comments': commentText } } : data.leads;
-      const updated = { ...data, leads, tasks: patchTask(leadId, task), doneToday: (data.doneToday || 0) + (nurse ? 0 : 1), activity };
+      const updated = { ...data, leads, tasks: patchTask(leadId, task), touched: [...(data.touched || []), leadId], doneToday: (data.doneToday || 0) + (nurse ? 0 : 1), activity };
       cache.tasks[key] = updated;
       setData(updated);
     }
@@ -691,7 +752,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             {needMore && <MoreOlder count={data.dripPerDay} left={data.queued} busy={moreBusy} onAdd={addMore} onSkip={() => setSkipMore(true)} />}
             {data && tab !== 'nurses' && (
               <>
-                {(tab === 'new' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
+                {(tab === 'new' || tab === 'due' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
                 <Strip items={[['Due today', nf.format(work.length - overdueNow), null, '', 'amber'], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : '', 'red'], ['Upcoming followups', nf.format(inTab.upcoming.length), null, '', 'blue'], ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`, '', 'taupe']]} />
               </>
             )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, istIso, assignNewLead, bucketOf, decide, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, istIso, assignNewLead, bucketOf, decide, queueOf, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
 
@@ -152,5 +152,28 @@ describe('admin summary', () => {
     expect(s.Deeksha.saves).toBe(0);
     expect(s.Deeksha.byPool.nurses).toBeUndefined();
     expect(s.Deeksha.aging).toEqual({ d1: 1, d3: 0, d7: 1 });
+  });
+});
+
+describe('which tab a task shows in', () => {
+  const today = '2026-11-13';
+  const base = { lead_id: 7, pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null, created_at: '2026-11-13T09:30:00+05:30' };
+  it('a lead that came today and has no comment is a New lead', () => {
+    expect(queueOf(base, today)).toBe('new');
+  });
+  it('it moves to Due leads when the India day ends, or once it has a comment', () => {
+    expect(queueOf({ ...base, created_at: '2026-11-12T22:00:00+05:30', due_date: '2026-11-12' }, today)).toBe('due');
+    expect(queueOf(base, today, new Set([7]))).toBe('due');
+  });
+  it('every followup that is due today or late is a Due lead, later ones are Upcoming', () => {
+    expect(queueOf({ ...base, step: 1, created_at: '2026-11-05T09:30:00+05:30' }, today)).toBe('due');
+    expect(queueOf({ ...base, step: 1, due_date: '2026-11-10' }, today)).toBe('due');
+    expect(queueOf({ ...base, step: 1, due_date: '2026-11-16' }, today)).toBe('upcoming');
+  });
+  it('older leads, the Nurses list and finished leads keep their own tabs', () => {
+    expect(queueOf({ ...base, pool: 'existing' }, today)).toBe('existing');
+    expect(queueOf({ ...base, pool: 'nurses', due_date: null }, today)).toBe('nurses');
+    expect(queueOf({ ...base, state: 'closed', closed_reason: 'positive' }, today)).toBe('positive');
+    expect(queueOf({ ...base, state: 'closed', closed_reason: 'dead' }, today)).toBe('closed');
   });
 });

@@ -69,6 +69,13 @@ export function numbersSheets(o, daily, person, from, to) {
 }
 
 // The list of one queue as the person sees it (every row, after the search and the filter).
+// The per-lead table of one person: when each new lead came, the first and latest comment, and how many comments.
+export function personLeadsSheet(rows, person, from, to, text) {
+  return [{ name: 'New leads', title: `${person} · new leads that came ${from} to ${to} · ${TITLE_NOTE}`,
+    header: ['Lead', 'Phone', 'Reference', 'Came', 'First comment', 'First touch', 'Latest comment', 'Last updated', 'Comments', 'Status'],
+    rows: rows.map(r => [r.name, r.phone, r.reference, text.when(r.came), r.first ? text.when(r.first) : 'Not contacted', r.first ? text.gap(r.first, r.came) : '–', r.comment, r.last ? text.when(r.last) : '–', r.comments, text.status(r)]) }];
+}
+
 export function queueSheet(rows, today, label, person) {
   const dueText = (task) => {
     if (task.state === 'closed') return task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : task.closed_reason === 'closed' ? 'Closed' : 'Finished';

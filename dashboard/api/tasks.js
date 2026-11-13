@@ -13,6 +13,8 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, assignNewLead, commentTextFor, de
 //   holiday   admin: add or remove a day off (Sunday is always off)
 //   settings  admin: how many older leads are fed in per person per working day
 //   summary   admin: numbers per person for a period
+//   personLeads  the new leads that came in a period for one person: when each came, first and latest comment, how many comments
+//   leadComments every comment saved on one lead (who, when, what)
 const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
 const KEY_LAST_EVENT = 'tasks_last_event_id';
 const KEY_DRIP = 'tasks_drip_per_day';
@@ -45,6 +47,15 @@ export function validateTasksRequest(body) {
       if (current.length > 50_000) throw new HttpError(400, 'Invalid current comment');
       return { action, leadId: body.leadId, kind: body.kind, text, date: body.date || undefined, current };
     }
+    case 'personLeads': {
+      if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
+      if (daysBetween(body.from, body.to) >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
+      if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, from: body.from, to: body.to, person: body.person };
+    }
+    case 'leadComments':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      return { action, leadId: body.leadId };
     case 'more':
       if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
       return { action, person: body.person };
@@ -219,7 +230,38 @@ export default async function handler(req, res) {
       for (const e of saves) if (!nurseLeads.has(String(e.lead_id))) { const d = istDayOf(Date.parse(e.at)); perDay.set(d, (perDay.get(d) || 0) + 1); }
       const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
       const leads = await leadsOf(tasks.map(t => t.lead_id));
-      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
+      // New leads that arrived today and already have a comment: they are not "new" any more (they leave that tab for Due leads).
+      const arrivedToday = tasks.filter(t => t.pool === 'new' && t.created_at && istDayOf(Date.parse(t.created_at)) === today).map(t => t.lead_id);
+      const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
+      const touched = [...new Set(touchedRows.map(r => r.lead_id))];
+      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
+    }
+
+    if (request.action === 'personLeads') {
+      const who = isAdmin ? (request.person || me) : me;
+      if (!who) throw new HttpError(400, 'Pick a person');
+      if (!isAdmin && request.person && request.person !== me) throw new HttpError(403, 'You can only see your own leads');
+      const tasks = await selectAll('lead_tasks', 'lead_id,state,due_date,step,closed_reason,created_at',
+        [{ col: 'owner', op: 'eq', value: who }, { col: 'pool', op: 'eq', value: 'new' }, { col: 'created_at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'created_at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }],
+        [{ col: 'created_at', ascending: false }]);
+      const ids = tasks.map(t => t.lead_id);
+      const [leads, ...eventParts] = await Promise.all([leadsOf(ids), ...chunks(ids).map(part => select('task_events', 'lead_id,at', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], [{ col: 'id', ascending: true }], PAGE))]);
+      const touch = new Map();
+      for (const e of eventParts.flat()) { const t = touch.get(e.lead_id) || { first: e.at, last: e.at, n: 0 }; t.last = e.at; t.n += 1; touch.set(e.lead_id, t); }
+      const rows = tasks.map(t => {
+        const lead = leads[t.lead_id] || {}; const hit = touch.get(t.lead_id);
+        return { lead_id: t.lead_id, name: lead['Full Name'] || '', phone: lead.PhoneNumber || '', reference: lead.References || '', position: lead.Position || '', comment: lead['Latest Comments'] || '',
+          came: t.created_at, first: hit?.first || null, last: hit?.last || null, comments: hit?.n || 0, state: t.state, due_date: t.due_date, step: t.step, closed_reason: t.closed_reason };
+      });
+      return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who, rows });
+    }
+
+    if (request.action === 'leadComments') {
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 200);
+      return res.status(200).json({ success: true, history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
     }
 
     if (request.action === 'open') {
