@@ -9,6 +9,7 @@ import useIsMobile from './hooks/useIsMobile';
 
 // Enterprise Multi-Portal & Production Components
 import PortalGateway from './components/PortalGateway';
+import { blockedPortals } from './lib/portalAccess';
 import TeamAuthModal from './components/TeamAuthModal';
 import AdminTeamApprovalsModal from './components/AdminTeamApprovalsModal';
 import AutoFollowupModal from './components/AutoFollowupModal';
@@ -633,6 +634,7 @@ export default function App() {
           emailSession={emailSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
+          hiddenPortals={blockedPortals(member)}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />

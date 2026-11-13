@@ -5,6 +5,8 @@ import {
   requireTeamMember,
   sendError
 } from './_lib/server.js';
+import { restrictedScope } from '../src/lib/portalAccess.js';
+import { scopeRows } from '../src/lib/atsScope.js';
 
 // The ATS sheet: every approved team member can read it, edit cells and add rows.
 // Requests are checked here, then forwarded to the private n8n "Orbit ATS API" workflow, which
@@ -113,6 +115,9 @@ export default async function handler(req, res) {
     }
 
     const payload = await upstream.json().catch(() => null);
+    // Vivek only gets Marketing rows, Deeksha and Harry only Migration rows (src/lib/portalAccess.js).
+    const limit = restrictedScope(member);
+    if (limit && request.action === 'load' && request.table === 'ats' && Array.isArray(payload?.rows)) payload.rows = scopeRows(payload.rows, limit);
     if (upstream.status === 409 && payload) {
       return res.status(409).json({ success: false, conflict: true, error: payload.error });
     }

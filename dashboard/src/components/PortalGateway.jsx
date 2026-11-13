@@ -10,7 +10,8 @@ export default function PortalGateway({
   salesSession,
   emailSession,
   atsSession,
-  atsMarketingSession
+  atsMarketingSession,
+  hiddenPortals = []
 }) {
   const portals = [
     { id: 'ats', title: 'ATS • Migration', text: 'Candidate tracker for every lead except Marketing.', Icon: FileSpreadsheet, color: '#188038', session: atsSession },
@@ -54,7 +55,7 @@ export default function PortalGateway({
       </div>
 
       <div className="portal-grid" style={{ display: 'grid', gap: '16px', width: '100%', maxWidth: '1180px', marginBottom: 'auto' }}>
-        {portals.map(({ id, title, text, Icon, color, session }) => (
+        {portals.filter(p => !hiddenPortals.includes(p.id)).map(({ id, title, text, Icon, color, session }) => (
           <button
             key={id}
             id={`portal-select-${id}-btn`}
