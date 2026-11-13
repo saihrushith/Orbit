@@ -86,6 +86,10 @@ describe('what a save does', () => {
     expect(decide({ pool: 'new', step: 1 }, { kind: 'other', date: '2026-11-15' }, ctx)).toMatchObject({ due_date: '2026-11-16', step: 1 });
     expect(decide({ pool: 'nurses', step: 0 }, { kind: 'other' }, ctx)).toMatchObject({ due_date: null });
   });
+  it('only an older lead can be closed by hand', () => {
+    expect(decide({ pool: 'existing', step: 1 }, { kind: 'closed' }, ctx)).toMatchObject({ state: 'closed', closed_reason: 'closed', due_date: null });
+    expect(() => decide({ pool: 'new', step: 0 }, { kind: 'closed' }, ctx)).toThrow('Only older leads');
+  });
   it('rejects an unknown comment', () => {
     expect(() => decide({ pool: 'new' }, { kind: 'maybe' }, ctx)).toThrow('Pick a comment');
   });

@@ -165,6 +165,10 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
 .st-panel>.st-body{padding:16px}
 .st-bar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--st-raised);min-width:140px}
 .st-bar i{display:block;height:100%}
+.st-ask{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 20px;padding:12px 16px;border:1px solid var(--st-line-2);border-radius:12px;background:var(--st-surface)}
+.st-ask b{display:block;font-weight:500}
+.st-ask span{color:var(--st-ink-3);font-size:13px}
+.st-bar .c5{background:#8c8c8c}
 .st-bar .c1{background:#404040}.st-bar .c2{background:#b3b3b8}.st-bar .c3{background:var(--st-accent)}.st-bar .c4{background:#e0e0e3}
 .st-legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--st-ink-3);font-size:12px}
 .st-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:8px;vertical-align:0}

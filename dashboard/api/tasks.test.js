@@ -6,6 +6,12 @@ describe('validateTasksRequest', () => {
     expect(validateTasksRequest({ action: 'save', leadId: 5, kind: 'not_responding', current: '' })).toMatchObject({ kind: 'not_responding' });
     expect(validateTasksRequest({ action: 'save', leadId: 5, kind: 'other', text: ' call back ', date: '2026-11-20' })).toMatchObject({ text: 'call back', date: '2026-11-20' });
   });
+  it('accepts closing a lead and asking for more older leads', () => {
+    expect(validateTasksRequest({ action: 'save', leadId: 5, kind: 'closed' })).toMatchObject({ kind: 'closed' });
+    expect(validateTasksRequest({ action: 'more' })).toEqual({ action: 'more', person: undefined });
+    expect(validateTasksRequest({ action: 'more', person: 'Harry' })).toMatchObject({ person: 'Harry' });
+    expect(() => validateTasksRequest({ action: 'more', person: 'Sirisha' })).toThrow('Unknown person');
+  });
   it('rejects bad input', () => {
     expect(() => validateTasksRequest({ action: 'save', leadId: 5, kind: 'other', text: '' })).toThrow('Write the comment');
     expect(() => validateTasksRequest({ action: 'save', leadId: 5, kind: 'maybe' })).toThrow('Pick a comment');

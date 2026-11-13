@@ -15,8 +15,8 @@ export const FOLLOWUP_GAP_DAYS = 2;
 export const DEFAULT_DRIP_PER_DAY = 10;
 export const NIGHT_START_MINUTE = 21 * 60 + 30; // 9:30 PM IST
 export const NIGHT_END_MINUTE = 6 * 60 + 30;    // 6:30 AM IST
-export const KINDS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive' };
-export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', finished: 'Finished (4 followups, no response)' };
+export const KINDS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', closed: 'Closed - not contacting' };
+export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', closed: 'Closed, not contacting', finished: 'Finished (4 followups, no response)' };
 const IST_MS = 19_800_000;
 
 // "Vivek Singh" -> 'Vivek'; anyone who is not one of the three has no tasks.
@@ -79,6 +79,9 @@ export function decide(task, input, { today, holidays = new Set() }) {
   switch (input?.kind) {
     case 'dead': return { state: 'closed', due_date: null, step, closed_reason: 'dead' };
     case 'positive': return { state: 'closed', due_date: null, step, closed_reason: 'positive' };
+    case 'closed':
+      if (task?.pool !== 'existing') throw new Error('Only older leads can be closed this way.');
+      return { state: 'closed', due_date: null, step, closed_reason: 'closed' };
     case 'not_responding': {
       if (nurses) return { state: 'active', due_date: null, step: step + 1, closed_reason: null }; // the Nurses list has no automatic followups
       const count = step + 1;
@@ -120,7 +123,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
   const people = [...PEOPLE, 'All'];
   const out = {};
   for (const p of people) {
-    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0 };
+    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0 };
   }
   const bump = (p, f) => { f(out[p]); f(out.All); };
   for (const t of tasks) {
@@ -135,7 +138,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
         const late = daysOverdue(t, today);
         if (late >= 7) o.aging.d7 += 1; else if (late >= 3) o.aging.d3 += 1; else o.aging.d1 += 1;
       }
-      if (t.state === 'closed') { if (t.closed_reason === 'positive') o.positive += 1; else if (t.closed_reason === 'dead') o.dead += 1; else o.finished += 1; }
+      if (t.state === 'closed') { if (t.closed_reason === 'positive') o.positive += 1; else if (t.closed_reason === 'dead') o.dead += 1; else if (t.closed_reason === 'closed') o.closed += 1; else o.finished += 1; }
     });
   }
   const created = new Map(tasks.map(t => [String(t.lead_id), t.created_at]));

@@ -37,7 +37,7 @@ export function validateTasksRequest(body) {
       return { action, leadId: body.leadId };
     case 'save': {
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
-      if (!['dead', 'not_responding', 'positive', 'other'].includes(body.kind)) throw new HttpError(400, 'Pick a comment');
+      if (!['dead', 'not_responding', 'positive', 'closed', 'other'].includes(body.kind)) throw new HttpError(400, 'Pick a comment');
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (body.kind === 'other' && (!text || text.length > 2000)) throw new HttpError(400, 'Write the comment (up to 2000 characters)');
       if (body.date !== undefined && body.date !== null && body.date !== '' && !isDay(body.date)) throw new HttpError(400, 'Invalid followup date');
@@ -45,6 +45,9 @@ export function validateTasksRequest(body) {
       if (current.length > 50_000) throw new HttpError(400, 'Invalid current comment');
       return { action, leadId: body.leadId, kind: body.kind, text, date: body.date || undefined, current };
     }
+    case 'more':
+      if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, person: body.person };
     case 'assign':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
@@ -161,6 +164,8 @@ async function writeComment(member, leadId, value, expected) {
 
 // The lead details the lists show, straight from the database (no need to load the whole ATS sheet): { [id]: { 'Full Name', PhoneNumber, References, Position, 'Latest Comments' } }.
 const LEAD_COLUMNS = 'id,Full Name,PhoneNumber,References,Position,Latest Comments';
+// Every field of the ATS row, shown when a lead is opened.
+const ATS_ROW_COLUMNS = 'id,Date,Full Name,Email,AlternateEmail,PhoneNumber,Region,Position,References,Status,New Comments,Latest Comments,Screening Date,Candidate Follow-up Date,Qualified Lead,Sales Qualified Lead,Lead Relevancy,Top Priority,Category';
 async function leadsOf(ids) {
   const out = {};
   const parts = await Promise.all(chunks(ids, 1000).map(part => select('ats', LEAD_COLUMNS, [{ col: 'id', op: 'in', value: part }], undefined, PAGE)));
@@ -222,8 +227,8 @@ export default async function handler(req, res) {
       if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'opened' }]);
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
-      const lead = (await select('ats', 'id,New Comments', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0];
-      return res.status(200).json({ success: true, task, newComments: lead?.['New Comments'] || '', history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
+      const lead = (await select('ats', ATS_ROW_COLUMNS, [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0] || {};
+      return res.status(200).json({ success: true, task, lead, newComments: lead['New Comments'] || '', history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
     }
 
     if (request.action === 'save') {
@@ -241,6 +246,21 @@ export default async function handler(req, res) {
       const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
       await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }]);
       return res.status(200).json({ success: true, task: saved[0] });
+    }
+
+    // "Add more": the person finished today's older leads and asks for another batch (the same size as the daily feed).
+    if (request.action === 'more') {
+      const target = isAdmin ? (request.person || me) : me;
+      if (!target) throw new HttpError(400, 'Pick a person');
+      const setting = await getSetting(KEY_DRIP);
+      const perDay = setting === null ? DEFAULT_DRIP_PER_DAY : Number(setting);
+      const next = await select('lead_tasks', 'lead_id', [{ col: 'owner', op: 'eq', value: target }, { col: 'pool', op: 'eq', value: 'existing' }, { col: 'state', op: 'eq', value: 'queued' }], [{ col: 'lead_id', ascending: false }], perDay);
+      if (next.length) {
+        const ids = next.map(r => r.lead_id);
+        await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', due_date: today, updated_at: new Date().toISOString() }, filters: [{ col: 'lead_id', op: 'in', value: ids }, { col: 'state', op: 'eq', value: 'queued' }], returning: false });
+        await logEvent([{ lead_id: ids[0], person: target, kind: 'fed', detail: `${ids.length} more, asked for` }]);
+      }
+      return res.status(200).json({ success: true, added: next.length });
     }
 
     if (request.action === 'assign') {

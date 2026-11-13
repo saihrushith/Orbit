@@ -3,7 +3,7 @@ import {
   Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
-import { assignTask, getTasksSummary, loadTasks, logPhoneCopy, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { assignTask, getTasksSummary, loadTasks, logPhoneCopy, moreTasks, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { downloadCsv } from '../lib/download';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
@@ -31,8 +31,11 @@ const OPTIONS = [
   { kind: 'dead', label: 'Dead lead', hint: 'No more followups', Icon: Ban },
   { kind: 'not_responding', label: 'Not responding', hint: 'The next followup is scheduled for you', Icon: PhoneOff },
   { kind: 'positive', label: 'Positive', hint: 'No more followups; the lead moves to Positive', Icon: ThumbsUp },
-  { kind: 'other', label: 'Other (write your own)', hint: 'Write the comment and pick the followup date', Icon: PencilLine }
+  { kind: 'other', label: 'Other (write your own)', hint: 'Write the comment and pick the followup date', Icon: PencilLine },
+  { kind: 'closed', label: 'Close this lead', hint: 'Do not contact this lead again', Icon: Archive, existingOnly: true }
 ];
+// Every field of the ATS row, in the order of the sheet.
+const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', 'Email'], ['AlternateEmail', 'Alternate email'], ['Date', 'Date'], ['Region', 'Region'], ['Position', 'Position'], ['References', 'Reference'], ['Status', 'Status'], ['Qualified Lead', 'Qualified lead'], ['Sales Qualified Lead', 'Sales qualified lead'], ['Lead Relevancy', 'Lead relevancy'], ['Top Priority', 'Top priority'], ['Category', 'Category'], ['Screening Date', 'Screening date'], ['Candidate Follow-up Date', 'Candidate follow-up date']];
 
 const EMPTY = {
   new: ['No new leads due', 'New leads appear here as soon as they arrive'],
@@ -55,7 +58,7 @@ function commentPill(text) {
 }
 
 function dueCell(task, today) {
-  if (task.state === 'closed') return <span>{task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : 'Finished'}</span>;
+  if (task.state === 'closed') return <span>{task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : task.closed_reason === 'closed' ? 'Closed' : 'Finished'}</span>;
   if (!task.due_date) return <span className="st-muted">Any day</span>;
   const late = daysOverdue(task, today);
   if (late) return <><span className="st-late">{late}d late</span> <span className="st-muted" style={{ marginLeft: 8 }}>{dayLabel(task.due_date)}</span></>;
@@ -74,6 +77,7 @@ const Steps = ({ task }) => (
 function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
   const [history, setHistory] = useState([]);
   const [newComments, setNewComments] = useState('');
+  const [row, setRow] = useState(null);
   const [kind, setKind] = useState('');
   const [text, setText] = useState('');
   const [date, setDate] = useState('');
@@ -84,7 +88,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   useEffect(() => {
     if (opened.current === task.lead_id) return;
     opened.current = task.lead_id;
-    openTask(task.lead_id).then(r => { setHistory(r.history || []); setNewComments(r.newComments || ''); }).catch(e => setMsg(e.message));
+    openTask(task.lead_id).then(r => { setHistory(r.history || []); setNewComments(r.newComments || ''); setRow(r.lead || null); }).catch(e => setMsg(e.message));
   }, [task.lead_id]);
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape') onClose(); };
@@ -97,7 +101,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   if (kind) {
     try {
       const d = decide(task, { kind, date: date || undefined }, { today, holidays: holidaySet });
-      preview = d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here.' : `The lead moves to ${d.closed_reason === 'dead' ? 'Closed' : 'Positive'}.`)
+      preview = d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here' : `The lead moves to ${d.closed_reason === 'positive' ? 'Positive' : 'Closed'}`)
         : d.due_date ? `Next followup: ${dayLabel(d.due_date)}` : 'No followup date.';
     } catch (e) { preview = ''; }
   }
@@ -136,12 +140,19 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
         </div>
         <div className="st-d-body">
           <dl className="st-facts">
-            <div><dt>Reference</dt><dd>{lead?.References || '–'}</dd></div>
-            <div><dt>Position</dt><dd>{lead?.Position || '–'}</dd></div>
             <div><dt>Step</dt><dd><Steps task={task} /></dd></div>
             <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
             <div className="wide"><dt>Latest comment</dt><dd>{commentPill(lead?.['Latest Comments'])}</dd></div>
           </dl>
+          <section className="st-sec">
+            <h3>ATS row</h3>
+            <dl className="st-facts">
+              {ATS_FIELDS.map(([key, label]) => {
+                const value = String((row ? row[key] : lead?.[key]) ?? '').trim();
+                return <div key={key}><dt>{label}</dt><dd className={value ? (key === 'PhoneNumber' ? 'st-mono' : '') : 'st-muted'} style={{ overflowWrap: 'anywhere' }}>{value || '–'}</dd></div>;
+              })}
+            </dl>
+          </section>
           {newComments && <details className="st-details"><summary>How the lead came in</summary><p className="st-note" style={{ marginTop: 8 }}>{newComments}</p></details>}
           <section className="st-sec">
             <h3>Comment history</h3>
@@ -153,7 +164,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
           {canEdit && task.state === 'active' && (
             <div className="st-options" role="radiogroup" aria-label="Latest comment">
               <div className="st-sec"><h3>Latest comment</h3></div>
-              {OPTIONS.map(({ kind: k, label, hint, Icon }) => (
+              {OPTIONS.filter(o => !o.existingOnly || task.pool === 'existing').map(({ kind: k, label, hint, Icon }) => (
                 <label key={k} className="st-opt">
                   <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
                   <span className="st-opt-ico"><Icon size={16} /></span>
@@ -228,6 +239,17 @@ function TaskTable({ rows, today, onOpen, q, queue, loading }) {
   );
 }
 
+// Today's older leads are done: ask whether to add another batch.
+const MoreOlder = ({ count, left, busy, onAdd, onSkip }) => (
+  <div className="st-ask" role="status">
+    <div><b>Today's older leads are done</b><span>{nf.format(left)} more are waiting. Add {count} now?</span></div>
+    <div className="st-row">
+      <button type="button" className="st-btn ghost" onClick={onSkip} disabled={busy}>Not now</button>
+      <button type="button" className="st-btn primary" onClick={onAdd} disabled={busy}>Add {count} more</button>
+    </div>
+  </div>
+);
+
 const Strip = ({ items }) => (
   <dl className="st-strip">
     {items.map(([label, value, note, tone]) => <div key={label} className={tone ? `is-${tone}` : ''}><dt>{label}</dt><dd>{value}{note && <small>{note}</small>}</dd></div>)}
@@ -273,8 +295,8 @@ function Overview({ today }) {
             <header><h3>Workload right now</h3><p>The Nurses list is not counted</p></header>
             <div className="st-scroll" style={{ maxHeight: 'none' }}>
               <table className="st-table">
-                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r" title="Overdue for 1-2 days, 3-6 days, 7 days or more">Overdue by age</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Finished</th></tr></thead>
-                <tbody>{rows.map(o => <tr key={o.person} style={{ cursor: 'default' }}><td>{personCell(o)}</td><td className="r">{nf.format(o.total)}</td><td className="r">{nf.format(o.today)}</td><td className="r" style={o.overdue ? { color: 'var(--st-red)', fontWeight: 700 } : undefined}>{nf.format(o.overdue)}</td><td className="r" style={{ color: 'var(--st-ink-3)' }}>{o.aging.d1} · {o.aging.d3} · {o.aging.d7}</td><td className="r">{nf.format(o.upcoming)}</td><td className="r">{nf.format(o.queued)}</td><td className="r">{nf.format(o.positive)}</td><td className="r">{nf.format(o.dead)}</td><td className="r">{nf.format(o.finished)}</td></tr>)}</tbody>
+                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r" title="Overdue for 1-2 days, 3-6 days, 7 days or more">Overdue by age</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Closed</th><th className="r">Finished</th></tr></thead>
+                <tbody>{rows.map(o => <tr key={o.person} style={{ cursor: 'default' }}><td>{personCell(o)}</td><td className="r">{nf.format(o.total)}</td><td className="r">{nf.format(o.today)}</td><td className="r" style={o.overdue ? { color: 'var(--st-red)', fontWeight: 700 } : undefined}>{nf.format(o.overdue)}</td><td className="r" style={{ color: 'var(--st-ink-3)' }}>{o.aging.d1} · {o.aging.d3} · {o.aging.d7}</td><td className="r">{nf.format(o.upcoming)}</td><td className="r">{nf.format(o.queued)}</td><td className="r">{nf.format(o.positive)}</td><td className="r">{nf.format(o.dead)}</td><td className="r">{nf.format(o.closed || 0)}</td><td className="r">{nf.format(o.finished)}</td></tr>)}</tbody>
               </table>
             </div>
           </section>
@@ -284,12 +306,12 @@ function Overview({ today }) {
               <table className="st-table">
                 <thead><tr><th>Person</th><th className="r">Comments saved</th><th>What they chose</th><th className="r">Opened</th><th className="r">Not saved</th><th className="r">Avg time to save</th><th className="r">Median</th><th className="r">First touch (h)</th></tr></thead>
                 <tbody>{rows.map(o => {
-                  const total = Math.max(1, o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other);
+                  const total = Math.max(1, o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0));
                   const pct = (n) => `${(n / total) * 100}%`;
                   return (
                     <tr key={o.person} style={{ cursor: 'default' }}>
                       <td>{personCell(o)}</td><td className="r">{nf.format(o.saves)}</td>
-                      <td><div className="st-bar" title={`Dead ${o.outcomes.dead} · Not responding ${o.outcomes.not_responding} · Positive ${o.outcomes.positive} · Other ${o.outcomes.other}`}><i className="c1" style={{ width: pct(o.outcomes.dead) }} /><i className="c2" style={{ width: pct(o.outcomes.not_responding) }} /><i className="c3" style={{ width: pct(o.outcomes.positive) }} /><i className="c4" style={{ width: pct(o.outcomes.other) }} /></div></td>
+                      <td><div className="st-bar" title={`Dead ${o.outcomes.dead} · Not responding ${o.outcomes.not_responding} · Positive ${o.outcomes.positive} · Other ${o.outcomes.other} · Closed ${o.outcomes.closed || 0}`}><i className="c1" style={{ width: pct(o.outcomes.dead) }} /><i className="c2" style={{ width: pct(o.outcomes.not_responding) }} /><i className="c3" style={{ width: pct(o.outcomes.positive) }} /><i className="c4" style={{ width: pct(o.outcomes.other) }} /><i className="c5" style={{ width: pct(o.outcomes.closed || 0) }} /></div></td>
                       <td className="r">{nf.format(o.opened)}</td><td className="r">{nf.format(o.openedNoSave)}</td>
                       <td className="r">{secs(o.avgSecondsToSave)}</td><td className="r">{secs(o.medianSecondsToSave)}</td><td className="r">{o.avgFirstTouchHours === null ? '–' : o.avgFirstTouchHours.toFixed(1)}</td>
                     </tr>
@@ -298,7 +320,7 @@ function Overview({ today }) {
               </table>
             </div>
             <div className="st-body" style={{ padding: '10px 16px 14px', display: 'grid', gap: 6 }}>
-              <div className="st-legend"><span><i style={{ background: '#404040' }} />Dead lead</span><span><i style={{ background: '#b3b3b8' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#e0e0e3' }} />Other</span></div>
+              <div className="st-legend"><span><i style={{ background: '#404040' }} />Dead lead</span><span><i style={{ background: '#b3b3b8' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#e0e0e3' }} />Other</span><span><i style={{ background: '#8c8c8c' }} />Closed lead</span></div>
               <p className="st-hint">Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
             </div>
           </section>
@@ -330,7 +352,7 @@ function DailyChart({ daily, people = PEOPLE, title = 'Comments saved each day' 
 }
 
 // ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
-const OUTCOME_ROWS = [['dead', 'Dead lead', '#404040'], ['not_responding', 'Not responding', '#b3b3b8'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#e0e0e3']];
+const OUTCOME_ROWS = [['dead', 'Dead lead', '#404040'], ['not_responding', 'Not responding', '#b3b3b8'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#e0e0e3'], ['closed', 'Closed lead', '#8c8c8c']];
 function MyNumbers({ today, person }) {
   const [from, setFrom] = useState(addDays(today, -6));
   const [to, setTo] = useState(today);
@@ -344,7 +366,7 @@ function MyNumbers({ today, person }) {
   }, [from, to, person]);
   const preset = (a, b) => from === a && to === b;
   const o = data?.summary?.[person];
-  const chosen = o ? o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other : 0;
+  const chosen = o ? o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0) : 0;
   const top = o ? Math.max(1, ...o.hours) : 1;
   const best = o && o.saves ? o.hours.indexOf(Math.max(...o.hours)) : -1;
   const hh = (h) => `${String(h % 24).padStart(2, '0')}:00`;
@@ -369,8 +391,8 @@ function MyNumbers({ today, person }) {
           <section className="st-panel">
             <header><h3>What was chosen</h3><p>{nf.format(chosen)} comment{chosen === 1 ? '' : 's'}</p></header>
             <div className="st-body" style={{ display: 'grid', gap: 10 }}>
-              <div className="st-bar" style={{ height: 14 }}>{OUTCOME_ROWS.map(([k, , c]) => <i key={k} style={{ width: `${chosen ? (o.outcomes[k] / chosen) * 100 : 0}%`, background: c }} />)}</div>
-              <div className="st-legend">{OUTCOME_ROWS.map(([k, label, c]) => <span key={k}><i style={{ background: c }} />{label} <b style={{ color: 'var(--st-ink)' }}>{o.outcomes[k]}</b>{chosen ? ` (${Math.round((o.outcomes[k] / chosen) * 100)}%)` : ''}</span>)}</div>
+              <div className="st-bar" style={{ height: 14 }}>{OUTCOME_ROWS.map(([k, , c]) => <i key={k} style={{ width: `${chosen ? ((o.outcomes[k] || 0) / chosen) * 100 : 0}%`, background: c }} />)}</div>
+              <div className="st-legend">{OUTCOME_ROWS.map(([k, label, c]) => <span key={k}><i style={{ background: c }} />{label} <b style={{ color: 'var(--st-ink)' }}>{o.outcomes[k] || 0}</b>{chosen ? ` (${Math.round(((o.outcomes[k] || 0) / chosen) * 100)}%)` : ''}</span>)}</div>
             </div>
           </section>
           <section className="st-panel">
@@ -392,6 +414,7 @@ function MyNumbers({ today, person }) {
                 <div><dt>Older leads waiting</dt><dd>{nf.format(o.queued)}</dd></div>
                 <div><dt>Positive</dt><dd>{nf.format(o.positive)}</dd></div>
                 <div><dt>Dead</dt><dd>{nf.format(o.dead)}</dd></div>
+                <div><dt>Closed by hand</dt><dd>{nf.format(o.closed || 0)}</dd></div>
                 <div><dt>Finished followups</dt><dd>{nf.format(o.finished)}</dd></div>
                 <div><dt>Opened, not saved</dt><dd>{nf.format(o.openedNoSave)}</dd></div>
                 <div><dt>First touch on new leads</dt><dd>{o.avgFirstTouchHours === null ? '–' : `${o.avgFirstTouchHours.toFixed(1)} h`}</dd></div>
@@ -514,6 +537,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [skipMore, setSkipMore] = useState(false);
   const [autoNext, setAutoNext] = useState(() => { try { return localStorage.getItem(AUTO_NEXT_KEY) !== '0'; } catch { return true; } });
   const changeAutoNext = (on) => { setAutoNext(on); try { localStorage.setItem(AUTO_NEXT_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
 
@@ -563,6 +588,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
   const work = useMemo(() => [...inTab.new, ...inTab.existing].sort(byDue), [inTab]);
   const overdueNow = work.filter(r => r.bucket === 'overdue').length;
+  const needMore = Boolean(data) && (tab === 'new' || tab === 'existing') && inTab.existing.length === 0 && data.queued > 0 && !skipMore;
+  useEffect(() => { setSkipMore(false); }, [person, tab, view]);
+  const addMore = async () => {
+    setMoreBusy(true);
+    try { await moreTasks(isAdmin ? person : undefined); await load(true); } catch (e) { setError(e.message); }
+    setMoreBusy(false);
+  };
   const startNext = () => { if (work.length) setOpenId(work[0].task.lead_id); };
 
   const openTaskRow = rows.find(r => r.task.lead_id === openId);
@@ -652,6 +684,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'tasks' && (
           <>
             {data && !data.live && <p className="st-note" style={{ marginBottom: 12 }}>The tasks are not switched on yet.</p>}
+            {needMore && <MoreOlder count={data.dripPerDay} left={data.queued} busy={moreBusy} onAdd={addMore} onSkip={() => setSkipMore(true)} />}
             {data && tab !== 'nurses' && (
               <>
                 {(tab === 'new' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}

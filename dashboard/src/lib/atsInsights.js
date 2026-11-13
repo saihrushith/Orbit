@@ -18,7 +18,7 @@ export function commentGroupOf(text) {
   if (/work visa|permanent visa|not relevent|not relevant/.test(s)) return 'Wants work visa / PR (not relevant)';
   if (/no whats/.test(s)) return 'Dead lead - no WhatsApp';
   if (/not eligible|refusal|cant speak|pakistan|bangladeshi|age is/.test(s)) return 'Not eligible';
-  if (/not interest/.test(s)) return 'Not interested';
+  if (/not interest|not contacting/.test(s)) return 'Not interested';
   if (/interest|intersted|call|positive/.test(s)) return 'Interested - call arranged / to arrange';
   if (/dead/.test(s) && /respond/.test(s)) return 'Dead lead - not responded';
   if (/dead lead/.test(s)) return 'Dead lead - not responded'; // what the Tasks screen writes for a dead lead

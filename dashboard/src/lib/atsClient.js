@@ -71,6 +71,7 @@ export const loadTasks = (person, nurses) => callTasks({ action: 'load', person,
 export const openTask = (leadId) => callTasks({ action: 'open', leadId });
 export const saveTask = (leadId, kind, text, date, current) => callTasks({ action: 'save', leadId, kind, text, date, current });
 export const assignTask = (leadId, to) => callTasks({ action: 'assign', leadId, to });
+export const moreTasks = (person) => callTasks({ action: 'more', person }); // another batch of older leads once today's are done
 export const setHoliday = (op, day, name) => callTasks({ action: 'holiday', op, day, name });
 export const setTaskSettings = (settings) => callTasks({ action: 'settings', ...settings }); // { dripPerDay?, nursesVisible? }
 export const getTasksSummary = (from, to, person) => callTasks({ action: 'summary', from, to, person }); // person: one person's numbers (an admin picks; everyone else gets their own)

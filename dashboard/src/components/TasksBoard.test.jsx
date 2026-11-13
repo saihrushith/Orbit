@@ -7,7 +7,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
   loadTasks: vi.fn(),
-  openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T05:00:00.000Z', by: 'Vivek', text: 'called, no answer' }] })),
+  openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T05:00:00.000Z', by: 'Vivek', text: 'called, no answer' }], lead: { Email: 'rosa@example.com', Region: 'VIC', Status: 'Sourced', 'Qualified Lead': 'Yes', Date: '12/11/2026' } })),
+  moreTasks: vi.fn(async () => ({ success: true, added: 10 })),
   saveTask: vi.fn(async () => ({ success: true })),
   assignTask: vi.fn(async () => ({ success: true })),
   logPhoneCopy: vi.fn(async () => ({})),
@@ -138,5 +139,39 @@ describe('TasksBoard', () => {
     await click(byText('tr', 'Lead 7').querySelector('button'));
     expect(host.querySelector('a[href^="https://wa.me/"]')).toBeNull(); // no WhatsApp or Call buttons in the lead panel
     expect(host.querySelector('a[href^="tel:"]')).toBeNull();
+  });
+
+  it('shows every field of the ATS row when a lead is opened', async () => {
+    await render();
+    await click(byText('tr', 'Lead 7').querySelector('button'));
+    expect(host.textContent).toContain('ATS row');
+    expect(host.textContent).toContain('rosa@example.com');
+    expect(host.textContent).toContain('VIC');
+    expect(host.textContent).toContain('Sourced');
+  });
+
+  it('offers Close only for older leads, and saves it', async () => {
+    const older = { lead_id: 40, owner: 'Vivek', pool: 'existing', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null };
+    mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, older], leads: { ...tasks.leads, 40: { id: 40, 'Full Name': 'Older Olive', PhoneNumber: '+61400000040', References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': '' } } });
+    await render();
+    await click(byText('tr', 'Lead 7').querySelector('button'));
+    expect(byText('label', 'Close this lead')).toBeUndefined();
+    await click(byText('button', 'Close')); // the panel's Close button
+    await click(byText('[role=tab]', 'Existing leads'));
+    await click(byText('tr', 'Older Olive').querySelector('button'));
+    await click(byText('label', 'Close this lead').querySelector('input'));
+    expect(host.textContent).toContain('The lead moves to Closed');
+    await click(byText('button', 'Save comment'));
+    expect(mocks.saveTask).toHaveBeenCalledWith(40, 'closed', '', undefined, '');
+  });
+
+  it('asks whether to add 10 more older leads when today\'s are done', async () => {
+    await render();
+    expect(host.textContent).toContain("Today's older leads are done");
+    expect(host.textContent).toContain('40 more are waiting');
+    await click(byText('button', 'Add 10 more'));
+    expect(mocks.moreTasks).toHaveBeenCalledTimes(1);
+    await click(byText('button', 'Not now'));
+    expect(host.textContent).not.toContain("Today's older leads are done");
   });
 });
