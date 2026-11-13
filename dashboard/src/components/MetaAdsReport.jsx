@@ -57,7 +57,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sel, setSel] = useState({});     // column filters of the lead lists, like the ATS sheet's
+  const [sel, setSel] = useState({});     // column filters, one set per lead list (each list filters and counts on its own, like its own sheet)
   const [q, setQ] = useState('');
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to && to <= today;
 
@@ -72,9 +72,10 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
 
   const report = useMemo(() => (data && valid ? BUILDERS[kind]({ ...data, from, to }) : null), [data, from, to, valid, kind]);
   const layout = report?.layout;
-  const allRows = useMemo(() => (layout ? layout.lists.flatMap(l => l.rows) : []), [layout]);
-  const lists = useMemo(() => (layout ? layout.lists.map(l => ({ ...l, all: l.rows.length, rows: applyRowFilters(l.rows, sel, q) })) : []), [layout, sel, q]);
-  const filtered = Object.values(sel).some(v => v && v.length) || q.trim() !== '';
+  const selOf = (l) => sel[l.title] || {};
+  const lists = useMemo(() => (layout ? layout.lists.map(l => ({ ...l, all: l.rows.length, source: l.rows, rows: applyRowFilters(l.rows, sel[l.title] || {}, q) })) : []), [layout, sel, q]);
+  const activeColumns = Object.values(sel).reduce((n, s) => n + Object.values(s).filter(v => v && v.length).length, 0);
+  const filtered = activeColumns > 0 || q.trim() !== '';
 
   const download = async () => {
     if (!report) return;
@@ -84,7 +85,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
       const { buildWorkbook } = await import('../lib/metaReportXlsx');
       // With filters on, the lead lists in the file are the filtered rows, marked as filtered, with the filters written under "How this is counted".
       const out = filtered
-        ? { ...report, layout: { ...layout, fileName: layout.fileName.replace(/\.xlsx$/, '_filtered.xlsx'), lists: lists.map(l => ({ ...l, title: `${l.title} (filtered)` })), notes: [...layout.notes, `Row filters applied to the lead lists: ${filterSummary(report.rowHeader, sel, q)}`] } }
+        ? { ...report, layout: { ...layout, fileName: layout.fileName.replace(/\.xlsx$/, '_filtered.xlsx'), lists: lists.map(l => ({ ...l, title: `${l.title} (filtered)` })), notes: [...layout.notes, ...lists.filter(l => filterSummary(report.rowHeader, selOf(l), q)).map(l => `Row filters on ${l.title}: ${filterSummary(report.rowHeader, selOf(l), q)}`)] } }
         : report;
       const buffer = await buildWorkbook(ExcelJS, out).xlsx.writeBuffer();
       downloadBlob(out.layout.fileName, new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -130,7 +131,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
             </section>
           ))}
           <p className="la-sub" style={{ margin: '14px 0 6px' }}>{layout.listNote}</p>
-          <RowFilters sel={sel} onSel={setSel} q={q} onQ={setQ}
+          <RowFilters count={activeColumns} onClear={() => setSel({})} q={q} onQ={setQ}
             extra={<SavedFilters scope={`report:${kind}`} canSave={filtered} value={{ sel, q }} onApply={(v) => { setSel(v.sel || {}); setQ(v.q || ''); }} />} />
           {lists.map(l => (
             <section key={l.title} className="la-card" style={{ marginBottom: 12 }}>
@@ -141,7 +142,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
               </div>}
               {l.all > 0
                 ? <div className="mr-rows"><Table head={report.rowHeader} rows={l.rows} headExtra={(i) => (
-                  <HeaderFilter label={String(report.rowHeader[i])} getOptions={() => columnOptions(allRows, sel, q, i)} selected={sel[i]} onChange={(v) => setSel(s => ({ ...s, [i]: v }))} />
+                  <HeaderFilter label={String(report.rowHeader[i])} getOptions={() => columnOptions(l.source, selOf(l), q, i)} selected={selOf(l)[i]} onChange={(v) => setSel(s => ({ ...s, [l.title]: { ...(s[l.title] || {}), [i]: v } }))} />
                 )} /></div>
                 : <p className="la-note" role="status">No leads in this period.</p>}
               {l.all > 0 && l.rows.length === 0 && <p className="la-note" role="status">No rows match the filters.</p>}

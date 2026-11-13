@@ -87,14 +87,13 @@ export function HeaderFilter({ label, getOptions, selected, onChange }) {
 }
 
 // The bar above the lists: the search over every column, Clear, and anything extra (saved filters). The column filters themselves are on the column names.
-export default function RowFilters({ sel, onSel, q, onQ, extra }) {
-  const count = Object.values(sel || {}).filter(v => v && v.length).length;
+export default function RowFilters({ count, onClear, q, onQ, extra }) {
   return (
     <>
       <style>{STYLE}</style>
       <div className="rf-bar">
         <input type="search" placeholder="Search the rows" value={q} onChange={e => onQ(e.target.value)} aria-label="Search the rows" style={{ minWidth: 220 }} />
-        {(count > 0 || q) && <button type="button" className="la-btn" onClick={() => { onSel({}); onQ(''); }}><X size={14} aria-hidden="true" />Clear filters{count > 0 ? ` (${count})` : ''}</button>}
+        {(count > 0 || q) && <button type="button" className="la-btn" onClick={() => { onClear(); onQ(''); }}><X size={14} aria-hidden="true" />Clear filters{count > 0 ? ` (${count})` : ''}</button>}
         {extra}
       </div>
     </>
