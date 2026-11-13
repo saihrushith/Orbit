@@ -69,7 +69,8 @@ export function validateTasksRequest(body) {
     case 'summary': {
       if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
       if ((Date.parse(`${body.to}T00:00:00Z`) - Date.parse(`${body.from}T00:00:00Z`)) / 86_400_000 >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
-      return { action, from: body.from, to: body.to };
+      if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, from: body.from, to: body.to, person: body.person };
     }
     default:
       throw new HttpError(400, 'Unknown action');
@@ -185,7 +186,8 @@ export default async function handler(req, res) {
     const me = personOfMember(member);
     const today = todayInIst();
     if (!isAdmin && !me) throw new HttpError(403, 'Tasks are for Vivek, Deeksha and Harry');
-    if (['holiday', 'settings', 'summary'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
+    if (['holiday', 'settings'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
+    if (request.action === 'summary' && !isAdmin && request.person && request.person !== me) throw new HttpError(403, 'You can only see your own numbers');
 
     if (request.action === 'load') {
       const person = isAdmin ? (request.person || me) : me;
@@ -272,11 +274,15 @@ export default async function handler(req, res) {
 
     // summary
     const range = [{ col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${istDayOf(Date.parse(`${request.to}T00:00:00Z`) + 86_400_000)}T00:00:00+05:30` }];
+    // Everyone's numbers for an admin; one person's (their own, or the one an admin picks) otherwise.
+    const who = isAdmin ? request.person : me;
     const [tasks, events] = await Promise.all([
-      selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', [], [{ col: 'lead_id', ascending: true }]),
-      selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', range, [{ col: 'id', ascending: true }])
+      selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', who ? [{ col: 'owner', op: 'eq', value: who }] : [], [{ col: 'lead_id', ascending: true }]),
+      selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', who ? [...range, { col: 'person', op: 'eq', value: who }] : range, [{ col: 'id', ascending: true }])
     ]);
-    return res.status(200).json({ success: true, today, from: request.from, to: request.to, summary: summarizeTasks(tasks, events, { today, from: request.from, to: request.to }) });
+    const full = summarizeTasks(tasks, events, { today, from: request.from, to: request.to });
+    const summary = who ? { [who]: full[who], daily: full.daily.map(d => ({ day: d.day, [who]: d[who] })) } : full;
+    return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who || null, summary });
   } catch (err) {
     return sendError(res, err);
   }

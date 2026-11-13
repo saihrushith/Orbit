@@ -73,7 +73,7 @@ export const saveTask = (leadId, kind, text, date, current) => callTasks({ actio
 export const assignTask = (leadId, to) => callTasks({ action: 'assign', leadId, to });
 export const setHoliday = (op, day, name) => callTasks({ action: 'holiday', op, day, name });
 export const setTaskSettings = (settings) => callTasks({ action: 'settings', ...settings }); // { dripPerDay?, nursesVisible? }
-export const getTasksSummary = (from, to) => callTasks({ action: 'summary', from, to });
+export const getTasksSummary = (from, to, person) => callTasks({ action: 'summary', from, to, person }); // person: one person's numbers (an admin picks; everyone else gets their own)
 // Call tracking (admins only, api/track.js): devices of the salesperson phones / browsers, and the events they sent.
 async function callTrack(body) {
   const token = await getAccessToken();

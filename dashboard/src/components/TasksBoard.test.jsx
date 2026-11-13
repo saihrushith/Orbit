@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({
   assignTask: vi.fn(async () => ({ success: true })),
   logPhoneCopy: vi.fn(async () => ({})),
   getTasksSummary: vi.fn(async () => {
-    const one = (person) => ({ person, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, aging: { d1: 0, d3: 0, d7: 0 }, saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, avgSecondsToSave: null, medianSecondsToSave: null, avgFirstTouchHours: null });
-    return { summary: { daily: [], Vivek: one('Vivek'), Deeksha: one('Deeksha'), Harry: one('Harry'), All: one('All') } };
+    const one = (person) => ({ person, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, aging: { d1: 0, d3: 0, d7: 0 }, leadsWorked: 0, hours: Array(24).fill(0), saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, avgSecondsToSave: null, medianSecondsToSave: null, avgFirstTouchHours: null });
+    return { summary: { daily: [{ day: '2026-11-13', Vivek: 0, Deeksha: 0, Harry: 0 }], Vivek: one('Vivek'), Deeksha: one('Deeksha'), Harry: one('Harry'), All: one('All') } };
   })
 }));
 vi.mock('../lib/atsClient', () => ({ ...mocks, setHoliday: vi.fn(), setTaskSettings: vi.fn() }));
@@ -122,5 +122,21 @@ describe('TasksBoard', () => {
     mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', nursesVisible: false, tasks: [...tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })), nurse] });
     await click(byText('button', 'Refresh'));
     expect(byText('[role=tab]', 'Nurses')).toBeUndefined();
+  });
+
+  it('gives each person their own numbers, and links to WhatsApp and call from the lead', async () => {
+    mocks.getTasksSummary.mockResolvedValueOnce({ summary: { daily: [{ day: '2026-11-13', Vivek: 4 }], Vivek: { person: 'Vivek', saves: 12, leadsWorked: 9, overdue: 3, today: 5, upcoming: 2, queued: 40, positive: 1, dead: 2, finished: 0, openedNoSave: 1, aging: { d1: 2, d3: 1, d7: 0 }, outcomes: { dead: 2, not_responding: 7, positive: 3, other: 0 }, hours: Array.from({ length: 24 }, (_, h) => (h === 11 ? 6 : 0)), avgSecondsToSave: 90, medianSecondsToSave: 80, avgFirstTouchHours: 1.5 } } });
+    await render();
+    await click(byText('button', 'Numbers'));
+    await act(async () => {});
+    expect(mocks.getTasksSummary).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'Vivek');
+    expect(host.textContent).toContain('My numbers – Vivek');
+    expect(host.textContent).toContain('Leads worked');
+    expect(host.textContent).toContain('25%'); // 3 positive out of 12
+    expect(host.textContent).toContain('busiest 11:00-12:00');
+    await click(byText('button', 'Tasks'));
+    await click(byText('tr', 'Lead 7').querySelector('button'));
+    expect(host.querySelector('a[href^="https://wa.me/"]')).not.toBeNull();
+    expect(host.querySelector('a[href^="tel:"]')).not.toBeNull();
   });
 });

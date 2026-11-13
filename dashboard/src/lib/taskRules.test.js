@@ -126,6 +126,8 @@ describe('admin summary', () => {
     expect(s.Harry.queued).toBe(1);
     expect(s.All.total).toBe(3);
     expect(s.daily).toEqual([{ day: '2026-11-13', Vivek: 1, Deeksha: 0, Harry: 0 }]);
+    expect(s.Vivek.leadsWorked).toBe(1);
+    expect(s.Vivek.hours[9]).toBe(1); // 04:02 UTC is 9:32 AM IST
   });
   it('leaves the Nurses list out of every number and ages the overdue ones', () => {
     const tasks = [

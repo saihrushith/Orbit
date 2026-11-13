@@ -120,7 +120,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
   const people = [...PEOPLE, 'All'];
   const out = {};
   for (const p of people) {
-    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0 };
+    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0 };
   }
   const bump = (p, f) => { f(out[p]); f(out.All); };
   for (const t of tasks) {
@@ -150,6 +150,8 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
       const secs = e.opened_at ? Math.max(0, Math.round((Date.parse(e.at) - Date.parse(e.opened_at)) / 1000)) : null;
       bump(e.person, (o) => {
         o.saves += 1;
+        o.workedSet.add(String(e.lead_id));
+        o.hours[Math.floor(((Date.parse(e.at) + IST_MS) % 86_400_000) / 3_600_000)] += 1;
         const kind = e.detail && o.outcomes[e.detail] !== undefined ? e.detail : 'other';
         o.outcomes[kind] += 1;
         if (secs !== null) o.secondsToSave.push(secs);
@@ -176,6 +178,8 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to }) {
     o.medianSecondsToSave = median(o.secondsToSave);
     o.avgFirstTouchHours = avg(o.firstTouchHours);
     o.openedNoSave = Math.max(0, o.opened - o.saves);
+    o.leadsWorked = o.workedSet.size;
+    delete o.workedSet;
     delete o.secondsToSave;
     delete o.firstTouchHours;
   }

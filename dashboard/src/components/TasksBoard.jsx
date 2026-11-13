@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, ArrowLeft, ArrowRight, Ban, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
-  PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
+  Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut, MessageCircle,
+  PencilLine, Phone, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
 import { assignTask, getTasksSummary, loadTasks, logPhoneCopy, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { downloadCsv } from '../lib/download';
@@ -121,6 +121,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   };
   const canSave = canEdit && kind && (kind !== 'other' || (text.trim() && (date || task.pool === 'nurses')));
   const name = lead?.['Full Name'] || 'No name';
+  const phoneDigits = String(lead?.PhoneNumber || '').replace(/\D/g, '');
 
   return (
     <div className="st-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -130,6 +131,12 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2>{name}</h2>
             <div className="st-phone">{lead?.PhoneNumber || 'No phone'}{lead?.PhoneNumber && <button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={13} />Copy</button>}</div>
+            {phoneDigits.length >= 8 && (
+              <div className="st-row" style={{ marginTop: 6 }}>
+                <a className="st-btn sm" href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={13} />WhatsApp</a>
+                <a className="st-btn sm" href={`tel:+${phoneDigits}`}><Phone size={13} />Call</a>
+              </div>
+            )}
           </div>
           <button type="button" className="st-btn icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
@@ -308,23 +315,98 @@ function Overview({ today }) {
 }
 
 // Comments saved per day, one stacked column a day, one colour a person.
-function DailyChart({ daily }) {
-  const top = Math.max(1, ...daily.map(d => PEOPLE.reduce((n, p) => n + d[p], 0)));
+function DailyChart({ daily, people = PEOPLE, title = 'Comments saved each day' }) {
+  const top = Math.max(1, ...daily.map(d => people.reduce((n, p) => n + (d[p] || 0), 0)));
   const step = Math.max(1, Math.ceil(daily.length / 10));
   return (
     <section className="st-panel">
-      <header><h3>Comments saved each day</h3><p>{PEOPLE.map(p => <span key={p} style={{ marginRight: 12 }}><i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 3, background: hueOf(p), marginRight: 5 }} />{p}</span>)}</p></header>
+      <header><h3>{title}</h3><p>{people.map(p => <span key={p} style={{ marginRight: 12 }}><i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 3, background: hueOf(p), marginRight: 5 }} />{p}</span>)}</p></header>
       <div className="st-body">
         <div className="st-daily" role="img" aria-label="Comments saved each day">
           {daily.map(d => (
-            <div key={d.day} title={`${dayLabel(d.day)}: ${PEOPLE.map(p => `${p} ${d[p]}`).join(', ')}`}>
-              {PEOPLE.map(p => <i key={p} style={{ height: `${(d[p] / top) * 100}%`, background: hueOf(p) }} />)}
+            <div key={d.day} title={`${dayLabel(d.day)}: ${people.map(p => `${p} ${d[p] || 0}`).join(', ')}`}>
+              {people.map(p => <i key={p} style={{ height: `${((d[p] || 0) / top) * 100}%`, background: hueOf(p) }} />)}
             </div>
           ))}
         </div>
         <div className="st-daily-x">{daily.map((d, i) => <span key={d.day}>{i % step === 0 ? d.day.slice(8) : ''}</span>)}</div>
       </div>
     </section>
+  );
+}
+
+// ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
+const OUTCOME_ROWS = [['dead', 'Dead lead', '#94a3b8'], ['not_responding', 'Not responding', '#e0a030'], ['positive', 'Positive', '#2f9e68'], ['other', 'Other', 'var(--st-accent)']];
+function MyNumbers({ today, person }) {
+  const [from, setFrom] = useState(addDays(today, -6));
+  const [to, setTo] = useState(today);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    setData(null); setError('');
+    getTasksSummary(from, to, person).then(r => { if (live) setData(r); }).catch(e => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [from, to, person]);
+  const preset = (a, b) => from === a && to === b;
+  const o = data?.summary?.[person];
+  const chosen = o ? o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other : 0;
+  const top = o ? Math.max(1, ...o.hours) : 1;
+  const best = o && o.saves ? o.hours.indexOf(Math.max(...o.hours)) : -1;
+  const hh = (h) => `${String(h % 24).padStart(2, '0')}:00`;
+  const rate = o && o.saves ? `${Math.round((o.outcomes.positive / o.saves) * 100)}%` : '–';
+  return (
+    <>
+      <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
+        <div className="st-seg" role="group" aria-label="Period">
+          <button type="button" aria-pressed={preset(today, today)} onClick={() => { setFrom(today); setTo(today); }}>Today</button>
+          <button type="button" aria-pressed={preset(addDays(today, -6), today)} onClick={() => { setFrom(addDays(today, -6)); setTo(today); }}>Last 7 days</button>
+          <button type="button" aria-pressed={preset(addDays(today, -29), today)} onClick={() => { setFrom(addDays(today, -29)); setTo(today); }}>Last 30 days</button>
+        </div>
+        <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
+        <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
+      </div>
+      {error && <p role="alert" className="st-alert">{error}</p>}
+      {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
+      {o && (
+        <>
+          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`], ['Leads worked', nf.format(o.leadsWorked)], ['Positive rate', rate, `${o.outcomes.positive} positive`], ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`], ['Overdue now', nf.format(o.overdue), 'stay until updated', o.overdue ? 'red' : '']]} />
+          <DailyChart daily={data.summary.daily} people={[person]} title="Comments saved each day" />
+          <section className="st-panel">
+            <header><h3>What was chosen</h3><p>{nf.format(chosen)} comment{chosen === 1 ? '' : 's'}</p></header>
+            <div className="st-body" style={{ display: 'grid', gap: 10 }}>
+              <div className="st-bar" style={{ height: 14 }}>{OUTCOME_ROWS.map(([k, , c]) => <i key={k} style={{ width: `${chosen ? (o.outcomes[k] / chosen) * 100 : 0}%`, background: c }} />)}</div>
+              <div className="st-legend">{OUTCOME_ROWS.map(([k, label, c]) => <span key={k}><i style={{ background: c }} />{label} <b style={{ color: 'var(--st-ink)' }}>{o.outcomes[k]}</b>{chosen ? ` (${Math.round((o.outcomes[k] / chosen) * 100)}%)` : ''}</span>)}</div>
+            </div>
+          </section>
+          <section className="st-panel">
+            <header><h3>When comments get saved</h3><p>India time{best >= 0 ? ` · busiest ${hh(best)}-${hh(best + 1)}` : ''}</p></header>
+            <div className="st-body">
+              <div className="st-daily" role="img" aria-label="Comments saved by hour of the day" style={{ height: 110 }}>
+                {o.hours.map((n, h) => <div key={h} title={`${hh(h)}: ${n}`}><i style={{ height: `${(n / top) * 100}%`, background: h === best ? 'var(--st-accent)' : '#c9d6fb', minHeight: n ? 3 : 0 }} /></div>)}
+              </div>
+              <div className="st-daily-x">{o.hours.map((_, h) => <span key={h}>{h % 3 === 0 ? h : ''}</span>)}</div>
+            </div>
+          </section>
+          <section className="st-panel">
+            <header><h3>Right now</h3><p>The Nurses list is not counted</p></header>
+            <div className="st-body">
+              <dl className="st-facts" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))' }}>
+                <div><dt>Due today</dt><dd>{nf.format(o.today)}</dd></div>
+                <div><dt>Overdue</dt><dd>{nf.format(o.overdue)} <span style={{ color: 'var(--st-ink-3)', fontWeight: 500 }}>({o.aging.d1} · {o.aging.d3} · {o.aging.d7} by age)</span></dd></div>
+                <div><dt>Upcoming followups</dt><dd>{nf.format(o.upcoming)}</dd></div>
+                <div><dt>Older leads waiting</dt><dd>{nf.format(o.queued)}</dd></div>
+                <div><dt>Positive</dt><dd>{nf.format(o.positive)}</dd></div>
+                <div><dt>Dead</dt><dd>{nf.format(o.dead)}</dd></div>
+                <div><dt>Finished followups</dt><dd>{nf.format(o.finished)}</dd></div>
+                <div><dt>Opened, not saved</dt><dd>{nf.format(o.openedNoSave)}</dd></div>
+                <div><dt>First touch on new leads</dt><dd>{o.avgFirstTouchHours === null ? '–' : `${o.avgFirstTouchHours.toFixed(1)} h`}</dd></div>
+              </dl>
+            </div>
+          </section>
+        </>
+      )}
+    </>
   );
 }
 
@@ -432,7 +514,7 @@ function TodayPanel({ name, dueNow, overdue, done, activity, today, onStart }) {
 export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const isAdmin = member?.role === 'admin';
   const me = personOfMember(member);
-  const [view, setView] = useState(isAdmin ? 'overview' : 'tasks'); // admin: overview | tasks | settings
+  const [view, setView] = useState(isAdmin ? 'overview' : 'tasks'); // tasks | numbers (one person); admin also: overview | settings
   const [person, setPerson] = useState(me || 'Vivek');
   const key = isAdmin ? person : me;
   const [data, setData] = useState(() => cache.tasks[key] || null);
@@ -524,8 +606,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     cache.tasks[key] = updated;
     setData(updated);
   };
-  const title = !isAdmin ? `My tasks${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'settings' ? 'Holidays & settings' : `${person}'s tasks`;
-  const subtitle = view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : 'Days off, the older leads and the Nurses list';
+  const title = !isAdmin ? `${view === 'numbers' ? 'My numbers' : 'My tasks'}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${view === 'numbers' ? 'numbers' : 'tasks'}`;
+  const subtitle = view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : 'Days off, the older leads and the Nurses list';
 
   return (
     <div className="st">
@@ -536,7 +618,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           <div className="st-group">
             <div className="st-group-title">Team</div>
             <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
-            {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={view === 'tasks' && person === p} onClick={() => { setPerson(p); setView('tasks'); }}><UserRound size={16} />{p}</button>)}
+            {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={(view === 'tasks' || view === 'numbers') && person === p} onClick={() => { setPerson(p); setView(view === 'numbers' ? 'numbers' : 'tasks'); }}><UserRound size={16} />{p}</button>)}
             <button type="button" className="st-nav" aria-current={view === 'settings'} onClick={() => setView('settings')}><SlidersHorizontal size={16} />Holidays &amp; settings</button>
           </div>
         )}
@@ -560,6 +642,12 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       <main className="st-main">
         <header className="st-head">
           <div><h1>{title}</h1><p>{subtitle}</p></div>
+          {(view === 'tasks' || view === 'numbers') && (
+            <div className="st-seg" role="group" aria-label="View">
+              <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
+              <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Numbers</button>
+            </div>
+          )}
           {view === 'tasks' && (
             <div className="st-head-tools">
               <label className="st-search"><Search size={15} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, comment" aria-label="Search" /></label>
@@ -570,6 +658,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {error && <p role="alert" className="st-alert">{error}</p>}
 
         {view === 'overview' && <Overview today={todayInIst()} />}
+        {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={todayInIst()} person={shownPerson} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
           <>
