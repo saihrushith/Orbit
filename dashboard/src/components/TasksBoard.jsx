@@ -22,8 +22,11 @@ const dayLabel = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'A
 const longDay = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${day}T12:00:00+05:30`));
 const secs = (s) => (s === null || s === undefined ? '–' : formatDuration(Math.round(s) * 1000));
 // One colour per person in the charts: ink, a mid grey and the accent. Everywhere else people are neutral.
-const PERSON_COLORS = { Vivek: '#171717', Deeksha: '#a3a3a3', Harry: '#1f6b52' };
-const hueOf = (person) => PERSON_COLORS[person] || '#a3a3a3';
+const PERSON_COLORS = { Vivek: '#1f6b52', Deeksha: '#c2663a', Harry: '#3d6fa8' };
+const hueOf = (person) => PERSON_COLORS[person] || '#8a806c';
+// Soft tints for the initials, picked from the name so a person keeps the same one.
+const TINTS = [['#dfeadf', '#2d5a45'], ['#f3dfd2', '#8a4524'], ['#e3e9f2', '#34567f'], ['#efe6c9', '#7a5a12'], ['#eadfee', '#5e3d72'], ['#dcebe8', '#2a6560']];
+const tintOf = (name) => TINTS[[...String(name || '?')].reduce((n, c) => n + c.charCodeAt(0), 0) % TINTS.length];
 const initials = (name) => (String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
 const LINE_OF = { Vivek: 'Marketing leads', Deeksha: 'Migration leads and nurses', Harry: 'Migration leads' };
 
@@ -47,13 +50,13 @@ const EMPTY = {
 };
 const QUEUES = [['new', 'New leads', Inbox], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
 
-const Avatar = ({ name, size = '' }) => <span className={`st-avatar ${size}`} aria-hidden="true">{initials(name)}</span>;
+const Avatar = ({ name, size = '' }) => { const [bg, fg] = tintOf(name); return <span className={`st-avatar ${size}`} style={{ background: bg, color: fg }} aria-hidden="true">{initials(name)}</span>; };
 
 function commentPill(text) {
   const t = String(text || '').trim();
   if (!t) return <span className="st-tag st-muted"><i /><span>No comment yet</span></span>;
   const g = commentGroupOf(t);
-  const tone = /^Not responding|Waiting/.test(g) ? 'amber' : /^Dead|Not interested|Not eligible/.test(g) ? 'red' : /^Interested/.test(g) ? 'green' : '';
+  const tone = /^Not responding|Waiting/.test(g) ? 'amber' : /^Dead|Not interested|Not eligible/.test(g) ? 'red' : /^Interested/.test(g) ? 'green' : 'blue';
   return <span className={`st-tag ${tone}`} title={t}><i /><span>{t}</span></span>;
 }
 
@@ -62,7 +65,7 @@ function dueCell(task, today) {
   if (!task.due_date) return <span className="st-muted">Any day</span>;
   const late = daysOverdue(task, today);
   if (late) return <><span className="st-late">{late}d late</span> <span className="st-muted" style={{ marginLeft: 8 }}>{dayLabel(task.due_date)}</span></>;
-  if (task.due_date === today) return <span style={{ fontWeight: 500 }}>Today</span>;
+  if (task.due_date === today) return <span className="st-today">Today</span>;
   return <span className="st-muted">{dayLabel(task.due_date)}</span>;
 }
 
@@ -165,7 +168,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
             <div className="st-options" role="radiogroup" aria-label="Latest comment">
               <div className="st-sec"><h3>Latest comment</h3></div>
               {OPTIONS.filter(o => !o.existingOnly || task.pool === 'existing').map(({ kind: k, label, hint, Icon }) => (
-                <label key={k} className="st-opt">
+                <label key={k} className="st-opt" data-kind={k}>
                   <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
                   <span className="st-opt-ico"><Icon size={16} /></span>
                   <span><b>{label}</b><span className="h">{hint}</span></span>
@@ -252,7 +255,7 @@ const MoreOlder = ({ count, left, busy, onAdd, onSkip }) => (
 
 const Strip = ({ items }) => (
   <dl className="st-strip">
-    {items.map(([label, value, note, tone]) => <div key={label} className={tone ? `is-${tone}` : ''}><dt>{label}</dt><dd>{value}{note && <small>{note}</small>}</dd></div>)}
+    {items.map(([label, value, note, tone, dot]) => <div key={label} className={tone ? `is-${tone}` : ''}><dt>{dot && <i className={`st-dot ${dot}`} />}{label}</dt><dd>{value}{note && <small>{note}</small>}</dd></div>)}
   </dl>
 );
 
@@ -289,7 +292,7 @@ function Overview({ today }) {
       {!data && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
       {data && (
         <>
-          <Strip items={[['Comments saved', nf.format(data.All.saves), `${from} to ${to}`], ['Due today', nf.format(data.All.today)], ['Overdue', nf.format(data.All.overdue), 'stay until updated', data.All.overdue ? 'red' : ''], ['Upcoming followups', nf.format(data.All.upcoming)], ['Older leads waiting', nf.format(data.All.queued), 'fed in a few a day']]} />
+          <Strip items={[['Comments saved', nf.format(data.All.saves), `${from} to ${to}`, '', 'green'], ['Due today', nf.format(data.All.today), null, '', 'amber'], ['Overdue', nf.format(data.All.overdue), 'stay until updated', data.All.overdue ? 'red' : '', 'red'], ['Upcoming followups', nf.format(data.All.upcoming), null, '', 'blue'], ['Older leads waiting', nf.format(data.All.queued), 'fed in a few a day', '', 'taupe']]} />
           <DailyChart daily={data.daily} />
           <section className="st-panel">
             <header><h3>Workload right now</h3><p>The Nurses list is not counted</p></header>
@@ -320,7 +323,7 @@ function Overview({ today }) {
               </table>
             </div>
             <div className="st-body" style={{ padding: '10px 16px 14px', display: 'grid', gap: 6 }}>
-              <div className="st-legend"><span><i style={{ background: '#404040' }} />Dead lead</span><span><i style={{ background: '#b3b3b8' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#e0e0e3' }} />Other</span><span><i style={{ background: '#8c8c8c' }} />Closed lead</span></div>
+              <div className="st-legend"><span><i style={{ background: '#6f6957' }} />Dead lead</span><span><i style={{ background: '#d29a2e' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#5b8fc2' }} />Other</span><span><i style={{ background: '#b8ad94' }} />Closed lead</span></div>
               <p className="st-hint">Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
             </div>
           </section>
@@ -352,7 +355,7 @@ function DailyChart({ daily, people = PEOPLE, title = 'Comments saved each day' 
 }
 
 // ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
-const OUTCOME_ROWS = [['dead', 'Dead lead', '#404040'], ['not_responding', 'Not responding', '#b3b3b8'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#e0e0e3'], ['closed', 'Closed lead', '#8c8c8c']];
+const OUTCOME_ROWS = [['dead', 'Dead lead', '#6f6957'], ['not_responding', 'Not responding', '#d29a2e'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#5b8fc2'], ['closed', 'Closed lead', '#b8ad94']];
 function MyNumbers({ today, person }) {
   const [from, setFrom] = useState(addDays(today, -6));
   const [to, setTo] = useState(today);
@@ -386,7 +389,7 @@ function MyNumbers({ today, person }) {
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
       {o && (
         <>
-          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`], ['Leads worked', nf.format(o.leadsWorked)], ['Positive rate', rate, `${o.outcomes.positive} positive`], ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`], ['Overdue now', nf.format(o.overdue), 'stay until updated', o.overdue ? 'red' : '']]} />
+          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber'], ['Overdue now', nf.format(o.overdue), 'stay until updated', o.overdue ? 'red' : '', 'red']]} />
           <DailyChart daily={data.summary.daily} people={[person]} title="Comments saved each day" />
           <section className="st-panel">
             <header><h3>What was chosen</h3><p>{nf.format(chosen)} comment{chosen === 1 ? '' : 's'}</p></header>
@@ -399,7 +402,7 @@ function MyNumbers({ today, person }) {
             <header><h3>When comments get saved</h3><p>India time{best >= 0 ? ` · busiest ${hh(best)}-${hh(best + 1)}` : ''}</p></header>
             <div className="st-body">
               <div className="st-daily" role="img" aria-label="Comments saved by hour of the day" style={{ height: 110 }}>
-                {o.hours.map((n, h) => <div key={h} title={`${hh(h)}: ${n}`}><i style={{ height: `${(n / top) * 100}%`, background: h === best ? 'var(--st-accent)' : '#d4d4d8', minHeight: n ? 2 : 0 }} /></div>)}
+                {o.hours.map((n, h) => <div key={h} title={`${hh(h)}: ${n}`}><i style={{ height: `${(n / top) * 100}%`, background: h === best ? 'var(--st-accent)' : '#b9d4c6', minHeight: n ? 2 : 0 }} /></div>)}
               </div>
               <div className="st-daily-x">{o.hours.map((_, h) => <span key={h}>{h % 3 === 0 ? h : ''}</span>)}</div>
             </div>
@@ -688,7 +691,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             {data && tab !== 'nurses' && (
               <>
                 {(tab === 'new' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
-                <Strip items={[['Due today', nf.format(work.length - overdueNow)], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : ''], ['Upcoming followups', nf.format(inTab.upcoming.length)], ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`]]} />
+                <Strip items={[['Due today', nf.format(work.length - overdueNow), null, '', 'amber'], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : '', 'red'], ['Upcoming followups', nf.format(inTab.upcoming.length), null, '', 'blue'], ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`, '', 'taupe']]} />
               </>
             )}
             {data && (
