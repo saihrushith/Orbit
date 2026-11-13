@@ -155,7 +155,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
   const people = [...PEOPLE, 'All'];
   const out = {};
   for (const p of people) {
-    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0 };
+    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0, weekdays: Array(7).fill(0), saveSpeed: [0, 0, 0, 0, 0], activeDays: 0, avgPerActiveDay: null, medianFirstTouchHours: null, fastestSeconds: null, slowestSeconds: null };
   }
   const bump = (p, f) => { f(out[p]); f(out.All); };
   for (const t of tasks) {
@@ -187,6 +187,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
         o.saves += 1;
         o.workedSet.add(String(e.lead_id));
         o.hours[Math.floor(((Date.parse(e.at) + IST_MS) % 86_400_000) / 3_600_000)] += 1;
+        o.weekdays[weekdayOf(istDayOf(Date.parse(e.at)))] += 1;
         const kind = e.detail && o.outcomes[e.detail] !== undefined ? e.detail : 'other';
         o.outcomes[kind] += 1;
         if (secs !== null) o.secondsToSave.push(secs);
@@ -212,6 +213,12 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
     o.avgSecondsToSave = avg(o.secondsToSave);
     o.medianSecondsToSave = median(o.secondsToSave);
     o.avgFirstTouchHours = avg(o.firstTouchHours);
+    o.medianFirstTouchHours = median(o.firstTouchHours);
+    for (const x of o.secondsToSave) o.saveSpeed[x < 30 ? 0 : x < 60 ? 1 : x < 180 ? 2 : x < 600 ? 3 : 4] += 1;
+    o.fastestSeconds = o.secondsToSave.length ? Math.min(...o.secondsToSave) : null;
+    o.slowestSeconds = o.secondsToSave.length ? Math.max(...o.secondsToSave) : null;
+    o.activeDays = daily.filter(d => (p === 'All' ? PEOPLE.some(q => d[q] > 0) : d[p] > 0)).length;
+    o.avgPerActiveDay = o.activeDays ? o.saves / o.activeDays : null;
     o.openedNoSave = Math.max(0, o.opened - o.saves);
     o.leadsWorked = o.workedSet.size;
     delete o.workedSet;

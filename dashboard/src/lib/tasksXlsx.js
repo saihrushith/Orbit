@@ -3,6 +3,7 @@
 import { downloadBlob } from './download.js';
 import { formatDuration } from './phoneCopy.js';
 import { PEOPLE, daysOverdue, stepLabel } from './taskRules.js';
+import { FIRST_TOUCH_BUCKETS } from './personInsights.js';
 
 const istDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short' });
 const dayText = (day) => (day ? istDay.format(new Date(`${day}T12:00:00+05:30`)) : '–');
@@ -40,15 +41,47 @@ export function numbersSheets(o, daily, person, from, to) {
       ['Comments saved', o.saves, `${from} to ${to}`],
       ['Leads worked', o.leadsWorked, ''],
       ['Positive rate', rate, `${o.outcomes.positive} positive`],
-      ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`]
+      ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`],
+      ['Fastest and slowest save', `${secs(o.fastestSeconds)} / ${secs(o.slowestSeconds)}`, ''],
+      ['Active days', o.activeDays || 0, o.avgPerActiveDay == null ? '' : `${o.avgPerActiveDay.toFixed(1)} comments a day`],
+      ['Opened leads', o.opened || 0, `${o.openedNoSave || 0} not saved`],
+      ['Median first touch (h)', o.medianFirstTouchHours == null ? '–' : Number(o.medianFirstTouchHours.toFixed(1)), 'lead came to first comment']
     ] },
     { name: 'Comments each day', title, header: ['Day', person], rows: daily.map(d => [d.day, d[person] || 0]) },
     { name: 'What was chosen', title, header: ['Choice', 'Comments', 'Share'], rows: choices.map(([label, n]) => [label, n, share(n)]) },
+    { name: 'By weekday', title, header: ['Weekday', 'Comments'], rows: [1, 2, 3, 4, 5, 6, 0].map(i => [['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i], (o.weekdays || [])[i] || 0]) },
+    { name: 'How fast comments are saved', title, header: ['Time to save', 'Comments'], rows: ['Under 30 seconds', '30 to 60 seconds', '1 to 3 minutes', '3 to 10 minutes', 'More than 10 minutes'].map((l, i) => [l, (o.saveSpeed || [])[i] || 0]) },
     { name: 'When comments get saved', title: `${title} · by hour of the day`, header: ['Hour (India time)', 'Comments'], rows: o.hours.map((n, h) => [`${hh(h)}-${hh(h + 1)}`, n]) }
   ];
 }
 
 // The list of one queue as the person sees it (every row, after the search and the filter).
+// The detailed numbers of one person's new leads (lib/personInsights.js), the same tables as the screen.
+export function personInsightsSheets(ins, person, from, to, text) {
+  const title = `${person} · new leads that came ${from} to ${to} · ${TITLE_NOTE}`;
+  const pct = (n, of) => (of ? `${Math.round((n / of) * 100)}%` : '–');
+  const ms = (v) => (v === null || v === undefined ? '–' : text.duration(v));
+  const tallyRows = (list, key) => list.map(t => [t[key], t.leads, t.contacted, pct(t.contacted, t.leads), t.positive, t.dead, t.closed]);
+  const tallyHead = (first) => [first, 'Leads', 'Contacted', 'Contact rate', 'Positive', 'Dead lead', 'Closed or finished'];
+  return [
+    { name: 'New leads summary', title, header: ['Measure', 'Value', 'Note'], rows: [
+      ['New leads that came', ins.total, ''],
+      ['Contacted', ins.contacted, pct(ins.contacted, ins.total)],
+      ['Not contacted', ins.notContacted, ''],
+      ['Positive', ins.status[2].n, pct(ins.status[2].n, ins.total)],
+      ['Average first touch', ms(ins.avgFirstTouchMs), `median ${ms(ins.medianFirstTouchMs)}`],
+      ['Fastest and slowest first touch', `${ms(ins.fastestMs)} / ${ms(ins.slowestMs)}`, ''],
+      ['Comments saved on these leads', ins.commentsTotal, ins.avgCommentsPerContacted === null ? '' : `${ins.avgCommentsPerContacted.toFixed(1)} per contacted lead`]
+    ] },
+    { name: 'Where the leads stand', title, header: ['Status', 'Leads', 'Share'], rows: ins.status.map(s => [s.label, s.n, pct(s.n, ins.total)]) },
+    { name: 'How fast leads were reached', title, header: ['First touch', 'Leads', 'Share of contacted'], rows: ins.buckets.map(b => [b.label, b.n, pct(b.n, ins.contacted)]) },
+    { name: 'New leads by day', title, header: ['Day', 'Came', 'Contacted', 'Contact rate', 'Average first touch', 'Comments', 'Positive'], rows: ins.byDay.map(d => [d.day, d.came, d.contacted, pct(d.contacted, d.came), ms(d.avgFirstTouchMs), d.comments, d.positive]) },
+    { name: 'By reference', title, header: tallyHead('Reference'), rows: tallyRows(ins.byReference, 'reference') },
+    { name: 'By position', title, header: tallyHead('Position'), rows: tallyRows(ins.byPosition, 'position') },
+    { name: 'Waiting longest', title: `${title} · ${ins.waitingTotal} not contacted`, header: ['Lead', 'Phone', 'Reference', 'Came', 'Waiting'], rows: ins.waiting.map(w => [w.name, w.phone, w.reference, text.when(w.came), text.duration(w.waitingMs)]) }
+  ];
+}
+
 // The per-lead table of one person: when each new lead came, the first and latest comment, and how many comments.
 export function personLeadsSheet(rows, person, from, to, text) {
   return [{ name: 'New leads', title: `${person} · new leads that came ${from} to ${to} · ${TITLE_NOTE}`,

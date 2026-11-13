@@ -4,7 +4,8 @@ import {
   PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
 import { assignTask, getLeadComments, getPersonLeads, getTasksSummary, loadTasks, logPhoneCopy, moreTasks, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
-import { downloadTasksWorkbook, numbersSheets, overviewSheets, personLeadsSheet, queueSheet } from '../lib/tasksXlsx';
+import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet } from '../lib/tasksXlsx';
+import { personInsights } from '../lib/personInsights';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstTime } from '../lib/phoneCopy';
@@ -359,23 +360,17 @@ function LeadComments({ leadId }) {
   if (!rows.length) return <p className="st-hint">No comments have been saved on this lead</p>;
   return <ol style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 8 }}>{rows.map((h, i) => <li key={i}><span className="st-muted" style={{ fontSize: 12 }}>{formatIstTime(h.at)}{h.by ? ` · ${h.by}` : ''}</span><div>{h.text || '–'}</div></li>)}</ol>;
 }
-function PersonLeads({ from, to, person, today }) {
-  const [rows, setRows] = useState(null);
+function PersonLeads({ rows, error: loadError, from, to, person, today }) {
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
-  useEffect(() => {
-    let live = true;
-    setRows(null); setError(''); setOpen(null);
-    getPersonLeads(from, to, person).then(r => { if (live) setRows(r.rows); }).catch(e => { if (live) setError(e.message); });
-    return () => { live = false; };
-  }, [from, to, person]);
+  useEffect(() => { setOpen(null); setError(''); }, [from, to, person]);
   const text = { when: whenText, gap: gapText, status: (r) => statusText(r, today) };
   const touched = (rows || []).filter(r => r.first);
   const avg = touched.length ? formatDuration(touched.reduce((n, r) => n + Math.max(0, Date.parse(r.first) - Date.parse(r.came)), 0) / touched.length) : '–';
   return (
     <section className="st-panel">
       <header><h3>New leads that came {from === to ? dayLabel(from) : `${dayLabel(from)} to ${dayLabel(to)}`}</h3><p>{rows ? `${nf.format(rows.length)} lead${rows.length === 1 ? '' : 's'} · ${nf.format(touched.length)} contacted · average first touch ${avg}` : 'Loading'} · India time</p></header>
-      {error && <p role="alert" className="st-alert" style={{ margin: 16 }}>{error}</p>}
+      {(error || loadError) && <p role="alert" className="st-alert" style={{ margin: 16 }}>{error || loadError}</p>}
       {rows && rows.length > 0 && <div style={{ padding: '0 16px 12px' }}><button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${person}-new-leads_${from}_to_${to}`, personLeadsSheet(rows, person, from, to, text)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button></div>}
       {rows && !rows.length && <p className="st-hint" style={{ padding: 16 }}>No new leads came in this period</p>}
       {rows && rows.length > 0 && (
@@ -405,6 +400,102 @@ function PersonLeads({ from, to, person, today }) {
   );
 }
 
+const hoursText = (h) => (h === null || h === undefined ? '–' : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${h.toFixed(1)} h`);
+const pctText = (n, of) => (of ? `${Math.round((n / of) * 100)}%` : '–');
+const STATUS_COLORS = { 'Not contacted': '#c9c3b3', 'In followups': '#d29a2e', Positive: '#1f6b52', 'Dead lead': '#6f6957', Closed: '#b8ad94', Finished: '#8a806c' };
+const SPEED_LABELS = ['Under 30 seconds', '30 to 60 seconds', '1 to 3 minutes', '3 to 10 minutes', 'More than 10 minutes'];
+const WEEKDAYS = [['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6], ['Sun', 0]];
+
+function Bars({ items, color = '#9cc3b0' }) {
+  const top = Math.max(1, ...items.map(i => i.n));
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      {items.map(i => (
+        <div key={i.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(110px,170px) minmax(0,1fr) 64px', gap: 12, alignItems: 'center' }}>
+          <span className="st-muted" style={{ fontSize: 13 }}>{i.label}</span>
+          <div className="st-bar" style={{ height: 10 }}><i style={{ width: `${(i.n / top) * 100}%`, background: i.color || color, minWidth: i.n ? 3 : 0 }} /></div>
+          <span style={{ textAlign: 'right' }}>{nf.format(i.n)}{i.note ? <small className="st-muted" style={{ marginLeft: 6 }}>{i.note}</small> : null}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TallyTable({ title, note, rows, keyName, label }) {
+  if (!rows.length) return null;
+  return (
+    <section className="st-panel">
+      <header><h3>{title}</h3><p>{note}</p></header>
+      <div className="st-scroll" style={{ maxHeight: 'none' }}>
+        <table className="st-table">
+          <thead><tr><th>{label}</th><th className="r">Leads</th><th className="r">Contacted</th><th className="r">Contact rate</th><th className="r">Positive</th><th className="r">Dead lead</th><th className="r">Closed</th></tr></thead>
+          <tbody>{rows.map(t => <tr key={t[keyName]} style={{ cursor: 'default' }}><td>{t[keyName]}</td><td className="r">{nf.format(t.leads)}</td><td className="r">{nf.format(t.contacted)}</td><td className="r">{pctText(t.contacted, t.leads)}</td><td className="r">{nf.format(t.positive)}</td><td className="r">{nf.format(t.dead)}</td><td className="r">{nf.format(t.closed)}</td></tr>)}</tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+// The detailed numbers of one person: how they work (from the comments they saved) and what happened to the new leads that came.
+function PersonInsights({ o, ins, from, to }) {
+  const wd = o.weekdays || Array(7).fill(0);
+  const speed = o.saveSpeed || [0, 0, 0, 0, 0];
+  const top = Math.max(1, ...wd);
+  return (
+    <>
+      <Strip items={[['Active days', nf.format(o.activeDays || 0), o.avgPerActiveDay == null ? null : `${o.avgPerActiveDay.toFixed(1)} comments a day`, '', 'green'], ['Opened, saved', pctText(o.saves, o.opened), `${nf.format(o.opened)} opened, ${nf.format(o.openedNoSave)} not saved`, '', 'blue'], ['Fastest and slowest save', `${secs(o.fastestSeconds)} / ${secs(o.slowestSeconds)}`, null, '', 'amber'], ['Median first touch', hoursText(o.medianFirstTouchHours), `average ${hoursText(o.avgFirstTouchHours)}`, '', 'green']]} />
+      <section className="st-panel">
+        <header><h3>Comments by weekday</h3><p>India time</p></header>
+        <div className="st-body">
+          <div className="st-daily" role="img" aria-label="Comments saved by weekday" style={{ height: 110 }}>
+            {WEEKDAYS.map(([label, i]) => <div key={label} title={`${label}: ${wd[i]}`}><i style={{ height: `${(wd[i] / top) * 100}%`, background: 'var(--st-accent)', minHeight: wd[i] ? 2 : 0 }} /></div>)}
+          </div>
+          <div className="st-daily-x">{WEEKDAYS.map(([label]) => <span key={label}>{label}</span>)}</div>
+        </div>
+      </section>
+      <section className="st-panel">
+        <header><h3>How fast a comment is saved</h3><p>From opening the lead to saving the comment</p></header>
+        <div className="st-body"><Bars items={SPEED_LABELS.map((label, i) => ({ label, n: speed[i] || 0, note: pctText(speed[i] || 0, speed.reduce((a, b) => a + b, 0)) }))} /></div>
+      </section>
+      {ins && ins.total > 0 && (
+        <>
+          <Strip items={[['New leads came', nf.format(ins.total), `${from} to ${to}`, '', 'blue'], ['Contacted', nf.format(ins.contacted), `${pctText(ins.contacted, ins.total)} of them`, '', 'green'], ['Not contacted', nf.format(ins.notContacted), null, ins.notContacted ? 'red' : '', 'red'], ['Positive', nf.format(ins.status[2].n), pctText(ins.status[2].n, ins.total), '', 'green'], ['Average first touch', ins.avgFirstTouchMs === null ? '–' : formatDuration(ins.avgFirstTouchMs), `median ${ins.medianFirstTouchMs === null ? '–' : formatDuration(ins.medianFirstTouchMs)}`, '', 'amber']]} />
+          <section className="st-panel">
+            <header><h3>Where the new leads stand</h3><p>{nf.format(ins.total)} lead{ins.total === 1 ? '' : 's'}</p></header>
+            <div className="st-body"><Bars items={ins.status.map(s => ({ ...s, color: STATUS_COLORS[s.label], note: pctText(s.n, ins.total) }))} /></div>
+          </section>
+          <section className="st-panel">
+            <header><h3>How fast the new leads were reached</h3><p>From the lead coming to the first comment · fastest {ins.fastestMs === null ? '–' : formatDuration(ins.fastestMs)} · slowest {ins.slowestMs === null ? '–' : formatDuration(ins.slowestMs)}</p></header>
+            <div className="st-body"><Bars items={ins.buckets.map(b => ({ ...b, note: pctText(b.n, ins.contacted) }))} /></div>
+          </section>
+          <section className="st-panel">
+            <header><h3>New leads day by day</h3><p>India time</p></header>
+            <div className="st-scroll" style={{ maxHeight: 'none' }}>
+              <table className="st-table">
+                <thead><tr><th>Day</th><th className="r">Came</th><th className="r">Contacted</th><th className="r">Contact rate</th><th className="r">Average first touch</th><th className="r">Comments</th><th className="r">Positive</th></tr></thead>
+                <tbody>{ins.byDay.map(d => <tr key={d.day} style={{ cursor: 'default' }}><td>{dayLabel(d.day)}</td><td className="r">{nf.format(d.came)}</td><td className="r">{nf.format(d.contacted)}</td><td className="r">{pctText(d.contacted, d.came)}</td><td className="r">{d.avgFirstTouchMs === null ? '–' : formatDuration(d.avgFirstTouchMs)}</td><td className="r">{nf.format(d.comments)}</td><td className="r">{nf.format(d.positive)}</td></tr>)}</tbody>
+              </table>
+            </div>
+          </section>
+          <TallyTable title="By reference" note="Where the new leads came from" rows={ins.byReference} keyName="reference" label="Reference" />
+          <TallyTable title="By position" note="The 15 positions with the most leads" rows={ins.byPosition} keyName="position" label="Position" />
+          {ins.waiting.length > 0 && (
+            <section className="st-panel">
+              <header><h3>Waiting the longest</h3><p>{nf.format(ins.waitingTotal)} lead{ins.waitingTotal === 1 ? '' : 's'} not contacted{ins.waitingTotal > ins.waiting.length ? `, the ${ins.waiting.length} oldest` : ''}</p></header>
+              <div className="st-scroll" style={{ maxHeight: 'none' }}>
+                <table className="st-table">
+                  <thead><tr><th>Lead</th><th>Reference</th><th>Came</th><th className="r">Waiting</th></tr></thead>
+                  <tbody>{ins.waiting.map(w => <tr key={w.lead_id} style={{ cursor: 'default' }}><td><div className="st-who"><Avatar name={w.name} size="sm" /><div><b>{w.name || '–'}</b><span>{w.phone || '–'}</span></div></div></td><td>{w.reference || '–'}</td><td className="st-muted">{whenText(w.came)}</td><td className="r">{formatDuration(w.waitingMs)}</td></tr>)}</tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 // ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
 const OUTCOME_ROWS = [['dead', 'Dead lead', '#6f6957'], ['not_responding', 'Not responding', '#d29a2e'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#5b8fc2'], ['closed', 'Closed lead', '#b8ad94']];
 function MyNumbers({ today, person }) {
@@ -418,6 +509,15 @@ function MyNumbers({ today, person }) {
     getTasksSummary(from, to, person).then(r => { if (live) setData(r); }).catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
   }, [from, to, person]);
+  const [leadRows, setLeadRows] = useState(null);
+  const [leadError, setLeadError] = useState('');
+  useEffect(() => {
+    let live = true;
+    setLeadRows(null); setLeadError('');
+    getPersonLeads(from, to, person).then(r => { if (live) setLeadRows(r.rows); }).catch(e => { if (live) setLeadError(e.message); });
+    return () => { live = false; };
+  }, [from, to, person]);
+  const ins = useMemo(() => (leadRows ? personInsights(leadRows) : null), [leadRows]);
   const preset = (a, b) => from === a && to === b;
   const o = data?.summary?.[person];
   const chosen = o ? o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0) : 0;
@@ -435,13 +535,13 @@ function MyNumbers({ today, person }) {
         </div>
         <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
         <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
-        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${person}-numbers_${from}_to_${to}`, numbersSheets(o, data.summary.daily, person, from, to)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
+        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${person}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to), ...(leadRows && ins ? [...personInsightsSheets(ins, person, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, person, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
       {o && (
         <>
-          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber'], ['Overdue now', nf.format(o.overdue), 'stay until updated', o.overdue ? 'red' : '', 'red']]} />
+          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber']]} />
           <DailyChart daily={data.summary.daily} people={[person]} title="Comments saved each day" />
           <section className="st-panel">
             <header><h3>What was chosen</h3><p>{nf.format(chosen)} comment{chosen === 1 ? '' : 's'}</p></header>
@@ -459,7 +559,8 @@ function MyNumbers({ today, person }) {
               <div className="st-daily-x">{o.hours.map((_, h) => <span key={h}>{h % 3 === 0 ? h : ''}</span>)}</div>
             </div>
           </section>
-          <PersonLeads from={from} to={to} person={person} today={today} />
+          <PersonInsights o={o} ins={ins} from={from} to={to} />
+          <PersonLeads rows={leadRows} error={leadError} from={from} to={to} person={person} today={today} />
         </>
       )}
     </>
