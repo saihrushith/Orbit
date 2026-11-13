@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut, MessageCircle,
-  PencilLine, Phone, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
+  Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
 import { assignTask, getTasksSummary, loadTasks, logPhoneCopy, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { downloadCsv } from '../lib/download';
@@ -21,8 +21,9 @@ const nf = new Intl.NumberFormat('en-IN');
 const dayLabel = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short' }).format(new Date(`${day}T00:00:00Z`)) : '–');
 const longDay = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${day}T00:00:00Z`));
 const secs = (s) => (s === null || s === undefined ? '–' : formatDuration(Math.round(s) * 1000));
-const HUES = ['#3b6df0', '#0f9d8a', '#c2561d', '#7c4dcb', '#b5365c', '#4f7a1d'];
-const hueOf = (text) => HUES[[...String(text || '?')].reduce((n, c) => n + c.charCodeAt(0), 0) % HUES.length];
+// One colour per person in the charts: ink, a mid grey and the accent. Everywhere else people are neutral.
+const PERSON_COLORS = { Vivek: '#171717', Deeksha: '#a3a3a3', Harry: '#1f6b52' };
+const hueOf = (person) => PERSON_COLORS[person] || '#a3a3a3';
 const initials = (name) => (String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
 const LINE_OF = { Vivek: 'Marketing leads', Deeksha: 'Migration leads and nurses', Harry: 'Migration leads' };
 
@@ -34,32 +35,32 @@ const OPTIONS = [
 ];
 
 const EMPTY = {
-  new: ['You are all caught up', 'New leads show up here as soon as they arrive.'],
-  existing: ['Nothing due from the older leads', 'A few older leads are added every working day.'],
-  nurses: ['No nurse leads', 'Nurse leads assigned to you appear here.'],
-  upcoming: ['No followups coming up', 'When you mark a lead as not responding, its next followup is listed here.'],
-  positive: ['No positive leads yet', 'Leads you mark as positive are kept here.'],
-  closed: ['Nothing closed', 'Dead leads and leads that finished their followups are kept here.']
+  new: ['No new leads due', 'New leads appear here as soon as they arrive'],
+  existing: ['No older leads due', 'A few older leads are added every working day'],
+  nurses: ['No nurse leads', 'Nurse leads assigned to you appear here'],
+  upcoming: ['No followups coming up', 'A lead marked as not responding is listed here until its next followup'],
+  positive: ['No positive leads yet', 'Leads marked as positive are kept here'],
+  closed: ['Nothing closed', 'Dead leads and leads that finished their followups are kept here']
 };
 const QUEUES = [['new', 'New leads', Inbox], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
 
-const Avatar = ({ name, size = '' }) => <span className={`st-avatar ${size}`} style={{ background: hueOf(name) }} aria-hidden="true">{initials(name)}</span>;
+const Avatar = ({ name, size = '' }) => <span className={`st-avatar ${size}`} aria-hidden="true">{initials(name)}</span>;
 
 function commentPill(text) {
   const t = String(text || '').trim();
-  if (!t) return <span className="st-pill">No comment yet</span>;
+  if (!t) return <span className="st-tag st-muted"><i /><span>No comment yet</span></span>;
   const g = commentGroupOf(t);
   const tone = /^Not responding|Waiting/.test(g) ? 'amber' : /^Dead|Not interested|Not eligible/.test(g) ? 'red' : /^Interested/.test(g) ? 'green' : '';
-  return <span className={`st-pill ${tone}`} title={t}>{t}</span>;
+  return <span className={`st-tag ${tone}`} title={t}><i /><span>{t}</span></span>;
 }
 
 function dueCell(task, today) {
-  if (task.state === 'closed') return <span className={`st-pill ${task.closed_reason === 'positive' ? 'green' : 'red'}`}>{task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : 'Finished'}</span>;
-  if (!task.due_date) return <span className="st-pill">Any day</span>;
+  if (task.state === 'closed') return <span>{task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : 'Finished'}</span>;
+  if (!task.due_date) return <span className="st-muted">Any day</span>;
   const late = daysOverdue(task, today);
-  if (late) return <><span className="st-pill red">{late}d late</span> <span style={{ color: 'var(--st-ink-3)', marginLeft: 6 }}>{dayLabel(task.due_date)}</span></>;
-  if (task.due_date === today) return <span className="st-pill blue">Today</span>;
-  return <span>{dayLabel(task.due_date)}</span>;
+  if (late) return <><span className="st-late">{late}d late</span> <span className="st-muted" style={{ marginLeft: 8 }}>{dayLabel(task.due_date)}</span></>;
+  if (task.due_date === today) return <span style={{ fontWeight: 500 }}>Today</span>;
+  return <span className="st-muted">{dayLabel(task.due_date)}</span>;
 }
 
 const Steps = ({ task }) => (
@@ -121,7 +122,6 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   };
   const canSave = canEdit && kind && (kind !== 'other' || (text.trim() && (date || task.pool === 'nurses')));
   const name = lead?.['Full Name'] || 'No name';
-  const phoneDigits = String(lead?.PhoneNumber || '').replace(/\D/g, '');
 
   return (
     <div className="st-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -130,13 +130,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
           <Avatar name={name} size="lg" />
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2>{name}</h2>
-            <div className="st-phone">{lead?.PhoneNumber || 'No phone'}{lead?.PhoneNumber && <button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={13} />Copy</button>}</div>
-            {phoneDigits.length >= 8 && (
-              <div className="st-row" style={{ marginTop: 6 }}>
-                <a className="st-btn sm" href={`https://wa.me/${phoneDigits}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={13} />WhatsApp</a>
-                <a className="st-btn sm" href={`tel:+${phoneDigits}`}><Phone size={13} />Call</a>
-              </div>
-            )}
+            <div className="st-phone">{lead?.PhoneNumber || 'No phone'}{lead?.PhoneNumber && <button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={16} />Copy</button>}</div>
           </div>
           <button type="button" className="st-btn icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
@@ -162,7 +156,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
               {OPTIONS.map(({ kind: k, label, hint, Icon }) => (
                 <label key={k} className="st-opt">
                   <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
-                  <span className="st-opt-ico"><Icon size={15} /></span>
+                  <span className="st-opt-ico"><Icon size={16} /></span>
                   <span><b>{label}</b><span className="h">{hint}</span></span>
                 </label>
               ))}
@@ -172,7 +166,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
                   <label className="st-row st-label">Followup date{task.pool === 'nurses' ? ' (optional)' : ''} <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>
                 </div>
               )}
-              {preview && <p className="st-preview"><CalendarCheck size={15} />{preview}</p>}
+              {preview && <p className="st-preview"><CalendarCheck size={16} />{preview}</p>}
             </div>
           )}
           <section className="st-sec">
@@ -223,7 +217,7 @@ function TaskTable({ rows, today, onOpen, q, queue, loading }) {
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
                 <td><Steps task={r.task} /></td>
                 <td>{dueCell(r.task, today)}</td>
-                <td className="r"><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={13} /></button></td>
+                <td className="r"><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></td>
               </tr>
             ))}
           </tbody>
@@ -267,7 +261,7 @@ function Overview({ today }) {
         </div>
         <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
         <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
-        {data && <button type="button" className="st-btn" onClick={() => downloadCsv(`task-numbers-${from}_to_${to}`, header, body)}><Download size={14} />Download</button>}
+        {data && <button type="button" className="st-btn" onClick={() => downloadCsv(`task-numbers-${from}_to_${to}`, header, body)}><Download size={16} />Download</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!data && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
@@ -304,7 +298,7 @@ function Overview({ today }) {
               </table>
             </div>
             <div className="st-body" style={{ padding: '10px 16px 14px', display: 'grid', gap: 6 }}>
-              <div className="st-legend"><span><i style={{ background: '#94a3b8' }} />Dead lead</span><span><i style={{ background: '#e0a030' }} />Not responding</span><span><i style={{ background: '#2f9e68' }} />Positive</span><span><i style={{ background: 'var(--st-accent)' }} />Other</span></div>
+              <div className="st-legend"><span><i style={{ background: '#404040' }} />Dead lead</span><span><i style={{ background: '#b3b3b8' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#e0e0e3' }} />Other</span></div>
               <p className="st-hint">Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
             </div>
           </section>
@@ -320,7 +314,7 @@ function DailyChart({ daily, people = PEOPLE, title = 'Comments saved each day' 
   const step = Math.max(1, Math.ceil(daily.length / 10));
   return (
     <section className="st-panel">
-      <header><h3>{title}</h3><p>{people.map(p => <span key={p} style={{ marginRight: 12 }}><i style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 3, background: hueOf(p), marginRight: 5 }} />{p}</span>)}</p></header>
+      <header><h3>{title}</h3><p>{people.map(p => <span key={p} style={{ marginRight: 12 }}><i style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: hueOf(p), marginRight: 8 }} />{p}</span>)}</p></header>
       <div className="st-body">
         <div className="st-daily" role="img" aria-label="Comments saved each day">
           {daily.map(d => (
@@ -336,7 +330,7 @@ function DailyChart({ daily, people = PEOPLE, title = 'Comments saved each day' 
 }
 
 // ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
-const OUTCOME_ROWS = [['dead', 'Dead lead', '#94a3b8'], ['not_responding', 'Not responding', '#e0a030'], ['positive', 'Positive', '#2f9e68'], ['other', 'Other', 'var(--st-accent)']];
+const OUTCOME_ROWS = [['dead', 'Dead lead', '#404040'], ['not_responding', 'Not responding', '#b3b3b8'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#e0e0e3']];
 function MyNumbers({ today, person }) {
   const [from, setFrom] = useState(addDays(today, -6));
   const [to, setTo] = useState(today);
@@ -383,7 +377,7 @@ function MyNumbers({ today, person }) {
             <header><h3>When comments get saved</h3><p>India time{best >= 0 ? ` · busiest ${hh(best)}-${hh(best + 1)}` : ''}</p></header>
             <div className="st-body">
               <div className="st-daily" role="img" aria-label="Comments saved by hour of the day" style={{ height: 110 }}>
-                {o.hours.map((n, h) => <div key={h} title={`${hh(h)}: ${n}`}><i style={{ height: `${(n / top) * 100}%`, background: h === best ? 'var(--st-accent)' : '#c9d6fb', minHeight: n ? 3 : 0 }} /></div>)}
+                {o.hours.map((n, h) => <div key={h} title={`${hh(h)}: ${n}`}><i style={{ height: `${(n / top) * 100}%`, background: h === best ? 'var(--st-accent)' : '#d4d4d8', minHeight: n ? 2 : 0 }} /></div>)}
               </div>
               <div className="st-daily-x">{o.hours.map((_, h) => <span key={h}>{h % 3 === 0 ? h : ''}</span>)}</div>
             </div>
@@ -464,10 +458,6 @@ const AUTO_NEXT_KEY = 'orbit_tasks_auto_next';
 // Kept while the page is open, so coming back to the tab shows the lists at once and refreshes them behind the scenes.
 const cache = { tasks: {} };
 export const resetTasksCache = () => { cache.tasks = {}; }; // for the tests
-const greetingOf = () => {
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-};
 const weekdayInitial = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T00:00:00Z`)).slice(0, 2);
 const CHIPS = [['all', 'All'], ['none', 'No comment'], ['nr', 'Not responding'], ['dead', 'Dead'], ['pos', 'Interested'], ['other', 'Other']];
 function chipOf(lead) {
@@ -481,24 +471,23 @@ function chipOf(lead) {
 }
 
 // ---- Today: the greeting, how much of the day is done and the last seven days ---------------------------------------------------------
-function TodayPanel({ name, dueNow, overdue, done, activity, today, onStart }) {
+function TodayPanel({ dueNow, overdue, done, activity, today, onStart }) {
   const total = done + dueNow;
   const pct = total ? Math.round((done / total) * 100) : 100;
   const top = Math.max(1, ...activity.map(a => a.saves));
-  const first = String(name || '').split(/\s+/)[0];
   return (
     <section className="st-hero" aria-label="Today">
       <div className="st-hero-main">
-        <h2>{greetingOf()}{first ? `, ${first}` : ''}</h2>
-        <p>{dueNow ? `${nf.format(dueNow)} lead${dueNow === 1 ? '' : 's'} to work today${overdue ? `, ${nf.format(overdue)} of them overdue` : ''}.` : 'Everything that was due is done. New leads and followups show up here.'}</p>
+        <h2>Today</h2>
+        <p>{dueNow ? `${nf.format(dueNow)} lead${dueNow === 1 ? '' : 's'} to work today${overdue ? `, ${nf.format(overdue)} of them overdue` : ''}` : 'Nothing due. New leads and followups show up here'}</p>
         <div>
           <div className="st-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Today's progress"><i style={{ width: `${pct}%` }} /></div>
           <div className="st-progress-meta"><span>{nf.format(done)} done today</span><span>{nf.format(dueNow)} left</span></div>
         </div>
-        <div className="st-row"><button type="button" className="st-btn primary" onClick={onStart} disabled={!dueNow}><Play size={14} />Start next task</button></div>
+        <div className="st-row"><button type="button" className="st-btn primary" onClick={onStart} disabled={!dueNow}><Play size={16} />Start next task</button></div>
       </div>
       <div className="st-hero-chart">
-        <h3>Comments saved, last 7 days</h3>
+        <h3>Comments saved in the last 7 days</h3>
         <div className="st-cols">
           {activity.map(a => (
             <div key={a.day} className={a.day === today ? 'today' : ''} title={`${dayLabel(a.day)}: ${a.saves}`}>
@@ -613,7 +602,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     <div className="st">
       <style>{TASKS_CSS}</style>
       <nav className="st-side" aria-label="Sales team">
-        <div className="st-brand"><span className="st-mark"><ListChecks size={17} /></span><div><b>Sales team</b><span>Orbit AU</span></div></div>
+        <div className="st-brand"><span className="st-mark"><ListChecks size={20} /></span><div><b>Sales team</b><span>Orbit AU</span></div></div>
         {isAdmin && (
           <div className="st-group">
             <div className="st-group-title">Team</div>
@@ -645,13 +634,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           {(view === 'tasks' || view === 'numbers') && (
             <div className="st-seg" role="group" aria-label="View">
               <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
-              <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Numbers</button>
+              <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={16} />Numbers</button>
             </div>
           )}
           {view === 'tasks' && (
             <div className="st-head-tools">
-              <label className="st-search"><Search size={15} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, comment" aria-label="Search" /></label>
-              <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={14} className={busy ? 'st-spin' : ''} />Refresh</button>
+              <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, comment" aria-label="Search" /></label>
+              <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
             </div>
           )}
         </header>
@@ -665,7 +654,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             {data && !data.live && <p className="st-note" style={{ marginBottom: 12 }}>The tasks are not switched on yet.</p>}
             {data && tab !== 'nurses' && (
               <>
-                {(tab === 'new' || tab === 'existing') && <TodayPanel name={shownPerson} dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
+                {(tab === 'new' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
                 <Strip items={[['Due today', nf.format(work.length - overdueNow)], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : ''], ['Upcoming followups', nf.format(inTab.upcoming.length)], ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`]]} />
               </>
             )}

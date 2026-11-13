@@ -124,7 +124,7 @@ describe('TasksBoard', () => {
     expect(byText('[role=tab]', 'Nurses')).toBeUndefined();
   });
 
-  it('gives each person their own numbers, and links to WhatsApp and call from the lead', async () => {
+  it('gives each person their own numbers', async () => {
     mocks.getTasksSummary.mockResolvedValueOnce({ summary: { daily: [{ day: '2026-11-13', Vivek: 4 }], Vivek: { person: 'Vivek', saves: 12, leadsWorked: 9, overdue: 3, today: 5, upcoming: 2, queued: 40, positive: 1, dead: 2, finished: 0, openedNoSave: 1, aging: { d1: 2, d3: 1, d7: 0 }, outcomes: { dead: 2, not_responding: 7, positive: 3, other: 0 }, hours: Array.from({ length: 24 }, (_, h) => (h === 11 ? 6 : 0)), avgSecondsToSave: 90, medianSecondsToSave: 80, avgFirstTouchHours: 1.5 } } });
     await render();
     await click(byText('button', 'Numbers'));
@@ -136,7 +136,7 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain('busiest 11:00-12:00');
     await click(byText('button', 'Tasks'));
     await click(byText('tr', 'Lead 7').querySelector('button'));
-    expect(host.querySelector('a[href^="https://wa.me/"]')).not.toBeNull();
-    expect(host.querySelector('a[href^="tel:"]')).not.toBeNull();
+    expect(host.querySelector('a[href^="https://wa.me/"]')).toBeNull(); // no WhatsApp or Call buttons in the lead panel
+    expect(host.querySelector('a[href^="tel:"]')).toBeNull();
   });
 });
