@@ -1,0 +1,336 @@
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Download, Inbox, LayoutDashboard, LogOut, Mail, PenLine, Search, Table2, Trash2, Users, X } from 'lucide-react';
+import {
+  composeNewEmail, deleteEmailMessage, fetchEmailLeads, fetchEmailMessages, markEmailReadStatus, sendEmailReply, updateMessageClassification
+} from '../lib/emailClient';
+import { computeDailyBatches, computeEmailKpis, isOutbound, outboundKind } from '../lib/emailAnalytics';
+import { isFlatWrapper, readableText } from '../lib/emailText';
+import { escapeHtml, sanitizeEmailHtml } from '../lib/security';
+import { addDays, todayInIst } from '../lib/leadAnalytics';
+import { formatIstTime } from '../lib/phoneCopy';
+import { downloadTasksWorkbook } from '../lib/tasksXlsx';
+import { TASKS_CSS } from './tasksStyles';
+
+// Maria's email dashboard (the office mailbox). Its own screen, its own tables (email_*), its own sender. Deeksha's is MailBoard.jsx.
+// Same look as the other team portals (tasksStyles.js) with a blue accent; the few extra styles are below.
+const AtsSheetWorkspace = lazy(() => import('./AtsSheetWorkspace'));
+const EMAIL_SHEET_TABLES = ['email_contacts', 'email_contacts_all', 'email_contacts_completed'];
+
+const MARIA_CSS = `
+.st.maria{--st-accent:#2f6aa3;--st-accent-ink:#245482;--st-accent-soft:rgba(47,106,163,.1)}
+.st.maria .st-hero{background:#173a5c}
+.mm-mail{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;width:100%;padding:12px 16px;border:0;border-bottom:1px solid var(--st-line);background:transparent;text-align:left;cursor:pointer;color:inherit;font:inherit}
+.mm-mail:hover{background:var(--st-hover)}
+.mm-mail.unread b{font-weight:600}
+.mm-mail .mm-sub{grid-column:2;color:var(--st-ink-3);font-size:12px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mm-mail .mm-when{grid-row:1;grid-column:3;color:var(--st-ink-3);font-size:12px}
+.mm-body{padding:16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-surface);overflow-wrap:anywhere;max-height:420px;overflow:auto}
+.mm-thread{display:grid;gap:8px}
+.mm-form{display:grid;gap:12px;max-width:720px}
+.mm-form textarea.st-input{min-height:220px}
+.mm-scroll{overflow-x:auto}
+.mm-split{display:flex;gap:8px;flex-wrap:wrap}
+`;
+const nf = new Intl.NumberFormat('en-IN');
+const dayShort = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' }).format(new Date(`${day}T12:00:00+05:30`)) : '–');
+const initials = (v) => (String(v || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+const NAME = 'Maria';
+const CLASS_TONE = { Hot: 'green', Warm: 'blue', Cold: '' };
+
+const SIGNATURE = `<p style="margin:16px 0 2px 0;">Kind regards,<br><strong>${NAME}</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
+<p style="margin:4px 0 16px 0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
+<p style="font-size:11px;color:#777;line-height:1.4;border-top:1px solid #e1dfdd;padding-top:10px;margin-top:16px;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory.</p>`;
+const letter = (text) => `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;"><p style="margin:0 0 14px 0;">${escapeHtml(text).replace(/\n/g, '<br/>')}</p>${SIGNATURE}</div>`;
+
+// What a mail looks like on screen. Inbound mails come from strangers: HTML is cleaned, plain text is escaped.
+function bodyHtml(m) {
+  if (m.body_html && m.body_html.trim() && !(isFlatWrapper(m.body_html) && m.body_text && m.body_text.trim())) return sanitizeEmailHtml(m.body_html);
+  const text = readableText(m.body_text || '');
+  return text.trim() ? text.split(/\n\s*\n/).filter(Boolean).map(p => `<p style="margin:0 0 14px 0;line-height:1.6;">${escapeHtml(p).replace(/\n/g, '<br/>')}</p>`).join('') : '<p style="color:#888">(No message text)</p>';
+}
+
+const Tag = ({ label, kind }) => <span className={`st-tag ${kind || ''}`}><i /><span>{label}</span></span>;
+const Strip = ({ items }) => (
+  <dl className="st-strip">
+    {items.map(([label, value, note, dot]) => <div key={label}><dt>{dot && <i className={`st-dot ${dot}`} />}{label}</dt><dd>{value}{note && <small>{note}</small>}</dd></div>)}
+  </dl>
+);
+const Empty = ({ title, text }) => <div className="st-empty"><Mail size={26} /><b>{title}</b><p>{text}</p></div>;
+const Loading = () => <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
+
+// ---- Overview ---------------------------------------------------------------------------------------------------------------------------
+function Overview({ messages, leads, onOpen, onGo }) {
+  const today = todayInIst();
+  const kpi = useMemo(() => computeEmailKpis({ messages, leads }), [messages, leads]);
+  const daily = useMemo(() => computeDailyBatches({ messages, leads }), [messages, leads]);
+  const days = Array.from({ length: 14 }, (_, i) => { const day = addDays(today, i - 13); return { day, sent: daily.find(d => d.summary_date === day)?.total_sent || 0 }; });
+  const top = Math.max(1, ...days.map(d => d.sent));
+  const sentToday = days[13].sent;
+  const recent = useMemo(() => messages.filter(m => !isOutbound(m) && ['Hot', 'Warm', 'Cold'].includes(m.lead_class)).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 6), [messages]);
+  return (
+    <>
+      <section className="st-hero" aria-label="Today">
+        <div className="st-hero-main">
+          <h2>Today</h2>
+          <p>{nf.format(sentToday)} email{sentToday === 1 ? '' : 's'} sent today · {nf.format(kpi.totalSent)} in total</p>
+          <div className="st-row"><button type="button" className="st-btn primary" onClick={() => onGo('compose')}><PenLine size={16} />New email</button></div>
+        </div>
+        <div className="st-hero-chart">
+          <h3>Emails sent in the last 14 days</h3>
+          <div className="st-cols">{days.map(d => <div key={d.day} className={d.day === today ? 'today' : ''} title={`${dayShort(d.day)}: ${d.sent}`}><b>{d.sent || ''}</b><i style={{ height: `${Math.max(3, (d.sent / top) * 100)}%` }} /><em>{d.day.slice(8)}</em></div>)}</div>
+        </div>
+      </section>
+      <Strip items={[['Sent', nf.format(kpi.totalSent), `${kpi.deliveryRate}% delivered`, 'blue'], ['Replied', nf.format(kpi.totalResponses), `${kpi.responseRate}% of sent`, 'green'], ['Interested', nf.format(kpi.totalHot), `${nf.format(kpi.totalWarm)} warm, ${nf.format(kpi.totalCold)} cold`, 'green'], ['Bounced', nf.format(kpi.totalBounced), `${kpi.bounceRate}% of sent`, 'red'], ['Automated replies', nf.format(kpi.totalAutoReply), null, 'taupe']]} />
+      <section className="st-panel">
+        <header><h3>Sequence</h3><p>Emails sent by step</p></header>
+        <div className="st-hol" style={{ display: 'flex', flexWrap: 'wrap', gap: 24, padding: 16 }}>
+          {[['Main email', kpi.freshSent], ['Follow-up 1', kpi.followup1Sent], ['Follow-up 2', kpi.followup2Sent], ['Follow-up 3', kpi.followup3Sent], ['Follow-up 4', kpi.followup4Sent], ['Replies by hand', kpi.directReplies]].map(([l, n]) => <div key={l}><div className="st-muted" style={{ fontSize: 12 }}>{l}</div><b style={{ fontSize: 20, fontWeight: 500 }}>{nf.format(n)}</b></div>)}
+        </div>
+      </section>
+      <section className="st-panel">
+        <header><h3>Latest replies</h3><p>Sorted as hot, warm or cold</p></header>
+        {recent.length ? recent.map(m => (
+          <button key={m.id} type="button" className="mm-mail" onClick={() => onOpen(m)}>
+            <span className="st-avatar sm">{initials(m.sender_name || m.sender_email)}</span><span><b style={{ fontWeight: 500 }}>{m.sender_name || m.sender_email}</b> <span className="st-muted">{m.company || ''}</span></span><span className="mm-when">{formatIstTime(m.date)}</span>
+            <span className="mm-sub">{m.subject}</span>
+          </button>
+        )) : <p className="st-hint" style={{ padding: 16 }}>No replies yet</p>}
+      </section>
+    </>
+  );
+}
+
+// ---- Inbox ------------------------------------------------------------------------------------------------------------------------------
+const FOLDERS = [
+  ['inbox', 'Inbox', m => !isOutbound(m) && m.folder !== 'bounced' && m.folder !== 'auto_reply' && m.folder !== 'deleted'],
+  ['sent', 'Sent', m => isOutbound(m) && m.folder !== 'deleted'],
+  ['hot', 'Hot', m => m.lead_class === 'Hot' && !isOutbound(m)],
+  ['warm', 'Warm', m => m.lead_class === 'Warm' && !isOutbound(m)],
+  ['cold', 'Cold', m => m.lead_class === 'Cold' && !isOutbound(m)],
+  ['bounced', 'Bounced', m => m.folder === 'bounced'],
+  ['auto_reply', 'Automated', m => m.folder === 'auto_reply']
+];
+
+function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
+  const inbound = !isOutbound(mail);
+  const thread = useMemo(() => all.filter(m => m.thread_id && m.thread_id === mail.thread_id && m.id !== mail.id).sort((a, b) => String(a.date).localeCompare(String(b.date))), [all, mail]);
+  const [replying, setReplying] = useState(false);
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { const esc = (e) => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', esc); return () => document.removeEventListener('keydown', esc); }, [onClose]);
+  const to = inbound ? mail.sender_email : mail.recipient_email;
+  const toName = inbound ? mail.sender_name : mail.recipient_name;
+  const run = async (fn, done) => { setBusy(true); setMsg(''); try { await fn(); if (done) done(); } catch (e) { setMsg(e.message); } setBusy(false); };
+  const send = () => run(async () => {
+    const subject = /^re:/i.test(mail.subject || '') ? mail.subject : `Re: ${mail.subject || ''}`;
+    const sent = await sendEmailReply({ threadId: mail.thread_id, recipientEmail: String(to).toLowerCase(), recipientName: toName || to, subject, bodyHtml: letter(text), bodyText: text, leadClass: mail.lead_class || 'Neutral', company: mail.company || '', contactName: toName || '', inReplyTo: mail.id, sequenceStage: 'Direct Reply' });
+    onSent(sent); setText(''); setReplying(false); setMsg(`Sent to ${to}`);
+  });
+  const classify = (cls) => run(async () => { await updateMessageClassification(mail.id, cls, `Sorted as ${cls} by ${NAME}`); onChanged({ ...mail, lead_class: cls }); });
+  const read = (isRead) => run(async () => { await markEmailReadStatus(mail.id, isRead, mail.thread_id); onChanged({ ...mail, is_read: isRead }); });
+  const remove = () => run(async () => { await deleteEmailMessage(mail.id); onChanged({ ...mail, folder: 'deleted' }, true); }, onClose);
+  return (
+    <div className="st-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <aside className="st-drawer" role="dialog" aria-modal="true" aria-label={mail.subject || 'Email'} style={{ width: 'min(760px, 100vw)' }}>
+        <div className="st-d-head">
+          <span className="st-avatar lg">{initials(toName || to)}</span>
+          <div style={{ minWidth: 0, flex: 1 }}><h2>{mail.subject || '(No subject)'}</h2><div className="st-phone">{inbound ? 'From' : 'To'} {toName ? `${toName} · ` : ''}{to} · {formatIstTime(mail.date)}</div></div>
+          <button type="button" className="st-btn icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        </div>
+        <div className="st-d-body">
+          {inbound && (
+            <section className="st-sec"><h3>Sort this reply</h3>
+              <div className="mm-split">{['Hot', 'Warm', 'Cold', 'Neutral'].map(c => <button key={c} type="button" className={`st-chip`} aria-pressed={(mail.lead_class || 'Neutral') === c} disabled={busy} onClick={() => classify(c)}>{c}</button>)}</div>
+            </section>
+          )}
+          <section className="st-sec"><h3>Message</h3><div className="mm-body" dangerouslySetInnerHTML={{ __html: bodyHtml(mail) }} /></section>
+          {thread.length > 0 && (
+            <section className="st-sec"><h3>Earlier in this conversation</h3>
+              <div className="mm-thread">{thread.map(m => <div key={m.id} className="mm-body" style={{ maxHeight: 200 }}><div className="st-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isOutbound(m) ? `${NAME} sent` : `${m.sender_name || m.sender_email} wrote`} · {formatIstTime(m.date)}</div><div dangerouslySetInnerHTML={{ __html: bodyHtml(m) }} /></div>)}</div>
+            </section>
+          )}
+          {replying && (
+            <section className="st-sec"><h3>Reply to {to}</h3>
+              <textarea className="st-input" rows={8} value={text} onChange={e => setText(e.target.value)} aria-label="Reply" placeholder={`Write your reply. ${NAME}'s signature is added when it is sent`} />
+            </section>
+          )}
+          {msg && <p role="status" className="st-hint">{msg}</p>}
+        </div>
+        <div className="st-d-foot">
+          <button type="button" className="st-btn" disabled={busy} onClick={remove}><Trash2 size={16} />Delete</button>
+          <button type="button" className="st-btn" disabled={busy} onClick={() => read(!mail.is_read)}>{mail.is_read ? 'Mark unread' : 'Mark read'}</button>
+          {!replying ? <button type="button" className="st-btn primary" onClick={() => setReplying(true)}>Reply</button> : <button type="button" className="st-btn primary" disabled={busy || !text.trim()} onClick={send}>Send reply</button>}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function InboxView({ messages, setMessages, open, setOpen }) {
+  const [folder, setFolder] = useState('inbox');
+  const [q, setQ] = useState('');
+  const [unread, setUnread] = useState(false);
+  const def = FOLDERS.find(f => f[0] === folder);
+  const counts = useMemo(() => Object.fromEntries(FOLDERS.map(f => [f[0], messages.filter(f[2]).length])), [messages]);
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return messages.filter(def[2]).filter(m => !unread || !m.is_read)
+      .filter(m => !needle || `${m.sender_email} ${m.sender_name || ''} ${m.recipient_email || ''} ${m.subject || ''} ${m.company || ''}`.toLowerCase().includes(needle))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 300);
+  }, [messages, def, q, unread]);
+  const download = () => downloadTasksWorkbook(`maria-${folder}-${todayInIst()}`, [{ name: def[1], title: `${def[1]} · ${todayInIst()} · India time`, header: ['When', 'From', 'To', 'Subject', 'Class'], rows: rows.map(m => [formatIstTime(m.date), m.sender_email || '', m.recipient_email || '', m.subject || '', m.lead_class || '']) }]);
+  return (
+    <>
+      <div className="st-head-tools" style={{ margin: '0 0 12px' }}>
+        <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, email, subject" aria-label="Search" /></label>
+        <button type="button" className="st-chip" aria-pressed={unread} onClick={() => setUnread(u => !u)}>Unread only</button>
+        <button type="button" className="st-btn" onClick={download} disabled={!rows.length}><Download size={16} />Download Excel</button>
+      </div>
+      <div className="st-chips" role="group" aria-label="Folder">
+        {FOLDERS.map(([k, l]) => <button key={k} type="button" className="st-chip" aria-pressed={folder === k} onClick={() => setFolder(k)}>{l}<small>{nf.format(counts[k])}</small></button>)}
+      </div>
+      <div className="st-listwrap">
+        {!rows.length ? <Empty title={q ? 'Nothing matches your search' : 'Nothing here'} text={q ? 'Try another name or subject' : 'New mail shows up here by itself'} /> : rows.map(m => {
+          const person = isOutbound(m) ? m.recipient_name || m.recipient_email : m.sender_name || m.sender_email;
+          return (
+            <button key={m.id} type="button" className={`mm-mail ${m.is_read ? '' : 'unread'}`} onClick={() => setOpen(m)}>
+              <span className="st-avatar sm">{initials(person)}</span>
+              <span><b style={{ fontWeight: m.is_read ? 400 : 600 }}>{person}</b> {m.lead_class && CLASS_TONE[m.lead_class] !== undefined && <Tag label={m.lead_class} kind={CLASS_TONE[m.lead_class]} />}</span>
+              <span className="mm-when">{formatIstTime(m.date)}</span>
+              <span className="mm-sub">{m.subject}</span>
+            </button>
+          );
+        })}
+      </div>
+      {open && <MailDrawer key={open.id} mail={open} all={messages} onClose={() => setOpen(null)}
+        onChanged={(m, gone) => { setMessages(list => list.map(x => (x.id === m.id ? { ...x, ...m } : x))); if (!gone) setOpen(m); }}
+        onSent={(sent) => setMessages(list => [sent, ...list])} />}
+    </>
+  );
+}
+
+// ---- Contacts ---------------------------------------------------------------------------------------------------------------------------
+const stepsSent = (l) => [l.main_sent_date, l.followup_1_sent_date, l.followup_2_sent_date, l.followup_3_sent_date, l.followup_4_sent_date].filter(Boolean).length || (l.main_sent_date ? 1 : 0) + (l.followup_sent_date && !l.followup_1_sent_date ? 1 : 0);
+const leadState = (l) => (/bounc|invalid/i.test(l.status) ? 'Bounced' : /respond/i.test(l.status) || l.responded_date ? 'Replied' : l.completed ? 'Finished' : l.main_sent_date ? 'In sequence' : 'Waiting');
+const STATE_TONE = { Bounced: 'red', Replied: 'green', Finished: '', 'In sequence': 'blue', Waiting: '' };
+
+function ContactsView({ leads }) {
+  const [state, setState] = useState('all');
+  const [q, setQ] = useState('');
+  const withState = useMemo(() => leads.map(l => ({ ...l, state: leadState(l), steps: stepsSent(l) })), [leads]);
+  const states = ['Waiting', 'In sequence', 'Replied', 'Bounced', 'Finished'];
+  const counts = Object.fromEntries(states.map(s => [s, withState.filter(l => l.state === s).length]));
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return withState.filter(l => state === 'all' || l.state === state).filter(l => !needle || `${l.email} ${l.contact_name} ${l.company}`.toLowerCase().includes(needle));
+  }, [withState, state, q]);
+  const download = () => downloadTasksWorkbook(`maria-contacts-${todayInIst()}`, [{ name: 'Contacts', title: `Contacts · ${state === 'all' ? 'all' : state} · ${todayInIst()} · India time`, header: ['Email', 'Name', 'Company', 'Role', 'State', 'Status', 'Emails sent', 'Main email', 'Reply type', 'Class'], rows: rows.map(l => [l.email, l.contact_name, l.company, l.role, l.state, l.status, l.steps, l.main_sent_date || '', l.reply_type || '', l.lead_class || '']) }]);
+  return (
+    <>
+      <div className="st-head-tools" style={{ margin: '0 0 12px' }}>
+        <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search email, name, company" aria-label="Search" /></label>
+        <button type="button" className="st-btn" onClick={download} disabled={!rows.length}><Download size={16} />Download Excel</button>
+      </div>
+      <div className="st-chips" role="group" aria-label="State">
+        {[['all', 'All', withState.length], ...states.map(s => [s, s, counts[s]])].map(([k, l, n]) => <button key={k} type="button" className="st-chip" aria-pressed={state === k} onClick={() => setState(k)}>{l}<small>{nf.format(n)}</small></button>)}
+      </div>
+      <div className="st-listwrap">
+        {!rows.length ? <Empty title="No contacts here" text="Contacts come from the email sheet" /> : (
+          <div className="mm-scroll">
+            <table className="st-table">
+              <thead><tr><th>Contact</th><th>Company</th><th>State</th><th>Emails sent</th><th>Main email</th><th>Reply</th></tr></thead>
+              <tbody>{rows.slice(0, 500).map(l => (
+                <tr key={l.id}>
+                  <td><div className="st-who"><span className="st-avatar sm">{initials(l.contact_name || l.email)}</span><div><b>{l.contact_name || l.email}</b><span>{l.contact_name ? l.email : ''}</span></div></div></td>
+                  <td><div className="st-two"><b>{l.company || '–'}</b><span>{l.role || ''}</span></div></td>
+                  <td><Tag label={l.state} kind={STATE_TONE[l.state]} /></td>
+                  <td>{l.steps} of 5</td>
+                  <td className="st-muted">{l.main_sent_date ? formatIstTime(l.main_sent_date) : '–'}</td>
+                  <td>{l.lead_class && l.state === 'Replied' ? <Tag label={l.lead_class} kind={CLASS_TONE[l.lead_class]} /> : <span className="st-muted">–</span>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {rows.length > 500 && <div className="st-more"><span className="st-hint">Showing 500 of {nf.format(rows.length)}. Search to narrow it down</span></div>}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ---- Compose ----------------------------------------------------------------------------------------------------------------------------
+function ComposeView({ onSent }) {
+  const [form, setForm] = useState({ to: '', company: '', subject: '', body: '' });
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
+  const to = (form.to.match(/<([^>]+)>/) ? form.to.match(/<([^>]+)>/)[1] : form.to).trim().toLowerCase();
+  const ok = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(to) && form.subject.trim() && form.body.trim();
+  const send = async () => {
+    setBusy(true); setMsg('');
+    try {
+      const sent = await composeNewEmail({ recipientEmail: to, recipientName: to.split('@')[0], subject: form.subject.trim(), bodyHtml: letter(form.body), bodyText: form.body, company: form.company.trim() });
+      onSent(sent); setForm({ to: '', company: '', subject: '', body: '' }); setMsg(`Sent to ${to}`);
+    } catch (e) { setMsg(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div className="mm-form">
+      <label className="st-label">To <input className="st-input" type="email" value={form.to} onChange={set('to')} placeholder="name@company.com.au" /></label>
+      <label className="st-label">Company <input className="st-input" value={form.company} onChange={set('company')} /></label>
+      <label className="st-label">Subject <input className="st-input" value={form.subject} onChange={set('subject')} /></label>
+      <label className="st-label">Email <textarea className="st-input" value={form.body} onChange={set('body')} placeholder={`${NAME}'s signature is added when it is sent`} /></label>
+      <div className="st-row"><button type="button" className="st-btn primary" disabled={!ok || busy} onClick={send}>Send email</button>{msg && <span role="status" className="st-hint">{msg}</span>}</div>
+    </div>
+  );
+}
+
+// ---- The screen -------------------------------------------------------------------------------------------------------------------------
+const VIEWS = [['overview', 'Overview', LayoutDashboard], ['inbox', 'Inbox', Inbox], ['contacts', 'Contacts', Users], ['compose', 'New email', PenLine], ['sheet', 'Sheet', Table2]];
+const SUB = { overview: 'Sends, replies and where the campaign stands · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The email automation sheet' };
+
+export default function MariaMail({ member, onSwitchPortal, onLogout }) {
+  const [view, setView] = useState('overview');
+  const [messages, setMessages] = useState(null);
+  const [leads, setLeads] = useState([]);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(null);
+  const load = useCallback(() => {
+    Promise.all([fetchEmailMessages('all'), fetchEmailLeads()]).then(([m, l]) => { setMessages(m); setLeads(l); }).catch(e => setError(e.message));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const go = (v, m) => { setView(v); if (m) setOpen(m); };
+  const unread = messages ? messages.filter(m => !isOutbound(m) && !m.is_read && m.folder !== 'deleted').length : 0;
+  return (
+    <div className="st maria">
+      <style>{TASKS_CSS}{MARIA_CSS}</style>
+      <nav className="st-side" aria-label="Email">
+        <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>{NAME}</span></div></div>
+        <div className="st-group">
+          <div className="st-group-title">Campaign</div>
+          {VIEWS.map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
+        </div>
+        <div className="st-side-foot">
+          <div className="st-me"><span className="st-avatar sm">{initials(member?.name || NAME)}</span><div><b>{member?.name || NAME}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
+          {onSwitchPortal && <button type="button" className="st-nav" onClick={onSwitchPortal}><ArrowLeft size={16} />Portals</button>}
+          {onLogout && <button type="button" className="st-nav" onClick={onLogout}><LogOut size={16} />Sign out</button>}
+        </div>
+      </nav>
+      <main className="st-main">
+        <header className="st-head"><div><h1>{VIEWS.find(v => v[0] === view)[1]}</h1><p>{SUB[view]}</p></div></header>
+        {error && <p role="alert" className="st-alert">{error}</p>}
+        {view === 'sheet' ? (
+          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded allowedTables={EMAIL_SHEET_TABLES} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
+        ) : !messages ? <Loading /> : (
+          <>
+            {view === 'overview' && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} />}
+            {view === 'inbox' && <InboxView messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
+            {view === 'contacts' && <ContactsView leads={leads} />}
+            {view === 'compose' && <ComposeView onSent={(m) => setMessages(list => [m, ...list])} />}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

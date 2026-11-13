@@ -1,22 +1,11 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, MailOpen, Play, Search, SlidersHorizontal, Users, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Play, Search, SlidersHorizontal, Table2, Users, X } from 'lucide-react';
 import { mailAddContacts, mailContacts, mailInbox, mailOverview, mailSaveTemplate, mailSetContact, mailSettings, mailTemplates } from '../lib/atsClient';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { CLASS_LABELS, MAX_EMAILS, STATUS_LABELS, parseContacts, renderTemplate, stepName, unknownFields } from '../lib/mailRules';
 import { formatIstTime } from '../lib/phoneCopy';
 import { downloadTasksWorkbook } from '../lib/tasksXlsx';
 import { TASKS_CSS } from './tasksStyles';
-
-// The Outlook-style mailbox (folders, threads, compose, analytics) is the same screen as the office one, pointed at Deeksha's tables.
-const OutlookEmailWorkspace = lazy(() => import('./OutlookEmailWorkspace'));
-
-// The automation pages are drawn in the Outlook look (blue accent, Segoe type, square corners) so the portal is one style.
-const OUTLOOK_SKIN = `
-.st.mail-embed{--st-bg:#faf9f8;--st-surface:#fff;--st-hover:#f3f2f1;--st-raised:#edebe9;--st-line:#e1dfdd;--st-line-2:#c8c6c4;--st-ink:#323130;--st-ink-2:#605e5c;--st-ink-3:#8a8886;
-  --st-accent:#0078d4;--st-accent-ink:#106ebe;--st-accent-soft:rgba(0,120,212,.1);--st-green:#107c10;--st-blue:#0078d4;font-family:'Segoe UI',system-ui,sans-serif}
-.st.mail-embed .st-btn,.st.mail-embed .st-nav,.st.mail-embed .st-input{border-radius:4px}
-.st.mail-embed .st-hero{background:#0f3d6b}
-`;
 
 // The email automation of one mailbox (Deeksha's). Overview, Contacts, Drafts, Replies and Settings. The sending itself is the n8n workflow.
 // Same look as the Sales team portal (tasksStyles.js); the few extra styles are below.
@@ -341,8 +330,8 @@ function Settings({ account, ready, onChanged }) {
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['contacts', 'Contacts', Users], ['drafts', 'Drafts', FileText], ['replies', 'Replies', Inbox], ['settings', 'Settings', SlidersHorizontal]];
 const TITLES = { overview: 'Email overview', contacts: 'Contacts', drafts: 'Drafts', replies: 'Replies', settings: 'Email settings' };
 
-export function MailAutomation({ initialView = 'overview' }) {
-  const [view, setView] = useState(initialView);
+export default function MailBoard({ member, onSwitchPortal, onLogout }) {
+  const [view, setView] = useState('overview');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const load = useCallback(() => { mailOverview().then(setData).catch(e => setError(e.message)); }, []);
@@ -352,19 +341,24 @@ export function MailAutomation({ initialView = 'overview' }) {
     { name: 'Emails sent each day', title: `Emails sent · last 14 days · India time`, header: ['Day', 'Sent', 'Replies', 'Bounces'], rows: data.daily.map(d => [d.day, d.sent, d.replies, d.bounces]) }
   ]).catch(e => setError(e.message));
   return (
-    <div className="st mail-embed">
-      <style>{TASKS_CSS}{MAIL_CSS}{OUTLOOK_SKIN}</style>
+    <div className="st">
+      <style>{TASKS_CSS}{MAIL_CSS}</style>
       <nav className="st-side" aria-label="Email">
-        <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Automation</b><span>Pace, drafts and contacts</span></div></div>
+        <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>Deeksha</span></div></div>
         <div className="st-group">
           <div className="st-group-title">Automation</div>
           {VIEWS.map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}</button>)}
+        </div>
+        <div className="st-side-foot">
+          <div className="st-me"><span className="st-avatar sm">{initials(member?.name)}</span><div><b>{member?.name}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
+          {onSwitchPortal && <button type="button" className="st-nav" onClick={onSwitchPortal}><ArrowLeft size={16} />Portals</button>}
+          {onLogout && <button type="button" className="st-nav" onClick={onLogout}><LogOut size={16} />Sign out</button>}
         </div>
       </nav>
       <main className="st-main">
         <header className="st-head">
           <div><h1>{TITLES[view]}</h1><p>{view === 'overview' ? 'Sends, replies and where every contact stands · India time' : view === 'contacts' ? 'Everyone in the sequence' : view === 'drafts' ? 'The main email and four follow-ups' : view === 'replies' ? 'Replies sorted by what they mean' : 'Pace, send time and the pause switch'}</p></div>
-          {view === 'overview' && data && <div className="st-head-tools"><button type="button" className="st-btn" onClick={download}><Download size={16} />Download Excel</button></div>}
+          {view === 'overview' && data && <div className="st-head-tools">{data.sheetUrl && <a className="st-btn" href={data.sheetUrl} target="_blank" rel="noopener noreferrer"><Table2 size={16} />Open Google Sheet</a>}<button type="button" className="st-btn" onClick={download}><Download size={16} />Download Excel</button></div>}
         </header>
         {error && <p role="alert" className="st-alert">{error}</p>}
         {!data && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 5 }, (_, i) => <i key={i} />)}</div></div>}
@@ -375,21 +369,5 @@ export function MailAutomation({ initialView = 'overview' }) {
         {data && view === 'settings' && <Settings account={data.account} ready={data.ready} onChanged={load} />}
       </main>
     </div>
-  );
-}
-
-// The portal: Deeksha's own Outlook screen (her address, her tables), with the automation pages as one more section of it.
-export default function MailBoard({ onSwitchPortal, onLogout }) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-  useEffect(() => { mailOverview().then(setData).catch(e => setError(e.message)); }, []);
-  if (error) return <p role="alert" className="st-alert" style={{ margin: 24 }}>{error}</p>;
-  if (!data) return <div className="st"><style>{TASKS_CSS}</style><div className="st-listwrap"><div className="st-skel" aria-label="Loading"><i /><i /><i /></div></div></div>;
-  const a = data.account || {};
-  const account = { email: a.from_email || '', displayName: a.from_name || 'Deeksha', dailyQuota: data.cap || 0, dailySentCount: data.sentToday || 0, nextWave: `${a.send_time || ''} IST`, incoming: { user: a.from_email || 'Set the sender email in Settings' }, outgoing: { user: a.from_email || 'Set the sender email in Settings' } };
-  return (
-    <Suspense fallback={<div className="st"><style>{TASKS_CSS}</style><div className="st-listwrap"><div className="st-skel" aria-label="Loading"><i /><i /><i /></div></div></div>}>
-      <OutlookEmailWorkspace mailbox="dk_" account={account} sheetUrl={data.sheetUrl || ''} isAdmin onSwitchPortal={onSwitchPortal} onLogout={onLogout} extraView={{ title: 'Automation: pace, drafts, contacts and replies', node: <MailAutomation /> }} />
-    </Suspense>
   );
 }
