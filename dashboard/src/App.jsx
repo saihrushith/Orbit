@@ -21,7 +21,6 @@ import EmailAuthModal from './components/EmailAuthModal';
 
 // The largest views load on demand so each portal only downloads what it uses
 const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
-const SalesWorkspace = lazy(() => import('./components/SalesWorkspace'));
 const OutlookEmailWorkspace = lazy(() => import('./components/OutlookEmailWorkspace'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
@@ -96,12 +95,12 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 };
 
 export default function App() {
-  // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
+  // Determine Portal from URL Query (?portal=admin) or Gateway
   const [portalMode, setPortalMode] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'email' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'admin' || p === 'email' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -110,7 +109,6 @@ export default function App() {
   const [member, setMember] = useState(() => getCachedMember());
   const [authChecked, setAuthChecked] = useState(() => !!getCachedMember());
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
-  const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
   const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
   const atsMarketingSession = useMemo(() => (canAccessPortal(member, 'ats-marketing') ? { user: member, portal: 'ats-marketing' } : null), [member]);
@@ -213,15 +211,10 @@ export default function App() {
       document.title = adminSession 
         ? `Orbit AU • Admin Command Center (${conversations.length} Candidates)`
         : 'Sign In • Orbit AU Admin Command Center';
-    } else if (portalMode === 'sales') {
-      const rep = salesSession?.user;
-      document.title = rep 
-        ? `Orbit AU • Sales Workspace (${rep.name} • ${BRANCHES[rep.branch]?.shortName})`
-        : 'Sign In • Orbit AU Sales Team Workspace';
     } else if (portalMode === '404') {
       document.title = '404 • Route Not Found | Orbit AU Command Center';
     }
-  }, [portalMode, adminSession, salesSession, conversations.length]);
+  }, [portalMode, adminSession, conversations.length]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -644,65 +637,6 @@ export default function App() {
   }
 
   // ============================================================================
-  // RENDER 3: SALES TEAM PORTAL (ISOLATED ROLE)
-  // ============================================================================
-  if (portalMode === 'sales') {
-    if (!salesSession) {
-      return (
-        <>
-          <TeamAuthModal
-            portal="sales"
-            onLoginSuccess={handleLoginSuccess}
-            onBackToGateway={() => switchPortalMode('gateway')}
-          />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
-          <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
-          <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
-        </>
-      );
-    }
-
-    return (
-      <>
-        <Suspense fallback={null}>
-        <SalesWorkspace
-          salesSession={salesSession}
-          conversations={conversations}
-          activeConversationId={activeConversationId}
-          onSelectConversation={handleSelectConversation}
-          messages={messages}
-          onSendMessage={handleSendMessage}
-          onDeleteMessage={handleDeleteMessage}
-          onDeleteConversation={handleDeleteConversation}
-          onUpdateStatus={handleUpdateStatus}
-          onUpdateNotes={handleUpdateNotes}
-          onToggleHandover={handleToggleHandover}
-          onUpdateLead={handleUpdateLead}
-          onLogout={handleLogout}
-          onSwitchPortal={() => switchPortalMode('gateway')}
-          onOpenAutoFollowup={() => setIsAutoFollowupOpen(true)}
-          autoFollowupMetrics={autoFollowupMetrics}
-        />
-        </Suspense>
-        <AutoFollowupModal
-          isOpen={isAutoFollowupOpen}
-          onClose={() => setIsAutoFollowupOpen(false)}
-          conversations={conversations}
-        />
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
-        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
-        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
-        <ThankYouModal 
-          isOpen={Boolean(thankYouConfig)}
-          onClose={() => setThankYouConfig(null)}
-          title={thankYouConfig?.title}
-          message={thankYouConfig?.message}
-        />
-      </>
-    );
-  }
-
-  // ============================================================================
   // RENDER 6: ATS SHEET (SHARED GRID, OPEN TO EVERY APPROVED TEAM MEMBER)
   // ============================================================================
   // The ATS is split in two dashboards that share logins and features: Migration ('ats') and Marketing ('ats-marketing').
@@ -940,12 +874,6 @@ export default function App() {
                 style={{ background: 'none', border: 'none', color: 'var(--wa-text-muted)', cursor: 'pointer', padding: 0, fontSize: '10.5px' }}
               >
                 Terms of Service
-              </button>
-              <button 
-                onClick={() => switchPortalMode('sales')} 
-                style={{ background: 'none', border: 'none', color: 'var(--wa-green)', cursor: 'pointer', padding: 0, fontSize: '10.5px', fontWeight: 600 }}
-              >
-                Open Sales Portal ↗
               </button>
             </div>
           </div>
