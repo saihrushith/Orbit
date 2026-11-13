@@ -44,6 +44,18 @@ describe('MariaMail', () => {
     await click(byText('button', 'Reply'));
     expect(host.querySelector('textarea[aria-label="Reply"]')).toBeTruthy();
   });
+  it('analytics: funnel, month by month and day by day, with a date filter', async () => {
+    await render();
+    await click(byText('button.st-nav', 'Analytics'));
+    expect(host.textContent).toContain('Sequence funnel');
+    expect(host.textContent).toContain('Month by month');
+    expect(host.textContent).toContain('Day by day');
+    expect(host.textContent).toContain('November 2026');
+    const from = host.querySelector('input[type="date"]');
+    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(from, '2026-11-12'); from.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(host.textContent).toContain('Showing');
+    expect(host.textContent).not.toContain('Tue, 10 Nov 2026');
+  });
   it('contacts show where each person stands', async () => {
     await render();
     await click(byText('button.st-nav', 'Contacts'));
