@@ -991,7 +991,7 @@ function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, e
         {!embedded && <button style={toolbarButton} onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={14} />{!isMobile && 'Sign out'}</button>}
       </div>
       <SheetTabs sheets={sheets} sheet={sheet} onOpenSheet={onOpenSheet} analytics={analytics} sales={sales} report={report} migration={migration} calls={calls} />
-      {analytics?.open ? <Suspense fallback={null}><AtsAnalytics scope={scope} /></Suspense> : sales?.open ? <Suspense fallback={null}><SalesBoard scope={scope} /></Suspense> : report?.open ? <Suspense fallback={null}><MetaAdsReport kind="marketing" /></Suspense> : migration?.open ? <Suspense fallback={null}><MetaAdsReport kind="migration" /></Suspense> : calls?.open ? <Suspense fallback={null}><CallTracking scope={scope} /></Suspense> : children}
+      {analytics?.open ? <Suspense fallback={null}><AtsAnalytics scope={scope} /></Suspense> : sales?.open ? <Suspense fallback={null}><SalesBoard scope={scope} /></Suspense> : report?.open ? <Suspense fallback={null}><MetaAdsReport key="marketing" kind="marketing" /></Suspense> : migration?.open ? <Suspense fallback={null}><MetaAdsReport key="migration" kind="migration" /></Suspense> : calls?.open ? <Suspense fallback={null}><CallTracking scope={scope} /></Suspense> : children}
     </div>
   );
 }
