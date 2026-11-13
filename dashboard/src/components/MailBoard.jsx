@@ -292,7 +292,7 @@ function Replies() {
 
 // ---- Settings ---------------------------------------------------------------------------------------------------------------------------
 function Settings({ account, ready, onChanged }) {
-  const [form, setForm] = useState({ daily_cap: String(account.daily_cap), ramp_start: String(account.ramp_start), ramp_step: String(account.ramp_step), send_time: account.send_time, gaps: account.gaps, from_name: account.from_name || '' });
+  const [form, setForm] = useState({ daily_cap: String(account.daily_cap), ramp_start: String(account.ramp_start), ramp_step: String(account.ramp_step), send_time: account.send_time, gaps: account.gaps, from_name: account.from_name || '', from_email: account.from_email || '' });
   const [msg, setMsg] = useState('');
   const act = async (changes, ok) => { setMsg(''); try { await mailSettings(changes); setMsg(ok); onChanged(); } catch (e) { setMsg(e.message); } };
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
@@ -318,8 +318,9 @@ function Settings({ account, ready, onChanged }) {
           <p className="st-hint">A new mailbox starts at {form.ramp_start} emails and grows by {form.ramp_step} on every sending day until it reaches {form.daily_cap}. This keeps the mailbox out of spam folders</p>
           <div className="st-row"><label className="st-label">Send time (India) <input className="st-input" style={{ width: 90 }} value={form.send_time} onChange={set('send_time')} placeholder="05:30" /></label>
             <label className="st-label">Working days between emails <input className="st-input" style={{ width: 120 }} value={form.gaps} onChange={set('gaps')} placeholder="3,3,4,7" /></label></div>
-          <label className="st-label">Sender name <input className="st-input" style={{ width: '100%' }} value={form.from_name} onChange={set('from_name')} /></label>
-          <div><button type="button" className="st-btn primary" onClick={() => act({ daily_cap: Number(form.daily_cap), ramp_start: Number(form.ramp_start), ramp_step: Number(form.ramp_step), send_time: form.send_time, gaps: form.gaps, from_name: form.from_name }, 'Saved')}>Save</button></div>
+          <div className="st-row"><label className="st-label">Sender name <input className="st-input" style={{ width: 220 }} value={form.from_name} onChange={set('from_name')} /></label>
+            <label className="st-label">Sender email <input className="st-input" style={{ width: 260 }} type="email" value={form.from_email} onChange={set('from_email')} placeholder="the mailbox address" /></label></div>
+          <div><button type="button" className="st-btn primary" onClick={() => act({ daily_cap: Number(form.daily_cap), ramp_start: Number(form.ramp_start), ramp_step: Number(form.ramp_step), send_time: form.send_time, gaps: form.gaps, from_name: form.from_name, from_email: form.from_email }, 'Saved')}>Save</button></div>
         </div>
       </section>
     </div>

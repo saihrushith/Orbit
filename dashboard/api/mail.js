@@ -60,6 +60,7 @@ export function validateMailRequest(body) {
       if (body.send_time !== undefined) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.send_time))) throw new HttpError(400, 'Send time must look like 05:30'); out.send_time = body.send_time; }
       if (body.gaps !== undefined) { const g = String(body.gaps).split(/[,\s]+/).map(Number); if (g.length !== 4 || g.some(n => !Number.isInteger(n) || n < 1 || n > 30)) throw new HttpError(400, 'Gaps are four numbers of days, like 3,3,4,7'); out.gaps = g.join(','); }
       if (body.paused !== undefined) { if (typeof body.paused !== 'boolean') throw new HttpError(400, 'Invalid setting'); out.paused = body.paused; }
+      if (body.from_email !== undefined) { const v = String(body.from_email).trim(); if (v && !isEmail(v)) throw new HttpError(400, 'Enter a valid sender email'); out.from_email = v.toLowerCase(); }
       if (body.from_name !== undefined) { if (typeof body.from_name !== 'string' || body.from_name.length > 100) throw new HttpError(400, 'Invalid name'); out.from_name = body.from_name.trim(); }
       if (Object.keys(out).length === 1) throw new HttpError(400, 'Nothing to save');
       return out;

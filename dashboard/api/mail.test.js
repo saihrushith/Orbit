@@ -12,6 +12,7 @@ describe('validateMailRequest', () => {
     expect(() => validateMailRequest({ action: 'saveTemplate', step: 0, subject: '', body: '', active: true })).toThrow('Write the subject');
     expect(() => validateMailRequest({ action: 'saveTemplate', step: 9, subject: 'x', body: 'y' })).toThrow('Unknown email');
     expect(() => validateMailRequest({ action: 'settings', gaps: '3,3' })).toThrow('four numbers');
+    expect(() => validateMailRequest({ action: 'settings', from_email: 'nope' })).toThrow('valid sender email');
     expect(() => validateMailRequest({ action: 'settings', send_time: '25:00' })).toThrow('Send time');
     expect(() => validateMailRequest({ action: 'setContact', id: 3, status: 'gone' })).toThrow('Unknown status');
     expect(() => validateMailRequest({ action: 'addContacts', text: '  ' })).toThrow('Paste at least one');
