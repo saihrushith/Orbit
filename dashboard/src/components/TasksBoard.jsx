@@ -1,48 +1,76 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, RefreshCw, X } from 'lucide-react';
+import {
+  Archive, ArrowLeft, ArrowRight, Ban, CalendarCheck, CalendarClock, Copy, Download, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  PencilLine, PhoneOff, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
+} from 'lucide-react';
 import { assignTask, getTasksSummary, loadAts, loadTasks, logPhoneCopy, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { downloadCsv } from '../lib/download';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
+import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstTime } from '../lib/phoneCopy';
-import { PEOPLE, bucketOf, daysOverdue, decide, personOfMember, stepLabel } from '../lib/taskRules';
+import { MAX_FOLLOWUPS, PEOPLE, bucketOf, daysOverdue, decide, personOfMember, stepLabel } from '../lib/taskRules';
+import { TASKS_CSS } from './tasksStyles';
 
-// The Tasks tab. Vivek, Deeksha and Harry see their own leads here; an admin picks any of the three, sees the numbers and sets the holidays.
-// Tabs: New leads (came after go-live), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
+// The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
+// Queues: New leads (came after go-live), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
 // Positive and Closed. The Latest Comments shown are the ATS ones, so every screen shows the same comment.
 
-const box = { border: '1px solid var(--wa-border)', borderRadius: '10px', backgroundColor: 'var(--wa-sidebar-bg)' };
-const th = { textAlign: 'left', padding: '8px 10px', fontSize: '11.5px', fontWeight: 700, color: 'var(--wa-text-secondary)', borderBottom: '1px solid var(--wa-border)', whiteSpace: 'nowrap', position: 'sticky', top: 0, backgroundColor: 'var(--wa-sidebar-bg)' };
-const td = { padding: '7px 10px', fontSize: '12.5px', color: 'var(--wa-text-primary)', borderBottom: '1px solid var(--wa-border)', whiteSpace: 'nowrap', maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis' };
-const rth = { ...th, textAlign: 'right' };
-const num = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
-const btn = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '5px 10px', borderRadius: 8, border: '1px solid var(--wa-border)', backgroundColor: 'var(--wa-sidebar-bg)', color: 'var(--wa-text-primary)', fontSize: '12.5px', cursor: 'pointer' };
-const primary = { ...btn, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#fff', fontWeight: 600 };
-const input = { ...btn, cursor: 'text', fontWeight: 400 };
 const REFRESH_MS = 60_000;
-const SHOWN = 200;
-const dayLabel = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short' }).format(new Date(`${day}T00:00:00Z`)) : '–');
+const SHOWN = 100;
 const nf = new Intl.NumberFormat('en-IN');
+const dayLabel = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short' }).format(new Date(`${day}T00:00:00Z`)) : '–');
+const longDay = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${day}T00:00:00Z`));
 const secs = (s) => (s === null || s === undefined ? '–' : formatDuration(Math.round(s) * 1000));
+const HUES = ['#3b6df0', '#0f9d8a', '#c2561d', '#7c4dcb', '#b5365c', '#4f7a1d'];
+const hueOf = (text) => HUES[[...String(text || '?')].reduce((n, c) => n + c.charCodeAt(0), 0) % HUES.length];
+const initials = (name) => (String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+const LINE_OF = { Vivek: 'Marketing leads', Deeksha: 'Migration leads and nurses', Harry: 'Migration leads' };
 
 const OPTIONS = [
-  { kind: 'dead', label: 'Dead lead', hint: 'No more followups' },
-  { kind: 'not_responding', label: 'Not responding', hint: 'The next followup is scheduled for you' },
-  { kind: 'positive', label: 'Positive', hint: 'No more followups; the lead moves to Positive' },
-  { kind: 'other', label: 'Other (write your own)', hint: 'Write the comment and pick the followup date' }
+  { kind: 'dead', label: 'Dead lead', hint: 'No more followups', Icon: Ban },
+  { kind: 'not_responding', label: 'Not responding', hint: 'The next followup is scheduled for you', Icon: PhoneOff },
+  { kind: 'positive', label: 'Positive', hint: 'No more followups; the lead moves to Positive', Icon: ThumbsUp },
+  { kind: 'other', label: 'Other (write your own)', hint: 'Write the comment and pick the followup date', Icon: PencilLine }
 ];
 
-function Tile({ label, value, note }) {
-  return (
-    <div style={{ ...box, padding: '10px 14px', minWidth: 130, flex: '1 1 130px' }}>
-      <div style={{ fontSize: '11.5px', color: 'var(--wa-text-secondary)', fontWeight: 600 }}>{label}</div>
-      <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--wa-text-primary)', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
-      {note && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)' }}>{note}</div>}
-    </div>
-  );
+const EMPTY = {
+  new: ['You are all caught up', 'New leads show up here as soon as they arrive.'],
+  existing: ['Nothing due from the older leads', 'A few older leads are added every working day.'],
+  nurses: ['No nurse leads', 'Nurse leads assigned to you appear here.'],
+  upcoming: ['No followups coming up', 'When you mark a lead as not responding, its next followup is listed here.'],
+  positive: ['No positive leads yet', 'Leads you mark as positive are kept here.'],
+  closed: ['Nothing closed', 'Dead leads and leads that finished their followups are kept here.']
+};
+const QUEUES = [['new', 'New leads', Inbox], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
+
+const Avatar = ({ name, size = '' }) => <span className={`st-avatar ${size}`} style={{ background: hueOf(name) }} aria-hidden="true">{initials(name)}</span>;
+
+function commentPill(text) {
+  const t = String(text || '').trim();
+  if (!t) return <span className="st-pill">No comment yet</span>;
+  const g = commentGroupOf(t);
+  const tone = /^Not responding|Waiting/.test(g) ? 'amber' : /^Dead|Not interested|Not eligible/.test(g) ? 'red' : /^Interested/.test(g) ? 'green' : '';
+  return <span className={`st-pill ${tone}`} title={t}>{t}</span>;
 }
 
+function dueCell(task, today) {
+  if (task.state === 'closed') return <span className={`st-pill ${task.closed_reason === 'positive' ? 'green' : 'red'}`}>{task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : 'Finished'}</span>;
+  if (!task.due_date) return <span className="st-pill">Any day</span>;
+  const late = daysOverdue(task, today);
+  if (late) return <><span className="st-pill red">{late}d late</span> <span style={{ color: 'var(--st-ink-3)', marginLeft: 6 }}>{dayLabel(task.due_date)}</span></>;
+  if (task.due_date === today) return <span className="st-pill blue">Today</span>;
+  return <span>{dayLabel(task.due_date)}</span>;
+}
+
+const Steps = ({ task }) => (
+  <span className="st-steps">
+    {task.pool !== 'nurses' && <span className="st-dots" aria-hidden="true">{Array.from({ length: MAX_FOLLOWUPS }, (_, i) => <i key={i} className={i < Math.min(task.step || 0, MAX_FOLLOWUPS) ? 'on' : ''} />)}</span>}
+    <span>{stepLabel(task)}</span>
+  </span>
+);
+
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged, setError }) {
+function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged }) {
   const [history, setHistory] = useState([]);
   const [kind, setKind] = useState('');
   const [text, setText] = useState('');
@@ -56,6 +84,11 @@ function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged, set
     opened.current = task.lead_id;
     openTask(task.lead_id).then(r => setHistory(r.history || [])).catch(e => setMsg(e.message));
   }, [task.lead_id]);
+  useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [onClose]);
 
   const holidaySet = useMemo(() => new Set(holidays), [holidays]);
   let preview = '';
@@ -87,92 +120,113 @@ function LeadDrawer({ task, lead, today, holidays, mine, onClose, onChanged, set
     logPhoneCopy('ats', task.lead_id, String(phone)).catch(() => {});
   };
   const canSave = mine && kind && (kind !== 'other' || (text.trim() && (date || task.pool === 'nurses')));
+  const name = lead?.['Full Name'] || 'No name';
 
   return (
-    <div role="dialog" aria-label="Lead" style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.35)' }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div style={{ ...box, width: 'min(520px, 100%)', height: '100%', overflow: 'auto', padding: 16, borderRadius: 0 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-          <div>
-            <div style={{ fontSize: '16px', fontWeight: 800 }}>{lead?.['Full Name'] || 'No name'}</div>
-            <div style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)' }}>
-              {lead?.PhoneNumber || 'No phone'} {lead?.PhoneNumber && <button type="button" style={{ ...btn, padding: '2px 6px', marginLeft: 4 }} onClick={copy} aria-label="Copy phone number"><Copy size={12} /></button>}
-            </div>
+    <div className="st-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <aside className="st-drawer" role="dialog" aria-modal="true" aria-label={`Lead ${name}`}>
+        <div className="st-d-head">
+          <Avatar name={name} size="lg" />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <h2>{name}</h2>
+            <div className="st-phone">{lead?.PhoneNumber || 'No phone'}{lead?.PhoneNumber && <button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={13} />Copy</button>}</div>
           </div>
-          <button type="button" style={btn} onClick={onClose} aria-label="Close"><X size={14} /></button>
+          <button type="button" className="st-btn icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
-        <div style={{ margin: '10px 0', fontSize: '12.5px', lineHeight: 1.7 }}>
-          <div><b>Reference:</b> {lead?.References || '–'} &nbsp; <b>Position:</b> {lead?.Position || '–'}</div>
-          <div><b>Step:</b> {stepLabel(task)} &nbsp; <b>Due:</b> {task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</div>
-          <div><b>Latest comment:</b> {lead?.['Latest Comments'] || '–'}</div>
-          {lead?.['New Comments'] && <details><summary style={{ cursor: 'pointer' }}>How the lead came in</summary><div style={{ whiteSpace: 'pre-wrap', color: 'var(--wa-text-secondary)' }}>{lead['New Comments']}</div></details>}
+        <div className="st-d-body">
+          <dl className="st-facts">
+            <div><dt>Reference</dt><dd>{lead?.References || '–'}</dd></div>
+            <div><dt>Position</dt><dd>{lead?.Position || '–'}</dd></div>
+            <div><dt>Step</dt><dd><Steps task={task} /></dd></div>
+            <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
+            <div className="wide"><dt>Latest comment</dt><dd>{commentPill(lead?.['Latest Comments'])}</dd></div>
+          </dl>
+          {lead?.['New Comments'] && <details className="st-details"><summary>How the lead came in</summary><p className="st-note" style={{ marginTop: 8 }}>{lead['New Comments']}</p></details>}
+          <section className="st-sec">
+            <h3>Comment history</h3>
+            {history.length ? (
+              <ol className="st-timeline">{history.map((h, i) => <li key={i}><time>{formatIstTime(h.at)}{h.by ? ` · ${h.by}` : ''}</time>{h.text}</li>)}</ol>
+            ) : <p className="st-hint">No comments yet.</p>}
+          </section>
+          {!mine && <p className="st-note">You are looking at {task.owner}'s lead. Use Assign to take it over.</p>}
+          {mine && task.state === 'active' && (
+            <div className="st-options" role="radiogroup" aria-label="Latest comment">
+              <div className="st-sec"><h3>Latest comment</h3></div>
+              {OPTIONS.map(({ kind: k, label, hint, Icon }) => (
+                <label key={k} className="st-opt">
+                  <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
+                  <span className="st-opt-ico"><Icon size={15} /></span>
+                  <span><b>{label}</b><span className="h">{hint}</span></span>
+                </label>
+              ))}
+              {kind === 'other' && (
+                <div className="st-other">
+                  <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Write the comment" aria-label="Comment" />
+                  <label className="st-row st-label">Followup date{task.pool === 'nurses' ? ' (optional)' : ''} <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>
+                </div>
+              )}
+              {preview && <p className="st-preview"><CalendarCheck size={15} />{preview}</p>}
+            </div>
+          )}
+          <section className="st-sec">
+            <h3>Assign to</h3>
+            <div className="st-row">
+              <select className="st-input" value={assignTo} onChange={e => setAssignTo(e.target.value)} aria-label="Assign to">
+                <option value="">Pick a person</option>
+                {PEOPLE.filter(p => p !== task.owner).map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+              <button type="button" className="st-btn" disabled={!assignTo || busy} onClick={assign}>Assign</button>
+            </div>
+          </section>
+          {msg && <p role="alert" className="st-alert">{msg}</p>}
         </div>
-        <div style={{ fontSize: '12.5px', fontWeight: 700, marginBottom: 4 }}>Comment history</div>
-        <div style={{ maxHeight: 150, overflow: 'auto', fontSize: '12px', marginBottom: 12 }}>
-          {history.map((h, i) => <div key={i} style={{ padding: '3px 0', borderBottom: '1px solid var(--wa-border)' }}><span style={{ color: 'var(--wa-text-muted)' }}>{formatIstTime(h.at)}{h.by ? ` · ${h.by}` : ''}</span><br />{h.text}</div>)}
-          {!history.length && <span style={{ color: 'var(--wa-text-muted)' }}>No comments yet.</span>}
+        <div className="st-d-foot">
+          <button type="button" className="st-btn" onClick={onClose}>Close</button>
+          {mine && task.state === 'active' && <button type="button" className="st-btn primary" disabled={!canSave || busy} onClick={save}>Save comment</button>}
         </div>
-        {!mine && <p style={{ fontSize: '12px', color: 'var(--wa-text-secondary)' }}>You are looking at {task.owner}'s lead. Use Assign to take it over.</p>}
-        {mine && task.state === 'active' && (
-          <fieldset style={{ border: '1px solid var(--wa-border)', borderRadius: 8, padding: '8px 12px', margin: '0 0 10px' }}>
-            <legend style={{ fontSize: '12px', fontWeight: 700, padding: '0 4px' }}>Latest comment</legend>
-            {OPTIONS.map(o => (
-              <label key={o.kind} style={{ display: 'block', padding: '4px 0', fontSize: '13px', cursor: 'pointer' }}>
-                <input type="radio" name="kind" checked={kind === o.kind} onChange={() => setKind(o.kind)} /> <b>{o.label}</b> <span style={{ color: 'var(--wa-text-muted)', fontSize: '11.5px' }}>{o.hint}</span>
-              </label>
-            ))}
-            {kind === 'other' && (
-              <div style={{ display: 'grid', gap: 6, marginTop: 6 }}>
-                <textarea value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Write the comment" style={{ ...input, width: '100%', fontFamily: 'inherit' }} aria-label="Comment" />
-                <label style={{ fontSize: '12.5px' }}>Followup date{task.pool === 'nurses' ? ' (optional)' : ''}: <input type="date" min={today} value={date} onChange={e => setDate(e.target.value)} style={input} /></label>
-              </div>
-            )}
-            {preview && <p style={{ margin: '8px 0 0', fontSize: '12.5px', color: 'var(--wa-green)', fontWeight: 600 }}>{preview}</p>}
-            <div style={{ marginTop: 10 }}><button type="button" style={{ ...primary, opacity: canSave && !busy ? 1 : 0.5 }} disabled={!canSave || busy} onClick={save}>Save comment</button></div>
-          </fieldset>
-        )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Assign to</span>
-          <select value={assignTo} onChange={e => setAssignTo(e.target.value)} style={input} aria-label="Assign to">
-            <option value="">Pick a person</option>
-            {PEOPLE.filter(p => p !== task.owner).map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
-          <button type="button" style={{ ...btn, opacity: assignTo && !busy ? 1 : 0.5 }} disabled={!assignTo || busy} onClick={assign}>Assign</button>
-        </div>
-        {msg && <p role="alert" style={{ color: '#ef4444', fontSize: '12.5px' }}>{msg}</p>}
-      </div>
+      </aside>
     </div>
   );
 }
 
-// ---- The list of one tab -------------------------------------------------------------------------------------------------------------
-function TaskTable({ rows, today, onOpen, q }) {
+// ---- The list of one queue ---------------------------------------------------------------------------------------------------------
+function TaskTable({ rows, today, onOpen, q, queue, loading }) {
   const [shown, setShown] = useState(SHOWN);
   useEffect(() => setShown(SHOWN), [q, rows.length]);
+  if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
+  if (!rows.length) {
+    const [title, text] = q ? ['No lead matches your search', 'Try another name, phone number or comment.'] : EMPTY[queue];
+    return <div className="st-listwrap"><div className="st-empty"><ListChecks size={26} /><b>{title}</b><p>{text}</p></div></div>;
+  }
   return (
-    <div style={{ ...box, overflow: 'auto', maxHeight: '62vh' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-        <thead><tr><th style={th}>Name</th><th style={th}>Phone</th><th style={th}>Reference</th><th style={th}>Position</th><th style={th}>Latest comment</th><th style={th}>Step</th><th style={th}>Due</th><th style={th} /></tr></thead>
-        <tbody>
-          {rows.slice(0, shown).map(r => {
-            const late = daysOverdue(r.task, today);
-            return (
-              <tr key={r.task.lead_id}>
-                <td style={td}>{r.lead?.['Full Name'] || '–'}</td><td style={td}>{r.lead?.PhoneNumber || '–'}</td>
-                <td style={td}>{r.lead?.References || '–'}</td><td style={td}>{r.lead?.Position || '–'}</td>
-                <td style={{ ...td, maxWidth: 260 }} title={r.lead?.['Latest Comments']}>{r.lead?.['Latest Comments'] || '–'}</td>
-                <td style={td}>{stepLabel(r.task)}</td>
-                <td style={{ ...td, color: late ? '#ef4444' : undefined, fontWeight: late ? 700 : 400 }}>{r.task.state === 'closed' ? (r.task.closed_reason === 'positive' ? 'Positive' : r.task.closed_reason === 'dead' ? 'Dead' : 'Finished') : r.task.due_date ? `${dayLabel(r.task.due_date)}${late ? ` · ${late}d late` : ''}` : 'Any day'}</td>
-                <td style={td}><button type="button" style={primary} onClick={() => onOpen(r.task.lead_id)}>Open</button></td>
+    <div className="st-listwrap">
+      <div className="st-scroll">
+        <table className="st-table">
+          <thead><tr><th>Lead</th><th>Reference</th><th>Latest comment</th><th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
+          <tbody>
+            {rows.slice(0, shown).map(r => (
+              <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
+                <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{r.lead?.PhoneNumber || '–'}</span></div></div></td>
+                <td><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
+                <td>{commentPill(r.lead?.['Latest Comments'])}</td>
+                <td><Steps task={r.task} /></td>
+                <td>{dueCell(r.task, today)}</td>
+                <td className="r"><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={13} /></button></td>
               </tr>
-            );
-          })}
-          {!rows.length && <tr><td style={td} colSpan={8}>Nothing here.</td></tr>}
-        </tbody>
-      </table>
-      {rows.length > shown && <div style={{ padding: 10 }}><button type="button" style={btn} onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, rows.length - shown)} more ({nf.format(rows.length - shown)} left)</button></div>}
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > shown && <div className="st-more"><button type="button" className="st-btn" onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, rows.length - shown)} more ({nf.format(rows.length - shown)} left)</button></div>}
     </div>
   );
 }
+
+const Strip = ({ items }) => (
+  <dl className="st-strip">
+    {items.map(([label, value, note, tone]) => <div key={label} className={tone ? `is-${tone}` : ''}><dt>{label}</dt><dd>{value}{note && <small>{note}</small>}</dd></div>)}
+  </dl>
+);
 
 // ---- Admin: numbers per person ---------------------------------------------------------------------------------------------------------
 function Overview({ today }) {
@@ -189,43 +243,61 @@ function Overview({ today }) {
   const rows = data ? [...PEOPLE, 'All'].map(p => data[p]) : [];
   const header = ['Person', 'Leads owned', 'Due today', 'Overdue', 'Upcoming', 'Older leads waiting', 'Positive', 'Dead', 'Finished', 'Comments saved', 'Opened', 'Opened, not saved', 'Average time to save', 'Median time to save', 'Average first touch (hours)'];
   const body = rows.map(o => [o.person, o.total, o.today, o.overdue, o.upcoming, o.queued, o.positive, o.dead, o.finished, o.saves, o.opened, o.openedNoSave, secs(o.avgSecondsToSave), secs(o.medianSecondsToSave), o.avgFirstTouchHours === null ? '–' : o.avgFirstTouchHours.toFixed(1)]);
+  const preset = (a, b) => from === a && to === b;
+  const personCell = (o) => (o.person === 'All' ? <b>Everyone</b> : <div className="st-who" style={{ minWidth: 0 }}><Avatar name={o.person} size="sm" /><b>{o.person}</b></div>);
   return (
-    <div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
-        <label style={{ fontSize: '12.5px' }}>From <input type="date" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} style={input} /></label>
-        <label style={{ fontSize: '12.5px' }}>To <input type="date" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} style={input} /></label>
-        <button type="button" style={btn} onClick={() => { setFrom(today); setTo(today); }}>Today</button>
-        <button type="button" style={btn} onClick={() => { setFrom(addDays(today, -6)); setTo(today); }}>Last 7 days</button>
-        <button type="button" style={btn} onClick={() => { setFrom(addDays(today, -29)); setTo(today); }}>Last 30 days</button>
-        {data && <button type="button" style={btn} onClick={() => downloadCsv(`task-numbers-${from}_to_${to}`, header, body)}><Download size={13} /> Download</button>}
+    <>
+      <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
+        <div className="st-seg" role="group" aria-label="Period">
+          <button type="button" aria-pressed={preset(today, today)} onClick={() => { setFrom(today); setTo(today); }}>Today</button>
+          <button type="button" aria-pressed={preset(addDays(today, -6), today)} onClick={() => { setFrom(addDays(today, -6)); setTo(today); }}>Last 7 days</button>
+          <button type="button" aria-pressed={preset(addDays(today, -29), today)} onClick={() => { setFrom(addDays(today, -29)); setTo(today); }}>Last 30 days</button>
+        </div>
+        <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
+        <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
+        {data && <button type="button" className="st-btn" onClick={() => downloadCsv(`task-numbers-${from}_to_${to}`, header, body)}><Download size={14} />Download</button>}
       </div>
-      {error && <p role="alert" style={{ color: '#ef4444' }}>{error}</p>}
-      {!data && !error && <p className="la-note">Loading the numbers…</p>}
+      {error && <p role="alert" className="st-alert">{error}</p>}
+      {!data && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
       {data && (
         <>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-            <Tile label="Comments saved" value={nf.format(data.All.saves)} note={`${from} to ${to}`} />
-            <Tile label="Due today" value={nf.format(data.All.today)} />
-            <Tile label="Overdue" value={nf.format(data.All.overdue)} note="Stay until updated" />
-            <Tile label="Upcoming followups" value={nf.format(data.All.upcoming)} />
-            <Tile label="Older leads waiting" value={nf.format(data.All.queued)} note="Fed in a few a day" />
-          </div>
-          <div style={{ ...box, overflow: 'auto', marginBottom: 12 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead><tr>{header.map((h, i) => <th key={h} style={i ? rth : th}>{h}</th>)}</tr></thead>
-              <tbody>{body.map(r => <tr key={r[0]} style={r[0] === 'All' ? { fontWeight: 700 } : undefined}>{r.map((c, i) => <td key={i} style={i ? num : td}>{typeof c === 'number' ? nf.format(c) : c}</td>)}</tr>)}</tbody>
-            </table>
-          </div>
-          <div style={{ ...box, overflow: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead><tr><th style={th}>Person</th><th style={rth}>Dead lead</th><th style={rth}>Not responding</th><th style={rth}>Positive</th><th style={rth}>Other</th><th style={rth}>New leads</th><th style={rth}>Older leads</th><th style={rth}>Nurses</th><th style={rth}>Assigned to them</th></tr></thead>
-              <tbody>{rows.map(o => <tr key={o.person} style={o.person === 'All' ? { fontWeight: 700 } : undefined}><td style={td}>{o.person}</td><td style={num}>{o.outcomes.dead}</td><td style={num}>{o.outcomes.not_responding}</td><td style={num}>{o.outcomes.positive}</td><td style={num}>{o.outcomes.other}</td><td style={num}>{nf.format(o.byPool.new || 0)}</td><td style={num}>{nf.format(o.byPool.existing || 0)}</td><td style={num}>{nf.format(o.byPool.nurses || 0)}</td><td style={num}>{o.assignedIn}</td></tr>)}</tbody>
-            </table>
-          </div>
-          <p className="la-note" style={{ marginTop: 8 }}>Time to save = from the moment the person opened the lead to the moment the comment was saved. First touch = from the lead becoming a task to its first saved comment. All times are India time.</p>
+          <Strip items={[['Comments saved', nf.format(data.All.saves), `${from} to ${to}`], ['Due today', nf.format(data.All.today)], ['Overdue', nf.format(data.All.overdue), 'stay until updated', data.All.overdue ? 'red' : ''], ['Upcoming followups', nf.format(data.All.upcoming)], ['Older leads waiting', nf.format(data.All.queued), 'fed in a few a day']]} />
+          <section className="st-panel">
+            <header><h3>Workload right now</h3></header>
+            <div className="st-scroll" style={{ maxHeight: 'none' }}>
+              <table className="st-table">
+                <thead><tr><th>Person</th><th className="r">Leads owned</th><th className="r">Due today</th><th className="r">Overdue</th><th className="r">Upcoming</th><th className="r">Older leads waiting</th><th className="r">Positive</th><th className="r">Dead</th><th className="r">Finished</th></tr></thead>
+                <tbody>{rows.map(o => <tr key={o.person} style={{ cursor: 'default' }}><td>{personCell(o)}</td><td className="r">{nf.format(o.total)}</td><td className="r">{nf.format(o.today)}</td><td className="r" style={o.overdue ? { color: 'var(--st-red)', fontWeight: 700 } : undefined}>{nf.format(o.overdue)}</td><td className="r">{nf.format(o.upcoming)}</td><td className="r">{nf.format(o.queued)}</td><td className="r">{nf.format(o.positive)}</td><td className="r">{nf.format(o.dead)}</td><td className="r">{nf.format(o.finished)}</td></tr>)}</tbody>
+              </table>
+            </div>
+          </section>
+          <section className="st-panel">
+            <header><h3>Activity in the period</h3><p>{from} to {to}</p></header>
+            <div className="st-scroll" style={{ maxHeight: 'none' }}>
+              <table className="st-table">
+                <thead><tr><th>Person</th><th className="r">Comments saved</th><th>What they chose</th><th className="r">Opened</th><th className="r">Opened, not saved</th><th className="r">Average time to save</th><th className="r">Median</th><th className="r">First touch (hours)</th></tr></thead>
+                <tbody>{rows.map(o => {
+                  const total = Math.max(1, o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other);
+                  const pct = (n) => `${(n / total) * 100}%`;
+                  return (
+                    <tr key={o.person} style={{ cursor: 'default' }}>
+                      <td>{personCell(o)}</td><td className="r">{nf.format(o.saves)}</td>
+                      <td><div className="st-bar" title={`Dead ${o.outcomes.dead} · Not responding ${o.outcomes.not_responding} · Positive ${o.outcomes.positive} · Other ${o.outcomes.other}`}><i className="c1" style={{ width: pct(o.outcomes.dead) }} /><i className="c2" style={{ width: pct(o.outcomes.not_responding) }} /><i className="c3" style={{ width: pct(o.outcomes.positive) }} /><i className="c4" style={{ width: pct(o.outcomes.other) }} /></div></td>
+                      <td className="r">{nf.format(o.opened)}</td><td className="r">{nf.format(o.openedNoSave)}</td>
+                      <td className="r">{secs(o.avgSecondsToSave)}</td><td className="r">{secs(o.medianSecondsToSave)}</td><td className="r">{o.avgFirstTouchHours === null ? '–' : o.avgFirstTouchHours.toFixed(1)}</td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            </div>
+            <div className="st-body" style={{ padding: '10px 16px 14px', display: 'grid', gap: 6 }}>
+              <div className="st-legend"><span><i style={{ background: '#94a3b8' }} />Dead lead</span><span><i style={{ background: '#e0a030' }} />Not responding</span><span><i style={{ background: '#2f9e68' }} />Positive</span><span><i style={{ background: 'var(--st-accent)' }} />Other</span></div>
+              <p className="st-hint">Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
+            </div>
+          </section>
         </>
       )}
-    </div>
+    </>
   );
 }
 
@@ -237,37 +309,40 @@ function Settings({ holidayRows, dripPerDay, onChanged }) {
   const [msg, setMsg] = useState('');
   const act = async (fn) => { setMsg(''); try { await fn(); onChanged(); } catch (e) { setMsg(e.message); } };
   return (
-    <div style={{ display: 'grid', gap: 14, maxWidth: 560 }}>
-      <div style={{ ...box, padding: 14 }}>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>Days off</div>
-        <p className="la-note">Sunday is always off. Add any other holiday; followups that fall on it move to the next working day.</p>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
-          <input type="date" value={day} onChange={e => setDay(e.target.value)} style={input} aria-label="Holiday date" />
-          <input type="text" value={name} placeholder="Name (optional)" onChange={e => setName(e.target.value)} style={input} aria-label="Holiday name" />
-          <button type="button" style={primary} disabled={!day} onClick={() => act(async () => { await setHoliday('add', day, name); setDay(''); setName(''); })}>Add holiday</button>
-        </div>
-        {(holidayRows || []).map(h => (
-          <div key={h.day} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--wa-border)', fontSize: '12.5px' }}>
-            <span>{dayLabel(h.day)} {h.day.slice(0, 4)}{h.name ? ` · ${h.name}` : ''}</span>
-            <button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => act(() => setHoliday('remove', h.day))}>Remove</button>
+    <div style={{ maxWidth: 640 }}>
+      {msg && <p role="alert" className="st-alert">{msg}</p>}
+      <section className="st-panel">
+        <header><h3>Days off</h3><p>Sunday is always off</p></header>
+        <div className="st-body">
+          <p className="st-hint" style={{ marginBottom: 10 }}>Add any other holiday. Followups that fall on it move to the next working day.</p>
+          <div className="st-row">
+            <input type="date" className="st-input" value={day} onChange={e => setDay(e.target.value)} aria-label="Holiday date" />
+            <input type="text" className="st-input" value={name} placeholder="Name (optional)" onChange={e => setName(e.target.value)} aria-label="Holiday name" />
+            <button type="button" className="st-btn primary" disabled={!day} onClick={() => act(async () => { await setHoliday('add', day, name); setDay(''); setName(''); })}>Add holiday</button>
           </div>
-        ))}
-        {!holidayRows?.length && <p className="la-note">No holidays added.</p>}
-      </div>
-      <div style={{ ...box, padding: 14 }}>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>Older leads fed in</div>
-        <p className="la-note">How many older leads each person gets as new tasks on every working day.</p>
-        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-          <input type="number" min={0} max={100} value={drip} onChange={e => setDrip(e.target.value)} style={{ ...input, width: 90 }} aria-label="Older leads per day" />
-          <button type="button" style={primary} onClick={() => act(() => setTaskSettings(Number(drip)))}>Save</button>
+          <div style={{ marginTop: 10 }}>
+            {(holidayRows || []).map(h => (
+              <div key={h.day} className="st-hol"><span>{dayLabel(h.day)} {h.day.slice(0, 4)}{h.name ? ` · ${h.name}` : ''}</span><button type="button" className="st-btn sm" onClick={() => act(() => setHoliday('remove', h.day))}>Remove</button></div>
+            ))}
+            {!holidayRows?.length && <p className="st-hint">No holidays added.</p>}
+          </div>
         </div>
-      </div>
-      {msg && <p role="alert" style={{ color: '#ef4444' }}>{msg}</p>}
+      </section>
+      <section className="st-panel">
+        <header><h3>Older leads fed in</h3></header>
+        <div className="st-body st-setting">
+          <p className="st-hint">How many older leads each person gets as new tasks on every working day.</p>
+          <div className="st-row">
+            <input type="number" min={0} max={100} className="st-input" style={{ width: 90 }} value={drip} onChange={e => setDrip(e.target.value)} aria-label="Older leads per day" />
+            <button type="button" className="st-btn primary" onClick={() => act(() => setTaskSettings(Number(drip)))}>Save</button>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
 
-export default function TasksBoard({ member }) {
+export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const isAdmin = member?.role === 'admin';
   const me = personOfMember(member);
   const [view, setView] = useState(isAdmin ? 'overview' : 'tasks'); // admin: overview | tasks | settings
@@ -308,7 +383,7 @@ export default function TasksBoard({ member }) {
     closed: rows.filter(r => r.task.state === 'closed' && r.task.closed_reason !== 'positive')
   }), [rows]);
   const byDue = (a, b) => (a.task.due_date || '').localeCompare(b.task.due_date || '') || a.task.lead_id - b.task.lead_id;
-  const tabs = [['new', 'New leads'], ['existing', 'Existing leads'], ...(data?.person === 'Deeksha' ? [['nurses', 'Nurses']] : []), ['upcoming', 'Upcoming'], ['positive', 'Positive'], ['closed', 'Closed']];
+  const queues = QUEUES.filter(([key]) => key !== 'nurses' || data?.person === 'Deeksha');
   const needle = q.trim().toLowerCase();
   const list = useMemo(() => {
     const base = [...(inTab[tab] || [])].sort(byDue);
@@ -319,50 +394,72 @@ export default function TasksBoard({ member }) {
 
   const openTaskRow = rows.find(r => r.task.lead_id === openId);
   const mine = Boolean(openTaskRow) && openTaskRow.task.owner === me;
-  const dueNow = (key) => inTab[key].length;
+  const shownPerson = isAdmin ? person : me;
+  const closeDrawer = useCallback(() => setOpenId(null), []);
+  const title = !isAdmin ? `My tasks${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'settings' ? 'Holidays & settings' : `${person}'s tasks`;
+  const subtitle = view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : 'Days off and how many older leads are fed in';
 
   return (
-    <div className="la-root" style={{ flex: 1, minWidth: 0, padding: 14, overflow: 'auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: '18px' }}>{isAdmin ? 'Tasks' : `My tasks${me ? ` – ${me}` : ''}`}</h2>
+    <div className="st">
+      <style>{TASKS_CSS}</style>
+      <nav className="st-side" aria-label="Sales team">
+        <div className="st-brand"><span className="st-mark"><ListChecks size={17} /></span><div><b>Sales team</b><span>Orbit AU</span></div></div>
         {isAdmin && (
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-            <button type="button" style={{ ...btn, fontWeight: view === 'overview' ? 700 : 400 }} onClick={() => setView('overview')}>Overview</button>
-            {PEOPLE.map(p => <button key={p} type="button" style={{ ...btn, fontWeight: view === 'tasks' && person === p ? 700 : 400, backgroundColor: view === 'tasks' && person === p ? 'var(--wa-green)' : undefined, color: view === 'tasks' && person === p ? '#fff' : undefined }} onClick={() => { setPerson(p); setView('tasks'); }}>{p}</button>)}
-            <button type="button" style={{ ...btn, fontWeight: view === 'settings' ? 700 : 400 }} onClick={() => setView('settings')}>Holidays & settings</button>
+          <div className="st-group">
+            <div className="st-group-title">Team</div>
+            <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
+            {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={view === 'tasks' && person === p} onClick={() => { setPerson(p); setView('tasks'); }}><UserRound size={16} />{p}</button>)}
+            <button type="button" className="st-nav" aria-current={view === 'settings'} onClick={() => setView('settings')}><SlidersHorizontal size={16} />Holidays &amp; settings</button>
           </div>
         )}
-        {view === 'tasks' && <button type="button" style={btn} onClick={() => load()} disabled={busy}><RefreshCw size={13} /> Refresh</button>}
-      </div>
-      {error && <p role="alert" style={{ color: '#ef4444' }}>{error}</p>}
-
-      {view === 'overview' && <Overview today={todayInIst()} />}
-      {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} onChanged={() => load(true)} />}
-      {view === 'tasks' && !data && !error && <p className="la-note">Loading the tasks…</p>}
-      {view === 'tasks' && data && (
-        <>
-          {!data.live && <p className="la-note">The tasks are not switched on yet.</p>}
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-            <Tile label="Due today" value={nf.format(rows.filter(r => r.bucket === 'today').length)} />
-            <Tile label="Overdue" value={nf.format(rows.filter(r => r.bucket === 'overdue').length)} note="Stay until you update them" />
-            <Tile label="Upcoming followups" value={nf.format(inTab.upcoming.length)} />
-            <Tile label="Older leads waiting" value={nf.format(data.queued)} note={`${data.dripPerDay} added each working day`} />
-          </div>
-          <div role="tablist" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 8 }}>
-            {tabs.map(([key, label]) => (
-              <button key={key} role="tab" aria-selected={tab === key} type="button" onClick={() => setTab(key)} style={{ ...btn, fontWeight: tab === key ? 700 : 400, backgroundColor: tab === key ? 'var(--wa-green)' : undefined, color: tab === key ? '#fff' : undefined }}>
-                {label} ({nf.format(dueNow(key))})
+        {view === 'tasks' && (
+          <div className="st-group" role="tablist" aria-label="Queues">
+            <div className="st-group-title">Queues</div>
+            {queues.map(([key, label, Icon]) => (
+              <button key={key} role="tab" type="button" className="st-nav" aria-selected={tab === key} onClick={() => setTab(key)}>
+                <Icon size={16} />{label}<span className="st-nav-count">{nf.format(inTab[key].length)}</span>
               </button>
             ))}
-            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, comment" aria-label="Search" style={{ ...input, marginLeft: 'auto', minWidth: 220 }} />
           </div>
-          <TaskTable rows={list} today={today} onOpen={setOpenId} q={needle} />
-        </>
-      )}
-      {openTaskRow && (
-        <LeadDrawer task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} mine={mine}
-          onClose={() => setOpenId(null)} onChanged={() => load(true)} setError={setError} />
-      )}
+        )}
+        <div className="st-side-foot">
+          <div className="st-me"><Avatar name={member?.name} size="sm" /><div><b>{member?.name}</b><span>{isAdmin ? 'Admin' : 'Sales team'}</span></div></div>
+          {onSwitchPortal && <button type="button" className="st-nav" onClick={onSwitchPortal}><ArrowLeft size={16} />Portals</button>}
+          {onLogout && <button type="button" className="st-nav" onClick={onLogout}><LogOut size={16} />Sign out</button>}
+        </div>
+      </nav>
+
+      <main className="st-main">
+        <header className="st-head">
+          <div><h1>{title}</h1><p>{subtitle}</p></div>
+          {view === 'tasks' && (
+            <div className="st-head-tools">
+              <label className="st-search"><Search size={15} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, comment" aria-label="Search" /></label>
+              <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={14} className={busy ? 'st-spin' : ''} />Refresh</button>
+            </div>
+          )}
+        </header>
+        {error && <p role="alert" className="st-alert">{error}</p>}
+
+        {view === 'overview' && <Overview today={todayInIst()} />}
+        {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} onChanged={() => load(true)} />}
+        {view === 'tasks' && (
+          <>
+            {data && !data.live && <p className="st-note" style={{ marginBottom: 12 }}>The tasks are not switched on yet.</p>}
+            {data && (
+              <Strip items={[
+                ['Due today', nf.format(rows.filter(r => r.bucket === 'today').length)],
+                ['Overdue', nf.format(rows.filter(r => r.bucket === 'overdue').length), 'stay until you update them', rows.some(r => r.bucket === 'overdue') ? 'red' : ''],
+                ['Upcoming followups', nf.format(inTab.upcoming.length)],
+                ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`]
+              ]} />
+            )}
+            <TaskTable rows={list} today={today} onOpen={setOpenId} q={needle} queue={tab} loading={!data && !error} />
+          </>
+        )}
+      </main>
+
+      {openTaskRow && <LeadDrawer task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} mine={mine} onClose={closeDrawer} onChanged={() => load(true)} />}
     </div>
   );
 }

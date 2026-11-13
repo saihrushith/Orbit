@@ -51,9 +51,9 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain('2d late');
     expect(host.textContent).toContain('Followup 2 of 4');
     expect(host.textContent).not.toContain('Lead 9'); // due Monday: under Upcoming
-    expect(byText('[role=tab]', 'New leads').textContent).toContain('(2)');
-    expect(byText('[role=tab]', 'Upcoming').textContent).toContain('(1)');
-    expect(byText('[role=tab]', 'Positive').textContent).toContain('(1)');
+    expect(byText('[role=tab]', 'New leads').textContent).toMatch(/New leads\s*2/);
+    expect(byText('[role=tab]', 'Upcoming').textContent).toMatch(/Upcoming\s*1/);
+    expect(byText('[role=tab]', 'Positive').textContent).toMatch(/Positive\s*1/);
     expect(byText('[role=tab]', 'Nurses')).toBeUndefined(); // only Deeksha has the Nurses list
   });
 
