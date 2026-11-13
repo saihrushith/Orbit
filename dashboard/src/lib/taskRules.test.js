@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import { assignExistingLead, assignNewLead, bucketOf, decide, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+
+const ist = (iso) => Date.parse(`${iso}+05:30`);
+
+describe('working days and followup dates', () => {
+  it('skips Sundays and the admin holidays', () => {
+    expect(nextWorkingDay('2026-11-15')).toBe('2026-11-16'); // Sunday
+    expect(nextWorkingDay('2026-11-16', new Set(['2026-11-16']))).toBe('2026-11-17');
+    expect(nextWorkingDay('2026-11-14')).toBe('2026-11-14'); // Saturday works
+  });
+  it('is two days later, moved to a working day: 13th -> 16th -> 18th -> 20th -> 23rd', () => {
+    const h = new Set();
+    expect(followupDate('2026-11-13', h)).toBe('2026-11-16');
+    expect(followupDate('2026-11-16', h)).toBe('2026-11-18');
+    expect(followupDate('2026-11-18', h)).toBe('2026-11-20');
+    expect(followupDate('2026-11-20', h)).toBe('2026-11-23');
+  });
+  it('counts from the day the followup was answered', () => {
+    expect(followupDate('2026-11-17', new Set())).toBe('2026-11-19');
+  });
+});
+
+describe('who gets a lead', () => {
+  it('Sales team goes to the Nurses list of Deeksha, Marketing to Vivek', () => {
+    expect(assignNewLead({ reference: 'Sales team', atMs: ist('2026-11-13T11:00:00') })).toEqual({ owner: 'Deeksha', pool: 'nurses' });
+    expect(assignNewLead({ reference: 'Toyota Leads', atMs: ist('2026-11-13T23:00:00') })).toEqual({ owner: 'Vivek', pool: 'new' });
+  });
+  it('splits migration by the IST time: 9:30 PM - 6:30 AM Deeksha, otherwise Harry', () => {
+    const who = (t) => assignNewLead({ reference: 'Migration Leads', atMs: ist(`2026-11-13T${t}`) }).owner;
+    expect(who('21:29:00')).toBe('Harry');
+    expect(who('21:30:00')).toBe('Deeksha');
+    expect(who('02:00:00')).toBe('Deeksha');
+    expect(who('06:29:00')).toBe('Deeksha');
+    expect(who('06:30:00')).toBe('Harry');
+    expect(who('14:00:00')).toBe('Harry');
+    expect(isNightMinute(istMinuteOfDay(ist('2026-11-13T00:00:00')))).toBe(true);
+  });
+  it('a lead that arrives on a Sunday is due on Monday', () => {
+    expect(firstDueDay(ist('2026-11-14T23:00:00'), new Set())).toBe('2026-11-14');
+    expect(firstDueDay(ist('2026-11-15T10:00:00'), new Set())).toBe('2026-11-16');
+  });
+  it('existing leads: only never commented, not responding or dead; Migration Leads alternate; others to Harry', () => {
+    expect(assignExistingLead({ reference: 'Marketing Leads', comment: '' })).toMatchObject({ owner: 'Vivek', pool: 'existing' });
+    expect(assignExistingLead({ reference: 'Marketing Leads', comment: 'called, interested' })).toBeNull();
+    expect(assignExistingLead({ reference: 'Marketing Leads', comment: 'Dead lead' })).toMatchObject({ owner: 'Vivek' });
+    expect(assignExistingLead({ reference: 'Migration Leads', comment: 'not responding' }, 0).owner).toBe('Deeksha');
+    expect(assignExistingLead({ reference: 'Migration Leads', comment: 'not responding' }, 1).owner).toBe('Harry');
+    expect(assignExistingLead({ reference: 'AU University', comment: '' }).owner).toBe('Harry');
+    expect(assignExistingLead({ reference: 'Sales team', comment: 'anything' })).toMatchObject({ owner: 'Deeksha', pool: 'nurses' });
+  });
+  it('knows the three people by first name', () => {
+    expect(personOfMember({ name: 'Vivek Singh' })).toBe('Vivek');
+    expect(personOfMember({ name: 'Deeksha Divakar' })).toBe('Deeksha');
+    expect(personOfMember({ name: 'Harry' })).toBe('Harry');
+    expect(personOfMember({ name: 'Sirisha' })).toBeNull();
+  });
+});
+
+describe('what a save does', () => {
+  const ctx = { today: '2026-11-13', holidays: new Set() };
+  it('dead and positive close the lead', () => {
+    expect(decide({ pool: 'new', step: 0 }, { kind: 'dead' }, ctx)).toMatchObject({ state: 'closed', closed_reason: 'dead' });
+    expect(decide({ pool: 'new', step: 2 }, { kind: 'positive' }, ctx)).toMatchObject({ state: 'closed', closed_reason: 'positive' });
+  });
+  it('not responding schedules four followups, one at a time, then stops', () => {
+    let t = { pool: 'new', step: 0 };
+    const days = [];
+    let today = '2026-11-13';
+    for (let i = 0; i < 4; i += 1) {
+      const d = decide(t, { kind: 'not_responding' }, { today, holidays: new Set() });
+      expect(d.state).toBe('active');
+      days.push(d.due_date);
+      t = { ...t, ...d };
+      today = d.due_date;
+    }
+    expect(days).toEqual(['2026-11-16', '2026-11-18', '2026-11-20', '2026-11-23']);
+    expect(decide(t, { kind: 'not_responding' }, { today, holidays: new Set() })).toMatchObject({ state: 'closed', closed_reason: 'finished', due_date: null });
+  });
+  it('the Nurses list has no automatic followups', () => {
+    expect(decide({ pool: 'nurses', step: 0 }, { kind: 'not_responding' }, ctx)).toMatchObject({ state: 'active', due_date: null });
+  });
+  it('other needs a followup date that is not in the past, and moves it to a working day', () => {
+    expect(() => decide({ pool: 'new', step: 0 }, { kind: 'other' }, ctx)).toThrow('Pick the followup date');
+    expect(() => decide({ pool: 'new', step: 0 }, { kind: 'other', date: '2026-11-12' }, ctx)).toThrow('past');
+    expect(decide({ pool: 'new', step: 1 }, { kind: 'other', date: '2026-11-15' }, ctx)).toMatchObject({ due_date: '2026-11-16', step: 1 });
+    expect(decide({ pool: 'nurses', step: 0 }, { kind: 'other' }, ctx)).toMatchObject({ due_date: null });
+  });
+  it('rejects an unknown comment', () => {
+    expect(() => decide({ pool: 'new' }, { kind: 'maybe' }, ctx)).toThrow('Pick a comment');
+  });
+});
+
+describe('buckets and labels', () => {
+  it('sorts tasks by their due date', () => {
+    const today = '2026-11-13';
+    expect(bucketOf({ state: 'queued' }, today)).toBe('queued');
+    expect(bucketOf({ state: 'closed' }, today)).toBe('closed');
+    expect(bucketOf({ state: 'active', due_date: '2026-11-12' }, today)).toBe('overdue');
+    expect(bucketOf({ state: 'active', due_date: today }, today)).toBe('today');
+    expect(bucketOf({ state: 'active', due_date: '2026-11-16' }, today)).toBe('upcoming');
+    expect(bucketOf({ state: 'active', due_date: null }, today)).toBe('today');
+  });
+  it('labels the step', () => {
+    expect(stepLabel({ pool: 'new', step: 0 })).toBe('First contact');
+    expect(stepLabel({ pool: 'new', step: 2 })).toBe('Followup 2 of 4');
+    expect(stepLabel({ pool: 'nurses', step: 3 })).toBe('Nurses list');
+  });
+});
+
+describe('admin summary', () => {
+  it('counts per person and how long they take from opening to saving', () => {
+    const tasks = [
+      { lead_id: 1, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-12', step: 0, created_at: '2026-11-12T04:00:00Z' },
+      { lead_id: 2, owner: 'Vivek', pool: 'new', state: 'closed', closed_reason: 'positive', due_date: null, step: 1, created_at: '2026-11-12T04:00:00Z' },
+      { lead_id: 3, owner: 'Harry', pool: 'existing', state: 'queued', due_date: null, step: 0, created_at: '2026-11-01T00:00:00Z' }
+    ];
+    const events = [
+      { at: '2026-11-13T04:00:00Z', lead_id: 2, person: 'Vivek', kind: 'opened' },
+      { at: '2026-11-13T04:02:00Z', lead_id: 2, person: 'Vivek', kind: 'saved', detail: 'positive', opened_at: '2026-11-13T04:00:00Z' },
+      { at: '2026-11-13T05:00:00Z', lead_id: 1, person: 'Vivek', kind: 'opened' }
+    ];
+    const s = summarizeTasks(tasks, events, { today: '2026-11-13', from: '2026-11-13', to: '2026-11-13' });
+    expect(s.Vivek).toMatchObject({ total: 2, overdue: 1, positive: 1, saves: 1, opened: 2, openedNoSave: 1, avgSecondsToSave: 120 });
+    expect(s.Vivek.outcomes.positive).toBe(1);
+    expect(s.Harry.queued).toBe(1);
+    expect(s.All.total).toBe(3);
+  });
+});

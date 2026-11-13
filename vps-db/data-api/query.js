@@ -60,6 +60,11 @@ const COLUMNS = {
   track_devices: ['id', 'created_at', 'person_name', 'kind', 'token_hash', 'work_sim', 'work_whatsapp', 'last_seen_at', 'revoked'],
   track_events: ['id', 'received_at', 'device_id', 'person_name', 'kind', 'direction', 'phone', 'phone9', 'started_at', 'duration_sec', 'missed', 'body'],
   ats_edit_log: ['id', 'at', 'user_email', 'user_name', 'action', 'row_id', 'column_name', 'old_value', 'new_value', 'table_name'],
+  // Sales tasks (dashboard/api/tasks.js): who works which lead, the tracker events, the days off and the days the older leads were fed in.
+  lead_tasks: ['lead_id', 'owner', 'pool', 'state', 'due_date', 'step', 'closed_reason', 'assigned_by', 'created_at', 'updated_at'],
+  task_events: ['id', 'at', 'lead_id', 'person', 'kind', 'detail', 'opened_at'],
+  work_holidays: ['day', 'name'],
+  task_drip: ['person', 'day', 'count'],
   // password_hash is never readable or writable through this path (see auth.js)
   team_members: ['id', 'email', 'name', 'role', 'branch', 'status', 'is_active', 'approved_at', 'approved_by', 'last_active_at', 'created_at'],
 };

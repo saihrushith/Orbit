@@ -58,6 +58,22 @@ async function callSales(body) {
 }
 export const getSalesDay = (day, to = day, scope) => callSales({ action: 'day', day, to, scope });
 export const getSalesDaily = (days = 30, scope) => callSales({ action: 'daily', days, scope });
+// Sales tasks (api/tasks.js): Vivek, Deeksha and Harry work their leads; admins see everyone's and the numbers.
+async function callTasks(body) {
+  const token = await getAccessToken();
+  if (!token) throw new AtsError('Your session has expired. Please sign in again.', { status: 401 });
+  const res = await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status, conflict: res.status === 409 });
+  return payload;
+}
+export const loadTasks = (person) => callTasks({ action: 'load', person });
+export const openTask = (leadId) => callTasks({ action: 'open', leadId });
+export const saveTask = (leadId, kind, text, date, current) => callTasks({ action: 'save', leadId, kind, text, date, current });
+export const assignTask = (leadId, to) => callTasks({ action: 'assign', leadId, to });
+export const setHoliday = (op, day, name) => callTasks({ action: 'holiday', op, day, name });
+export const setTaskSettings = (dripPerDay) => callTasks({ action: 'settings', dripPerDay });
+export const getTasksSummary = (from, to) => callTasks({ action: 'summary', from, to });
 // Call tracking (admins only, api/track.js): devices of the salesperson phones / browsers, and the events they sent.
 async function callTrack(body) {
   const token = await getAccessToken();

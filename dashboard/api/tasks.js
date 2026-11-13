@@ -1,0 +1,244 @@
+import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
+import { callData } from './_lib/orbitData.js';
+import { istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+
+// The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
+// The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
+// the edit log and the comment history (ats_lead_events) all see it, and every screen shows the same comment.
+//   load      the person's tasks (admins pick a person); also feeds in new leads and the day's older leads
+//   open      the person opened a lead (tracker) -> the comment history of the lead
+//   save      a comment: Dead lead / Not responding / Positive / Other (+ date)
+//   assign    hand the lead to Vivek, Deeksha or Harry
+//   holiday   admin: add or remove a day off (Sunday is always off)
+//   settings  admin: how many older leads are fed in per person per working day
+//   summary   admin: numbers per person for a period
+const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
+const KEY_LAST_EVENT = 'tasks_last_event_id';
+const KEY_DRIP = 'tasks_drip_per_day';
+const PAGE = 5000;
+const CHUNK = 500;
+const MAX_DRIP = 100;
+const MAX_RANGE_DAYS = 93;
+
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+const isId = (v) => Number.isInteger(v) && v >= 2 && v <= 10_000_000;
+const isPerson = (v) => PEOPLE.includes(v);
+
+export function validateTasksRequest(body) {
+  const { action } = body || {};
+  switch (action) {
+    case 'load':
+      if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, person: body.person };
+    case 'open':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      return { action, leadId: body.leadId };
+    case 'save': {
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      if (!['dead', 'not_responding', 'positive', 'other'].includes(body.kind)) throw new HttpError(400, 'Pick a comment');
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (body.kind === 'other' && (!text || text.length > 2000)) throw new HttpError(400, 'Write the comment (up to 2000 characters)');
+      if (body.date !== undefined && body.date !== null && body.date !== '' && !isDay(body.date)) throw new HttpError(400, 'Invalid followup date');
+      const current = typeof body.current === 'string' ? body.current : '';
+      if (current.length > 50_000) throw new HttpError(400, 'Invalid current comment');
+      return { action, leadId: body.leadId, kind: body.kind, text, date: body.date || undefined, current };
+    }
+    case 'assign':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
+      return { action, leadId: body.leadId, to: body.to };
+    case 'holiday':
+      if (!['add', 'remove'].includes(body.op)) throw new HttpError(400, 'Unknown holiday action');
+      if (!isDay(body.day)) throw new HttpError(400, 'Invalid day');
+      return { action, op: body.op, day: body.day, name: typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '' };
+    case 'settings':
+      if (!Number.isInteger(body.dripPerDay) || body.dripPerDay < 0 || body.dripPerDay > MAX_DRIP) throw new HttpError(400, `Between 0 and ${MAX_DRIP} leads a day`);
+      return { action, dripPerDay: body.dripPerDay };
+    case 'summary': {
+      if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
+      if ((Date.parse(`${body.to}T00:00:00Z`) - Date.parse(`${body.from}T00:00:00Z`)) / 86_400_000 >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
+      return { action, from: body.from, to: body.to };
+    }
+    default:
+      throw new HttpError(400, 'Unknown action');
+  }
+}
+
+// ---- Database helpers (Orbit DB through the private data API) ---------------------------------------------------------------------
+const run = (request) => callData({ op: 'query', request }).then(d => d?.rows || []);
+const select = (table, columns, filters, order, limit = PAGE, offset = 0) => run({ op: 'select', table, columns, filters, order, limit, offset });
+async function selectAll(table, columns, filters, order) {
+  const out = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const part = await select(table, columns, filters, order, PAGE, offset);
+    out.push(...part);
+    if (part.length < PAGE) return out;
+  }
+}
+const chunks = (list, n = CHUNK) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n));
+const getSetting = async (key) => (await select('app_settings', 'value', [{ col: 'key', op: 'eq', value: key }], undefined, 1))[0]?.value ?? null;
+const setSetting = (key, value, description) => run({ op: 'upsert', table: 'app_settings', values: [{ key, value: String(value), description }], onConflict: 'key', returning: false });
+const logEvent = (rows) => (rows.length ? run({ op: 'insert', table: 'task_events', values: rows, returning: false }) : Promise.resolve());
+
+const loadHolidays = async () => new Set((await select('work_holidays', 'day', [], [{ col: 'day', ascending: true }])).map(r => r.day));
+
+// New leads since the last look become tasks (the owner follows the time the lead entered the ATS).
+async function adoptNewLeads(holidays) {
+  const last = await getSetting(KEY_LAST_EVENT);
+  if (last === null) return; // the tasks are not switched on yet (seed script)
+  const events = await select('ats_lead_events', 'id,row_id,at,estimated', [{ col: 'kind', op: 'eq', value: 'added' }, { col: 'id', op: 'gt', value: last }], [{ col: 'id', ascending: true }], PAGE);
+  if (!events.length) return;
+  const firstSeen = new Map();
+  for (const e of events) if (!e.estimated && !firstSeen.has(String(e.row_id))) firstSeen.set(String(e.row_id), Date.parse(e.at));
+  const refs = new Map();
+  for (const part of chunks([...firstSeen.keys()], 1000)) {
+    for (const r of await select('ats', 'id,References', [{ col: 'id', op: 'in', value: part }], undefined, PAGE)) refs.set(String(r.id), r.References);
+  }
+  const rows = [];
+  for (const [id, atMs] of firstSeen) {
+    if (!refs.has(id)) continue; // the lead was deleted again
+    const { owner, pool } = assignNewLead({ reference: refs.get(id), atMs });
+    rows.push({ lead_id: Number(id), owner, pool, state: 'active', due_date: pool === 'nurses' ? null : firstDueDay(atMs, holidays), step: 0 });
+  }
+  for (const part of chunks(rows)) {
+    const made = await run({ op: 'upsert', table: 'lead_tasks', values: part, onConflict: 'lead_id', ignoreDuplicates: true, columns: 'lead_id,owner,pool' });
+    await logEvent(made.map(m => ({ lead_id: m.lead_id, person: m.owner, kind: 'created', detail: m.pool })));
+  }
+  await setSetting(KEY_LAST_EVENT, events[events.length - 1].id, 'Sales tasks: the last "added" lead event that was turned into a task');
+}
+
+// Once per working day per person, the older leads are fed in (a few a day, newest first).
+async function feedOlderLeads(today, holidays) {
+  if (!isWorkingDay(today, holidays)) return;
+  if ((await getSetting(KEY_LAST_EVENT)) === null) return;
+  const setting = await getSetting(KEY_DRIP);
+  const perDay = setting === null ? DEFAULT_DRIP_PER_DAY : Number(setting);
+  for (const person of PEOPLE) {
+    const won = await run({ op: 'upsert', table: 'task_drip', values: [{ person, day: today, count: 0 }], onConflict: 'person,day', ignoreDuplicates: true });
+    if (!won.length) continue; // already fed today (this request lost the race, or it ran earlier)
+    const next = await select('lead_tasks', 'lead_id', [{ col: 'owner', op: 'eq', value: person }, { col: 'pool', op: 'eq', value: 'existing' }, { col: 'state', op: 'eq', value: 'queued' }], [{ col: 'lead_id', ascending: false }], perDay);
+    if (!next.length) continue;
+    const ids = next.map(r => r.lead_id);
+    await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', due_date: today, updated_at: new Date().toISOString() }, filters: [{ col: 'lead_id', op: 'in', value: ids }, { col: 'state', op: 'eq', value: 'queued' }], returning: false });
+    await run({ op: 'update', table: 'task_drip', values: { count: ids.length }, filters: [{ col: 'person', op: 'eq', value: person }, { col: 'day', op: 'eq', value: today }], returning: false });
+    await logEvent([{ lead_id: ids[0], person, kind: 'fed', detail: String(ids.length) }]);
+  }
+}
+
+// The Latest Comments cell, written the way every other edit is (sheet, database, edit log).
+async function writeComment(member, leadId, value, expected) {
+  const key = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
+  if (!key) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
+  let upstream;
+  try {
+    upstream = await fetch(WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key },
+      body: JSON.stringify({ action: 'update', table: 'ats', id: leadId, column: 'Latest Comments', value, expected, user: { id: member.id, email: member.email, name: member.name } }),
+      signal: AbortSignal.timeout(25_000)
+    });
+  } catch {
+    throw new HttpError(502, 'Could not reach the ATS service. Please try again.');
+  }
+  const payload = await upstream.json().catch(() => null);
+  if (upstream.status === 409) throw new HttpError(409, 'Someone changed this comment a moment ago. Reopen the lead and try again.');
+  if (!upstream.ok || !payload?.success) throw new HttpError(502, payload?.error || 'The comment could not be saved. Please try again.');
+}
+
+const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
+const canAct = (member, person, task) => member.role === 'admin' || (person && task.owner === person);
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+  try {
+    assertSameOrigin(req);
+    const { member } = await requireTeamMember(req);
+    rateLimit(`tasks:${member.id}`, 240, 60_000);
+    const request = validateTasksRequest(req.body);
+    const isAdmin = member.role === 'admin';
+    const me = personOfMember(member);
+    const today = todayInIst();
+    if (!isAdmin && !me) throw new HttpError(403, 'Tasks are for Vivek, Deeksha and Harry');
+    if (['holiday', 'settings', 'summary'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
+
+    if (request.action === 'load') {
+      const person = isAdmin ? (request.person || me) : me;
+      if (!person) throw new HttpError(400, 'Pick a person');
+      const holidays = await loadHolidays();
+      await adoptNewLeads(holidays);
+      await feedOlderLeads(today, holidays);
+      const tasks = await selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'neq', value: 'queued' }], [{ col: 'lead_id', ascending: true }]);
+      const queuedCount = Number((await callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters: [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'eq', value: 'queued' }], limit: 1, count: true } }))?.count || 0);
+      const dripSetting = await getSetting(KEY_DRIP);
+      const holidayRows = isAdmin ? await select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) : undefined;
+      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, queued: queuedCount, holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), live: (await getSetting(KEY_LAST_EVENT)) !== null });
+    }
+
+    if (request.action === 'open') {
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      if (task.owner === me) await logEvent([{ lead_id: task.lead_id, person: me, kind: 'opened' }]);
+      const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
+      return res.status(200).json({ success: true, task, history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
+    }
+
+    if (request.action === 'save') {
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (task.owner !== me) throw new HttpError(403, 'Only the person who owns this lead can update it');
+      if (task.state !== 'active') throw new HttpError(409, 'This lead is not an open task');
+      const holidays = await loadHolidays();
+      let next;
+      try { next = decide(task, { kind: request.kind, date: request.date }, { today, holidays }); } catch (e) { throw new HttpError(400, e.message); }
+      await writeComment(member, request.leadId, commentTextFor(request.kind, request.text), request.current);
+      const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, updated_at: new Date().toISOString() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
+      if (!saved.length) return res.status(200).json({ success: true, task: await taskOf(request.leadId), already: true });
+      const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: me }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
+      await logEvent([{ lead_id: request.leadId, person: me, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }]);
+      return res.status(200).json({ success: true, task: saved[0] });
+    }
+
+    if (request.action === 'assign') {
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      if (task.owner === request.to) throw new HttpError(400, `This lead is already with ${request.to}`);
+      const holidays = await loadHolidays();
+      const values = { owner: request.to, state: 'active', due_date: nextWorkingDay(today, holidays), assigned_by: member.name || member.email, updated_at: new Date().toISOString() };
+      if (task.state === 'closed') { values.pool = 'new'; values.closed_reason = null; }
+      if (task.pool === 'nurses' && task.state !== 'closed') { values.pool = 'new'; }
+      const done = await run({ op: 'update', table: 'lead_tasks', values, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }] });
+      await logEvent([{ lead_id: request.leadId, person: request.to, kind: 'assigned', detail: `from ${task.owner} by ${member.name || member.email}` }]);
+      return res.status(200).json({ success: true, task: done[0] });
+    }
+
+    if (request.action === 'holiday') {
+      if (request.op === 'add') await run({ op: 'upsert', table: 'work_holidays', values: [{ day: request.day, name: request.name }], onConflict: 'day', returning: false });
+      else await run({ op: 'delete', table: 'work_holidays', filters: [{ col: 'day', op: 'eq', value: request.day }], returning: false });
+      // A followup already set for a day that is now off moves to the next working day.
+      const holidays = await loadHolidays();
+      if (request.op === 'add') await run({ op: 'update', table: 'lead_tasks', values: { due_date: nextWorkingDay(request.day, holidays), updated_at: new Date().toISOString() }, filters: [{ col: 'due_date', op: 'eq', value: request.day }, { col: 'state', op: 'eq', value: 'active' }], returning: false });
+      return res.status(200).json({ success: true, holidayRows: await select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) });
+    }
+
+    if (request.action === 'settings') {
+      await setSetting(KEY_DRIP, request.dripPerDay, 'Sales tasks: older leads fed in per person per working day');
+      return res.status(200).json({ success: true, dripPerDay: request.dripPerDay });
+    }
+
+    // summary
+    const range = [{ col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${istDayOf(Date.parse(`${request.to}T00:00:00Z`) + 86_400_000)}T00:00:00+05:30` }];
+    const [tasks, events] = await Promise.all([
+      selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', [], [{ col: 'lead_id', ascending: true }]),
+      selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', range, [{ col: 'id', ascending: true }])
+    ]);
+    return res.status(200).json({ success: true, today, from: request.from, to: request.to, summary: summarizeTasks(tasks, events, { today, from: request.from, to: request.to }) });
+  } catch (err) {
+    return sendError(res, err);
+  }
+}

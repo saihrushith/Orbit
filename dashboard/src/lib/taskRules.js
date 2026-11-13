@@ -1,0 +1,172 @@
+// The sales task rules, shared by the server (api/tasks.js) and the Tasks screen. Everything here is IST and pure (no I/O).
+//
+// People: Vivek works the Marketing leads, Deeksha and Harry the Migration leads.
+// Pools: 'new' (leads that came after go-live), 'existing' (the older leads, fed in a few a day), 'nurses' (Deeksha's Sales team list, no automatic followups).
+// A lead's task is one row: owner, pool, state ('queued' | 'active' | 'closed'), due_date, step (how many times "Not responding" was saved) and closed_reason.
+// Followups: after "Not responding" the next followup is 2 days later, moved to the next working day (Sunday and the admin's holidays are off).
+// Only one followup is scheduled at a time; after the 4th followup answers "Not responding" again the lead stops (finished).
+import { addDays, daysBetween, istDayOf } from './leadAnalytics.js';
+import { scopeOfReference } from './atsScope.js';
+import { commentGroupOf } from './atsInsights.js';
+
+export const PEOPLE = ['Vivek', 'Deeksha', 'Harry'];
+export const MAX_FOLLOWUPS = 4;
+export const FOLLOWUP_GAP_DAYS = 2;
+export const DEFAULT_DRIP_PER_DAY = 10;
+export const NIGHT_START_MINUTE = 21 * 60 + 30; // 9:30 PM IST
+export const NIGHT_END_MINUTE = 6 * 60 + 30;    // 6:30 AM IST
+export const KINDS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive' };
+export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', finished: 'Finished (4 followups, no response)' };
+const IST_MS = 19_800_000;
+
+// "Vivek Singh" -> 'Vivek'; anyone who is not one of the three has no tasks.
+export function personOfMember(member) {
+  const first = String(member?.name ?? '').trim().split(/\s+/)[0].toLowerCase();
+  return PEOPLE.find(p => p.toLowerCase() === first) || null;
+}
+
+export const istMinuteOfDay = (ms) => Math.floor(((ms + IST_MS) % 86_400_000) / 60_000);
+export const isNightMinute = (minute) => minute >= NIGHT_START_MINUTE || minute < NIGHT_END_MINUTE;
+// 0 = Sunday .. 6 = Saturday of an IST day string
+const weekdayOf = (day) => new Date(`${day}T00:00:00Z`).getUTCDay();
+
+// holidays = Set of 'YYYY-MM-DD'. Sunday is always off.
+export const isWorkingDay = (day, holidays = new Set()) => weekdayOf(day) !== 0 && !holidays.has(day);
+export function nextWorkingDay(day, holidays = new Set()) {
+  let d = day;
+  for (let i = 0; i < 400 && !isWorkingDay(d, holidays); i += 1) d = addDays(d, 1);
+  return d;
+}
+// The next followup after a task was answered on `fromDay`.
+export const followupDate = (fromDay, holidays) => nextWorkingDay(addDays(fromDay, FOLLOWUP_GAP_DAYS), holidays);
+
+const refOf = (v) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+export const isSalesTeamReference = (reference) => refOf(reference) === 'sales team';
+export const isMigrationLeadsReference = (reference) => refOf(reference) === 'migration leads';
+
+// Who gets a lead that has just arrived (atMs = the moment it entered the ATS).
+// Sales team -> Deeksha's Nurses list; Marketing -> Vivek; Migration -> Deeksha from 9:30 PM to 6:30 AM IST, Harry otherwise.
+export function assignNewLead({ reference, atMs }) {
+  if (isSalesTeamReference(reference)) return { owner: 'Deeksha', pool: 'nurses' };
+  if (scopeOfReference(reference) === 'marketing') return { owner: 'Vivek', pool: 'new' };
+  return { owner: isNightMinute(istMinuteOfDay(atMs)) ? 'Deeksha' : 'Harry', pool: 'new' };
+}
+// The first day a new lead is due: the day it arrived, or the next working day.
+export const firstDueDay = (atMs, holidays) => nextWorkingDay(istDayOf(atMs), holidays);
+
+// Existing leads that become tasks: nobody has commented yet, or the comment says not responding / dead.
+const EXISTING_GROUPS = new Set(['No comment', 'Not responding', 'Dead lead - not responded', 'Dead lead - no WhatsApp']);
+export const isExistingTaskComment = (comment) => EXISTING_GROUPS.has(commentGroupOf(comment));
+
+// Existing lead -> { owner, pool } or null when it is not a task. `splitIndex` numbers the "Migration Leads" leads taken so far
+// (they alternate Deeksha / Harry so each gets half); every other migration reference goes to Harry, Marketing to Vivek.
+export function assignExistingLead({ reference, comment }, splitIndex = 0) {
+  if (isSalesTeamReference(reference)) return { owner: 'Deeksha', pool: 'nurses', counted: false };
+  if (!isExistingTaskComment(comment)) return null;
+  if (scopeOfReference(reference) === 'marketing') return { owner: 'Vivek', pool: 'existing', counted: false };
+  if (isMigrationLeadsReference(reference)) return { owner: splitIndex % 2 === 0 ? 'Deeksha' : 'Harry', pool: 'existing', counted: true };
+  return { owner: 'Harry', pool: 'existing', counted: false };
+}
+
+// The text written to Latest Comments for a save.
+export const commentTextFor = (kind, text) => (kind === 'other' ? String(text ?? '').trim() : KINDS[kind]);
+
+// What a save does to a task. task = { pool, step }, input = { kind: 'dead'|'not_responding'|'positive'|'other', date? ('YYYY-MM-DD', for other) }.
+// Returns { state, due_date, step, closed_reason } or throws an Error with a message for the person.
+export function decide(task, input, { today, holidays = new Set() }) {
+  const step = Number(task?.step) || 0;
+  const nurses = task?.pool === 'nurses';
+  switch (input?.kind) {
+    case 'dead': return { state: 'closed', due_date: null, step, closed_reason: 'dead' };
+    case 'positive': return { state: 'closed', due_date: null, step, closed_reason: 'positive' };
+    case 'not_responding': {
+      if (nurses) return { state: 'active', due_date: null, step: step + 1, closed_reason: null }; // the Nurses list has no automatic followups
+      const count = step + 1;
+      if (count > MAX_FOLLOWUPS) return { state: 'closed', due_date: null, step: count, closed_reason: 'finished' }; // the 4th followup got no answer either
+      return { state: 'active', due_date: followupDate(today, holidays), step: count, closed_reason: null };
+    }
+    case 'other': {
+      const date = input.date;
+      if (!date && nurses) return { state: 'active', due_date: null, step, closed_reason: null };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? ''))) throw new Error('Pick the followup date.');
+      if (date < today) throw new Error('The followup date cannot be in the past.');
+      return { state: 'active', due_date: nextWorkingDay(date, holidays), step, closed_reason: null };
+    }
+    default: throw new Error('Pick a comment.');
+  }
+}
+
+// Where a task shows: 'queued' (waiting to be fed in), 'closed', 'upcoming' (due later), 'today' (due today or no date), 'overdue'.
+export function bucketOf(task, today) {
+  if (task.state === 'queued') return 'queued';
+  if (task.state === 'closed') return 'closed';
+  if (!task.due_date) return 'today';
+  if (task.due_date > today) return 'upcoming';
+  return task.due_date === today ? 'today' : 'overdue';
+}
+
+// "Followup 2 of 4" for the step a task is on; step 0 is the first contact.
+export const stepLabel = (task) => (task.pool === 'nurses' ? 'Nurses list' : !task.step ? 'First contact' : `Followup ${Math.min(task.step, MAX_FOLLOWUPS)} of ${MAX_FOLLOWUPS}`);
+
+// ---- Admin analytics ---------------------------------------------------------------------------------------------------------------
+// tasks = [{ lead_id, owner, pool, state, due_date, step, closed_reason, created_at }], events = [{ at, lead_id, person, kind, detail, opened_at }].
+// Result: per person (and 'All'): what is open, overdue, waiting, finished, and how fast they work.
+export function summarizeTasks(tasks, events, { today, from, to }) {
+  const inRange = (iso) => { const d = istDayOf(Date.parse(iso)); return d >= from && d <= to; };
+  const people = [...PEOPLE, 'All'];
+  const out = {};
+  for (const p of people) {
+    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0 };
+  }
+  const bump = (p, f) => { f(out[p]); f(out.All); };
+  for (const t of tasks) {
+    if (!out[t.owner]) continue;
+    const b = bucketOf(t, today);
+    bump(t.owner, (o) => {
+      o.total += 1;
+      o.byPool[t.pool] = (o.byPool[t.pool] || 0) + 1;
+      if (b === 'queued') o.queued += 1; else if (b === 'today') o.today += 1; else if (b === 'overdue') o.overdue += 1; else if (b === 'upcoming') o.upcoming += 1;
+      if (t.state === 'closed') { if (t.closed_reason === 'positive') o.positive += 1; else if (t.closed_reason === 'dead') o.dead += 1; else o.finished += 1; }
+    });
+  }
+  const created = new Map(tasks.map(t => [String(t.lead_id), t.created_at]));
+  const firstSave = new Map();
+  for (const e of events) {
+    if (!inRange(e.at) || !out[e.person]) continue;
+    if (e.kind === 'opened') bump(e.person, (o) => { o.opened += 1; });
+    else if (e.kind === 'saved') {
+      const secs = e.opened_at ? Math.max(0, Math.round((Date.parse(e.at) - Date.parse(e.opened_at)) / 1000)) : null;
+      bump(e.person, (o) => {
+        o.saves += 1;
+        const kind = e.detail && o.outcomes[e.detail] !== undefined ? e.detail : 'other';
+        o.outcomes[kind] += 1;
+        if (secs !== null) o.secondsToSave.push(secs);
+      });
+      if (!firstSave.has(String(e.lead_id))) firstSave.set(String(e.lead_id), e);
+    } else if (e.kind === 'assigned') {
+      bump(e.person, (o) => { o.assignedIn += 1; });
+    }
+  }
+  for (const [lead, e] of firstSave) {
+    const made = created.get(lead);
+    if (made && out[e.person]) {
+      const hours = (Date.parse(e.at) - Date.parse(made)) / 3_600_000;
+      if (hours >= 0) bump(e.person, (o) => { o.firstTouchHours.push(hours); });
+    }
+  }
+  const avg = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+  const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  for (const p of people) {
+    const o = out[p];
+    o.avgSecondsToSave = avg(o.secondsToSave);
+    o.medianSecondsToSave = median(o.secondsToSave);
+    o.avgFirstTouchHours = avg(o.firstTouchHours);
+    o.openedNoSave = Math.max(0, o.opened - o.saves);
+    delete o.secondsToSave;
+    delete o.firstTouchHours;
+  }
+  return out;
+}
+
+// Whole days a task has been overdue (0 when it is not).
+export const daysOverdue = (task, today) => (task.state === 'active' && task.due_date && task.due_date < today ? daysBetween(task.due_date, today) : 0);
