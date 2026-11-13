@@ -22,6 +22,7 @@ import EmailAuthModal from './components/EmailAuthModal';
 // The largest views load on demand so each portal only downloads what it uses
 const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
 const OutlookEmailWorkspace = lazy(() => import('./components/OutlookEmailWorkspace'));
+const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
 import {
@@ -95,12 +96,12 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 };
 
 export default function App() {
-  // Determine Portal from URL Query (?portal=admin) or Gateway
+  // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
   const [portalMode, setPortalMode] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'email' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'email' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -109,6 +110,7 @@ export default function App() {
   const [member, setMember] = useState(() => getCachedMember());
   const [authChecked, setAuthChecked] = useState(() => !!getCachedMember());
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
+  const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
   const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
   const atsMarketingSession = useMemo(() => (canAccessPortal(member, 'ats-marketing') ? { user: member, portal: 'ats-marketing' } : null), [member]);
@@ -211,10 +213,12 @@ export default function App() {
       document.title = adminSession 
         ? `Orbit AU • Admin Command Center (${conversations.length} Candidates)`
         : 'Sign In • Orbit AU Admin Command Center';
+    } else if (portalMode === 'sales') {
+      document.title = salesSession ? 'Orbit AU • Sales team tasks' : 'Sign In • Orbit AU Sales team';
     } else if (portalMode === '404') {
       document.title = '404 • Route Not Found | Orbit AU Command Center';
     }
-  }, [portalMode, adminSession, conversations.length]);
+  }, [portalMode, adminSession, salesSession, conversations.length]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -625,10 +629,31 @@ export default function App() {
         <PortalGateway
           onSelectPortal={(chosen) => switchPortalMode(chosen)}
           adminSession={adminSession}
+          salesSession={salesSession}
           emailSession={emailSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
         />
+        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+      </>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 3: SALES TEAM PORTAL (daily tasks and followups for Vivek, Deeksha and Harry; admins see everyone's)
+  // ============================================================================
+  if (portalMode === 'sales') {
+    return (
+      <>
+        {salesSession ? (
+          <Suspense fallback={null}>
+            <SalesTasksPortal member={salesSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
+          </Suspense>
+        ) : (
+          <TeamAuthModal portal="sales" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
+        )}
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
