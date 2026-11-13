@@ -333,8 +333,8 @@ function Settings({ account, ready, onChanged }) {
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['mailbox', 'Mailbox', MailOpen], ['contacts', 'Contacts', Users], ['drafts', 'Drafts', FileText], ['replies', 'Replies', Inbox], ['settings', 'Settings', SlidersHorizontal]];
 const TITLES = { overview: 'Email overview', mailbox: 'Mailbox', contacts: 'Contacts', drafts: 'Drafts', replies: 'Replies', settings: 'Email settings' };
 
-export default function MailBoard({ member, onSwitchPortal, onLogout }) {
-  const [view, setView] = useState('overview');
+export default function MailBoard({ member, onSwitchPortal, onLogout, initialView = 'mailbox' }) {
+  const [view, setView] = useState(initialView);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const load = useCallback(() => { mailOverview().then(setData).catch(e => setError(e.message)); }, []);
@@ -345,7 +345,7 @@ export default function MailBoard({ member, onSwitchPortal, onLogout }) {
   ]).catch(e => setError(e.message));
   if (view === 'mailbox' && data) {
     const a = data.account || {};
-    const account = { email: a.from_email || '', displayName: a.from_name || 'Deeksha', incoming: { user: 'Set in n8n (Deeksha credential)' }, outgoing: { user: 'Set in n8n (Deeksha credential)' } };
+    const account = { email: a.from_email || '', displayName: a.from_name || 'Deeksha', dailyQuota: data.cap || 0, dailySentCount: data.sentToday || 0, nextWave: `${a.send_time || ''} IST`, incoming: { user: a.from_email || 'Set the sender email in Settings' }, outgoing: { user: a.from_email || 'Set the sender email in Settings' } };
     return (
       <Suspense fallback={<div className="st"><div className="st-listwrap"><div className="st-skel" aria-label="Loading"><i /><i /><i /></div></div></div>}>
         <OutlookEmailWorkspace mailbox="dk_" account={account} sheetUrl={data.sheetUrl || ''} isAdmin onSwitchPortal={() => setView('overview')} onLogout={onLogout} />

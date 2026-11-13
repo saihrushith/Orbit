@@ -31,12 +31,20 @@ export function setMailbox(prefix = '', account = null) { MAILBOX = prefix; MAIL
 export const getMailbox = () => MAILBOX;
 export const getAccountConfig = () => (MAILBOX_ACCOUNT ? { ...HOSTINGER_ACCOUNT_CONFIG, ...MAILBOX_ACCOUNT, incoming: { ...HOSTINGER_ACCOUNT_CONFIG.incoming, ...MAILBOX_ACCOUNT.incoming }, outgoing: { ...HOSTINGER_ACCOUNT_CONFIG.outgoing, ...MAILBOX_ACCOUNT.outgoing } } : HOSTINGER_ACCOUNT_CONFIG);
 const T = (name) => MAILBOX + name;
+// The built-in letters and signatures are written as Maria; another mailbox signs as itself.
+const asMe = (text) => {
+  if (!MAILBOX || typeof text !== 'string') return text;
+  const me = getAccountConfig();
+  const first = String(me.displayName || '').split(/[\s•]/)[0] || 'Deeksha';
+  return text.replace(/maria@orbitmigrationadvisory\.com/g, me.email || '').replace(/\bMaria\b/g, first);
+};
 const skey = (name) => MAILBOX + STORAGE_KEYS[name];
 
 /**
  * Official Main Email HTML Template (Matches n8n "Build main email" node exactly)
  */
-export function buildMainEmailHtml(contactName = 'there', company = 'your organisation') {
+export const buildMainEmailHtml = (...args) => asMe(rawBuildMainEmailHtml(...args));
+function rawBuildMainEmailHtml(contactName = 'there', company = 'your organisation') {
   const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
   const comp = (company || 'your organisation').trim();
   return `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;">
@@ -55,7 +63,8 @@ export function buildMainEmailHtml(contactName = 'there', company = 'your organi
 /**
  * Official Follow-Up Email HTML Templates (Matches n8n "Build follow-up email" node exactly)
  */
-export function buildFollowupEmailHtml(contactName = 'there', company = 'your organisation', n = 1, mainSentDate = null, toEmail = '') {
+export const buildFollowupEmailHtml = (...args) => asMe(rawBuildFollowupEmailHtml(...args));
+function rawBuildFollowupEmailHtml(contactName = 'there', company = 'your organisation', n = 1, mainSentDate = null, toEmail = '') {
   const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
   const comp = (company || 'your organisation').trim();
   const F1 = firstName;
@@ -147,7 +156,8 @@ ${sigFinal}`
 /**
  * Official Main Email Plain Text Template
  */
-export function buildMainEmailText(contactName = 'there', company = 'your organisation') {
+export const buildMainEmailText = (...args) => asMe(rawBuildMainEmailText(...args));
+function rawBuildMainEmailText(contactName = 'there', company = 'your organisation') {
   const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
   const comp = (company || 'your organisation').trim();
   return `Hi ${firstName},
@@ -173,7 +183,8 @@ Disclaimer: The contents of this message are confidential and proprietary to Orb
 /**
  * Official Follow-Up Plain Text Templates
  */
-export function buildFollowupEmailText(contactName = 'there', company = 'your organisation', n = 1) {
+export const buildFollowupEmailText = (...args) => asMe(rawBuildFollowupEmailText(...args));
+function rawBuildFollowupEmailText(contactName = 'there', company = 'your organisation', n = 1) {
   const firstName = (contactName || 'there').split(' ')[0].trim() || 'there';
   const comp = (company || 'your organisation').trim();
   if (n === 1) {
@@ -257,7 +268,7 @@ export function enrichEmailMessage(msg) {
 
   const isOutbound = copy.direction === 'outbound' || 
     copy.folder === 'sent' || 
-    (copy.sender_email && copy.sender_email.includes('maria@orbit'));
+    (copy.sender_email && copy.sender_email.includes(getAccountConfig().email || 'maria@orbit'));
 
   const contact = copy.contact_name || (copy.recipient_name && !copy.recipient_name.includes('@') ? copy.recipient_name : 'there');
   const comp = copy.company || 'your organisation';
@@ -761,8 +772,8 @@ export async function sendEmailReply({
     body_text: bodyText || bodyHtml.replace(/<[^>]+>/g, ''),
     lead_class: leadClass,
     lead_reason: isFollowup 
-      ? `Follow-up (${effectiveStage}) sent through Maria's email via Hostinger SMTP.`
-      : `Direct email reply sent through Maria's email via Hostinger SMTP.`,
+      ? `Follow-up (${effectiveStage}) sent through ${getAccountConfig().displayName.split(/[\s•]/)[0]}'s email via Hostinger SMTP.`
+      : `Direct email reply sent through ${getAccountConfig().displayName.split(/[\s•]/)[0]}'s email via Hostinger SMTP.`,
     company: company,
     contact_name: contactName || recipientName,
     is_read: true,

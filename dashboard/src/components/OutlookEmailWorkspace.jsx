@@ -71,6 +71,10 @@ export default function OutlookEmailWorkspace({
   sheetUrl = ''      // the Google Sheet of that mailbox
 }) {
   setMailbox(mailbox, account); // before any state below reads the mailbox's saved copy
+  const meAccount = getAccountConfig();
+  const meEmail = meAccount.email || '';
+  const meName = meAccount.displayName || '';
+  const meFirst = meName.split(/[\s•]/)[0] || 'Maria';
   // Primary Views: 'mail' | 'contacts' | 'analytics' | 'settings'
   const [activeView, setActiveView] = useState('mail');
 
@@ -157,7 +161,7 @@ export default function OutlookEmailWorkspace({
 
     // Outbound messages to this recipient
     const outbound = (allMsgs || []).filter(m => 
-      (m.direction === 'outbound' || m.folder === 'sent' || (m.sender_email && m.sender_email.toLowerCase().includes('maria@orbit'))) &&
+      (m.direction === 'outbound' || m.folder === 'sent' || (m.sender_email && m.sender_email.toLowerCase().includes(meEmail ? meEmail.toLowerCase() : 'maria@orbit'))) &&
       (m.recipient_email?.toLowerCase() === emailClean || (m.thread_id && m.thread_id.includes(emailClean.replace(/[^a-zA-Z0-9]/g, '_'))))
     );
 
@@ -478,7 +482,7 @@ export default function OutlookEmailWorkspace({
       const formattedHtml = `
         <div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;">
           <p style="margin:0 0 14px 0;">${replyBody.replace(/\n/g, '<br/>')}</p>
-          <p style="margin:16px 0 2px 0;">Kind regards,<br><strong>Maria</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
+          <p style="margin:16px 0 2px 0;">Kind regards,<br><strong>${meFirst}</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
           <p style="margin:4px 0 16px 0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
           <p style="font-size:11px;color:#777;line-height:1.4;border-top:1px solid #e1dfdd;padding-top:10px;margin-top:16px;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.</p>
         </div>
@@ -530,7 +534,7 @@ export default function OutlookEmailWorkspace({
         <div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;">
           ${composeBody.replace(/\n/g, '<br/>')}
           <br/><br/>
-          <p style="margin-bottom:2px;">Kind regards,<br><strong>Maria</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
+          <p style="margin-bottom:2px;">Kind regards,<br><strong>${meFirst}</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
           <p style="margin-top:0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
           <p style="font-size:11px;color:#777;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory.</p>
         </div>
@@ -582,7 +586,7 @@ export default function OutlookEmailWorkspace({
   // Classification Change
   const handleChangeClass = async (newClass) => {
     if (!selectedMessage) return;
-    await updateMessageClassification(selectedMessage.id, newClass, `Manually classified as ${newClass} by Maria`);
+    await updateMessageClassification(selectedMessage.id, newClass, `Manually classified as ${newClass} by ${meFirst}`);
     setMessages(prev => prev.map(m => m.id === selectedMessage.id ? { ...m, lead_class: newClass } : m));
     showToast(`Categorized as ${newClass}`);
   };
@@ -928,7 +932,7 @@ export default function OutlookEmailWorkspace({
                 onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.28)'}
                 onMouseLeave={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.18)'}
               >
-                <span>← Gateway</span>
+                <span>{mailbox ? '← Automation' : '← Gateway'}</span>
               </button>
             )}
           </div>
@@ -945,7 +949,7 @@ export default function OutlookEmailWorkspace({
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search maria@orbitmigrationadvisory.com (Ctrl+E)"
+            placeholder={`Search ${meEmail || 'this mailbox'} (Ctrl+E)`}
             style={{
               width: '100%',
               height: '34px',
@@ -1032,7 +1036,7 @@ export default function OutlookEmailWorkspace({
           {/* Account Avatar */}
           <div 
             onClick={() => setIsSettingsOpen(true)}
-            title="Maria • Orbit Migration Advisory"
+            title={meName}
             style={{
               width: '32px',
               height: '32px',
@@ -1359,7 +1363,7 @@ export default function OutlookEmailWorkspace({
                   <div style={{ width: `${(getAccountConfig().dailySentCount / getAccountConfig().dailyQuota) * 100}%`, height: '100%', backgroundColor: '#0078d4' }} />
                 </div>
                 <div style={{ fontSize: '10px', color: '#8a8886', marginTop: '6px' }}>
-                  Next automated wave: 5:30 AM
+                  Next automated wave: {meAccount.nextWave || '5:30 AM'}
                 </div>
               </div>
             </aside>
@@ -2096,7 +2100,7 @@ export default function OutlookEmailWorkspace({
 
                           <div style={{ padding: '12px 14px', backgroundColor: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                             <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600, textTransform: 'uppercase' }}>Sender Identity</div>
-                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>maria@orbitmigrationadvisory.com</div>
+                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>{meEmail}</div>
                             <div style={{ fontSize: '11px', color: '#10b981', marginTop: '2px' }}>● SPF Pass • DKIM Verified (orbitmigrationadvisory.com)</div>
                           </div>
 
@@ -2304,7 +2308,7 @@ export default function OutlookEmailWorkspace({
                           rows={7}
                           value={replyBody}
                           onChange={e => setReplyBody(e.target.value)}
-                          placeholder="Type your manual reply message here... (Maria's official signature and company logo will be appended automatically)"
+                          placeholder={`Type your manual reply message here... (${meFirst}'s official signature and company logo will be appended automatically)`}
                           style={{
                             width: '100%',
                             border: 'none',
@@ -2329,7 +2333,7 @@ export default function OutlookEmailWorkspace({
                           borderTop: '1px solid #edebe9'
                         }}>
                           <div style={{ fontSize: '11px', color: '#64748b' }}>
-                            Maria's official Australian signature &amp; Orbit logo attached upon send
+                            {meFirst}'s official Australian signature &amp; Orbit logo attached upon send
                           </div>
 
                           <div style={{ display: 'flex', gap: '8px' }}>
@@ -2398,7 +2402,7 @@ export default function OutlookEmailWorkspace({
                         }}
                       >
                         <Reply size={16} />
-                        <span>Click here to send a manual reply from maria@orbitmigrationadvisory.com...</span>
+                        <span>Click here to send a manual reply from {meEmail}...</span>
                       </div>
                     )}
                   </div>
@@ -2757,7 +2761,7 @@ export default function OutlookEmailWorkspace({
                     </h3>
                   </div>
                   <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '3px' }}>
-                    Real-time sequence tracking across Fresh Outreach and all 4 Follow-Up stages sent via maria@orbitmigrationadvisory.com &amp; n8n engine.
+                    Real-time sequence tracking across Fresh Outreach and all 4 Follow-Up stages sent via {meEmail} &amp; n8n engine.
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
@@ -3274,7 +3278,7 @@ export default function OutlookEmailWorkspace({
                       </h3>
                     </div>
                     <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '4px' }}>
-                      Comprehensive daily breakdown of Fresh Outreach vs Follow-Up 1, 2, 3, 4 sent via maria@orbitmigrationadvisory.com &amp; n8n
+                      Comprehensive daily breakdown of Fresh Outreach vs Follow-Up 1, 2, 3, 4 sent via {meEmail} &amp; n8n
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -3533,7 +3537,7 @@ export default function OutlookEmailWorkspace({
               justifyContent: 'space-between'
             }}>
               <span style={{ fontSize: '14.5px', fontWeight: 700 }}>
-                New Message • Maria (Hostinger SMTP)
+                New Message • {meFirst} (Hostinger SMTP)
               </span>
               <button
                 onClick={() => setIsComposeOpen(false)}
@@ -3623,7 +3627,7 @@ export default function OutlookEmailWorkspace({
               </div>
 
               <div style={{ fontSize: '11px', color: '#605e5c' }}>
-                Note: Maria's official Orbit Migration Advisory signature & legal disclaimer will be appended automatically.
+                Note: {meFirst}'s official Orbit Migration Advisory signature & legal disclaimer will be appended automatically.
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
@@ -3755,7 +3759,7 @@ export default function OutlookEmailWorkspace({
                   Mailbox password
                 </div>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>
-                  Stored securely on the server. To change it, update the HOSTINGER_SMTP_PASSWORD environment variable in Vercel.
+                  {mailbox ? 'Stored in the n8n credential for this mailbox. To change it, update that credential in n8n.' : 'Stored securely on the server. To change it, update the HOSTINGER_SMTP_PASSWORD environment variable in Vercel.'}
                 </div>
               </div>
 
@@ -3771,7 +3775,7 @@ export default function OutlookEmailWorkspace({
               }}>
                 <CheckCircle2 size={18} color="#059669" />
                 <div style={{ fontSize: '12px', color: '#065f46' }}>
-                  Hostinger account linked: <strong>maria@orbitmigrationadvisory.com</strong>. Port 465 SSL/TLS active.
+                  Hostinger account linked: <strong>{meEmail}</strong>. Port 465 SSL/TLS active.
                 </div>
               </div>
 

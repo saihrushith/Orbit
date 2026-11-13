@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
 
-const render = async () => { await act(async () => { root.render(<MailBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); }); await act(async () => {}); };
+const render = async () => { await act(async () => { root.render(<MailBoard initialView="overview" member={{ name: 'Deeksha Divakar', role: 'ats' }} />); }); await act(async () => {}); };
 const click = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await act(async () => {}); };
 const byText = (sel, t) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(t));
 
