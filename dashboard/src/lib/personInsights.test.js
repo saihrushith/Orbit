@@ -17,7 +17,6 @@ describe('personInsights', () => {
     expect(ins.contactRate).toBe(0.75);
     expect(ins.fastestMs).toBe(10 * 60_000);
     expect(ins.slowestMs).toBe(48 * 3_600_000);
-    expect(ins.buckets.map(b => b.n)).toEqual([1, 0, 1, 0, 1]); // 10 min, 2 h, 48 h
   });
   it('says where each lead stands', () => {
     expect(rows.map(statusOf)).toEqual(['In followups', 'Positive', 'Not contacted', 'Dead lead']);
@@ -46,7 +45,6 @@ describe('summarizeTasks: how a person works', () => {
     const o = summarizeTasks(tasks, events, { today: '2026-11-13', from: '2026-11-07', to: '2026-11-13' }).Vivek;
     expect(o.weekdays[4]).toBe(2);
     expect(o.weekdays[5]).toBe(1);
-    expect(o.saveSpeed).toEqual([1, 1, 0, 1, 0]);
     expect(o.fastestSeconds).toBe(10);
     expect(o.slowestSeconds).toBe(300);
     expect(o.activeDays).toBe(2);

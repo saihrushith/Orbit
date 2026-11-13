@@ -13,7 +13,7 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLea
 //   holiday   admin: add or remove a day off (Sunday is always off)
 //   settings  admin: how many older leads are fed in per person per working day
 //   summary   admin: numbers per person for a period
-//   personLeads  the new leads that came in a period for one person: when each came, first and latest comment, how many comments
+//   personLeads  the new leads that came in a period for one person (or everyone, for the admin): when each came, first and latest comment, how many comments
 //   leadComments every comment saved on one lead (who, when, what)
 const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
 const KEY_LAST_EVENT = 'tasks_last_event_id';
@@ -50,7 +50,7 @@ export function validateTasksRequest(body) {
     case 'personLeads': {
       if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
       if (daysBetween(body.from, body.to) >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
-      if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      if (body.person !== undefined && body.person !== 'All' && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
       return { action, from: body.from, to: body.to, person: body.person };
     }
     case 'leadComments':
@@ -242,7 +242,7 @@ export default async function handler(req, res) {
       if (!who) throw new HttpError(400, 'Pick a person');
       if (!isAdmin && request.person && request.person !== me) throw new HttpError(403, 'You can only see your own leads');
       const tasks = await selectAll('lead_tasks', 'lead_id,state,due_date,step,closed_reason,created_at',
-        [{ col: 'owner', op: 'eq', value: who }, { col: 'pool', op: 'eq', value: 'new' }, { col: 'created_at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'created_at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }],
+        [...(who === 'All' ? [] : [{ col: 'owner', op: 'eq', value: who }]), { col: 'pool', op: 'eq', value: 'new' }, { col: 'created_at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'created_at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }],
         [{ col: 'created_at', ascending: false }]);
       const ids = tasks.map(t => t.lead_id);
       const [leads, ...eventParts] = await Promise.all([leadsOf(ids), ...chunks(ids).map(part => select('task_events', 'lead_id,at', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], [{ col: 'id', ascending: true }], PAGE))]);

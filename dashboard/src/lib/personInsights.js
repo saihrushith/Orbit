@@ -5,9 +5,6 @@ import { istDayOf } from './leadAnalytics.js';
 const ms = (iso) => Date.parse(iso);
 const avg = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-const MIN = 60_000;
-const HOUR = 3_600_000;
-export const FIRST_TOUCH_BUCKETS = [['Within 15 min', 15 * MIN], ['15 to 60 min', HOUR], ['1 to 4 hours', 4 * HOUR], ['4 to 24 hours', 24 * HOUR], ['More than a day', Infinity]];
 export const STATUS_ORDER = ['Not contacted', 'In followups', 'Positive', 'Dead lead', 'Closed', 'Finished'];
 
 export function statusOf(r) {
@@ -31,8 +28,6 @@ const tally = (rows, keyOf, label) => {
 
 export function personInsights(rows, now = Date.now()) {
   const gaps = rows.filter(r => r.first).map(r => Math.max(0, ms(r.first) - ms(r.came)));
-  const buckets = FIRST_TOUCH_BUCKETS.map(([label]) => ({ label, n: 0 }));
-  for (const g of gaps) buckets[FIRST_TOUCH_BUCKETS.findIndex(([, max]) => g < max)].n += 1;
   const status = STATUS_ORDER.map(label => ({ label, n: rows.filter(r => statusOf(r) === label).length }));
   const days = new Map();
   for (const r of rows) {
@@ -57,7 +52,7 @@ export function personInsights(rows, now = Date.now()) {
     avgFirstTouchMs: avg(gaps), medianFirstTouchMs: median(gaps),
     fastestMs: gaps.length ? Math.min(...gaps) : null, slowestMs: gaps.length ? Math.max(...gaps) : null,
     commentsTotal, avgCommentsPerContacted: withComments.length ? commentsTotal / withComments.length : null,
-    buckets, status, byDay,
+    status, byDay,
     byReference: tally(rows, r => r.reference, 'reference'),
     byPosition: tally(rows, r => r.position, 'position').slice(0, 15),
     waiting: waiting.slice(0, 15), waitingTotal: waiting.length

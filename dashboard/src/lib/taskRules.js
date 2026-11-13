@@ -155,7 +155,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
   const people = [...PEOPLE, 'All'];
   const out = {};
   for (const p of people) {
-    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0, weekdays: Array(7).fill(0), saveSpeed: [0, 0, 0, 0, 0], activeDays: 0, avgPerActiveDay: null, medianFirstTouchHours: null, fastestSeconds: null, slowestSeconds: null };
+    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0, weekdays: Array(7).fill(0), activeDays: 0, avgPerActiveDay: null, medianFirstTouchHours: null, fastestSeconds: null, slowestSeconds: null };
   }
   const bump = (p, f) => { f(out[p]); f(out.All); };
   for (const t of tasks) {
@@ -214,7 +214,6 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
     o.medianSecondsToSave = median(o.secondsToSave);
     o.avgFirstTouchHours = avg(o.firstTouchHours);
     o.medianFirstTouchHours = median(o.firstTouchHours);
-    for (const x of o.secondsToSave) o.saveSpeed[x < 30 ? 0 : x < 60 ? 1 : x < 180 ? 2 : x < 600 ? 3 : 4] += 1;
     o.fastestSeconds = o.secondsToSave.length ? Math.min(...o.secondsToSave) : null;
     o.slowestSeconds = o.secondsToSave.length ? Math.max(...o.secondsToSave) : null;
     o.activeDays = daily.filter(d => (p === 'All' ? PEOPLE.some(q => d[q] > 0) : d[p] > 0)).length;

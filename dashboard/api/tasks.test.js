@@ -26,6 +26,7 @@ describe('validateTasksRequest', () => {
 describe('validateTasksRequest: the person page', () => {
   it('personLeads needs real days and a known person', () => {
     expect(validateTasksRequest({ action: 'personLeads', from: '2026-11-01', to: '2026-11-13', person: 'Vivek' })).toMatchObject({ action: 'personLeads', person: 'Vivek' });
+    expect(validateTasksRequest({ action: 'personLeads', from: '2026-11-01', to: '2026-11-13', person: 'All' })).toMatchObject({ person: 'All' });
     expect(() => validateTasksRequest({ action: 'personLeads', from: '2026-11-13', to: '2026-11-01' })).toThrow();
     expect(() => validateTasksRequest({ action: 'personLeads', from: '2026-11-01', to: '2026-11-13', person: 'Eve' })).toThrow();
   });

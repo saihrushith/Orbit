@@ -261,66 +261,35 @@ const Strip = ({ items }) => (
   </dl>
 );
 
-// ---- Admin: numbers per person ---------------------------------------------------------------------------------------------------------
-function Overview({ today }) {
-  const [from, setFrom] = useState(addDays(today, -6));
-  const [to, setTo] = useState(today);
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let live = true;
-    setData(null); setError('');
-    getTasksSummary(from, to).then(r => { if (live) setData(r.summary); }).catch(e => { if (live) setError(e.message); });
-    return () => { live = false; };
-  }, [from, to]);
-  const rows = data ? [...PEOPLE, 'All'].map(p => data[p]) : [];
-  const preset = (a, b) => from === a && to === b;
+// ---- Admin: one row per person; a click opens that person's detailed numbers --------------------------------------------------------------
+function PeopleTable({ summary, from, to, onPick }) {
+  const rows = [...PEOPLE, 'All'].map(p => summary[p]);
   const personCell = (o) => (o.person === 'All' ? <b>Everyone</b> : <div className="st-who" style={{ minWidth: 0 }}><Avatar name={o.person} size="sm" /><b>{o.person}</b></div>);
   return (
-    <>
-      <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
-        <div className="st-seg" role="group" aria-label="Period">
-          <button type="button" aria-pressed={preset(today, today)} onClick={() => { setFrom(today); setTo(today); }}>Today</button>
-          <button type="button" aria-pressed={preset(addDays(today, -6), today)} onClick={() => { setFrom(addDays(today, -6)); setTo(today); }}>Last 7 days</button>
-          <button type="button" aria-pressed={preset(addDays(today, -29), today)} onClick={() => { setFrom(addDays(today, -29)); setTo(today); }}>Last 30 days</button>
-        </div>
-        <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
-        <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
-        {data && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`team-overview_${from}_to_${to}`, overviewSheets(data, from, to)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
+    <section className="st-panel">
+      <header><h3>Activity in the period</h3><p>{from} to {to}</p></header>
+      <div className="st-scroll" style={{ maxHeight: 'none' }}>
+        <table className="st-table">
+          <thead><tr><th>Person</th><th className="r">Comments saved</th><th>What they chose</th><th className="r">Opened</th><th className="r">Not saved</th><th className="r">Avg time to save</th><th className="r">Median</th><th className="r">First touch (h)</th></tr></thead>
+          <tbody>{rows.map(o => {
+            const total = Math.max(1, o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0));
+            const pct = (n) => `${(n / total) * 100}%`;
+            return (
+              <tr key={o.person} style={{ cursor: o.person === 'All' ? 'default' : 'pointer' }} onClick={o.person === 'All' ? undefined : () => onPick(o.person)}>
+                <td>{personCell(o)}</td><td className="r">{nf.format(o.saves)}</td>
+                <td><div className="st-bar" title={`Dead ${o.outcomes.dead} · Not responding ${o.outcomes.not_responding} · Positive ${o.outcomes.positive} · Other ${o.outcomes.other} · Closed ${o.outcomes.closed || 0}`}><i className="c1" style={{ width: pct(o.outcomes.dead) }} /><i className="c2" style={{ width: pct(o.outcomes.not_responding) }} /><i className="c3" style={{ width: pct(o.outcomes.positive) }} /><i className="c4" style={{ width: pct(o.outcomes.other) }} /><i className="c5" style={{ width: pct(o.outcomes.closed || 0) }} /></div></td>
+                <td className="r">{nf.format(o.opened)}</td><td className="r">{nf.format(o.openedNoSave)}</td>
+                <td className="r">{secs(o.avgSecondsToSave)}</td><td className="r">{secs(o.medianSecondsToSave)}</td><td className="r">{o.avgFirstTouchHours === null ? '–' : o.avgFirstTouchHours.toFixed(1)}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
       </div>
-      {error && <p role="alert" className="st-alert">{error}</p>}
-      {!data && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
-      {data && (
-        <>
-          <Strip items={[['Comments saved', nf.format(data.All.saves), `${from} to ${to}`, '', 'green'], ['Opened, not saved', nf.format(data.All.openedNoSave), null, '', 'amber'], ['Leads worked', nf.format(data.All.leadsWorked), null, '', 'blue']]} />
-          <DailyChart daily={data.daily} />
-          <section className="st-panel">
-            <header><h3>Activity in the period</h3><p>{from} to {to}</p></header>
-            <div className="st-scroll" style={{ maxHeight: 'none' }}>
-              <table className="st-table">
-                <thead><tr><th>Person</th><th className="r">Comments saved</th><th>What they chose</th><th className="r">Opened</th><th className="r">Not saved</th><th className="r">Avg time to save</th><th className="r">Median</th><th className="r">First touch (h)</th></tr></thead>
-                <tbody>{rows.map(o => {
-                  const total = Math.max(1, o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0));
-                  const pct = (n) => `${(n / total) * 100}%`;
-                  return (
-                    <tr key={o.person} style={{ cursor: 'default' }}>
-                      <td>{personCell(o)}</td><td className="r">{nf.format(o.saves)}</td>
-                      <td><div className="st-bar" title={`Dead ${o.outcomes.dead} · Not responding ${o.outcomes.not_responding} · Positive ${o.outcomes.positive} · Other ${o.outcomes.other} · Closed ${o.outcomes.closed || 0}`}><i className="c1" style={{ width: pct(o.outcomes.dead) }} /><i className="c2" style={{ width: pct(o.outcomes.not_responding) }} /><i className="c3" style={{ width: pct(o.outcomes.positive) }} /><i className="c4" style={{ width: pct(o.outcomes.other) }} /><i className="c5" style={{ width: pct(o.outcomes.closed || 0) }} /></div></td>
-                      <td className="r">{nf.format(o.opened)}</td><td className="r">{nf.format(o.openedNoSave)}</td>
-                      <td className="r">{secs(o.avgSecondsToSave)}</td><td className="r">{secs(o.medianSecondsToSave)}</td><td className="r">{o.avgFirstTouchHours === null ? '–' : o.avgFirstTouchHours.toFixed(1)}</td>
-                    </tr>
-                  );
-                })}</tbody>
-              </table>
-            </div>
-            <div className="st-body" style={{ padding: '10px 16px 14px', display: 'grid', gap: 6 }}>
-              <div className="st-legend"><span><i style={{ background: '#6f6957' }} />Dead lead</span><span><i style={{ background: '#d29a2e' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#5b8fc2' }} />Other</span><span><i style={{ background: '#b8ad94' }} />Closed lead</span></div>
-              <p className="st-hint">Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
-            </div>
-          </section>
-        </>
-      )}
-    </>
+      <div className="st-body" style={{ padding: '10px 16px 14px', display: 'grid', gap: 6 }}>
+        <div className="st-legend"><span><i style={{ background: '#6f6957' }} />Dead lead</span><span><i style={{ background: '#d29a2e' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#5b8fc2' }} />Other</span><span><i style={{ background: '#b8ad94' }} />Closed lead</span></div>
+        <p className="st-hint">Click a person to open their detailed numbers. Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
+      </div>
+    </section>
   );
 }
 
@@ -403,7 +372,6 @@ function PersonLeads({ rows, error: loadError, from, to, person, today }) {
 const hoursText = (h) => (h === null || h === undefined ? '–' : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${h.toFixed(1)} h`);
 const pctText = (n, of) => (of ? `${Math.round((n / of) * 100)}%` : '–');
 const STATUS_COLORS = { 'Not contacted': '#c9c3b3', 'In followups': '#d29a2e', Positive: '#1f6b52', 'Dead lead': '#6f6957', Closed: '#b8ad94', Finished: '#8a806c' };
-const SPEED_LABELS = ['Under 30 seconds', '30 to 60 seconds', '1 to 3 minutes', '3 to 10 minutes', 'More than 10 minutes'];
 const WEEKDAYS = [['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6], ['Sun', 0]];
 
 function Bars({ items, color = '#9cc3b0' }) {
@@ -439,7 +407,6 @@ function TallyTable({ title, note, rows, keyName, label }) {
 // The detailed numbers of one person: how they work (from the comments they saved) and what happened to the new leads that came.
 function PersonInsights({ o, ins, from, to }) {
   const wd = o.weekdays || Array(7).fill(0);
-  const speed = o.saveSpeed || [0, 0, 0, 0, 0];
   const top = Math.max(1, ...wd);
   return (
     <>
@@ -453,20 +420,12 @@ function PersonInsights({ o, ins, from, to }) {
           <div className="st-daily-x">{WEEKDAYS.map(([label]) => <span key={label}>{label}</span>)}</div>
         </div>
       </section>
-      <section className="st-panel">
-        <header><h3>How fast a comment is saved</h3><p>From opening the lead to saving the comment</p></header>
-        <div className="st-body"><Bars items={SPEED_LABELS.map((label, i) => ({ label, n: speed[i] || 0, note: pctText(speed[i] || 0, speed.reduce((a, b) => a + b, 0)) }))} /></div>
-      </section>
       {ins && ins.total > 0 && (
         <>
           <Strip items={[['New leads came', nf.format(ins.total), `${from} to ${to}`, '', 'blue'], ['Contacted', nf.format(ins.contacted), `${pctText(ins.contacted, ins.total)} of them`, '', 'green'], ['Not contacted', nf.format(ins.notContacted), null, ins.notContacted ? 'red' : '', 'red'], ['Positive', nf.format(ins.status[2].n), pctText(ins.status[2].n, ins.total), '', 'green'], ['Average first touch', ins.avgFirstTouchMs === null ? '–' : formatDuration(ins.avgFirstTouchMs), `median ${ins.medianFirstTouchMs === null ? '–' : formatDuration(ins.medianFirstTouchMs)}`, '', 'amber']]} />
           <section className="st-panel">
             <header><h3>Where the new leads stand</h3><p>{nf.format(ins.total)} lead{ins.total === 1 ? '' : 's'}</p></header>
             <div className="st-body"><Bars items={ins.status.map(s => ({ ...s, color: STATUS_COLORS[s.label], note: pctText(s.n, ins.total) }))} /></div>
-          </section>
-          <section className="st-panel">
-            <header><h3>How fast the new leads were reached</h3><p>From the lead coming to the first comment · fastest {ins.fastestMs === null ? '–' : formatDuration(ins.fastestMs)} · slowest {ins.slowestMs === null ? '–' : formatDuration(ins.slowestMs)}</p></header>
-            <div className="st-body"><Bars items={ins.buckets.map(b => ({ ...b, note: pctText(b.n, ins.contacted) }))} /></div>
           </section>
           <section className="st-panel">
             <header><h3>New leads day by day</h3><p>India time</p></header>
@@ -498,7 +457,10 @@ function PersonInsights({ o, ins, from, to }) {
 
 // ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
 const OUTCOME_ROWS = [['dead', 'Dead lead', '#6f6957'], ['not_responding', 'Not responding', '#d29a2e'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#5b8fc2'], ['closed', 'Closed lead', '#b8ad94']];
-function MyNumbers({ today, person }) {
+// person is Vivek, Deeksha or Harry, or 'All' for the whole team (the admin Overview, whose rows open one person).
+function MyNumbers({ today, person, onPick }) {
+  const everyone = person === 'All';
+  const label = everyone ? 'Everyone' : person;
   const [from, setFrom] = useState(addDays(today, -6));
   const [to, setTo] = useState(today);
   const [data, setData] = useState(null);
@@ -506,9 +468,9 @@ function MyNumbers({ today, person }) {
   useEffect(() => {
     let live = true;
     setData(null); setError('');
-    getTasksSummary(from, to, person).then(r => { if (live) setData(r); }).catch(e => { if (live) setError(e.message); });
+    getTasksSummary(from, to, everyone ? undefined : person).then(r => { if (live) setData(r); }).catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [from, to, person]);
+  }, [from, to, person, everyone]);
   const [leadRows, setLeadRows] = useState(null);
   const [leadError, setLeadError] = useState('');
   useEffect(() => {
@@ -535,14 +497,15 @@ function MyNumbers({ today, person }) {
         </div>
         <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
         <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
-        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${person}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to), ...(leadRows && ins ? [...personInsightsSheets(ins, person, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, person, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
+        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
       {o && (
         <>
           <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber']]} />
-          <DailyChart daily={data.summary.daily} people={[person]} title="Comments saved each day" />
+          {everyone && <PeopleTable summary={data.summary} from={from} to={to} onPick={onPick} />}
+          <DailyChart daily={data.summary.daily} people={everyone ? PEOPLE : [person]} title="Comments saved each day" />
           <section className="st-panel">
             <header><h3>What was chosen</h3><p>{nf.format(chosen)} comment{chosen === 1 ? '' : 's'}</p></header>
             <div className="st-body" style={{ display: 'grid', gap: 10 }}>
@@ -560,7 +523,7 @@ function MyNumbers({ today, person }) {
             </div>
           </section>
           <PersonInsights o={o} ins={ins} from={from} to={to} />
-          <PersonLeads rows={leadRows} error={leadError} from={from} to={to} person={person} today={today} />
+          <PersonLeads rows={leadRows} error={leadError} from={from} to={to} person={label} today={today} />
         </>
       )}
     </>
@@ -819,7 +782,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         </header>
         {error && <p role="alert" className="st-alert">{error}</p>}
 
-        {view === 'overview' && <Overview today={todayInIst()} />}
+        {view === 'overview' && <MyNumbers key="All" today={todayInIst()} person="All" onPick={(p) => { setPerson(p); setView('numbers'); }} />}
         {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={todayInIst()} person={shownPerson} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (

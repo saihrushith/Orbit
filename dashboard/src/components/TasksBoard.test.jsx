@@ -157,6 +157,22 @@ describe('TasksBoard', () => {
     expect(host.querySelector('a[href^="tel:"]')).toBeNull();
   });
 
+  it('the admin Overview shows the analytics of everyone, and a click on a person opens that person', async () => {
+    mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Harry', tasks: [] });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
+    await act(async () => {});
+    expect(mocks.getTasksSummary).toHaveBeenCalledWith(expect.any(String), expect.any(String), undefined);
+    expect(mocks.getPersonLeads).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'All');
+    expect(host.textContent).toContain('Comments by weekday');
+    expect(host.textContent).toContain('When comments get saved');
+    expect(host.textContent).not.toContain('How fast a comment is saved');
+    expect(host.textContent).not.toContain('How fast the new leads were reached');
+    await click(byText('tr', 'Deeksha'));
+    await act(async () => {});
+    expect(mocks.getTasksSummary).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), 'Deeksha');
+    expect(host.textContent).toContain("Deeksha's numbers");
+  });
+
   it('a person page lists the new leads with when they came, the first and latest comment, and shows every comment on click', async () => {
     mocks.getPersonLeads.mockResolvedValueOnce({ rows: [{ lead_id: 7, name: 'Lead 7', phone: '+61400000007', reference: 'Marketing Leads', position: 'Radiographer', comment: 'Not responding', came: '2026-11-13T09:30:00+05:30', first: '2026-11-13T10:15:00+05:30', last: '2026-11-13T15:00:00+05:30', comments: 2, state: 'active', due_date: '2026-11-16', step: 1, closed_reason: null }] });
     mocks.getLeadComments.mockResolvedValueOnce({ history: [{ at: '2026-11-13T15:00:00+05:30', by: 'Vivek', text: 'Not responding' }, { at: '2026-11-13T10:15:00+05:30', by: 'Vivek', text: 'called, no answer' }] });

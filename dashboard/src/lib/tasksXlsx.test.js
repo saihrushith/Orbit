@@ -17,10 +17,10 @@ describe('Excel sheets of the Sales team screens', () => {
 
   it('numbers: summary, per day, choices with their share and by hour', () => {
     const sheets = numbersSheets(summary.Vivek, summary.daily, 'Vivek', '2026-11-07', '2026-11-13');
-    expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'What was chosen', 'By weekday', 'How fast comments are saved', 'When comments get saved']);
+    expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'What was chosen', 'By weekday', 'When comments get saved']);
     expect(sheets[0].rows[2]).toEqual(['Positive rate', '17%', '5 positive']);
     expect(sheets[2].rows[1]).toEqual(['Not responding', 17, '55%']);
-    expect(sheets[5].rows[11]).toEqual(['11:00-12:00', 5]);
+    expect(sheets[4].rows[11]).toEqual(['11:00-12:00', 5]);
   });
 
   it('a queue: every lead with the columns of the list', () => {
