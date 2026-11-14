@@ -716,7 +716,7 @@ function LeavePage({ isAdmin, me, today }) {
         <div className="st-body">
           {canUse ? (
             <>
-              <p className="st-hint" style={{ marginBottom: 10 }}>While you are on leave your open leads are worked by {COVER[person]}, new leads for you go to {COVER[person]} too, and the ones still open come back to you when the leave is over. Positive and closed leads stay where they are.</p>
+              <p className="st-hint" style={{ marginBottom: 10 }}>While you are on leave your open leads are worked by {COVER[person]}, new leads for you go to {COVER[person]} too, and the ones still open come back to you when the leave is over. Only the leads in New, Due and Existing move; Top priority, Assigned, Upcoming, Nurses, Positive and closed leads stay with you.</p>
               <div className="st-row" style={{ flexWrap: 'wrap', gap: 10 }}>
                 {isAdmin
                   ? <select className="st-input" aria-label="Person" value={person} onChange={e => setPerson(e.target.value)}>{Object.keys(COVER).map(p => <option key={p} value={p}>{p}</option>)}</select>

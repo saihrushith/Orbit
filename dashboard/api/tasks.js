@@ -373,8 +373,9 @@ const readLeaves = async () => {
 };
 const writeLeaves = (list) => setSetting(KEY_LEAVES, JSON.stringify(list), 'Sales tasks: leave of Harry and Deeksha (the other one covers)');
 
-// While a person is on leave, their open leads (the Nurses list excepted) are worked by the other one; when the leave is over the ones
-// that are still open go back. Nobody is covered while the cover is on leave too. Closed leads (Positive, dead) never move.
+// While a person is on leave, the leads of their New, Due and Existing tabs are worked by the other one; when the leave is over the ones
+// that are still open go back. Top priority, Assigned, Upcoming, Nurses and closed leads (Positive, dead) stay where they are.
+// Nobody is covered while the cover is on leave too.
 export async function syncLeaves(today, leaves) {
   const moved = [];
   for (const person of Object.keys(LEAVE_COVER)) {
@@ -387,8 +388,15 @@ export async function syncLeaves(today, leaves) {
   for (const person of Object.keys(LEAVE_COVER)) {
     const cover = LEAVE_COVER[person];
     if (!onLeave(leaves, person, today) || onLeave(leaves, cover, today)) continue;
-    const out = await run({ op: 'update', table: 'lead_tasks', values: { owner: cover, assigned_by: leaveMark(person), updated_at: istIso() }, filters: [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'eq', value: 'active' }, { col: 'pool', op: 'neq', value: 'nurses' }] });
-    moved.push(...out.map(r => ({ lead_id: r.lead_id, person: cover, detail: `leave cover for ${person}` })));
+    // New, Due and Existing = open, not handed over by someone (no assigned_by), not waiting for a later followup, not marked Top Priority.
+    const open = (await selectAll('lead_tasks', 'lead_id,due_date', [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'eq', value: 'active' }, { col: 'pool', op: 'neq', value: 'nurses' }, { col: 'assigned_by', op: 'is', value: null }], [{ col: 'lead_id', ascending: true }])).filter(t => !t.due_date || t.due_date <= today);
+    const ids = open.map(t => t.lead_id);
+    const hot = new Set();
+    for (const part of chunks(ids, 500)) for (const r of await select('ats', 'id,Top Priority', [{ col: 'id', op: 'in', value: part }, { col: 'Top Priority', op: 'neq', value: '' }], undefined, PAGE)) if (filled(r['Top Priority'])) hot.add(r.id);
+    for (const part of chunks(ids.filter(id => !hot.has(id)))) {
+      const out = await run({ op: 'update', table: 'lead_tasks', values: { owner: cover, assigned_by: leaveMark(person), updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: part }, { col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'eq', value: 'active' }, { col: 'assigned_by', op: 'is', value: null }] });
+      moved.push(...out.map(r => ({ lead_id: r.lead_id, person: cover, detail: `leave cover for ${person}` })));
+    }
   }
   await logEvent(moved.map(m => ({ lead_id: m.lead_id, person: m.person, kind: 'assigned', detail: m.detail })));
   return moved.length;
