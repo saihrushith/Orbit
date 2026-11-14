@@ -331,4 +331,19 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain('Healthcare professionals');
     expect(host.textContent).not.toContain('Sent by');
   });
+  it('shows when each lead came and when its latest comment was updated to the admin only', async () => {
+    await render();
+    expect(host.textContent).not.toContain('Lead came');
+    expect(host.textContent).not.toContain('Comment updated');
+    const times = { 7: { came: '2026-11-13T09:30:00+05:30', cameEstimated: false, commented: '2026-11-13T11:45:00+05:30', commentedBy: 'Vivek Singh' } };
+    mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Harry', tasks: tasks.tasks.map(t => ({ ...t, owner: 'Harry' })), times });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
+    await act(async () => {});
+    await click(byText('button.st-nav', 'Harry'));
+    await act(async () => {});
+    expect(host.textContent).toContain('Lead came');
+    expect(host.textContent).toContain('Comment updated');
+    expect(byText('tr', 'Lead 7').textContent).toMatch(/9:30:00 am/);
+    expect(byText('tr', 'Lead 7').textContent).toMatch(/11:45:00 am/);
+  });
 });

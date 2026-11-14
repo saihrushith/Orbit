@@ -90,10 +90,11 @@ async function copyNumber(leadId) {
 }
 
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
+function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
   const [history, setHistory] = useState([]);
   const [newComments, setNewComments] = useState('');
   const [row, setRow] = useState(null);
+  const [times, setTimes] = useState(null); // admin only: when the lead came and when its latest comment last changed
   const [kind, setKind] = useState('');
   const [text, setText] = useState('');
   const [date, setDate] = useState('');
@@ -106,7 +107,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   useEffect(() => {
     if (opened.current === task.lead_id) return;
     opened.current = task.lead_id;
-    openTask(task.lead_id).then(r => { setHistory(r.history || []); setNewComments(r.newComments || ''); setRow(r.lead || null); }).catch(e => setMsg(e.message));
+    openTask(task.lead_id).then(r => { setHistory(r.history || []); setNewComments(r.newComments || ''); setRow(r.lead || null); setTimes(r.times || null); }).catch(e => setMsg(e.message));
   }, [task.lead_id]);
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape') onClose(); };
@@ -179,6 +180,8 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
               <div><dt>Step</dt><dd><Steps task={task} /></dd></div>
               <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
               <div><dt>Assigned by</dt><dd className={task.assigned_by ? '' : 'st-muted'}>{task.assigned_by || '–'}</dd></div>
+              {isAdmin && <div><dt>Lead came</dt><dd>{cameText(times)}</dd></div>}
+              {isAdmin && <div><dt>Comment updated</dt><dd>{commentedText(times)}{times?.commentedBy ? ` \u00b7 ${String(times.commentedBy).split(' ')[0]}` : ''}</dd></div>}
               <div className="wide"><dt>Latest comment</dt><dd>{commentPill(lead?.['Latest Comments'])}</dd></div>
             </dl>
             <section className="st-sec">
@@ -274,7 +277,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
 }
 
 // ---- The list of one queue ---------------------------------------------------------------------------------------------------------
-function TaskTable({ rows, today, holidays, onOpen, q, queue, loading }) {
+function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, times }) {
   const [shown, setShown] = useState(SHOWN);
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
@@ -286,13 +289,15 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading }) {
     <div className="st-listwrap">
       <div className="st-scroll">
         <table className="st-table">
-          <thead><tr><th>Lead</th><th className="st-col-ref">Reference</th><th>Latest comment</th><th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
+          <thead><tr><th>Lead</th><th className="st-col-ref">Reference</th><th>Latest comment</th>{isAdmin && <th>Lead came</th>}{isAdmin && <th>Comment updated</th>}<th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
           <tbody>
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
                 <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{queue === 'assigned' && r.task.assigned_by ? `From ${String(r.task.assigned_by).split(' ')[0]}` : 'Number hidden'}</span></div></div></td>
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
+                {isAdmin && <td className="st-muted">{cameText(times?.[r.task.lead_id])}</td>}
+                {isAdmin && <td className="st-muted">{commentedText(times?.[r.task.lead_id])}</td>}
                 <td><Steps task={r.task} /></td>
                 <td>{dueCell(r.task, today, holidays)}</td>
                 <td className="r"><span className="st-row" style={{ justifyContent: 'flex-end' }}><button type="button" className="st-btn sm ghost" onClick={(e) => { e.stopPropagation(); copyNumber(r.task.lead_id).catch(() => {}); }} aria-label={`Copy number of ${r.lead?.['Full Name'] || 'lead'}`}><Copy size={16} />Copy</button><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></span></td>
@@ -604,6 +609,8 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
 
 // ---- Admin only: the tracker. Per visit to a lead: opened, number previewed, number copied, comment saved ---------------------------------
 const CHOICE_LABELS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', other: 'Other', closed: 'Closed lead' };
+const cameText = (t) => (t?.came ? `${exactText(t.came)}${t.cameEstimated ? ' (est.)' : ''}` : '–');
+const commentedText = (t) => (t?.commented ? exactText(t.commented) : '–');
 const exactText = (iso) => (iso ? `${formatIstTime(iso).split(',')[0]}, ${formatIstClock(iso)}` : '–');
 function Tracking({ today }) {
   const [from, setFrom] = useState(today);
@@ -724,7 +731,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
         <section className="st-panel">
           <div className="st-gridwrap">
             <table className="st-grid">
-              <thead><tr><th className="stick">Lead</th><th>Stage</th><th>Assigned by</th>{LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l]) => <th key={k}>{l}</th>)}{isAdmin && TRACK_COLS.map(([k, l]) => <th key={k} className="adm">{l}</th>)}</tr></thead>
+              <thead><tr><th className="stick">Lead</th><th>Stage</th><th>Assigned by</th>{LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l]) => <th key={k}>{l}</th>)}{isAdmin && <th className="adm">Lead came</th>}{isAdmin && <th className="adm">Comment updated</th>}{isAdmin && TRACK_COLS.map(([k, l]) => <th key={k} className="adm">{l}</th>)}</tr></thead>
               <tbody>
                 {list.slice(0, shown).map(r => (
                   <tr key={r.task.lead_id}>
@@ -734,6 +741,8 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
                     {LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l, editable]) => (editable
                       ? <EditCell key={k} value={String(r.lead[k] ?? '')} label={`${l} of ${r.lead['Full Name'] || 'lead'}`} onSave={(v) => save(r.task.lead_id, k, v)} />
                       : <td key={k} className="st-muted" title={String(r.lead[k] ?? '')}>{String(r.lead[k] ?? '') || '–'}</td>))}
+                    {isAdmin && <td className="adm">{cameText(r.times)}</td>}
+                    {isAdmin && <td className="adm">{commentedText(r.times)}</td>}
                     {isAdmin && TRACK_COLS.map(([k]) => <td key={k} className="adm">{exactText(r.track?.[k])}</td>)}
                   </tr>
                 ))}
@@ -1131,13 +1140,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
                 {CHIPS.map(([key, label]) => <button key={key} type="button" className="st-chip" aria-pressed={chip === key} onClick={() => setChip(key)}>{label}<small>{nf.format(chipCounts[key])}</small></button>)}
               </div>
             )}
-            <TaskTable rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
+            <TaskTable rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
           </>
         )}
       </main>
 
       {openTaskRow && (
-        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing}
+        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing} isAdmin={isAdmin}
           autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onAssigned={afterAssign} />
       )}
     </div>

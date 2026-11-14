@@ -175,6 +175,21 @@ const getSetting = async (key) => (await select('app_settings', 'value', [{ col:
 const setSetting = (key, value, description) => run({ op: 'upsert', table: 'app_settings', values: [{ key, value: String(value), description }], onConflict: 'key', returning: false });
 const logEvent = (rows) => (rows.length ? run({ op: 'insert', table: 'task_events', values: rows, returning: false }) : Promise.resolve());
 
+// Admin only: when each lead arrived and when its latest comment last changed (from the ATS event log; a new lead falls back to the moment its task was made).
+async function timesOf(tasks) {
+  const out = {};
+  for (const part of chunks(tasks.map(t => t.lead_id), 200)) {
+    const events = await selectAll('ats_lead_events', 'row_id,kind,at,estimated,by_name', [{ col: 'row_id', op: 'in', value: part }, { col: 'kind', op: 'in', value: ['added', 'comment'] }], [{ col: 'id', ascending: true }]);
+    for (const e of events) {
+      const t = out[e.row_id] || (out[e.row_id] = {});
+      if (e.kind === 'added') { if (!t.came || (t.cameEstimated && !e.estimated)) { t.came = e.at; t.cameEstimated = Boolean(e.estimated); } }
+      else { t.commented = e.at; t.commentedBy = e.by_name || ''; }
+    }
+  }
+  for (const t of tasks) if (t.pool === 'new') { const x = out[t.lead_id] || (out[t.lead_id] = {}); if (!x.came) x.came = t.created_at; }
+  return out;
+}
+
 const loadHolidays = async () => new Set((await select('work_holidays', 'day', [], [{ col: 'day', ascending: true }])).map(r => r.day));
 
 // New leads since the last look become tasks (the owner follows the time the lead entered the ATS).
@@ -329,7 +344,8 @@ export default async function handler(req, res) {
       const arrivedToday = tasks.filter(t => t.pool === 'new' && arrivalDay(t, holidays) === workDay(today, holidays)).map(t => t.lead_id);
       const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
       const touched = [...new Set(touchedRows.map(r => r.lead_id))];
-      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
+      const times = isAdmin ? await timesOf(tasks) : undefined;
+      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, ...(isAdmin ? { times } : {}), queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
     }
 
     if (request.action === 'personLeads') {
@@ -366,7 +382,8 @@ export default async function handler(req, res) {
       await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'opened' }]);
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
       const lead = (await select('ats', ATS_ROW_COLUMNS, [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0] || {};
-      return res.status(200).json({ success: true, task, lead: withoutPhone(lead), newComments: lead['New Comments'] || '', history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
+      const times = isAdmin ? (await timesOf([task]))[task.lead_id] || {} : undefined;
+      return res.status(200).json({ success: true, task, lead: withoutPhone(lead), newComments: lead['New Comments'] || '', ...(isAdmin ? { times } : {}), history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
     }
 
     if (request.action === 'number') {
@@ -406,7 +423,8 @@ export default async function handler(req, res) {
           }
         }
       }
-      return res.status(200).json({ success: true, person, today, rows: tasks.map(t => ({ task: t, lead: byId[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {} } : {}) })) });
+      const times = isAdmin ? await timesOf(tasks) : {};
+      return res.status(200).json({ success: true, person, today, rows: tasks.map(t => ({ task: t, lead: byId[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {}, times: times[t.lead_id] || {} } : {}) })) });
     }
 
     if (request.action === 'edit') {
