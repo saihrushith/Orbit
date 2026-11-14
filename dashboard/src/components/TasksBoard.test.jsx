@@ -169,10 +169,10 @@ describe('TasksBoard', () => {
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     const drawer = () => host.querySelector('[role=dialog]');
     expect(drawer().textContent).not.toContain('+61400000007');
-    expect(drawer().textContent).toContain('Preview number');
+    expect(drawer().querySelector('button[aria-label="Preview number"]')).not.toBeNull();
     expect(mocks.numberTask).not.toHaveBeenCalled();
-    expect(drawer().textContent).toContain('Copy number'); // copy works without a preview too
-    await click(byText('[role=dialog] button', 'Preview number'));
+    expect(drawer().querySelector('button[aria-label="Copy phone number"]')).not.toBeNull(); // copy works without a preview too
+    await click(drawer().querySelector('button[aria-label="Preview number"]'));
     await act(async () => {});
     expect(mocks.numberTask).toHaveBeenCalledWith(7, 'preview');
     expect(drawer().textContent).toContain('+61400000007');

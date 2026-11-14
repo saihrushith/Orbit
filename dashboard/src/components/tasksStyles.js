@@ -62,6 +62,8 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
 .st-btn.ghost:hover:not(:disabled){background:var(--st-raised)}
 .st-btn.sm{height:28px;padding:0 8px}
 .st-btn.icon{width:32px;padding:0}
+.st-btn.sm.icon{width:28px}
+.st-numrow{display:flex;align-items:center;gap:4px}
 .st-spin{animation:st-spin 1s linear infinite}
 @keyframes st-spin{to{transform:rotate(360deg)}}
 

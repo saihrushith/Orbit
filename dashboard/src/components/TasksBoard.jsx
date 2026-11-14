@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  Activity, AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
 } from 'lucide-react';
 import { assignTask, getLeadComments, getPersonLeads, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
@@ -152,11 +152,6 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
           <Avatar name={name} size="lg" />
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2>{name}</h2>
-            <div className="st-phone">
-              {phone ? <span className="st-mono">{phone}</span> : phone === '' ? <span className="st-muted">No phone</span> : <span className="st-muted">Number hidden</span>}
-              {phone === null && <button type="button" className="st-btn sm" onClick={showNumber}><Eye size={16} />Preview number</button>}
-              {phone !== '' && <button type="button" className="st-btn sm ghost" onClick={copy} aria-label="Copy phone number"><Copy size={16} />{copied ? 'Copied' : 'Copy number'}</button>}
-            </div>
           </div>
           <button type="button" className="st-btn icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
@@ -169,7 +164,18 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
           <section className="st-sec">
             <h3>ATS row</h3>
             <dl className="st-facts">
-              {ATS_FIELDS.filter(([key]) => key !== 'PhoneNumber').map(([key, label]) => {
+              {ATS_FIELDS.map(([key, label]) => {
+                if (key === 'PhoneNumber') {
+                  return (
+                    <div key={key}><dt>{label}</dt>
+                      <dd className="st-numrow">
+                        <span className={phone === '' ? 'st-muted' : 'st-mono'}>{phone === null ? '\u2022\u2022\u2022\u2022 \u2022\u2022\u2022 \u2022\u2022\u2022\u2022' : phone || 'No phone'}</span>
+                        {phone === null && <button type="button" className="st-btn sm ghost icon" onClick={showNumber} aria-label="Preview number" title="Preview number"><Eye size={16} /></button>}
+                        {phone !== '' && <button type="button" className="st-btn sm ghost icon" onClick={copy} aria-label="Copy phone number" title="Copy number">{copied ? <Check size={16} /> : <Copy size={16} />}</button>}
+                      </dd>
+                    </div>
+                  );
+                }
                 const value = String((row ? row[key] : lead?.[key]) ?? '').trim();
                 return <div key={key}><dt>{label}</dt><dd className={value ? (key === 'PhoneNumber' ? 'st-mono' : '') : 'st-muted'} style={{ overflowWrap: 'anywhere' }}>{value || '–'}</dd></div>;
               })}
