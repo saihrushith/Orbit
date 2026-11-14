@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const db = vi.hoisted(() => ({ ats: [], tasks: [], writes: [] }));
+const db = vi.hoisted(() => ({ ats: [], tasks: [], events: [], writes: [] }));
 vi.mock('./_lib/orbitData.js', () => ({
   callData: vi.fn(async ({ request }) => {
     const r = request;
@@ -10,6 +10,7 @@ vi.mock('./_lib/orbitData.js', () => ({
       return { rows: db.ats.filter(a => String(a[col] ?? '') !== '') };
     }
     if (r.op === 'select' && r.table === 'lead_tasks') return { rows: db.tasks.filter(t => f('lead_id').value.includes(t.lead_id)) };
+    if (r.op === 'select' && r.table === 'task_events') return { rows: db.events.filter(e => f('lead_id').value.includes(e.lead_id)) };
     db.writes.push(r);
     return { rows: r.op === 'upsert' ? r.values.map(v => ({ lead_id: v.lead_id, owner: v.owner, pool: v.pool })) : [] };
   })
@@ -17,7 +18,7 @@ vi.mock('./_lib/orbitData.js', () => ({
 
 const { syncSpecialLeads } = await import('./tasks.js');
 
-beforeEach(() => { db.ats = []; db.tasks = []; db.writes.length = 0; });
+beforeEach(() => { db.ats = []; db.tasks = []; db.events = []; db.writes.length = 0; });
 const writesTo = (op) => db.writes.filter(w => w.table === 'lead_tasks' && w.op === op);
 
 describe('syncSpecialLeads', () => {
@@ -43,6 +44,18 @@ describe('syncSpecialLeads', () => {
     expect(made).toEqual([expect.objectContaining({ lead_id: 21, owner: 'Vivek', state: 'active', due_date: '2026-11-14' }), expect.objectContaining({ lead_id: 22, owner: expect.stringMatching(/^(Deeksha|Harry)$/), state: 'active' })]);
     expect(writesTo('update')[0].values).toMatchObject({ state: 'active', closed_reason: null, due_date: '2026-11-14' });
     expect(writesTo('update')[0].filters[0].value).toEqual([23]);
+  });
+  it('moves a Qualified Lead to Harry only once, so a later handover is not undone', async () => {
+    db.ats = [{ id: 11, References: 'Migration Leads', 'Qualified Lead': 'QL' }];
+    db.tasks = [{ lead_id: 11, owner: 'Vivek', pool: 'existing', state: 'active' }];
+    db.events = [{ lead_id: 11, kind: 'special', detail: 'qualified' }];
+    await syncSpecialLeads('2026-11-14');
+    expect(db.writes).toEqual([]);
+  });
+  it('records the Qualified move so it is not repeated', async () => {
+    db.ats = [{ id: 11, References: 'Migration Leads', 'Qualified Lead': 'QL' }];
+    await syncSpecialLeads('2026-11-14');
+    expect(db.writes.filter(w => w.table === 'task_events').flatMap(w => w.values).filter(e => e.kind === 'special')).toEqual([expect.objectContaining({ lead_id: 11, detail: 'qualified' })]);
   });
   it('Top Priority wins over Qualified Lead while it is set', async () => {
     db.ats = [{ id: 31, References: 'Migration Leads', 'Qualified Lead': 'QL', 'Top Priority': 'Yes' }];

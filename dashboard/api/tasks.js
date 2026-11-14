@@ -222,6 +222,8 @@ async function adoptNewLeads(holidays, last) {
 //  - Top Priority (any text): the lead goes first, on its owner's Top priority tab. A lead with no task yet is given to the owner of its reference
 //    (Marketing -> Vivek, Migration Leads alternate Deeksha / Harry, the rest Harry); a lead that already has an owner keeps them, and a closed or waiting one is opened again.
 // Top Priority wins while it is set. When the comment changes the mark clears, and a Qualified Lead then goes to Positive.
+let lastSpecialSync = 0; // per server instance: the marks are looked at most every 30 seconds
+const SPECIAL_SYNC_MS = 30_000;
 const filled = (v) => String(v ?? '').trim() !== '';
 export async function syncSpecialLeads(today) {
   const [qualified, priority] = await Promise.all([
@@ -235,6 +237,9 @@ export async function syncSpecialLeads(today) {
   if (!ids.length) return;
   const have = {};
   for (const part of chunks(ids, 500)) for (const t of await select('lead_tasks', 'lead_id,owner,pool,state,closed_reason', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE)) have[t.lead_id] = t;
+  // A Qualified Lead is moved to Harry once. Someone who later hands it on (or works it) is not undone on the next load.
+  const moved = new Set();
+  for (const part of chunks(qual.map(r => r.id), 500)) for (const e of await select('task_events', 'lead_id', [{ col: 'lead_id', op: 'in', value: part }, { col: 'kind', op: 'eq', value: 'special' }, { col: 'detail', op: 'eq', value: 'qualified' }], undefined, PAGE)) moved.add(e.lead_id);
   const make = []; const reopen = []; const toPositive = [];
   for (const r of hot) {
     const t = have[r.id];
@@ -243,6 +248,7 @@ export async function syncSpecialLeads(today) {
     if (a && a.pool !== 'nurses') make.push({ lead_id: r.id, owner: a.owner, pool: 'existing', state: 'active', due_date: today, step: 0 });
   }
   for (const r of qual) {
+    if (moved.has(r.id)) continue;
     const t = have[r.id];
     if (t) { if (t.pool !== 'nurses' && !(t.owner === 'Harry' && t.state === 'closed' && t.closed_reason === 'positive')) toPositive.push(r.id); continue; }
     if (!isSalesTeamReference(r.References)) make.push({ lead_id: r.id, owner: 'Harry', pool: 'existing', state: 'closed', due_date: null, step: 0, closed_reason: 'positive' });
@@ -252,6 +258,7 @@ export async function syncSpecialLeads(today) {
     await logEvent(made.map(m => ({ lead_id: m.lead_id, person: m.owner, kind: 'created', detail: 'special' })));
   }
   for (const part of chunks(reopen)) await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', closed_reason: null, due_date: today, step: 0, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: part }, { col: 'state', op: 'neq', value: 'active' }], returning: false });
+  await logEvent([...make.filter(m => m.closed_reason === 'positive'), ...toPositive.map(id => ({ lead_id: id }))].map(m => ({ lead_id: m.lead_id, person: 'Harry', kind: 'special', detail: 'qualified' })));
   for (const part of chunks(toPositive)) await run({ op: 'update', table: 'lead_tasks', values: { owner: 'Harry', state: 'closed', closed_reason: 'positive', due_date: null, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: part }, { col: 'pool', op: 'neq', value: 'nurses' }], returning: false });
 }
 
@@ -358,7 +365,10 @@ export default async function handler(req, res) {
       if (!person) throw new HttpError(400, 'Pick a person');
       const [holidays, last] = await Promise.all([loadHolidays(), getSetting(KEY_LAST_EVENT)]);
       await Promise.all([adoptNewLeads(holidays, last), feedOlderLeads(today, holidays, last)]);
-      if (last !== null) await syncSpecialLeads(today);
+      if (last !== null && Date.now() - lastSpecialSync > SPECIAL_SYNC_MS) {
+        lastSpecialSync = Date.now();
+        try { await syncSpecialLeads(today); } catch (e) { lastSpecialSync = 0; console.error('syncSpecialLeads failed', e?.message); } // a failed sync must never take the Tasks screen down
+      }
       const weekStart = addDays(today, -6);
       const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
       const owner = { col: 'owner', op: 'eq', value: person };
@@ -538,6 +548,8 @@ export default async function handler(req, res) {
       const actor = actorOf(me, task);
       const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
       await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }]);
+      // The lead has been worked: its Top Priority mark ends now, even when the comment text did not change (the database clears the mark only when it does).
+      await run({ op: 'update', table: 'ats', values: { 'Top Priority': '' }, filters: [{ col: 'id', op: 'eq', value: request.leadId }, { col: 'Top Priority', op: 'neq', value: '' }], returning: false }).catch(() => {});
       return res.status(200).json({ success: true, task: saved[0] });
     }
 

@@ -1051,7 +1051,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     if (data) {
       const activity = (data.activity || []).map((a, n, all) => (n === all.length - 1 && !nurse ? { ...a, saves: a.saves + 1 } : a));
       const leads = data.leads?.[leadId] ? { ...data.leads, [leadId]: { ...data.leads[leadId], 'Latest Comments': commentText } } : data.leads;
-      const updated = { ...data, leads, tasks: patchTask(leadId, task), touched: [...(data.touched || []), leadId], doneToday: (data.doneToday || 0) + (nurse ? 0 : 1), activity };
+      const updated = { ...data, leads, tasks: patchTask(leadId, task), touched: [...(data.touched || []), leadId], priority: (data.priority || []).filter(id => id !== leadId), doneToday: (data.doneToday || 0) + (nurse ? 0 : 1), activity };
       cache.tasks[key] = updated;
       setData(updated);
     }
