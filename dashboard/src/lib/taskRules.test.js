@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, istIso, assignNewLead, bucketOf, decide, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, assignValues, istIso, assignNewLead, bucketOf, decide, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
 
@@ -208,5 +208,20 @@ describe('only working days count for late and due leads', () => {
     const sun = { ...sat, lead_id: 2, due_date: '2026-11-16', created_at: '2026-11-15T10:00:00+05:30' };
     expect(queueOf(sun, '2026-11-15')).toBe('upcoming');
     expect(queueOf(sun, '2026-11-16')).toBe('new');   // came on Sunday: a new lead on Monday
+  });
+});
+
+describe('assignValues', () => {
+  const by = 'Deeksha Divakar';
+  const input = { to: 'Harry', by, today: '2026-11-13', holidays: new Set() };
+  it('a Positive lead handed over stays Positive and only changes hands', () => {
+    const v = assignValues({ owner: 'Deeksha', pool: 'new', state: 'closed', closed_reason: 'positive' }, input);
+    expect(v).toMatchObject({ owner: 'Harry', assigned_by: by });
+    expect(v.state).toBeUndefined();
+    expect(v.closed_reason).toBeUndefined();
+  });
+  it('any other closed lead is opened again for the new owner, an open one is due the next working day (today when it is one)', () => {
+    expect(assignValues({ owner: 'Deeksha', pool: 'new', state: 'closed', closed_reason: 'dead' }, input)).toMatchObject({ owner: 'Harry', state: 'active', closed_reason: null, pool: 'new', due_date: '2026-11-13' });
+    expect(assignValues({ owner: 'Deeksha', pool: 'nurses', state: 'active' }, input)).toMatchObject({ state: 'active', pool: 'new', due_date: '2026-11-13' });
   });
 });

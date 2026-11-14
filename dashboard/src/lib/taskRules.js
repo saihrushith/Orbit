@@ -77,6 +77,17 @@ export function assignExistingLead({ reference, comment }, splitIndex = 0) {
   return { owner: 'Harry', pool: 'existing', counted: false };
 }
 
+// What a handover changes. A Positive lead keeps its Positive state and only changes hands (it shows in the new owner's Positive tab);
+// any other closed lead is opened again for the new owner, and an open one is due the next working day.
+export function assignValues(task, { to, by, today, holidays = new Set() }) {
+  const base = { owner: to, assigned_by: by, updated_at: istIso() };
+  if (task.state === 'closed' && task.closed_reason === 'positive') return base;
+  const values = { ...base, state: 'active', due_date: nextWorkingDay(today, holidays) };
+  if (task.state === 'closed') { values.pool = 'new'; values.closed_reason = null; }
+  else if (task.pool === 'nurses') values.pool = 'new';
+  return values;
+}
+
 // The text written to Latest Comments for a save.
 export const commentTextFor = (kind, text) => (kind === 'other' ? String(text ?? '').trim() : KINDS[kind]);
 

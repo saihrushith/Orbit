@@ -4,7 +4,7 @@ import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnaly
 import { trackingVisits } from '../src/lib/tracking.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -562,10 +562,16 @@ export default async function handler(req, res) {
       if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       if (task.owner === request.to) throw new HttpError(400, `This lead is already with ${request.to}`);
       const holidays = await loadHolidays();
-      const values = { owner: request.to, state: 'active', due_date: nextWorkingDay(today, holidays), assigned_by: member.name || member.email, updated_at: istIso() };
-      if (task.state === 'closed') { values.pool = 'new'; values.closed_reason = null; }
-      if (task.pool === 'nurses' && task.state !== 'closed') { values.pool = 'new'; }
-      const done = await run({ op: 'update', table: 'lead_tasks', values, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }] });
+      // The handover is only applied to the task as it was read. If a save landed in between (Positive and assign at the same moment), it is worked out again from the saved task.
+      const handOver = (t) => run({ op: 'update', table: 'lead_tasks', values: assignValues(t, { to: request.to, by: member.name || member.email, today, holidays }), filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'owner', op: 'eq', value: t.owner }, { col: 'state', op: 'eq', value: t.state }] });
+      let done = await handOver(task);
+      if (!done.length) {
+        const fresh = await taskOf(request.leadId);
+        if (!fresh) throw new HttpError(404, 'This lead has no task');
+        if (fresh.owner === request.to) return res.status(200).json({ success: true, task: fresh, already: true });
+        done = await handOver(fresh);
+        if (!done.length) throw new HttpError(409, 'This lead just changed. Open it again and try once more');
+      }
       await logEvent([{ lead_id: request.leadId, person: request.to, kind: 'assigned', detail: `from ${task.owner} by ${member.name || member.email}` }]);
       return res.status(200).json({ success: true, task: done[0] });
     }
