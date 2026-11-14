@@ -160,6 +160,11 @@ describe('which tab a task shows in', () => {
   const base = { lead_id: 7, pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null, created_at: '2026-11-13T09:30:00+05:30' };
   it('a lead that came today and has no comment is a New lead', () => {
     expect(queueOf(base, today)).toBe('new');
+    // the ATS Top Priority mark puts an open lead on the Top priority tab, even when its followup is later; a closed lead or a Nurses lead is not moved
+    expect(queueOf(base, today, new Set(), new Set(), new Set([base.lead_id]))).toBe('priority');
+    expect(queueOf({ ...base, step: 1, due_date: '2026-11-20' }, today, new Set(), new Set(), new Set([base.lead_id]))).toBe('priority');
+    expect(queueOf({ ...base, state: 'closed', closed_reason: 'positive' }, today, new Set(), new Set(), new Set([base.lead_id]))).toBe('positive');
+    expect(queueOf({ ...base, pool: 'nurses' }, today, new Set(), new Set(), new Set([base.lead_id]))).toBe('nurses');
     // a lead handed over by someone else sits in Assigned while it is open, and in Upcoming until its followup is due
     expect(queueOf({ ...base, assigned_by: 'Deeksha Divakar' }, today)).toBe('assigned');
     expect(queueOf({ ...base, assigned_by: 'Deeksha Divakar', step: 1, due_date: '2026-11-20' }, today)).toBe('upcoming');

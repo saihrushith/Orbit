@@ -346,4 +346,12 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Lead 7').textContent).toMatch(/9:30:00 am/);
     expect(byText('tr', 'Lead 7').textContent).toMatch(/11:45:00 am/);
   });
+  it('lists a lead with the Top Priority mark on its own Top priority tab, ahead of the other queues', async () => {
+    mocks.loadTasks.mockResolvedValue({ ...tasks, priority: [7] });
+    await render();
+    expect(byText('[role=tab]', 'Top priority').textContent).toMatch(/Top priority\s*1/);
+    expect(host.textContent).not.toContain('Lead 7'); // no longer in New leads
+    await click(byText('[role=tab]', 'Top priority'));
+    expect(host.textContent).toContain('Lead 7');
+  });
 });

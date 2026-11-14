@@ -4,7 +4,7 @@ import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnaly
 import { trackingVisits } from '../src/lib/tracking.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -217,6 +217,44 @@ async function adoptNewLeads(holidays, last) {
   await setSetting(KEY_LAST_EVENT, events[events.length - 1].id, 'Sales tasks: the last "added" lead event that was turned into a task');
 }
 
+// Two marks in the ATS decide where a lead goes, whenever it is set:
+//  - Qualified Lead (any text): the lead goes to Harry and is kept in his Positive tab.
+//  - Top Priority (any text): the lead goes first, on its owner's Top priority tab. A lead with no task yet is given to the owner of its reference
+//    (Marketing -> Vivek, Migration Leads alternate Deeksha / Harry, the rest Harry); a lead that already has an owner keeps them, and a closed or waiting one is opened again.
+// Top Priority wins while it is set. When the comment changes the mark clears, and a Qualified Lead then goes to Positive.
+const filled = (v) => String(v ?? '').trim() !== '';
+export async function syncSpecialLeads(today) {
+  const [qualified, priority] = await Promise.all([
+    selectAll('ats', 'id,References,Qualified Lead', [{ col: 'Qualified Lead', op: 'neq', value: '' }], [{ col: 'id', ascending: true }]),
+    selectAll('ats', 'id,References,Top Priority', [{ col: 'Top Priority', op: 'neq', value: '' }], [{ col: 'id', ascending: true }])
+  ]);
+  const hot = priority.filter(r => filled(r['Top Priority']));
+  const hotIds = new Set(hot.map(r => r.id));
+  const qual = qualified.filter(r => filled(r['Qualified Lead']) && !hotIds.has(r.id));
+  const ids = [...new Set([...hot, ...qual].map(r => r.id))];
+  if (!ids.length) return;
+  const have = {};
+  for (const part of chunks(ids, 500)) for (const t of await select('lead_tasks', 'lead_id,owner,pool,state,closed_reason', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE)) have[t.lead_id] = t;
+  const make = []; const reopen = []; const toPositive = [];
+  for (const r of hot) {
+    const t = have[r.id];
+    if (t) { if (t.pool !== 'nurses' && t.state !== 'active') reopen.push(r.id); continue; }
+    const a = assignExistingLead({ reference: r.References, comment: '' }, r.id);
+    if (a && a.pool !== 'nurses') make.push({ lead_id: r.id, owner: a.owner, pool: 'existing', state: 'active', due_date: today, step: 0 });
+  }
+  for (const r of qual) {
+    const t = have[r.id];
+    if (t) { if (t.pool !== 'nurses' && !(t.owner === 'Harry' && t.state === 'closed' && t.closed_reason === 'positive')) toPositive.push(r.id); continue; }
+    if (!isSalesTeamReference(r.References)) make.push({ lead_id: r.id, owner: 'Harry', pool: 'existing', state: 'closed', due_date: null, step: 0, closed_reason: 'positive' });
+  }
+  for (const part of chunks(make)) {
+    const made = await run({ op: 'upsert', table: 'lead_tasks', values: part, onConflict: 'lead_id', ignoreDuplicates: true, columns: 'lead_id,owner,pool' });
+    await logEvent(made.map(m => ({ lead_id: m.lead_id, person: m.owner, kind: 'created', detail: 'special' })));
+  }
+  for (const part of chunks(reopen)) await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', closed_reason: null, due_date: today, step: 0, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: part }, { col: 'state', op: 'neq', value: 'active' }], returning: false });
+  for (const part of chunks(toPositive)) await run({ op: 'update', table: 'lead_tasks', values: { owner: 'Harry', state: 'closed', closed_reason: 'positive', due_date: null, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: part }, { col: 'pool', op: 'neq', value: 'nurses' }], returning: false });
+}
+
 // Once per working day per person, the older leads are fed in (a few a day, newest first).
 async function feedOlderLeads(today, holidays, last) {
   if (!isWorkingDay(today, holidays) || last === null) return;
@@ -259,7 +297,7 @@ async function writeCell(member, leadId, column, value, expected) {
 }
 
 // The lead details the lists show, straight from the database (no need to load the whole ATS sheet): { [id]: { 'Full Name', PhoneNumber, References, Position, 'Latest Comments' } }.
-const LEAD_COLUMNS = 'id,Full Name,PhoneNumber,References,Position,Latest Comments';
+const LEAD_COLUMNS = 'id,Full Name,PhoneNumber,References,Position,Latest Comments,Top Priority';
 // Every field of the ATS row, shown when a lead is opened.
 const ATS_ROW_COLUMNS = 'id,Date,Full Name,Email,AlternateEmail,PhoneNumber,Region,Position,References,Status,New Comments,Latest Comments,Screening Date,Candidate Follow-up Date,Qualified Lead,Sales Qualified Lead,Lead Relevancy,Top Priority,Category';
 async function leadsOf(ids) {
@@ -320,6 +358,7 @@ export default async function handler(req, res) {
       if (!person) throw new HttpError(400, 'Pick a person');
       const [holidays, last] = await Promise.all([loadHolidays(), getSetting(KEY_LAST_EVENT)]);
       await Promise.all([adoptNewLeads(holidays, last), feedOlderLeads(today, holidays, last)]);
+      if (last !== null) await syncSpecialLeads(today);
       const weekStart = addDays(today, -6);
       const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
       const owner = { col: 'owner', op: 'eq', value: person };
@@ -340,12 +379,13 @@ export default async function handler(req, res) {
       const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
       const allLeads = await leadsOf(tasks.map(t => t.lead_id));
       const leads = Object.fromEntries(Object.entries(allLeads).map(([id, l]) => [id, withoutPhone(l)]));
+      const priority = tasks.filter(t => filled(allLeads[t.lead_id]?.['Top Priority'])).map(t => t.lead_id);
       // New leads that arrived today and already have a comment: they are not "new" any more (they leave that tab for Due leads).
       const arrivedToday = tasks.filter(t => t.pool === 'new' && arrivalDay(t, holidays) === workDay(today, holidays)).map(t => t.lead_id);
       const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
       const touched = [...new Set(touchedRows.map(r => r.lead_id))];
       const times = isAdmin ? await timesOf(tasks) : undefined;
-      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, ...(isAdmin ? { times } : {}), queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
+      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, priority, ...(isAdmin ? { times } : {}), queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
     }
 
     if (request.action === 'personLeads') {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  Activity, AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   Mail, PencilLine, PhoneOff, Play, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, X
 } from 'lucide-react';
 import { assignTask, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
@@ -44,6 +44,7 @@ const OPTIONS = [
 const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', 'Email'], ['AlternateEmail', 'Alternate email'], ['Date', 'Date'], ['Region', 'Region'], ['Position', 'Position'], ['References', 'Reference'], ['Status', 'Status'], ['Qualified Lead', 'Qualified lead'], ['Sales Qualified Lead', 'Sales qualified lead'], ['Lead Relevancy', 'Lead relevancy'], ['Top Priority', 'Top priority'], ['Category', 'Category'], ['Screening Date', 'Screening date'], ['Candidate Follow-up Date', 'Candidate follow-up date']];
 
 const EMPTY = {
+  priority: ['No top priority leads', 'A lead that wrote to us again after your comment appears here first'],
   new: ['No new leads due', 'New leads appear here as soon as they arrive'],
   due: ['No leads are due', 'Leads nobody has contacted yet and every followup that is due show up here'],
   assigned: ['No assigned leads', 'Leads someone hands over to you appear here, with who sent them'],
@@ -53,7 +54,7 @@ const EMPTY = {
   positive: ['No positive leads yet', 'Leads marked as positive are kept here'],
   closed: ['Nothing closed', 'Dead leads and leads that finished their followups are kept here']
 };
-const QUEUES = [['new', 'New leads', Inbox], ['due', 'Due leads', AlarmClock], ['assigned', 'Assigned', UserCheck], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
+const QUEUES = [['priority', 'Top priority', Flame], ['new', 'New leads', Inbox], ['due', 'Due leads', AlarmClock], ['assigned', 'Assigned', UserCheck], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
 
 const Avatar = ({ name, size = '' }) => { const [bg, fg] = tintOf(name); return <span className={`st-avatar ${size}`} style={{ background: bg, color: fg }} aria-hidden="true">{initials(name)}</span>; };
 
@@ -999,11 +1000,12 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const holidays = useMemo(() => new Set(data?.holidays || []), [data]);
   const rows = useMemo(() => (data?.tasks || []).map(t => ({ task: t, lead: atsById[t.lead_id], bucket: bucketOf(t, today, holidays) })), [data, atsById, today, holidays]);
   const touched = useMemo(() => new Set(data?.touched || []), [data]);
+  const priority = useMemo(() => new Set(data?.priority || []), [data]);
   const inTab = useMemo(() => {
-    const out = { new: [], due: [], assigned: [], existing: [], nurses: [], upcoming: [], positive: [], closed: [] };
-    for (const r of rows) { const k = queueOf(r.task, today, touched, holidays); if (k) out[k].push(r); }
+    const out = { priority: [], new: [], due: [], assigned: [], existing: [], nurses: [], upcoming: [], positive: [], closed: [] };
+    for (const r of rows) { const k = queueOf(r.task, today, touched, holidays, priority); if (k) out[k].push(r); }
     return out;
-  }, [rows, today, touched, holidays]);
+  }, [rows, today, touched, holidays, priority]);
   const byDue = (a, b) => (a.task.due_date || '').localeCompare(b.task.due_date || '') || a.task.lead_id - b.task.lead_id;
   const nursesOn = data?.person === 'Deeksha' && data.nursesVisible !== false;
   const queues = QUEUES.filter(([key]) => key !== 'nurses' || nursesOn);
@@ -1019,7 +1021,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   useEffect(() => { if (tab === 'nurses' && data && !nursesOn) setTab('new'); }, [tab, data, nursesOn]);
 
   // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
-  const work = useMemo(() => [...inTab.new, ...inTab.due, ...inTab.assigned, ...inTab.existing].sort(byDue), [inTab]);
+  const work = useMemo(() => [...[...inTab.priority].sort(byDue), ...[...inTab.new, ...inTab.due, ...inTab.assigned, ...inTab.existing].sort(byDue)], [inTab]);
   const overdueNow = work.filter(r => r.bucket === 'overdue').length;
   const needMore = Boolean(data) && (tab === 'new' || tab === 'existing') && inTab.existing.length === 0 && data.queued > 0 && !skipMore;
   useEffect(() => { setSkipMore(false); }, [person, tab, view]);

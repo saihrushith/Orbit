@@ -126,13 +126,14 @@ export function workDay(today, holidays = new Set()) {
 // The working day a lead belongs to: the day it arrived, or the next working day when it arrived on a Sunday or a holiday.
 export const arrivalDay = (task, holidays = new Set()) => (task.created_at ? nextWorkingDay(istDayOf(Date.parse(task.created_at)), holidays) : null);
 
-// The tab a task shows in. 'new' = a new lead that arrived today and nobody has commented on yet (when the next working day starts it moves to 'due');
+// The tab a task shows in. 'priority' = the ATS Top Priority mark is set; 'new' = a new lead that arrived today and nobody has commented on yet (when the next working day starts it moves to 'due');
 // 'due' = every other new lead or followup that is due: untouched leads from earlier days and all followups due today or late.
 // A lead someone handed over ('assigned', from assigned_by) has its own tab while it is open; older leads keep theirs, the Nurses list is separate, later followups are 'upcoming'. `touched` = ids of leads that already have a saved comment.
-export function queueOf(task, today, touched = new Set(), holidays = new Set()) {
+export function queueOf(task, today, touched = new Set(), holidays = new Set(), priority = new Set()) {
   if (task.state === 'closed') return task.closed_reason === 'positive' ? 'positive' : 'closed';
   if (task.state !== 'active') return null;
   if (task.pool === 'nurses') return 'nurses';
+  if (priority.has(task.lead_id)) return 'priority'; // the ATS Top Priority mark: the lead wrote to us again and goes first, whatever its followup date
   if (bucketOf(task, today, holidays) === 'upcoming') return 'upcoming';
   if (task.assigned_by) return 'assigned';
   if (task.pool === 'existing') return 'existing';
