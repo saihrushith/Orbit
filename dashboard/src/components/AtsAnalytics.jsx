@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SavedFilters from './SavedFilters';
+import WebsiteTraffic from './WebsiteTraffic';
 import { ChevronDown, Download, Filter, RefreshCw, X } from 'lucide-react';
 import { downloadCsv, downloadSections } from '../lib/download';
 import { getAtsVersion, loadAts } from '../lib/atsClient';
@@ -382,8 +383,12 @@ export default function AtsAnalytics({ scope }) {
       <p className="la-note" style={{ margin: '0 0 10px' }}>Showing <b>{periodLabel}</b>{filterCount > 0 ? ` · ${filterCount} ATS ${filterCount === 1 ? 'filter' : 'filters'} on` : ''}.</p>
 
       <div className="aa-sections" role="tablist" aria-label="Analytics sections">
-        {SECTIONS.map(([id, label]) => <button type="button" role="tab" key={id} className="la-chip" aria-selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
+        {(scope === 'migration' ? [...SECTIONS, ['traffic', 'Website traffic']] : SECTIONS).map(([id, label]) => <button type="button" role="tab" key={id} className="la-chip" aria-selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
       </div>
+
+      {section === 'traffic' && scope === 'migration' && (
+        <WebsiteTraffic from={range.from} to={range.to} prevFrom={prev.from} prevTo={prev.to} compare={cmp} leads={atsSum.total} leadsPrev={cmp ? atsPrevSum.total : undefined} period={period} periodLabel={periodLabel} />
+      )}
 
       {section === 'overview' && (
         <>

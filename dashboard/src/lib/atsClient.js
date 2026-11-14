@@ -34,6 +34,8 @@ async function callAts(body) {
 
 // The sheets this person can open (Reports are never listed): [{ table_name, label, row_count, sheet_checked_at }].
 export const listSheets = () => callAts({ action: 'tables' });
+// Website traffic from Google Analytics for the Migration dashboard: { totals, daily, sourceMedium, campaigns, landingPages, countries }.
+export const getWebsiteTraffic = (from, to) => callAts({ action: 'analytics', from, to });
 // Phone-number copy tracking (api/phone-copy.js). logPhoneCopy: anyone; getCopyStatus: admins only.
 async function callCopy(body) {
   const token = await getAccessToken();

@@ -15,6 +15,12 @@ const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https:/
 // Trimmed: a pasted value often carries a trailing space or newline, which n8n would reject.
 const WEBHOOK_KEY = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
 
+// Website traffic (Google Analytics 4) for the Migration dashboard: asked from the n8n workflow "Orbit Google Analytics", which holds the Google service account.
+// The GA4 property number is the only thing kept here (Vercel setting GA4_PROPERTY_ID).
+const GA_WEBHOOK_URL = (process.env.ORBIT_GA_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ga';
+const GA_MAX_DAYS = 400;
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v; // 2026-02-31 is not a day
+
 const MAX_CELL_CHARS = 50_000; // Google Sheets' own per-cell limit
 const MAX_VIEW_CHARS = 100_000;
 const MAX_COLUMNS = 200;
@@ -28,7 +34,7 @@ const isText = (v, max) => typeof v === 'string' && v.length <= max;
 // Report tabs are private: they never leave the database. n8n also checks the sheet against its own list.
 export function validateAtsRequest(body) {
   const request = validateAction(body);
-  if (request.action === 'tables') return request;
+  if (request.action === 'tables' || request.action === 'analytics') return request;
   const table = body?.table ?? 'ats';
   if (typeof table !== 'string' || !/^[a-z0-9_]{1,63}$/.test(table) || table.startsWith('report_')) {
     throw new HttpError(400, 'Unknown sheet');
@@ -43,6 +49,12 @@ function validateAction(body) {
     case 'load':
     case 'version':
       return { action };
+    case 'analytics': {
+      const { from, to } = body;
+      if (!isDay(from) || !isDay(to) || to < from) throw new HttpError(400, 'Invalid dates');
+      if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 >= GA_MAX_DAYS) throw new HttpError(400, `Pick at most ${GA_MAX_DAYS} days`);
+      return { action, from, to };
+    }
     case 'update': {
       const { id, column, value, expected } = body;
       if (!Number.isInteger(id) || id < 2 || id > 10_000_000) throw new HttpError(400, 'Invalid row');
@@ -86,6 +98,29 @@ function validateAction(body) {
   }
 }
 
+// The website traffic of the period, or a clear message when Google Analytics is not connected yet.
+export async function trafficReport({ from, to }, member) {
+  if (restrictedScope(member) === 'marketing') throw new HttpError(403, 'Website traffic is part of the Migration dashboard');
+  const propertyId = (process.env.GA4_PROPERTY_ID || '').trim();
+  if (!/^\d{5,15}$/.test(propertyId)) throw new HttpError(503, 'Google Analytics is not connected yet. Set GA4_PROPERTY_ID (the number of the GA4 property) in Vercel.');
+  let upstream;
+  try {
+    upstream = await fetch(GA_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': WEBHOOK_KEY }, body: JSON.stringify({ propertyId, from, to }), signal: AbortSignal.timeout(25_000) });
+  } catch (netErr) {
+    console.error('Google Analytics service unreachable:', netErr);
+    throw new HttpError(502, 'Could not reach the Google Analytics service. Please try again.');
+  }
+  const payload = await upstream.json().catch(() => null);
+  if (upstream.status === 404) throw new HttpError(503, 'Google Analytics is not connected yet. Publish the "Orbit Google Analytics" workflow in n8n.');
+  if (upstream.status === 401 || upstream.status === 403) throw new HttpError(502, 'The Google Analytics service rejected the dashboard\'s key (it uses the same key as the ATS).');
+  if (!upstream.ok || !payload?.success) {
+    const why = String(payload?.message || payload?.error || '').replace(/\s+/g, ' ').slice(0, 200);
+    console.error(`Google Analytics service error: HTTP ${upstream.status}`, why);
+    throw new HttpError(502, `Google Analytics did not answer${why ? `: ${why}` : '. Check the Google credential in n8n and that the service account can read the property.'}`);
+  }
+  return payload;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -99,6 +134,7 @@ export default async function handler(req, res) {
     const request = validateAtsRequest(req.body);
     if (request.action === 'append' && member.role !== 'admin') throw new HttpError(403, 'Only an admin can add rows');
     if (!WEBHOOK_KEY) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
+    if (request.action === 'analytics') return res.status(200).json(await trafficReport(request, member));
 
     let upstream;
     try {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import atsHandler, { validateAtsRequest } from './ats.js';
+import atsHandler, { trafficReport, validateAtsRequest } from './ats.js';
 
 const fakeRes = () => {
   const res = { statusCode: 200, headers: {}, body: null };
@@ -75,5 +75,18 @@ describe('ats handler', () => {
     const res = fakeRes();
     await atsHandler({ method: 'POST', headers: {}, body: { action: 'load' } }, res);
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('website traffic (Google Analytics)', () => {
+  it('needs real dates in a sensible range', () => {
+    expect(validateAtsRequest({ action: 'analytics', from: '2026-11-01', to: '2026-11-14' })).toEqual({ action: 'analytics', from: '2026-11-01', to: '2026-11-14' });
+    expect(() => validateAtsRequest({ action: 'analytics', from: '2026-11-14', to: '2026-11-01' })).toThrow('Invalid dates');
+    expect(() => validateAtsRequest({ action: 'analytics', from: '2026-02-31', to: '2026-03-01' })).toThrow('Invalid dates');
+    expect(() => validateAtsRequest({ action: 'analytics', from: '2025-01-01', to: '2026-11-14' })).toThrow('at most');
+  });
+  it('says plainly when the property is not set up', async () => {
+    delete process.env.GA4_PROPERTY_ID;
+    await expect(trafficReport({ from: '2026-11-01', to: '2026-11-14' }, { role: 'ats', email: 'x@y.com' })).rejects.toThrow('not connected yet');
   });
 });
