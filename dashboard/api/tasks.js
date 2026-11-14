@@ -37,6 +37,7 @@ const MAX_DRIP = 100;
 const MAX_RANGE_DAYS = 93;
 
 const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && istDayOf(Date.parse(`${v}T12:00:00+05:30`)) === v;
+const MAX_BULK = 2000; // leads moved to another person in one go
 const isId = (v) => Number.isInteger(v) && v >= 2 && v <= 10_000_000;
 const isPerson = (v) => PEOPLE.includes(v);
 // The cells a person may change on their Leads page. Latest Comments goes through the comment form (it moves the task), the phone number is
@@ -131,6 +132,12 @@ export function validateTasksRequest(body) {
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
       return { action, leadId: body.leadId, to: body.to };
+    case 'assignMany': {
+      const ids = Array.isArray(body.leadIds) ? [...new Set(body.leadIds)] : [];
+      if (!ids.length || ids.length > MAX_BULK || !ids.every(isId)) throw new HttpError(400, `Pick between 1 and ${MAX_BULK} leads`);
+      if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
+      return { action, leadIds: ids, to: body.to };
+    }
     case 'holiday':
       if (!['add', 'remove'].includes(body.op)) throw new HttpError(400, 'Unknown holiday action');
       if (!isDay(body.day)) throw new HttpError(400, 'Invalid day');
@@ -340,6 +347,34 @@ async function emailPlan(leadId) {
   return { lead, template, to, forLead, forAddress };
 }
 const canAct = (member, person, task) => member.role === 'admin' || (person && task.owner === person);
+
+// Moves many leads to one person (someone is on leave). Each lead is handed over exactly like a single assign (src/lib/taskRules.js assignValues):
+// a Positive lead stays Positive, a closed one is opened again, an open one is due the next working day. Leads that belong to someone else
+// (for a sales person), that are already with the person, or that changed meanwhile are skipped and counted.
+export async function assignMany(ids, { to, member, me, today, holidays }) {
+  const by = member.name || member.email;
+  const movedIds = [];
+  for (const part of chunks(ids, 500)) {
+    const tasks = await select('lead_tasks', 'lead_id,owner,pool,state,closed_reason', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE);
+    const groups = new Map();
+    for (const t of tasks) {
+      if (t.owner === to || !canAct(member, me, t)) continue;
+      const values = assignValues(t, { to, by, today, holidays });
+      const key = JSON.stringify([t.state, t.pool, t.closed_reason ?? null, values.state ?? null, values.pool ?? null]);
+      const g = groups.get(key) || { t, values, ids: [] };
+      g.ids.push(t.lead_id);
+      groups.set(key, g);
+    }
+    for (const g of groups.values()) {
+      const filters = [{ col: 'lead_id', op: 'in', value: g.ids }, { col: 'state', op: 'eq', value: g.t.state }, { col: 'pool', op: 'eq', value: g.t.pool }, { col: 'owner', op: 'neq', value: to }];
+      if (g.t.closed_reason) filters.push({ col: 'closed_reason', op: 'eq', value: g.t.closed_reason });
+      const done = await run({ op: 'update', table: 'lead_tasks', values: g.values, filters });
+      movedIds.push(...done.map(r => r.lead_id));
+    }
+  }
+  await logEvent(movedIds.map(id => ({ lead_id: id, person: to, kind: 'assigned', detail: `bulk by ${by}` })));
+  return { moved: movedIds.length, skipped: ids.length - movedIds.length };
+}
 // Who the tracker records: the owner, or 'Admin' when an admin works someone else's lead (so the owner's numbers stay their own).
 const actorOf = (person, task) => (person && task.owner === person ? person : 'Admin');
 
@@ -586,6 +621,12 @@ export default async function handler(req, res) {
       }
       await logEvent([{ lead_id: request.leadId, person: request.to, kind: 'assigned', detail: `from ${task.owner} by ${member.name || member.email}` }]);
       return res.status(200).json({ success: true, task: done[0] });
+    }
+
+    if (request.action === 'assignMany') {
+      const holidays = await loadHolidays();
+      const result = await assignMany(request.leadIds, { to: request.to, member, me, today, holidays });
+      return res.status(200).json({ success: true, ...result });
     }
 
     if (request.action === 'holiday') {

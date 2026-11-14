@@ -111,6 +111,11 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
 .st-dots{display:inline-flex;gap:2px}
 .st-dots i{width:6px;height:12px;border-radius:2px;background:#e1e1e4}
 .st-dots i.on{background:var(--st-accent)}
+.st-selbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;margin-bottom:10px;border:1px solid var(--st-line-2);border-radius:10px;background:var(--st-surface)}
+.st-selbar b{font-weight:600}
+.st-selbar .st-input{min-width:140px}
+.st-check{width:16px;height:16px;cursor:pointer;accent-color:var(--st-accent)}
+.st-table th.sel,.st-table td.sel{width:36px;padding-left:12px;padding-right:0}
 .st-more{display:flex;justify-content:center;padding:12px;border-top:1px solid var(--st-line)}
 
 /* empty + loading */

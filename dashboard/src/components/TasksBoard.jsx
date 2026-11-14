@@ -3,7 +3,7 @@ import {
   Activity, AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   Mail, PencilLine, PhoneOff, Play, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, X
 } from 'lucide-react';
-import { assignTask, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { assignManyTasks, assignTask, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
 import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet, trackingSheet } from '../lib/tasksXlsx';
 import { trackingTotals } from '../lib/tracking';
@@ -278,7 +278,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
 }
 
 // ---- The list of one queue ---------------------------------------------------------------------------------------------------------
-function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, times }) {
+function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, times, selected, onToggle, onToggleAll }) {
   const [shown, setShown] = useState(SHOWN);
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
@@ -290,10 +290,11 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
     <div className="st-listwrap">
       <div className="st-scroll">
         <table className="st-table">
-          <thead><tr><th>Lead</th><th className="st-col-ref">Reference</th><th>Latest comment</th>{isAdmin && <th>Lead came</th>}{isAdmin && <th>Comment updated</th>}<th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
+          <thead><tr><th className="sel"><input type="checkbox" className="st-check" aria-label="Select all leads in this list" checked={rows.length > 0 && rows.every(r => selected.has(r.task.lead_id))} onChange={() => onToggleAll(rows.map(r => r.task.lead_id))} /></th><th>Lead</th><th className="st-col-ref">Reference</th><th>Latest comment</th>{isAdmin && <th>Lead came</th>}{isAdmin && <th>Comment updated</th>}<th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
           <tbody>
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
+                <td className="sel" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="st-check" aria-label={`Select ${r.lead?.['Full Name'] || 'lead'}`} checked={selected.has(r.task.lead_id)} onChange={() => onToggle(r.task.lead_id)} /></td>
                 <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{queue === 'assigned' && r.task.assigned_by ? `From ${String(r.task.assigned_by).split(' ')[0]}` : 'Number hidden'}</span></div></div></td>
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
@@ -308,6 +309,28 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
         </table>
       </div>
       {rows.length > shown && <div className="st-more"><button type="button" className="st-btn" onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, rows.length - shown)} more ({nf.format(rows.length - shown)} left)</button></div>}
+    </div>
+  );
+}
+
+// Transfer the selected leads to another person (someone is on leave). Two clicks: pick the person, then confirm.
+function TransferBar({ count, total, targets, busy, onTransfer, onSelectAll, onClear }) {
+  const [to, setTo] = useState('');
+  const [sure, setSure] = useState(false);
+  useEffect(() => { setSure(false); }, [to, count]);
+  return (
+    <div className="st-selbar" role="region" aria-label="Transfer leads">
+      <b>{nf.format(count)} selected</b>
+      {count < total && <button type="button" className="st-btn sm ghost" onClick={onSelectAll}>Select all {nf.format(total)}</button>}
+      <button type="button" className="st-btn sm ghost" onClick={onClear}>Clear</button>
+      <span style={{ flex: 1 }} />
+      <select className="st-input" aria-label="Transfer to" value={to} onChange={e => setTo(e.target.value)}>
+        <option value="">Transfer to…</option>
+        {targets.map(p => <option key={p} value={p}>{p}</option>)}
+      </select>
+      {!sure
+        ? <button type="button" className="st-btn primary" disabled={!to || busy} onClick={() => setSure(true)}>Transfer</button>
+        : <><span>Move {nf.format(count)} lead{count === 1 ? '' : 's'} to {to}?</span><button type="button" className="st-btn primary" disabled={busy} onClick={() => onTransfer(to)}>Yes, transfer</button><button type="button" className="st-btn ghost" onClick={() => setSure(false)}>Cancel</button></>}
     </div>
   );
 }
@@ -973,6 +996,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [moreBusy, setMoreBusy] = useState(false);
+  const [selected, setSelected] = useState(() => new Set()); // ids ticked in the list, to transfer to another person
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [moveNote, setMoveNote] = useState('');
   const [skipMore, setSkipMore] = useState(false);
   const [autoNext, setAutoNext] = useState(() => { try { return localStorage.getItem(AUTO_NEXT_KEY) !== '0'; } catch { return true; } });
   const changeAutoNext = (on) => { setAutoNext(on); try { localStorage.setItem(AUTO_NEXT_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
@@ -1018,6 +1044,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const chipCounts = useMemo(() => { const c = { all: searched.length, none: 0, nr: 0, dead: 0, pos: 0, other: 0 }; for (const r of searched) c[chipOf(r.lead)] += 1; return c; }, [searched]);
   const list = useMemo(() => (chip === 'all' ? searched : searched.filter(r => chipOf(r.lead) === chip)), [searched, chip]);
   useEffect(() => { setChip('all'); }, [tab, person, view]);
+  useEffect(() => { setSelected(new Set()); setMoveNote(''); }, [tab, person, view]);
   useEffect(() => { if (tab === 'nurses' && data && !nursesOn) setTab('new'); }, [tab, data, nursesOn]);
 
   // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
@@ -1029,6 +1056,22 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     setMoreBusy(true);
     try { await moreTasks(isAdmin ? person : undefined); await load(true); } catch (e) { setError(e.message); }
     setMoreBusy(false);
+  };
+  const toggleOne = (id) => setSelected(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const toggleAll = (ids) => setSelected(prev => (ids.every(id => prev.has(id)) ? new Set([...prev].filter(id => !ids.includes(id))) : new Set([...prev, ...ids])));
+  const transferTargets = PEOPLE.filter(p => p !== (data?.person || me));
+  const transfer = async (to) => {
+    const ids = [...selected].filter(id => list.some(r => r.task.lead_id === id));
+    if (!ids.length) return;
+    setMoveBusy(true); setError(''); setMoveNote('');
+    try {
+      const r = await assignManyTasks(ids, to);
+      setMoveNote(`${nf.format(r.moved)} lead${r.moved === 1 ? '' : 's'} moved to ${to}${r.skipped ? `, ${nf.format(r.skipped)} skipped (not yours, already with ${to}, or changed meanwhile)` : ''}.`);
+      setSelected(new Set());
+      await load(true);
+      setRev(n => n + 1);
+    } catch (e) { setError(e.message); }
+    setMoveBusy(false);
   };
   const startNext = () => { if (work.length) setOpenId(work[0].task.lead_id); };
 
@@ -1142,7 +1185,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
                 {CHIPS.map(([key, label]) => <button key={key} type="button" className="st-chip" aria-pressed={chip === key} onClick={() => setChip(key)}>{label}<small>{nf.format(chipCounts[key])}</small></button>)}
               </div>
             )}
-            <TaskTable rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
+            {moveNote && <p className="st-note" role="status" style={{ marginBottom: 10 }}>{moveNote}</p>}
+            {data && selected.size > 0 && <TransferBar count={selected.size} total={list.length} targets={transferTargets} busy={moveBusy} onTransfer={transfer} onSelectAll={() => setSelected(new Set(list.map(r => r.task.lead_id)))} onClear={() => setSelected(new Set())} />}
+            <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
           </>
         )}
       </main>

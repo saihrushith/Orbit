@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T10:30:00+05:30', by: 'Vivek', text: 'called, no answer' }], lead: { Email: 'rosa@example.com', Region: 'VIC', Status: 'Sourced', 'Qualified Lead': 'Yes', Date: '12/11/2026' } })),
   moreTasks: vi.fn(async () => ({ success: true, added: 10 })),
   saveTask: vi.fn(async () => ({ success: true })),
+  assignManyTasks: vi.fn(async (ids) => ({ success: true, moved: ids.length, skipped: 0 })),
   assignTask: vi.fn(async () => ({ success: true })),
   logPhoneCopy: vi.fn(async () => ({})),
   getPersonLeads: vi.fn(async () => ({ rows: [] })),
@@ -353,5 +354,23 @@ describe('TasksBoard', () => {
     expect(host.textContent).not.toContain('Lead 7'); // no longer in New leads
     await click(byText('[role=tab]', 'Top priority'));
     expect(host.textContent).toContain('Lead 7');
+  });
+  it('selects every lead of a tab and transfers them to another person after a confirmation', async () => {
+    await render();
+    await click(host.querySelector('thead input[type=checkbox]'));
+    expect(host.textContent).toMatch(/\d+ selected/);
+    expect(host.querySelector('.st-selbar select').textContent).not.toContain('Vivek'); // not to themselves
+    await act(async () => {
+      const sel = host.querySelector('.st-selbar select');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, 'Harry');
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await click(byText('.st-selbar button', 'Transfer'));
+    expect(mocks.assignManyTasks).not.toHaveBeenCalled(); // asks first
+    await click(byText('.st-selbar button', 'Yes, transfer'));
+    expect(mocks.assignManyTasks).toHaveBeenCalledWith(expect.any(Array), 'Harry');
+    expect(mocks.assignManyTasks.mock.calls[0][0].length).toBeGreaterThan(0);
+    expect(host.textContent).toContain('moved to Harry');
+    expect(host.querySelector('.st-selbar')).toBeNull();
   });
 });
