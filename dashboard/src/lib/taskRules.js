@@ -128,12 +128,13 @@ export const arrivalDay = (task, holidays = new Set()) => (task.created_at ? nex
 
 // The tab a task shows in. 'new' = a new lead that arrived today and nobody has commented on yet (when the next working day starts it moves to 'due');
 // 'due' = every other new lead or followup that is due: untouched leads from earlier days and all followups due today or late.
-// Older leads keep their own tab, the Nurses list is separate, later followups are 'upcoming'. `touched` = ids of leads that already have a saved comment.
+// A lead someone handed over ('assigned', from assigned_by) has its own tab while it is open; older leads keep theirs, the Nurses list is separate, later followups are 'upcoming'. `touched` = ids of leads that already have a saved comment.
 export function queueOf(task, today, touched = new Set(), holidays = new Set()) {
   if (task.state === 'closed') return task.closed_reason === 'positive' ? 'positive' : 'closed';
   if (task.state !== 'active') return null;
   if (task.pool === 'nurses') return 'nurses';
   if (bucketOf(task, today, holidays) === 'upcoming') return 'upcoming';
+  if (task.assigned_by) return 'assigned';
   if (task.pool === 'existing') return 'existing';
   const arrivedToday = arrivalDay(task, holidays) === workDay(today, holidays);
   const untouched = !task.step && !touched.has(task.lead_id);

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
-  PencilLine, PhoneOff, Play, RefreshCw, Search, SlidersHorizontal, Stethoscope, ThumbsUp, UserRound, X
+  Mail, PencilLine, PhoneOff, Play, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, X
 } from 'lucide-react';
-import { assignTask, getLeadComments, getPersonLeads, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveTask, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { assignTask, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
 import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet, trackingSheet } from '../lib/tasksXlsx';
 import { trackingTotals } from '../lib/tracking';
 import { personInsights } from '../lib/personInsights';
@@ -14,7 +15,7 @@ import { CLOSED_REASONS, MAX_FOLLOWUPS, PEOPLE, bucketOf, commentTextFor, daysOv
 import { TASKS_CSS } from './tasksStyles';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
-// Queues: New leads (arrived today, not contacted yet), Due leads (untouched leads from earlier days and every followup due), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
+// Queues: New leads (arrived today, not contacted yet), Due leads (untouched leads from earlier days and every followup due), Assigned (leads someone handed over), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
 // Positive and Closed. The Latest Comments shown are the ATS ones, so every screen shows the same comment.
 
 const REFRESH_MS = 60_000;
@@ -45,13 +46,14 @@ const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', '
 const EMPTY = {
   new: ['No new leads due', 'New leads appear here as soon as they arrive'],
   due: ['No leads are due', 'Leads nobody has contacted yet and every followup that is due show up here'],
+  assigned: ['No assigned leads', 'Leads someone hands over to you appear here, with who sent them'],
   existing: ['No older leads due', 'A few older leads are added every working day'],
   nurses: ['No nurse leads', 'Nurse leads assigned to you appear here'],
   upcoming: ['No followups coming up', 'A lead marked as not responding is listed here until its next followup'],
   positive: ['No positive leads yet', 'Leads marked as positive are kept here'],
   closed: ['Nothing closed', 'Dead leads and leads that finished their followups are kept here']
 };
-const QUEUES = [['new', 'New leads', Inbox], ['due', 'Due leads', AlarmClock], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
+const QUEUES = [['new', 'New leads', Inbox], ['due', 'Due leads', AlarmClock], ['assigned', 'Assigned', UserCheck], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
 
 const Avatar = ({ name, size = '' }) => { const [bg, fg] = tintOf(name); return <span className={`st-avatar ${size}`} style={{ background: bg, color: fg }} aria-hidden="true">{initials(name)}</span>; };
 
@@ -144,81 +146,118 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
   };
   const canSave = canEdit && kind && (kind !== 'other' || (text.trim() && (date || task.pool === 'nurses')));
   const name = lead?.['Full Name'] || 'No name';
+  const [mail, setMail] = useState(null); // { to, template, sent, sameAddress } once known
+  const [mailBusy, setMailBusy] = useState(false);
+  useEffect(() => {
+    if (!canEdit) return;
+    getEmailInfo(task.lead_id).then(setMail).catch(() => setMail({ failed: true }));
+  }, [task.lead_id, canEdit]);
+  const sendMail = async () => {
+    setMailBusy(true); setMsg('');
+    try {
+      const r = await sendLeadEmail(task.lead_id);
+      setMail(m => ({ ...m, sent: r.sent, sameAddress: null }));
+    } catch (e) { setMsg(e.message); }
+    setMailBusy(false);
+  };
+  const who = (p) => String(p || '').split(' ')[0];
 
   return (
-    <div className="st-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <aside className="st-drawer" role="dialog" aria-modal="true" aria-label={`Lead ${name}`}>
+    <div className="st-scrim center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <section className="st-modal" role="dialog" aria-modal="true" aria-label={`Lead ${name}`}>
         <div className="st-d-head">
           <Avatar name={name} size="lg" />
           <div style={{ minWidth: 0, flex: 1 }}>
             <h2>{name}</h2>
+            <p className="st-d-sub">{[lead?.References, lead?.Position].filter(Boolean).join(' · ') || 'No reference'}</p>
           </div>
           <button type="button" className="st-btn icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
         </div>
-        <div className="st-d-body">
-          <dl className="st-facts">
-            <div><dt>Step</dt><dd><Steps task={task} /></dd></div>
-            <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
-            <div className="wide"><dt>Latest comment</dt><dd>{commentPill(lead?.['Latest Comments'])}</dd></div>
-          </dl>
-          <section className="st-sec">
-            <h3>ATS row</h3>
+        <div className="st-m-body">
+          <div className="st-d-main">
             <dl className="st-facts">
-              {ATS_FIELDS.map(([key, label]) => {
-                if (key === 'PhoneNumber') {
-                  return (
-                    <div key={key}><dt>{label}</dt>
-                      <dd className="st-numrow">
-                        <span className={phone === '' ? 'st-muted' : 'st-mono'}>{phone === null ? '\u2022\u2022\u2022\u2022 \u2022\u2022\u2022 \u2022\u2022\u2022\u2022' : phone || 'No phone'}</span>
-                        {phone === null && <button type="button" className="st-btn sm ghost icon" onClick={showNumber} aria-label="Preview number" title="Preview number"><Eye size={16} /></button>}
-                        {phone !== '' && <button type="button" className="st-btn sm ghost icon" onClick={copy} aria-label="Copy phone number" title="Copy number">{copied ? <Check size={16} /> : <Copy size={16} />}</button>}
-                      </dd>
-                    </div>
-                  );
-                }
-                const value = String((row ? row[key] : lead?.[key]) ?? '').trim();
-                return <div key={key}><dt>{label}</dt><dd className={value ? (key === 'PhoneNumber' ? 'st-mono' : '') : 'st-muted'} style={{ overflowWrap: 'anywhere' }}>{value || '–'}</dd></div>;
-              })}
+              <div><dt>Step</dt><dd><Steps task={task} /></dd></div>
+              <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
+              <div><dt>Assigned by</dt><dd className={task.assigned_by ? '' : 'st-muted'}>{task.assigned_by || '–'}</dd></div>
+              <div className="wide"><dt>Latest comment</dt><dd>{commentPill(lead?.['Latest Comments'])}</dd></div>
             </dl>
-          </section>
-          {newComments && <details className="st-details"><summary>How the lead came in</summary><p className="st-note" style={{ marginTop: 8 }}>{newComments}</p></details>}
-          <section className="st-sec">
-            <h3>Comment history</h3>
-            {history.length ? (
-              <ol className="st-timeline">{history.map((h, i) => <li key={i}><time>{formatIstTime(h.at)}{h.by ? ` · ${h.by}` : ''}</time>{h.text}</li>)}</ol>
-            ) : <p className="st-hint">No comments yet.</p>}
-          </section>
-          {adminActing && <p className="st-note">You are working on {task.owner}'s lead as admin. Your changes are saved exactly like theirs.</p>}
-          {canEdit && task.state === 'active' && (
-            <div className="st-options" role="radiogroup" aria-label="Latest comment">
-              <div className="st-sec"><h3>Latest comment</h3></div>
-              {OPTIONS.map(({ kind: k, label, hint, Icon }) => (
-                <label key={k} className="st-opt" data-kind={k}>
-                  <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
-                  <span className="st-opt-ico"><Icon size={16} /></span>
-                  <span><b>{label}</b><span className="h">{hint}</span></span>
-                </label>
-              ))}
-              {kind === 'other' && (
-                <div className="st-other">
-                  <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Write the comment" aria-label="Comment" />
-                  <label className="st-row st-label">Followup date{task.pool === 'nurses' ? ' (optional)' : ''} <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>
-                </div>
-              )}
-              {preview && <p className="st-preview"><CalendarCheck size={16} />{preview}</p>}
-            </div>
-          )}
-          <section className="st-sec">
-            <h3>Assign to</h3>
-            <div className="st-row">
-              <select className="st-input" value={assignTo} onChange={e => setAssignTo(e.target.value)} aria-label="Assign to">
-                <option value="">Pick a person</option>
-                {PEOPLE.filter(p => p !== task.owner).map(p => <option key={p} value={p}>{p}</option>)}
-              </select>
-              <button type="button" className="st-btn" disabled={!assignTo || busy} onClick={assign}>Assign</button>
-            </div>
-          </section>
-          {msg && <p role="alert" className="st-alert">{msg}</p>}
+            <section className="st-sec">
+              <h3>ATS row</h3>
+              <dl className="st-facts">
+                {ATS_FIELDS.map(([key, label]) => {
+                  if (key === 'PhoneNumber') {
+                    return (
+                      <div key={key}><dt>{label}</dt>
+                        <dd className="st-numrow">
+                          <span className={phone === '' ? 'st-muted' : 'st-mono'}>{phone === null ? '\u2022\u2022\u2022\u2022 \u2022\u2022\u2022 \u2022\u2022\u2022\u2022' : phone || 'No phone'}</span>
+                          {phone === null && <button type="button" className="st-btn sm ghost icon" onClick={showNumber} aria-label="Preview number" title="Preview number"><Eye size={16} /></button>}
+                          {phone !== '' && <button type="button" className="st-btn sm ghost icon" onClick={copy} aria-label="Copy phone number" title="Copy number">{copied ? <Check size={16} /> : <Copy size={16} />}</button>}
+                        </dd>
+                      </div>
+                    );
+                  }
+                  const value = String((row ? row[key] : lead?.[key]) ?? '').trim();
+                  return <div key={key}><dt>{label}</dt><dd className={value ? '' : 'st-muted'} style={{ overflowWrap: 'anywhere' }}>{value || '–'}</dd></div>;
+                })}
+              </dl>
+            </section>
+            {newComments && <details className="st-details"><summary>How the lead came in</summary><p className="st-note" style={{ marginTop: 8 }}>{newComments}</p></details>}
+            <section className="st-sec">
+              <h3>Comment history</h3>
+              {history.length ? (
+                <ol className="st-timeline">{history.map((h, i) => <li key={i}><time>{formatIstTime(h.at)}{h.by ? ` \u00b7 ${h.by}` : ''}</time>{h.text}</li>)}</ol>
+              ) : <p className="st-hint">No comments yet.</p>}
+            </section>
+          </div>
+          <div className="st-d-side">
+            {adminActing && <p className="st-note">You are working on {task.owner}'s lead as admin. Your changes are saved exactly like theirs.</p>}
+            {canEdit && task.state === 'active' && (
+              <div className="st-options" role="radiogroup" aria-label="Latest comment">
+                <div className="st-sec"><h3>Latest comment</h3></div>
+                {OPTIONS.map(({ kind: k, label, hint, Icon }) => (
+                  <label key={k} className="st-opt" data-kind={k}>
+                    <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} />
+                    <span className="st-opt-ico"><Icon size={16} /></span>
+                    <span><b>{label}</b><span className="h">{hint}</span></span>
+                  </label>
+                ))}
+                {kind === 'other' && (
+                  <div className="st-other">
+                    <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Write the comment" aria-label="Comment" />
+                    <label className="st-row st-label">Followup date{task.pool === 'nurses' ? ' (optional)' : ''} <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>
+                  </div>
+                )}
+                {preview && <p className="st-preview"><CalendarCheck size={16} />{preview}</p>}
+              </div>
+            )}
+            {canEdit && (
+              <section className="st-sec st-mail">
+                <h3>Email</h3>
+                {!mail && <p className="st-hint">Checking the email address</p>}
+                {mail?.failed && <p className="st-hint">The email details could not be loaded.</p>}
+                {mail && !mail.failed && mail.sent && <p className="st-mail-done"><Check size={16} />Email sent {formatIstTime(mail.sent.at)} to {mail.sent.to || mail.to} by {who(mail.sent.person)}</p>}
+                {mail && !mail.failed && !mail.sent && !mail.to && <p className="st-hint">This lead has no email address, so there is nothing to send.</p>}
+                {mail && !mail.failed && !mail.sent && mail.to && mail.sameAddress && <p className="st-hint">{mail.to} was already emailed by {who(mail.sameAddress.person)} on {formatIstTime(mail.sameAddress.at).split(',')[0]} for another lead. It is not sent twice.</p>}
+                {mail && !mail.failed && !mail.sent && mail.to && !mail.sameAddress && (
+                  <>
+                    <p className="st-hint">{mail.template.name}<br /><span className="st-mono">{mail.to}</span></p>
+                    <button type="button" className="st-btn primary" onClick={sendMail} disabled={mailBusy}><Send size={16} />{mailBusy ? 'Sending' : 'Send email'}</button>
+                  </>
+                )}
+              </section>
+            )}
+            <section className="st-sec">
+              <h3>Assign to</h3>
+              <div className="st-row">
+                <select className="st-input" value={assignTo} onChange={e => setAssignTo(e.target.value)} aria-label="Assign to">
+                  <option value="">Pick a person</option>
+                  {PEOPLE.filter(p => p !== task.owner).map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <button type="button" className="st-btn" disabled={!assignTo || busy} onClick={assign}>Assign</button>
+              </div>
+            </section>
+            {msg && <p role="alert" className="st-alert">{msg}</p>}
+          </div>
         </div>
         <div className="st-d-foot">
           <button type="button" className="st-btn" onClick={onClose}>Close</button>
@@ -229,7 +268,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, autoNex
             </>
           )}
         </div>
-      </aside>
+      </section>
     </div>
   );
 }
@@ -251,7 +290,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading }) {
           <tbody>
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
-                <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>Number hidden</span></div></div></td>
+                <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{queue === 'assigned' && r.task.assigned_by ? `From ${String(r.task.assigned_by).split(' ')[0]}` : 'Number hidden'}</span></div></div></td>
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
                 <td><Steps task={r.task} /></td>
@@ -625,6 +664,192 @@ function Tracking({ today }) {
   );
 }
 
+// ---- Leads: the person's own leads with every ATS column, editable; an admin also sees the tracking times ---------------------------------
+// [ATS column, label, editable here]. Latest comment goes through the lead window (it moves the task); the rest are fixed or filled in by the system.
+const LEAD_COLS = [['Full Name', 'Name', true], ['Email', 'Email', true], ['AlternateEmail', 'Alternate email', true], ['Date', 'Date', false], ['Region', 'Region', true], ['Position', 'Position', true], ['References', 'Reference', false], ['Status', 'Status', true], ['Latest Comments', 'Latest comment', false], ['Qualified Lead', 'Qualified lead', true], ['Sales Qualified Lead', 'Sales qualified lead', true], ['Lead Relevancy', 'Lead relevancy', true], ['Top Priority', 'Top priority', false], ['Category', 'Category', false], ['Screening Date', 'Screening date', true], ['Candidate Follow-up Date', 'Candidate follow-up date', true]];
+const TRACK_COLS = [['opened', 'Last opened'], ['previewed', 'Number previewed'], ['copied', 'Number copied'], ['saved', 'Comment saved'], ['emailed', 'Email sent']];
+
+// One editable cell: click, type, Enter or click away to save, Escape to cancel. The save goes to the ATS, so the sheet and the ATS dashboard follow.
+function EditCell({ value, label, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [err, setErr] = useState('');
+  const skip = useRef(false);
+  const commit = async () => {
+    setEditing(false);
+    if (skip.current || draft === value) { skip.current = false; return; }
+    try { await onSave(draft); setErr(''); } catch (e) { setErr(e.message); }
+  };
+  if (editing) {
+    return (
+      <td className="edit">
+        <input autoFocus className="st-input" value={draft} aria-label={label} onChange={e => setDraft(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { skip.current = true; e.currentTarget.blur(); } }} />
+      </td>
+    );
+  }
+  return <td className={`edit${err ? ' bad' : ''}`} title={err || value} tabIndex={0} onClick={() => { setDraft(value); setEditing(true); }} onKeyDown={(e) => { if (e.key === 'Enter') { setDraft(value); setEditing(true); } }}>{err ? <span className="st-late">{err}</span> : value || <span className="st-muted">–</span>}</td>;
+}
+
+function LeadsPage({ person, isAdmin, rev, onOpen }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const [q, setQ] = useState('');
+  const [shown, setShown] = useState(SHOWN);
+  useEffect(() => {
+    let live = true;
+    setRows(null); setError('');
+    getLeadRows(isAdmin ? person : undefined).then(r => { if (live) setRows(r.rows); }).catch(e => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [person, isAdmin, rev]);
+  const needle = q.trim().toLowerCase();
+  const list = useMemo(() => (rows || []).filter(r => !needle || LEAD_COLS.some(([k]) => String(r.lead[k] ?? '').toLowerCase().includes(needle)) || String(r.task.assigned_by || '').toLowerCase().includes(needle)), [rows, needle]);
+  useEffect(() => setShown(SHOWN), [needle, rows]);
+  const save = async (leadId, column, value) => {
+    const before = String(rows.find(r => r.task.lead_id === leadId)?.lead[column] ?? '');
+    await editLeadCell(leadId, column, value, before);
+    setRows(rs => rs.map(r => (r.task.lead_id === leadId ? { ...r, lead: { ...r.lead, [column]: value } } : r)));
+  };
+  const stage = (t) => (t.state === 'closed' ? (CLOSED_REASONS[t.closed_reason] || 'Closed') : stepLabel(t));
+  return (
+    <>
+      <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
+        <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search any column" aria-label="Search leads" /></label>
+        <span className="st-hint">{rows ? `${nf.format(list.length)} lead${list.length === 1 ? '' : 's'} · click a cell to change it. A change is saved to the ATS dashboard and sheet` : ''}</span>
+      </div>
+      {error && <p role="alert" className="st-alert">{error}</p>}
+      {!rows && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>}
+      {rows && !rows.length && <div className="st-listwrap"><div className="st-empty"><Table2 size={26} /><b>No leads yet</b><p>Every lead that becomes your task is listed here with all its ATS columns.</p></div></div>}
+      {rows && rows.length > 0 && (
+        <section className="st-panel">
+          <div className="st-gridwrap">
+            <table className="st-grid">
+              <thead><tr><th className="stick">Lead</th><th>Stage</th><th>Assigned by</th>{LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l]) => <th key={k}>{l}</th>)}{isAdmin && TRACK_COLS.map(([k, l]) => <th key={k} className="adm">{l}</th>)}</tr></thead>
+              <tbody>
+                {list.slice(0, shown).map(r => (
+                  <tr key={r.task.lead_id}>
+                    <td className="stick"><button type="button" className="st-link" onClick={() => onOpen(r.task.lead_id)}>{r.lead['Full Name'] || 'No name'}</button></td>
+                    <td className="st-muted">{stage(r.task)}</td>
+                    <td className="st-muted">{r.task.assigned_by ? String(r.task.assigned_by).split(' ')[0] : '–'}</td>
+                    {LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l, editable]) => (editable
+                      ? <EditCell key={k} value={String(r.lead[k] ?? '')} label={`${l} of ${r.lead['Full Name'] || 'lead'}`} onSave={(v) => save(r.task.lead_id, k, v)} />
+                      : <td key={k} className="st-muted" title={String(r.lead[k] ?? '')}>{String(r.lead[k] ?? '') || '–'}</td>))}
+                    {isAdmin && TRACK_COLS.map(([k]) => <td key={k} className="adm">{exactText(r.track?.[k])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {list.length > shown && <div className="st-more"><button type="button" className="st-btn" onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, list.length - shown)} more ({nf.format(list.length - shown)} left)</button></div>}
+        </section>
+      )}
+      {isAdmin && <p className="st-hint" style={{ marginTop: 12 }}>The shaded columns are tracking and are only visible to admins. Times are India time.</p>}
+    </>
+  );
+}
+
+// ---- Emails: what was sent, per person -------------------------------------------------------------------------------------------------
+function EmailsPage({ today, person, isAdmin }) {
+  const [from, setFrom] = useState(addDays(today, -29));
+  const [to, setTo] = useState(today);
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    setRows(null); setError('');
+    getSentEmails(from, to, isAdmin ? person : undefined).then(r => { if (live) setRows(r.rows); }).catch(e => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [from, to, person, isAdmin]);
+  return (
+    <>
+      <div className="st-head-tools" style={{ margin: '0 0 14px' }}><PeriodTools today={today} from={from} to={to} setFrom={setFrom} setTo={setTo} /></div>
+      {error && <p role="alert" className="st-alert">{error}</p>}
+      {!rows && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
+      {rows && (
+        <section className="st-panel">
+          <header><h3>Emails sent</h3><p>{nf.format(rows.length)} in the period · newest first · India time</p></header>
+          {!rows.length && <p className="st-hint" style={{ padding: 16 }}>No email was sent in this period. Open a lead and press Send email.</p>}
+          {rows.length > 0 && (
+            <div className="st-gridwrap">
+              <table className="st-grid">
+                <thead><tr><th>Sent</th><th>Lead</th><th>Sent to</th><th>Email</th><th>Subject</th>{isAdmin && <th>Sent by</th>}</tr></thead>
+                <tbody>{rows.map((r, i) => (
+                  <tr key={`${r.lead_id}-${r.at}-${i}`}>
+                    <td className="st-muted">{exactText(r.at)}</td>
+                    <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.position || r.reference || '–'}</span></div></div></td>
+                    <td className="st-mono">{r.to}</td><td>{r.template}</td><td className="st-muted" title={r.subject}>{r.subject}</td>
+                    {isAdmin && <td>{r.person}</td>}
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+
+// ---- Admin: the mailbox the emails go out from, and the email templates ------------------------------------------------------------------
+function EmailSettings() {
+  const [smtp, setSmtp] = useState(null);
+  const [templates, setTemplates] = useState(null);
+  const [password, setPassword] = useState('');
+  const [msg, setMsg] = useState('');
+  const [ok, setOk] = useState('');
+  const apply = (r) => { setSmtp(r.smtp); setTemplates(r.templates); setPassword(''); };
+  useEffect(() => { getEmailSettings().then(apply).catch(e => setMsg(e.message)); }, []);
+  const run = async (fn, done) => { setMsg(''); setOk(''); try { apply(await fn()); setOk(done); } catch (e) { setMsg(e.message); } };
+  if (!smtp || !templates) return <section className="st-panel"><header><h3>Emails</h3></header><div className="st-body">{msg ? <p role="alert" className="st-alert">{msg}</p> : <p className="st-hint">Loading</p>}</div></section>;
+  const setT = (i, patch) => setTemplates(ts => ts.map((t, n) => (n === i ? { ...t, ...patch } : t)));
+  const move = (i) => setTemplates(ts => { const c = [...ts]; [c[i - 1], c[i]] = [c[i], c[i - 1]]; return c; });
+  return (
+    <>
+      {msg && <p role="alert" className="st-alert">{msg}</p>}
+      {ok && <p className="st-note" role="status" style={{ marginBottom: 12 }}>{ok}</p>}
+      <section className="st-panel">
+        <header><h3>Mailbox</h3><p>Where the sales emails are sent from</p></header>
+        <div className="st-body st-setting">
+          <div className="st-form">
+            <label className="st-label">Mail server<input className="st-input" value={smtp.host} onChange={e => setSmtp({ ...smtp, host: e.target.value })} aria-label="Mail server" /></label>
+            <label className="st-label">Port<input className="st-input" value={smtp.port} onChange={e => setSmtp({ ...smtp, port: e.target.value })} aria-label="Mail server port" /></label>
+            <label className="st-label">Mailbox<input className="st-input" value={smtp.user} onChange={e => setSmtp({ ...smtp, user: e.target.value })} aria-label="Mailbox" /></label>
+            <label className="st-label">Sender name<input className="st-input" value={smtp.fromName} onChange={e => setSmtp({ ...smtp, fromName: e.target.value })} aria-label="Sender name" /></label>
+            <label className="st-label">Password<input type="password" autoComplete="new-password" className="st-input" value={password} placeholder={smtp.hasPassword ? 'Saved. Type a new one to change it' : 'Not saved yet'} onChange={e => setPassword(e.target.value)} aria-label="Mailbox password" /></label>
+          </div>
+          <p className="st-hint">{smtp.hasPassword ? 'The password is stored encrypted and is never shown again.' : 'Until a password is saved here, the emails go out through the Deeksha mailbox that is already connected.'}</p>
+          <div className="st-row"><button type="button" className="st-btn primary" onClick={() => run(() => saveEmailSettings({ smtp: { host: smtp.host, port: smtp.port, user: smtp.user, fromName: smtp.fromName, password } }), 'Mailbox saved')}>Save mailbox</button></div>
+        </div>
+      </section>
+      <section className="st-panel">
+        <header><h3>Email templates</h3><p>{templates.length} templates</p></header>
+        <div className="st-body st-setting">
+          <p className="st-hint">A lead gets the first template, from the top, that has one of its words in the lead's Position or Reference. The template with no words is used when nothing fits. In a message a line starting with "- " is a bullet. The emails never use the lead's name.</p>
+          {templates.map((t, i) => (
+            <div key={t.id} className="st-tpl">
+              <div className="st-form">
+                <label className="st-label">Name<input className="st-input" value={t.name} onChange={e => setT(i, { name: e.target.value })} aria-label={`Template ${i + 1} name`} /></label>
+                <label className="st-label">Words that pick it<input className="st-input" value={t.match} placeholder="nurse, midwife" onChange={e => setT(i, { match: e.target.value })} aria-label={`Template ${i + 1} words`} /></label>
+                <label className="st-label wide">Subject<input className="st-input" value={t.subject} onChange={e => setT(i, { subject: e.target.value })} aria-label={`Template ${i + 1} subject`} /></label>
+                <label className="st-label wide">Message<textarea className="st-input" rows={10} value={t.body} onChange={e => setT(i, { body: e.target.value })} aria-label={`Template ${i + 1} message`} /></label>
+              </div>
+              <div className="st-row">
+                <button type="button" className="st-btn sm" disabled={i === 0} onClick={() => move(i)}>Move up</button>
+                <button type="button" className="st-btn sm" disabled={templates.length === 1} onClick={() => setTemplates(ts => ts.filter((_, n) => n !== i))}>Remove</button>
+              </div>
+            </div>
+          ))}
+          <div className="st-row">
+            <button type="button" className="st-btn" onClick={() => setTemplates(ts => [...ts.slice(0, -1), { id: `custom-${Date.now()}`, name: 'New template', match: '', subject: '', body: 'Hello,\n\n' }, ...ts.slice(-1)])}>Add a template</button>
+            <button type="button" className="st-btn" onClick={() => setTemplates(DEFAULT_TEMPLATES)}>Restore the original drafts</button>
+            <button type="button" className="st-btn primary" onClick={() => run(() => saveEmailSettings({ templates }), 'Templates saved')}>Save templates</button>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
 // ---- Admin: days off and how many older leads are fed in ----------------------------------------------------------------------------
 function Settings({ holidayRows, dripPerDay, nursesVisible, onChanged }) {
   const [day, setDay] = useState('');
@@ -633,7 +858,7 @@ function Settings({ holidayRows, dripPerDay, nursesVisible, onChanged }) {
   const [msg, setMsg] = useState('');
   const act = async (fn) => { setMsg(''); try { await fn(); onChanged(); } catch (e) { setMsg(e.message); } };
   return (
-    <div style={{ maxWidth: 640 }}>
+    <div style={{ maxWidth: 900 }}>
       {msg && <p role="alert" className="st-alert">{msg}</p>}
       <section className="st-panel">
         <header><h3>Days off</h3><p>Sunday is always off</p></header>
@@ -671,6 +896,7 @@ function Settings({ holidayRows, dripPerDay, nursesVisible, onChanged }) {
           </label>
         </div>
       </section>
+      <EmailSettings />
     </div>
   );
 }
@@ -724,7 +950,8 @@ function TodayPanel({ dueNow, overdue, done, activity, today, onStart }) {
 export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const isAdmin = member?.role === 'admin';
   const me = personOfMember(member);
-  const [view, setView] = useState(isAdmin ? 'overview' : 'tasks'); // tasks | numbers (one person); admin also: overview | settings
+  const [view, setView] = useState(isAdmin ? 'overview' : 'tasks'); // tasks | leads | emails | numbers (one person); admin also: overview | tracking | settings
+  const [rev, setRev] = useState(0); // bumps when a comment is saved, so the Leads page reloads
   const [person, setPerson] = useState(me || 'Vivek');
   const key = isAdmin ? person : me;
   const [data, setData] = useState(() => cache.tasks[key] || null);
@@ -752,7 +979,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     setBusy(false);
   }, [isAdmin, person, key, withNurses]);
   useEffect(() => { setData(cache.tasks[key] || null); }, [key]);
-  useEffect(() => { if (view === 'tasks' || view === 'settings') load(); }, [load, view]);
+  useEffect(() => { if (['tasks', 'settings', 'leads'].includes(view)) load(); }, [load, view]);
   useEffect(() => {
     if (view !== 'tasks') return undefined;
     const t = setInterval(() => load(true), REFRESH_MS);
@@ -764,7 +991,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const rows = useMemo(() => (data?.tasks || []).map(t => ({ task: t, lead: atsById[t.lead_id], bucket: bucketOf(t, today, holidays) })), [data, atsById, today, holidays]);
   const touched = useMemo(() => new Set(data?.touched || []), [data]);
   const inTab = useMemo(() => {
-    const out = { new: [], due: [], existing: [], nurses: [], upcoming: [], positive: [], closed: [] };
+    const out = { new: [], due: [], assigned: [], existing: [], nurses: [], upcoming: [], positive: [], closed: [] };
     for (const r of rows) { const k = queueOf(r.task, today, touched, holidays); if (k) out[k].push(r); }
     return out;
   }, [rows, today, touched, holidays]);
@@ -783,7 +1010,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   useEffect(() => { if (tab === 'nurses' && data && !nursesOn) setTab('new'); }, [tab, data, nursesOn]);
 
   // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
-  const work = useMemo(() => [...inTab.new, ...inTab.due, ...inTab.existing].sort(byDue), [inTab]);
+  const work = useMemo(() => [...inTab.new, ...inTab.due, ...inTab.assigned, ...inTab.existing].sort(byDue), [inTab]);
   const overdueNow = work.filter(r => r.bucket === 'overdue').length;
   const needMore = Boolean(data) && (tab === 'new' || tab === 'existing') && inTab.existing.length === 0 && data.queued > 0 && !skipMore;
   useEffect(() => { setSkipMore(false); }, [person, tab, view]);
@@ -818,15 +1045,18 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       setData(updated);
     }
     setOpenId(next ? next.task.lead_id : null);
+    setRev(n => n + 1);
   };
   const afterAssign = (leadId, task) => {
     if (!data) return;
     const updated = { ...data, tasks: patchTask(leadId, task) };
     cache.tasks[key] = updated;
     setData(updated);
+    setRev(n => n + 1);
   };
-  const title = !isAdmin ? `${view === 'numbers' ? 'My numbers' : 'My tasks'}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${view === 'numbers' ? 'numbers' : 'tasks'}`;
-  const subtitle = view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
+  const noun = { numbers: 'numbers', leads: 'leads', emails: 'emails', tasks: 'tasks' }[view] || 'tasks';
+  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
+  const subtitle = view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
 
   return (
     <div className="st">
@@ -837,7 +1067,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           <div className="st-group">
             <div className="st-group-title">Team</div>
             <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
-            {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={(view === 'tasks' || view === 'numbers') && person === p} onClick={() => { setPerson(p); setView(view === 'numbers' ? 'numbers' : 'tasks'); }}><UserRound size={16} />{p}</button>)}
+            {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={['tasks', 'numbers', 'leads', 'emails'].includes(view) && person === p} onClick={() => { setPerson(p); setView(['numbers', 'leads', 'emails'].includes(view) ? view : 'tasks'); }}><UserRound size={16} />{p}</button>)}
             <button type="button" className="st-nav" aria-current={view === 'tracking'} onClick={() => setView('tracking')}><Activity size={16} />Tracking</button>
             <button type="button" className="st-nav" aria-current={view === 'settings'} onClick={() => setView('settings')}><SlidersHorizontal size={16} />Holidays &amp; settings</button>
           </div>
@@ -862,9 +1092,11 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       <main className="st-main">
         <header className="st-head">
           <div><h1>{title}</h1><p>{subtitle}</p></div>
-          {(view === 'tasks' || view === 'numbers') && (
+          {['tasks', 'leads', 'emails', 'numbers'].includes(view) && (
             <div className="st-seg" role="group" aria-label="View">
               <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
+              <button type="button" aria-pressed={view === 'leads'} onClick={() => setView('leads')}><Table2 size={16} />Leads</button>
+              <button type="button" aria-pressed={view === 'emails'} onClick={() => setView('emails')}><Mail size={16} />Emails</button>
               <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={16} />Numbers</button>
             </div>
           )}
@@ -881,6 +1113,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'overview' && <MyNumbers key="All" today={todayInIst()} person="All" onPick={(p) => { setPerson(p); setView('numbers'); }} />}
         {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={todayInIst()} person={shownPerson} counts={!isAdmin} />}
         {view === 'tracking' && isAdmin && <Tracking today={todayInIst()} />}
+        {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} />}
+        {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={todayInIst()} person={shownPerson} isAdmin={isAdmin} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
           <>
@@ -888,7 +1122,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             {needMore && <MoreOlder count={data.dripPerDay} left={data.queued} busy={moreBusy} onAdd={addMore} onSkip={() => setSkipMore(true)} />}
             {data && tab !== 'nurses' && (
               <>
-                {(tab === 'new' || tab === 'due' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
+                {(tab === 'new' || tab === 'due' || tab === 'assigned' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
                 <Strip items={[['Due today', nf.format(work.length - overdueNow), null, '', 'amber'], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : '', 'red'], ['Upcoming followups', nf.format(inTab.upcoming.length), null, '', 'blue'], ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`, '', 'taupe']]} />
               </>
             )}

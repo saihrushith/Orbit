@@ -16,6 +16,13 @@ const mocks = vi.hoisted(() => ({
   getLeadComments: vi.fn(async () => ({ history: [] })),
   numberTask: vi.fn(async (id, step) => ({ success: true, phone: `+6140000000${id}` })),
   getTracking: vi.fn(async () => ({ rows: [] })),
+  getEmailInfo: vi.fn(async () => ({ success: true, to: 'rosa@example.com', template: { id: 'health', name: 'Healthcare professionals', subject: 'S' }, sent: null, sameAddress: null })),
+  sendLeadEmail: vi.fn(async () => ({ success: true, sent: { at: '2026-11-14T10:00:00+05:30', person: 'Vivek', to: 'rosa@example.com' } })),
+  getLeadRows: vi.fn(async () => ({ rows: [] })),
+  editLeadCell: vi.fn(async () => ({ success: true })),
+  getSentEmails: vi.fn(async () => ({ rows: [] })),
+  getEmailSettings: vi.fn(async () => ({ smtp: { host: 'mail.orbitsi.com', port: 465, user: 'a@orbitsi.com', fromName: 'Orbit', hasPassword: false }, templates: [{ id: 'pathway', name: 'Pathway', match: '', subject: 'S', body: 'Hello,' }] })),
+  saveEmailSettings: vi.fn(async () => ({ smtp: { host: 'mail.orbitsi.com', port: 465, user: 'a@orbitsi.com', fromName: 'Orbit', hasPassword: true }, templates: [] })),
   getTasksSummary: vi.fn(async () => {
     const one = (person) => ({ person, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, finished: 0, aging: { d1: 0, d3: 0, d7: 0 }, leadsWorked: 0, hours: Array(24).fill(0), saves: 0, opened: 0, openedNoSave: 0, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0 }, avgSecondsToSave: null, medianSecondsToSave: null, avgFirstTouchHours: null });
     return { summary: { daily: [{ day: '2026-11-13', Vivek: 0, Deeksha: 0, Harry: 0 }], Vivek: one('Vivek'), Deeksha: one('Deeksha'), Harry: one('Harry'), All: one('All') } };
@@ -264,5 +271,64 @@ describe('TasksBoard', () => {
     expect(mocks.moreTasks).toHaveBeenCalledTimes(1);
     await click(byText('button', 'Not now'));
     expect(host.textContent).not.toContain("Today's older leads are done");
+  });
+  it('lists a lead someone handed over in its own Assigned tab, with who sent it', async () => {
+    mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, { lead_id: 11, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null, created_at: '2026-11-01T09:30:00+05:30', assigned_by: 'Deeksha Divakar' }], leads: { ...tasks.leads, 11: { id: 11, 'Full Name': 'Lead 11', References: 'Migration Leads', Position: 'Nurse', 'Latest Comments': '' } } });
+    await render();
+    expect(byText('[role=tab]', 'Assigned').textContent).toMatch(/Assigned\s*1/);
+    expect(host.textContent).not.toContain('Lead 11'); // not in New leads
+    await click(byText('[role=tab]', 'Assigned'));
+    expect(host.textContent).toContain('Lead 11');
+    expect(host.textContent).toContain('From Deeksha');
+  });
+
+  it('opens the lead in a floating window and sends its email in one click', async () => {
+    await render();
+    await click(host.querySelector('tbody tr'));
+    const win = () => host.querySelector('.st-modal');
+    expect(host.querySelector('.st-scrim.center')).not.toBeNull();
+    expect(win().textContent).toContain('Healthcare professionals');
+    expect(win().textContent).toContain('rosa@example.com');
+    await click(byText('.st-modal button', 'Send email'));
+    expect(mocks.sendLeadEmail).toHaveBeenCalledWith(7);
+    expect(win().textContent).toContain('Email sent');
+    expect(byText('.st-modal button', 'Send email')).toBeUndefined();
+  });
+
+  it('shows a lead with no email without a send button', async () => {
+    mocks.getEmailInfo.mockResolvedValueOnce({ success: true, to: '', template: { id: 'pathway', name: 'Pathway', subject: 'S' }, sent: null, sameAddress: null });
+    await render();
+    await click(host.querySelector('tbody tr'));
+    expect(host.querySelector('.st-modal').textContent).toContain('no email address');
+    expect(byText('.st-modal button', 'Send email')).toBeUndefined();
+  });
+
+  it('has a Leads page with every ATS column that saves an edited cell', async () => {
+    mocks.getLeadRows.mockResolvedValue({ rows: [{ task: { lead_id: 7, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, assigned_by: null }, lead: { id: 7, 'Full Name': 'Lead 7', Email: 'rosa@example.com', Position: 'Nurse', References: 'Marketing Leads', Status: 'Sourced', 'Latest Comments': '' } }] });
+    await render();
+    await click(byText('.st-seg button', 'Leads'));
+    expect(mocks.getLeadRows).toHaveBeenCalled();
+    expect(host.textContent).toContain('Candidate follow-up date');
+    expect(host.textContent).not.toContain('Number previewed'); // tracking columns are for admins
+    const cell = [...host.querySelectorAll('td.edit')].find(td => td.textContent === 'Sourced');
+    await click(cell);
+    const input = host.querySelector('td.edit input');
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(input, 'Contacted');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    expect(mocks.editLeadCell).toHaveBeenCalledWith(7, 'Status', 'Contacted', 'Sourced');
+    expect(host.textContent).toContain('Contacted');
+  });
+
+  it('shows the emails a person sent', async () => {
+    mocks.getSentEmails.mockResolvedValue({ rows: [{ at: '2026-11-14T10:00:00+05:30', lead_id: 7, person: 'Vivek', to: 'rosa@example.com', template: 'Healthcare professionals', subject: 'One question', name: 'Lead 7', reference: 'Marketing Leads', position: 'Nurse' }] });
+    await render();
+    await click(byText('.st-seg button', 'Emails'));
+    expect(host.textContent).toContain('rosa@example.com');
+    expect(host.textContent).toContain('Healthcare professionals');
+    expect(host.textContent).not.toContain('Sent by');
   });
 });

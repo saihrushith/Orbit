@@ -24,6 +24,26 @@ describe('validateTasksRequest', () => {
 });
 
 describe('validateTasksRequest: the person page', () => {
+  it('the leads page edits only the allowed cells', () => {
+    expect(validateTasksRequest({ action: 'rows' })).toEqual({ action: 'rows', person: undefined });
+    expect(validateTasksRequest({ action: 'edit', leadId: 7, column: 'Status', value: 'Open', expected: '' })).toMatchObject({ column: 'Status', value: 'Open' });
+    for (const column of ['Latest Comments', 'PhoneNumber', 'Date', 'References', 'Category', 'id']) {
+      expect(() => validateTasksRequest({ action: 'edit', leadId: 7, column, value: 'x', expected: '' })).toThrow('cannot be edited');
+    }
+    expect(() => validateTasksRequest({ action: 'edit', leadId: 7, column: 'Status', value: 'x'.repeat(5001), expected: '' })).toThrow('too long');
+  });
+  it('emails need a real lead, period and mailbox details', () => {
+    expect(validateTasksRequest({ action: 'emailSend', leadId: 7 })).toEqual({ action: 'emailSend', leadId: 7 });
+    expect(() => validateTasksRequest({ action: 'emailInfo', leadId: 1 })).toThrow('Invalid lead');
+    expect(validateTasksRequest({ action: 'emails', from: '2026-11-01', to: '2026-11-13', person: 'Admin' })).toMatchObject({ person: 'Admin' });
+    expect(validateTasksRequest({ action: 'emailSettings', op: 'get' })).toEqual({ action: 'emailSettings', op: 'get' });
+    const smtp = { host: 'mail.orbitsi.com', port: '465', user: 'a@orbitsi.com', fromName: 'Orbit', password: 'secret' };
+    expect(validateTasksRequest({ action: 'emailSettings', op: 'save', smtp }).smtp).toEqual({ host: 'mail.orbitsi.com', port: 465, user: 'a@orbitsi.com', fromName: 'Orbit', password: 'secret' });
+    expect(() => validateTasksRequest({ action: 'emailSettings', op: 'save', smtp: { ...smtp, user: 'nope' } })).toThrow('mailbox email');
+    expect(() => validateTasksRequest({ action: 'emailSettings', op: 'save', smtp: { ...smtp, port: 0 } })).toThrow('port');
+    expect(() => validateTasksRequest({ action: 'emailSettings', op: 'save' })).toThrow('Nothing to save');
+    expect(() => validateTasksRequest({ action: 'emailSettings', op: 'save', templates: [{ id: 'a', name: 'A', subject: '', body: 'B' }] })).toThrow('subject');
+  });
   it('number and tracking need a real lead, step, days and person', () => {
     expect(validateTasksRequest({ action: 'number', leadId: 7, step: 'preview' })).toMatchObject({ step: 'preview' });
     expect(() => validateTasksRequest({ action: 'number', leadId: 7, step: 'show' })).toThrow();

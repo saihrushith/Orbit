@@ -2,6 +2,8 @@ import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } 
 import { callData } from './_lib/orbitData.js';
 import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
 import { trackingVisits } from '../src/lib/tracking.js';
+import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
+import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
 import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
@@ -18,10 +20,17 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLea
 //   leadComments admin: every comment saved on one lead (who, when, what)
 //   number    the person previews or copies a lead's phone number (the number is only sent on a preview or a copy; both are tracked)
 //   tracking  admin: one row per visit to a lead: opened, number previewed, number copied, comment saved
+//   rows      the person's own leads with every ATS column (the Leads page); admins also get when each was opened, previewed, copied and saved
+//   edit      change one cell of one of the person's leads (written through the ATS service, so the ATS dashboard and sheet follow)
+//   emailInfo / emailSend   the first-contact email of a lead (template by Position and Reference, one click, once per lead and address)
+//   emails    the emails sent (a person sees their own; an admin picks)
+//   emailSettings  admin: the mailbox (password write-only) and the email templates
 const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
 const KEY_LAST_EVENT = 'tasks_last_event_id';
 const KEY_DRIP = 'tasks_drip_per_day';
 const KEY_NURSES = 'tasks_nurses_visible';
+const KEY_SMTP = 'sales_email_smtp';
+const KEY_TEMPLATES = 'sales_email_templates';
 const PAGE = 5000;
 const CHUNK = 500;
 const MAX_DRIP = 100;
@@ -30,6 +39,9 @@ const MAX_RANGE_DAYS = 93;
 const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && istDayOf(Date.parse(`${v}T12:00:00+05:30`)) === v;
 const isId = (v) => Number.isInteger(v) && v >= 2 && v <= 10_000_000;
 const isPerson = (v) => PEOPLE.includes(v);
+// The cells a person may change on their Leads page. Latest Comments goes through the comment form (it moves the task), the phone number is
+// hidden, and Date, References, New Comments, Top Priority and Category are fixed or filled in by the system.
+export const EDITABLE = ['Full Name', 'Email', 'AlternateEmail', 'Region', 'Position', 'Status', 'Qualified Lead', 'Sales Qualified Lead', 'Lead Relevancy', 'Screening Date', 'Candidate Follow-up Date'];
 
 export function validateTasksRequest(body) {
   const { action } = body || {};
@@ -72,6 +84,49 @@ export function validateTasksRequest(body) {
     case 'more':
       if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
       return { action, person: body.person };
+    case 'rows':
+      if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, person: body.person };
+    case 'edit': {
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      if (!EDITABLE.includes(body.column)) throw new HttpError(400, 'This column cannot be edited here');
+      const value = typeof body.value === 'string' ? body.value : '';
+      const expected = typeof body.expected === 'string' ? body.expected : '';
+      if (value.length > 5000 || expected.length > 50_000) throw new HttpError(400, 'The value is too long');
+      return { action, leadId: body.leadId, column: body.column, value, expected };
+    }
+    case 'emailInfo':
+    case 'emailSend':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      return { action, leadId: body.leadId };
+    case 'emails': {
+      if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
+      if (daysBetween(body.from, body.to) >= MAX_RANGE_DAYS) throw new HttpError(400, `Pick at most ${MAX_RANGE_DAYS} days`);
+      if (body.person !== undefined && body.person !== 'Admin' && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, from: body.from, to: body.to, person: body.person };
+    }
+    case 'emailSettings': {
+      if (!['get', 'save'].includes(body.op)) throw new HttpError(400, 'Unknown email action');
+      if (body.op === 'get') return { action, op: 'get' };
+      const out = { action, op: 'save' };
+      if (body.smtp !== undefined) {
+        const s = body.smtp || {};
+        const host = String(s.host ?? '').trim();
+        const user = String(s.user ?? '').trim();
+        const port = Number(s.port);
+        if (!/^[a-z0-9.-]{3,120}$/i.test(host)) throw new HttpError(400, 'Enter the mail server host');
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw new HttpError(400, 'Enter the mail server port');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user)) throw new HttpError(400, 'Enter the mailbox email address');
+        const password = typeof s.password === 'string' ? s.password : '';
+        if (password.length > 300) throw new HttpError(400, 'The password is too long');
+        out.smtp = { host, port, user, fromName: String(s.fromName ?? '').replace(/["\r\n]/g, '').trim().slice(0, 80) || DEFAULT_SMTP.fromName, password };
+      }
+      if (body.templates !== undefined) {
+        try { out.templates = cleanTemplates(body.templates); } catch (e) { throw new HttpError(400, e.message); }
+      }
+      if (!out.smtp && !out.templates) throw new HttpError(400, 'Nothing to save');
+      return out;
+    }
     case 'assign':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
@@ -168,7 +223,8 @@ async function feedOlderLeads(today, holidays, last) {
 }
 
 // The Latest Comments cell, written the way every other edit is (sheet, database, edit log).
-async function writeComment(member, leadId, value, expected) {
+const writeComment = (member, leadId, value, expected) => writeCell(member, leadId, 'Latest Comments', value, expected);
+async function writeCell(member, leadId, column, value, expected) {
   const key = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
   if (!key) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
   let upstream;
@@ -176,15 +232,15 @@ async function writeComment(member, leadId, value, expected) {
     upstream = await fetch(WEBHOOK_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key },
-      body: JSON.stringify({ action: 'update', table: 'ats', id: leadId, column: 'Latest Comments', value, expected, user: { id: member.id, email: member.email, name: member.name } }),
+      body: JSON.stringify({ action: 'update', table: 'ats', id: leadId, column, value, expected, user: { id: member.id, email: member.email, name: member.name } }),
       signal: AbortSignal.timeout(25_000)
     });
   } catch {
     throw new HttpError(502, 'Could not reach the ATS service. Please try again.');
   }
   const payload = await upstream.json().catch(() => null);
-  if (upstream.status === 409) throw new HttpError(409, 'Someone changed this comment a moment ago. Reopen the lead and try again.');
-  if (!upstream.ok || !payload?.success) throw new HttpError(502, payload?.error || 'The comment could not be saved. Please try again.');
+  if (upstream.status === 409) throw new HttpError(409, column === 'Latest Comments' ? 'Someone changed this comment a moment ago. Reopen the lead and try again.' : 'Someone changed this cell a moment ago. Refresh and try again.');
+  if (!upstream.ok || !payload?.success) throw new HttpError(502, payload?.error || (column === 'Latest Comments' ? 'The comment could not be saved. Please try again.' : 'The change could not be saved. Please try again.'));
 }
 
 // The lead details the lists show, straight from the database (no need to load the whole ATS sheet): { [id]: { 'Full Name', PhoneNumber, References, Position, 'Latest Comments' } }.
@@ -203,6 +259,26 @@ const withoutPhone = (lead) => { const { PhoneNumber, ...rest } = lead || {}; re
 const COUNT_FIELDS = ['person', 'saves', 'leadsWorked', 'outcomes'];
 const countsOnly = (o) => (o ? Object.fromEntries(COUNT_FIELDS.map(k => [k, o[k]])) : o);
 const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
+// ---- Emails: the template for a lead, who already got one, the mailbox -------------------------------------------------------------
+const ROWS_COLUMNS = 'id,Date,Full Name,Email,AlternateEmail,Region,Position,References,Status,Latest Comments,Screening Date,Candidate Follow-up Date,Qualified Lead,Sales Qualified Lead,Lead Relevancy,Top Priority,Category';
+const parseJson = (text) => { try { return JSON.parse(text); } catch { return {}; } };
+async function getTemplates() {
+  const text = await getSetting(KEY_TEMPLATES);
+  if (!text) return DEFAULT_TEMPLATES;
+  try { return cleanTemplates(JSON.parse(text)); } catch { return DEFAULT_TEMPLATES; }
+}
+// What would be sent for a lead, and whether an email already went out for the lead or to the same address (some people are in the ATS twice).
+async function emailPlan(leadId) {
+  const lead = (await select('ats', 'id,Full Name,Email,AlternateEmail,Position,References', [{ col: 'id', op: 'eq', value: leadId }], undefined, 1))[0];
+  if (!lead) throw new HttpError(404, 'This lead was not found');
+  const [templates, sentRows] = await Promise.all([getTemplates(), select('task_events', 'at,person,lead_id,detail', [{ col: 'kind', op: 'eq', value: 'emailed' }], [{ col: 'id', ascending: false }], PAGE)]);
+  const template = pickTemplate(templates, { position: lead.Position, reference: lead.References });
+  const to = leadEmail(lead);
+  const sent = sentRows.map(r => ({ at: r.at, person: r.person, lead_id: r.lead_id, to: String(parseJson(r.detail).to || '') }));
+  const forLead = sent.find(r => String(r.lead_id) === String(leadId)) || null;
+  const forAddress = !forLead && to ? sent.find(r => r.to.toLowerCase() === to.toLowerCase()) || null : null;
+  return { lead, template, to, forLead, forAddress };
+}
 const canAct = (member, person, task) => member.role === 'admin' || (person && task.owner === person);
 // Who the tracker records: the owner, or 'Admin' when an admin works someone else's lead (so the owner's numbers stay their own).
 const actorOf = (person, task) => (person && task.owner === person ? person : 'Admin');
@@ -221,7 +297,7 @@ export default async function handler(req, res) {
     const me = personOfMember(member);
     const today = todayInIst();
     if (!isAdmin && !me) throw new HttpError(403, 'Tasks are for Vivek, Deeksha and Harry');
-    if (['holiday', 'settings'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
+    if (['holiday', 'settings', 'emailSettings'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
     if (request.action === 'summary' && !isAdmin && request.person && request.person !== me) throw new HttpError(403, 'You can only see your own numbers');
 
     if (request.action === 'load') {
@@ -233,7 +309,7 @@ export default async function handler(req, res) {
       const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
       const owner = { col: 'owner', op: 'eq', value: person };
       const [tasks, queued, nursesCount, dripSetting, nursesSetting, saves, holidayRows] = await Promise.all([
-        selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', [owner, { col: 'state', op: 'neq', value: 'queued' }, ...(request.nurses ? [] : [{ col: 'pool', op: 'neq', value: 'nurses' }])], [{ col: 'lead_id', ascending: true }]),
+        selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at,assigned_by', [owner, { col: 'state', op: 'neq', value: 'queued' }, ...(request.nurses ? [] : [{ col: 'pool', op: 'neq', value: 'nurses' }])], [{ col: 'lead_id', ascending: true }]),
         count([owner, { col: 'state', op: 'eq', value: 'queued' }]),
         count([owner, { col: 'pool', op: 'eq', value: 'nurses' }, { col: 'state', op: 'eq', value: 'active' }]),
         getSetting(KEY_DRIP),
@@ -310,6 +386,84 @@ export default async function handler(req, res) {
       const leads = await leadsOf([...new Set(visits.map(v => v.lead_id))]);
       const rows = visits.map(v => ({ ...v, name: leads[v.lead_id]?.['Full Name'] || '', reference: leads[v.lead_id]?.References || '', comment: leads[v.lead_id]?.['Latest Comments'] || '' }));
       return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: request.person || null, rows });
+    }
+
+    // The person's own leads with every ATS column. An admin also gets when each lead was last opened, its number previewed and copied, and its comment saved.
+    if (request.action === 'rows') {
+      const person = isAdmin ? (request.person || me) : me;
+      if (!person) throw new HttpError(400, 'Pick a person');
+      const tasks = await selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at,assigned_by', [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'neq', value: 'queued' }, { col: 'pool', op: 'neq', value: 'nurses' }], [{ col: 'lead_id', ascending: false }]);
+      const ids = tasks.map(t => t.lead_id);
+      const byId = {};
+      for (const rows of await Promise.all(chunks(ids, 1000).map(part => select('ats', ROWS_COLUMNS, [{ col: 'id', op: 'in', value: part }], undefined, PAGE)))) for (const r of rows) byId[r.id] = r;
+      const track = {};
+      if (isAdmin) {
+        const kinds = { opened: 'opened', previewed: 'previewed', copied: 'copied', saved: 'saved', emailed: 'emailed' };
+        for (const part of chunks(ids, 500)) {
+          for (const e of await select('task_events', 'at,lead_id,kind', [{ col: 'lead_id', op: 'in', value: part }, { col: 'kind', op: 'in', value: Object.keys(kinds) }], [{ col: 'id', ascending: true }], PAGE)) {
+            const t = track[e.lead_id] || (track[e.lead_id] = {});
+            t[kinds[e.kind]] = e.at;
+          }
+        }
+      }
+      return res.status(200).json({ success: true, person, today, rows: tasks.map(t => ({ task: t, lead: byId[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {} } : {}) })) });
+    }
+
+    if (request.action === 'edit') {
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      await writeCell(member, request.leadId, request.column, request.value, request.expected);
+      await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'edited', detail: request.column }]);
+      return res.status(200).json({ success: true });
+    }
+
+    if (request.action === 'emailInfo') {
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      const plan = await emailPlan(request.leadId);
+      return res.status(200).json({ success: true, to: plan.to, template: { id: plan.template.id, name: plan.template.name, subject: plan.template.subject }, sent: plan.forLead, sameAddress: plan.forAddress });
+    }
+
+    if (request.action === 'emailSend') {
+      rateLimit(`tasks-mail:${member.id}`, 30, 60_000);
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      const plan = await emailPlan(request.leadId);
+      if (!plan.to) throw new HttpError(400, 'This lead has no email address');
+      if (plan.forLead) throw new HttpError(409, 'An email was already sent for this lead');
+      if (plan.forAddress) throw new HttpError(409, `${plan.to} was already emailed by ${plan.forAddress.person} on ${istDayOf(Date.parse(plan.forAddress.at))}`);
+      const smtp = parseSmtp(await getSetting(KEY_SMTP));
+      const out = await sendSalesMail(smtp, { to: plan.to, ...renderEmail(plan.template) });
+      const actor = actorOf(me, task);
+      const at = istIso();
+      try {
+        await logEvent([{ at, lead_id: task.lead_id, person: actor, kind: 'emailed', detail: JSON.stringify({ to: plan.to, template: plan.template.id, name: plan.template.name, subject: plan.template.subject, via: out.via }) }]);
+      } catch (e) { console.error('The sent email could not be logged:', e?.message); }
+      return res.status(200).json({ success: true, sent: { at, person: actor, to: plan.to, lead_id: task.lead_id } });
+    }
+
+    if (request.action === 'emails') {
+      const who = isAdmin ? request.person : me;
+      const filters = [{ col: 'kind', op: 'eq', value: 'emailed' }, { col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }, ...(who ? [{ col: 'person', op: 'eq', value: who }] : [])];
+      const events = await select('task_events', 'at,lead_id,person,detail', filters, [{ col: 'id', ascending: false }], 2000);
+      const leads = await leadsOf([...new Set(events.map(e => e.lead_id))]);
+      return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who || null, rows: events.map(e => { const d = parseJson(e.detail); return { at: e.at, lead_id: e.lead_id, person: e.person, to: d.to || '', template: d.name || d.template || '', subject: d.subject || '', name: leads[e.lead_id]?.['Full Name'] || '', reference: leads[e.lead_id]?.References || '', position: leads[e.lead_id]?.Position || '' }; }) });
+    }
+
+    if (request.action === 'emailSettings') {
+      if (request.op === 'save') {
+        if (request.smtp) {
+          const { password, ...fields } = request.smtp;
+          const merged = { ...parseSmtp(await getSetting(KEY_SMTP)), ...fields };
+          if (password) merged.passEnc = encryptSecret(password);
+          await setSetting(KEY_SMTP, JSON.stringify(merged), 'Sales team email mailbox (the password is stored encrypted)');
+        }
+        if (request.templates) await setSetting(KEY_TEMPLATES, JSON.stringify(request.templates), 'Sales team email templates');
+      }
+      return res.status(200).json({ success: true, smtp: publicSmtp(parseSmtp(await getSetting(KEY_SMTP))), templates: await getTemplates() });
     }
 
     if (request.action === 'save') {

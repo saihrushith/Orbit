@@ -132,6 +132,39 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
 .st-d-head .st-phone{display:flex;align-items:center;gap:4px;margin-top:2px;color:var(--st-ink-2);font-family:var(--st-mono);font-size:13px}
 .st-d-body{flex:1;min-height:0;overflow-y:auto;padding:20px;display:grid;gap:24px;align-content:start}
 .st-d-foot{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:12px 20px;border-top:1px solid var(--st-line);background:var(--st-hover)}
+/* the lead window: a large floating window in the middle of the screen (the side drawer above is still used by the mail screen) */
+.st-scrim.center{align-items:center;justify-content:center;padding:24px}
+.st-modal{display:flex;flex-direction:column;width:min(1240px,100%);height:min(920px,100%);overflow:hidden;border:1px solid var(--st-line);border-radius:16px;background:var(--st-surface);box-shadow:0 24px 64px rgba(0,0,0,.22);animation:st-pop .22s var(--st-ease)}
+@keyframes st-pop{from{transform:translateY(8px) scale(.985);opacity:0}to{transform:none;opacity:1}}
+.st-modal .st-d-head{gap:16px;padding:20px 24px}
+.st-modal .st-d-head h2{font-size:20px;line-height:28px}
+.st-modal .st-d-foot{padding:12px 24px}
+.st-d-sub{margin:0;color:var(--st-ink-3);font-size:13px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-m-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(340px,.85fr)}
+.st-d-main,.st-d-side{min-height:0;overflow-y:auto;padding:24px;display:grid;gap:24px;align-content:start}
+.st-d-side{border-left:1px solid var(--st-line);background:var(--st-hover)}
+.st-d-main .st-facts{grid-template-columns:repeat(3,minmax(0,1fr))}
+/* the Leads and Emails tables: wide, scrolling both ways, the lead column stays in view */
+.st-gridwrap{overflow:auto;max-height:calc(100vh - 250px)}
+.st-grid{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13px}
+.st-grid th{position:sticky;top:0;z-index:2;height:36px;padding:0 12px;background:var(--st-surface);border-bottom:1px solid var(--st-line-2);color:var(--st-ink-3);font-size:12px;font-weight:400;text-align:left;white-space:nowrap}
+.st-grid td{height:44px;max-width:280px;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-bottom:1px solid var(--st-line);vertical-align:middle}
+.st-grid th.stick,.st-grid td.stick{position:sticky;left:0;z-index:3;background:var(--st-surface);border-right:1px solid var(--st-line)}
+.st-grid th.stick{z-index:4}
+.st-grid td.edit{cursor:text}
+.st-grid td.edit:hover{background:var(--st-hover)}
+.st-grid td.edit .st-input{width:100%;min-width:180px}
+.st-grid th.adm,.st-grid td.adm{background:var(--st-raised)}
+.st-link{padding:0;border:0;background:none;color:var(--st-ink);font:inherit;font-weight:500;cursor:pointer;text-align:left}
+.st-link:hover{text-decoration:underline}
+.st-form{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:0 0 12px}
+.st-form .st-label{display:grid;gap:4px;color:var(--st-ink-2);font-size:12px}
+.st-form .st-label.wide{grid-column:1/-1}
+.st-form .st-input{width:100%}
+.st-tpl{padding:16px 0;border-top:1px solid var(--st-line)}
+@media (max-width:700px){.st-form{grid-template-columns:1fr}}
+.st-mail .st-hint{margin:0 0 10px}
+.st-mail-done{display:flex;gap:8px;align-items:flex-start;margin:0;color:var(--st-ink-2);font-size:13px}
 .st-facts{display:grid;grid-template-columns:1fr 1fr;gap:16px 24px;margin:0}
 .st-facts dt{color:var(--st-ink-3);font-size:12px;line-height:16px}
 .st-facts dd{margin:4px 0 0}
@@ -259,6 +292,14 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
   .st-strip>div:nth-last-child(-n+2){border-bottom:0}
   .st-hero-main,.st-hero-chart{padding:16px}
 }
+@media (max-width:900px){
+  .st-scrim.center{padding:0}
+  .st-modal{width:100%;height:100%;border-radius:0}
+  .st-m-body{grid-template-columns:1fr;overflow-y:auto}
+  .st-d-main,.st-d-side{overflow:visible}
+  .st-d-side{border-left:0;border-top:1px solid var(--st-line)}
+  .st-d-main .st-facts{grid-template-columns:1fr 1fr}
+}
 @media (max-width:560px){
   .st-d-foot{flex-wrap:wrap}
   .st-foot-opt{flex:1 1 100%;order:-1}
@@ -279,5 +320,5 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
   .st-table td.st-col-ref{display:none}
   .st-tag{max-width:100%}
 }
-@media (prefers-reduced-motion:reduce){.st *,.st-scrim,.st-drawer{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){.st *,.st-scrim,.st-drawer,.st-modal{animation:none!important;transition:none!important}}
 `;

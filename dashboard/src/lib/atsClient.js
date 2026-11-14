@@ -79,6 +79,13 @@ export const getPersonLeads = (from, to, person) => callTasks({ action: 'personL
 export const getLeadComments = (leadId) => callTasks({ action: 'leadComments', leadId }); // every comment saved on a lead (admin)
 export const numberTask = (leadId, step) => callTasks({ action: 'number', leadId, step }); // step: 'preview' returns the phone number, 'copy' tracks the copy; both are tracked
 export const getTracking = (from, to, person) => callTasks({ action: 'tracking', from, to, person }); // admin: one row per visit to a lead
+export const getLeadRows = (person) => callTasks({ action: 'rows', person }); // the person's own leads with every ATS column (admins also get the tracking times)
+export const editLeadCell = (leadId, column, value, expected) => callTasks({ action: 'edit', leadId, column, value, expected }); // written through the ATS service
+export const getEmailInfo = (leadId) => callTasks({ action: 'emailInfo', leadId }); // the address, the template that fits and whether one was already sent
+export const sendLeadEmail = (leadId) => callTasks({ action: 'emailSend', leadId }); // one click: sends the first-contact email of that lead
+export const getSentEmails = (from, to, person) => callTasks({ action: 'emails', from, to, person });
+export const getEmailSettings = () => callTasks({ action: 'emailSettings', op: 'get' }); // admin
+export const saveEmailSettings = (settings) => callTasks({ action: 'emailSettings', op: 'save', ...settings }); // admin: { smtp?: { host, port, user, fromName, password? }, templates? }
 // Email automation of one mailbox (api/mail.js): Deeksha and admins.
 async function callMail(body) {
   const token = await getAccessToken();

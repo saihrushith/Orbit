@@ -1,0 +1,71 @@
+// Sending the sales team's emails. The mailbox is kept in the database settings; its password is stored encrypted (AES-256-GCM, key taken from
+// the server's ATS webhook key), is never sent to a browser and can only be changed by an admin. Until a password is saved, mail goes through the
+// n8n workflow that holds Deeksha's SMTP credential, so sending works from day one.
+import crypto from 'node:crypto';
+import nodemailer from 'nodemailer';
+import { HttpError } from './errors.js';
+
+export const DEFAULT_SMTP = { host: 'mail.orbitsi.com', port: 465, user: 'migrationassistant12@orbitsi.com', fromName: 'Orbit Migration Advisory' };
+
+const secretKey = () => {
+  const base = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
+  if (!base) throw new HttpError(500, 'The server secret is not configured (ORBIT_ATS_WEBHOOK_KEY is missing).');
+  return crypto.scryptSync(base, 'orbit-sales-mail', 32);
+};
+export function encryptSecret(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', secretKey(), iv);
+  const data = Buffer.concat([cipher.update(String(plain), 'utf8'), cipher.final()]);
+  return ['v1', iv.toString('base64'), cipher.getAuthTag().toString('base64'), data.toString('base64')].join(':');
+}
+export function decryptSecret(blob) {
+  const [v, iv, tag, data] = String(blob || '').split(':');
+  if (v !== 'v1' || !iv || !tag || !data) throw new HttpError(500, 'The saved mailbox password cannot be read. Enter it again in Holidays & settings.');
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', secretKey(), Buffer.from(iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(500, 'The saved mailbox password cannot be read. Enter it again in Holidays & settings.');
+  }
+}
+
+// What the settings screen may see: everything but the password.
+export const publicSmtp = (smtp) => ({ host: smtp.host, port: smtp.port, user: smtp.user, fromName: smtp.fromName, hasPassword: Boolean(smtp.passEnc) });
+
+// The saved settings (JSON text or null) over the defaults.
+export const parseSmtp = (text) => {
+  let saved = {};
+  try { saved = text ? JSON.parse(text) : {}; } catch { saved = {}; }
+  return { ...DEFAULT_SMTP, ...saved };
+};
+
+const FALLBACK_URL = (process.env.ORBIT_MAIL_SEND_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-mail-send-deeksha';
+
+// Sends one mail. Returns { messageId, via }. Throws an HttpError with a message the person can read.
+export async function sendSalesMail(smtp, { to, subject, html, text }) {
+  if (smtp.passEnc) {
+    const transport = nodemailer.createTransport({ host: smtp.host, port: Number(smtp.port) || 465, secure: Number(smtp.port) === 465 || !smtp.port, auth: { user: smtp.user, pass: decryptSecret(smtp.passEnc) }, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 25_000 });
+    try {
+      const info = await transport.sendMail({ from: `"${String(smtp.fromName || DEFAULT_SMTP.fromName).replace(/["\r\n]/g, '')}" <${smtp.user}>`, to, subject, html, text });
+      return { messageId: info.messageId || '', via: 'dashboard' };
+    } catch (err) {
+      console.error('Sales mail SMTP error:', err?.code || err?.message);
+      throw new HttpError(502, 'The mail server did not accept the email. Check the mailbox settings and try again.');
+    } finally {
+      transport.close();
+    }
+  }
+  const key = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
+  if (!key) throw new HttpError(500, 'The mail service is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
+  let upstream;
+  try {
+    upstream = await fetch(FALLBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key }, body: JSON.stringify({ to: [to], cc: [], subject, html, text, inReplyTo: '' }), signal: AbortSignal.timeout(40_000) });
+  } catch {
+    throw new HttpError(502, 'Could not reach the mail service. The email was not sent.');
+  }
+  const payload = await upstream.json().catch(() => null);
+  if (!upstream.ok || !payload?.success) throw new HttpError(502, payload?.error || 'The mail server rejected the message. Please try again later.');
+  return { messageId: payload.messageId || '', via: 'n8n' };
+}
