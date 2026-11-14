@@ -4,7 +4,7 @@ import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnaly
 import { trackingVisits } from '../src/lib/tracking.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -29,6 +29,7 @@ const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https:/
 const KEY_LAST_EVENT = 'tasks_last_event_id';
 const KEY_DRIP = 'tasks_drip_per_day';
 const KEY_NURSES = 'tasks_nurses_visible';
+const KEY_LEAVES = 'sales_leaves'; // JSON list of { id, person, from, to, by }
 const KEY_SMTP = 'sales_email_smtp';
 const KEY_TEMPLATES = 'sales_email_templates';
 const PAGE = 5000;
@@ -37,6 +38,7 @@ const MAX_DRIP = 100;
 const MAX_RANGE_DAYS = 93;
 
 const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && istDayOf(Date.parse(`${v}T12:00:00+05:30`)) === v;
+const MAX_LEAVE_DAYS = 120;
 const MAX_BULK = 2000; // leads moved to another person in one go
 const isId = (v) => Number.isInteger(v) && v >= 2 && v <= 10_000_000;
 const isPerson = (v) => PEOPLE.includes(v);
@@ -137,6 +139,20 @@ export function validateTasksRequest(body) {
       if (!ids.length || ids.length > MAX_BULK || !ids.every(isId)) throw new HttpError(400, `Pick between 1 and ${MAX_BULK} leads`);
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
       return { action, leadIds: ids, to: body.to };
+    }
+    case 'leaves': {
+      if (body.op === 'add') {
+        if (!Object.hasOwn(LEAVE_COVER, body.person)) throw new HttpError(400, 'Leave moves leads between Harry and Deeksha, so only they can take leave');
+        if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Pick the first and the last day of the leave');
+        if (daysBetween(body.from, body.to) >= MAX_LEAVE_DAYS) throw new HttpError(400, `A leave can be at most ${MAX_LEAVE_DAYS} days`);
+        return { action, op: 'add', person: body.person, from: body.from, to: body.to };
+      }
+      if (body.op === 'remove') {
+        if (typeof body.id !== 'string' || !/^[a-z0-9]{6,20}$/.test(body.id)) throw new HttpError(400, 'Unknown leave');
+        return { action, op: 'remove', id: body.id };
+      }
+      if (body.op === 'list') return { action, op: 'list' };
+      throw new HttpError(400, 'Unknown leave action');
     }
     case 'holiday':
       if (!['add', 'remove'].includes(body.op)) throw new HttpError(400, 'Unknown holiday action');
@@ -348,6 +364,36 @@ async function emailPlan(leadId) {
 }
 const canAct = (member, person, task) => member.role === 'admin' || (person && task.owner === person);
 
+// ---- Leave ---------------------------------------------------------------------------------------------------------------------
+const readLeaves = async () => {
+  try {
+    const list = JSON.parse((await getSetting(KEY_LEAVES)) || '[]');
+    return Array.isArray(list) ? list.filter(l => l && Object.hasOwn(LEAVE_COVER, l.person) && isDay(l.from) && isDay(l.to)) : [];
+  } catch { return []; }
+};
+const writeLeaves = (list) => setSetting(KEY_LEAVES, JSON.stringify(list), 'Sales tasks: leave of Harry and Deeksha (the other one covers)');
+
+// While a person is on leave, their open leads (the Nurses list excepted) are worked by the other one; when the leave is over the ones
+// that are still open go back. Nobody is covered while the cover is on leave too. Closed leads (Positive, dead) never move.
+export async function syncLeaves(today, leaves) {
+  const moved = [];
+  for (const person of Object.keys(LEAVE_COVER)) {
+    const cover = LEAVE_COVER[person];
+    const back = !onLeave(leaves, person, today)
+      ? await run({ op: 'update', table: 'lead_tasks', values: { owner: person, assigned_by: null, updated_at: istIso() }, filters: [{ col: 'assigned_by', op: 'eq', value: leaveMark(person) }, { col: 'state', op: 'eq', value: 'active' }, { col: 'owner', op: 'eq', value: cover }] })
+      : [];
+    moved.push(...back.map(r => ({ lead_id: r.lead_id, person, detail: `back from leave cover` })));
+  }
+  for (const person of Object.keys(LEAVE_COVER)) {
+    const cover = LEAVE_COVER[person];
+    if (!onLeave(leaves, person, today) || onLeave(leaves, cover, today)) continue;
+    const out = await run({ op: 'update', table: 'lead_tasks', values: { owner: cover, assigned_by: leaveMark(person), updated_at: istIso() }, filters: [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'eq', value: 'active' }, { col: 'pool', op: 'neq', value: 'nurses' }] });
+    moved.push(...out.map(r => ({ lead_id: r.lead_id, person: cover, detail: `leave cover for ${person}` })));
+  }
+  await logEvent(moved.map(m => ({ lead_id: m.lead_id, person: m.person, kind: 'assigned', detail: m.detail })));
+  return moved.length;
+}
+
 // Moves many leads to one person (someone is on leave). Each lead is handed over exactly like a single assign (src/lib/taskRules.js assignValues):
 // a Positive lead stays Positive, a closed one is opened again, an open one is due the next working day. Leads that belong to someone else
 // (for a sales person), that are already with the person, or that changed meanwhile are skipped and counted.
@@ -403,6 +449,7 @@ export default async function handler(req, res) {
       if (last !== null && Date.now() - lastSpecialSync > SPECIAL_SYNC_MS) {
         lastSpecialSync = Date.now();
         try { await syncSpecialLeads(today); } catch (e) { lastSpecialSync = 0; console.error('syncSpecialLeads failed', e?.message); } // a failed sync must never take the Tasks screen down
+        try { await syncLeaves(today, await readLeaves()); } catch (e) { lastSpecialSync = 0; console.error('syncLeaves failed', e?.message); }
       }
       const weekStart = addDays(today, -6);
       const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
@@ -627,6 +674,26 @@ export default async function handler(req, res) {
       const holidays = await loadHolidays();
       const result = await assignMany(request.leadIds, { to: request.to, member, me, today, holidays });
       return res.status(200).json({ success: true, ...result });
+    }
+
+    if (request.action === 'leaves') {
+      let leaves = await readLeaves();
+      if (request.op !== 'list') {
+        const mine = (person) => isAdmin || person === me;
+        if (request.op === 'add') {
+          if (!mine(request.person)) throw new HttpError(403, 'You can only add your own leave');
+          leaves = [...leaves, { id: Math.random().toString(36).slice(2, 10), person: request.person, from: request.from, to: request.to, by: member.name || member.email }];
+        } else {
+          const hit = leaves.find(l => l.id === request.id);
+          if (!hit) throw new HttpError(404, 'This leave was already removed');
+          if (!mine(hit.person)) throw new HttpError(403, 'You can only remove your own leave');
+          leaves = leaves.filter(l => l.id !== request.id);
+        }
+        leaves = leaves.filter(l => l.to >= addDays(today, -60)); // old leaves drop off
+        await writeLeaves(leaves);
+        await syncLeaves(today, leaves); // takes effect at once
+      }
+      return res.status(200).json({ success: true, today, leaves: leaves.sort((a, b) => a.from.localeCompare(b.from)) });
     }
 
     if (request.action === 'holiday') {

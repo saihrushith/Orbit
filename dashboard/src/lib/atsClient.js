@@ -73,6 +73,9 @@ export const loadTasks = (person, nurses) => callTasks({ action: 'load', person,
 export const openTask = (leadId) => callTasks({ action: 'open', leadId });
 export const saveTask = (leadId, kind, text, date, current) => callTasks({ action: 'save', leadId, kind, text, date, current });
 export const assignTask = (leadId, to) => callTasks({ action: 'assign', leadId, to });
+export const getLeaves = () => callTasks({ action: 'leaves', op: 'list' }); // { leaves: [{ id, person, from, to, by }] }
+export const addLeave = (person, from, to) => callTasks({ action: 'leaves', op: 'add', person, from, to });
+export const removeLeave = (id) => callTasks({ action: 'leaves', op: 'remove', id });
 export const assignManyTasks = (leadIds, to) => callTasks({ action: 'assignMany', leadIds, to }); // many leads to one person (someone is on leave): { moved, skipped }
 export const moreTasks = (person) => callTasks({ action: 'more', person }); // another batch of older leads once today's are done
 export const setHoliday = (op, day, name) => callTasks({ action: 'holiday', op, day, name });

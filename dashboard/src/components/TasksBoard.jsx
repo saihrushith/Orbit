@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, AlarmClock, Archive, ArrowLeft, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  Activity, AlarmClock, Archive, ArrowLeft, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   Mail, PencilLine, PhoneOff, Play, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, X
 } from 'lucide-react';
-import { assignManyTasks, assignTask, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { addLeave, assignManyTasks, assignTask, getLeaves, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
 import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet, trackingSheet } from '../lib/tasksXlsx';
 import { trackingTotals } from '../lib/tracking';
@@ -695,6 +695,63 @@ function Tracking({ today }) {
   );
 }
 
+// ---- Leave: Harry and Deeksha cover each other; while one is away the other works their open leads --------------------------------------------
+const COVER = { Harry: 'Deeksha', Deeksha: 'Harry' };
+function LeavePage({ isAdmin, me, today }) {
+  const [leaves, setLeaves] = useState(null);
+  const [error, setError] = useState('');
+  const [person, setPerson] = useState(me && COVER[me] ? me : 'Harry');
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { getLeaves().then(r => setLeaves(r.leaves)).catch(e => setError(e.message)); }, []);
+  const act = async (fn) => { setBusy(true); setError(''); try { const r = await fn(); setLeaves(r.leaves); } catch (e) { setError(e.message); } setBusy(false); };
+  const canUse = isAdmin || Boolean(me && COVER[me]);
+  const status = (l) => (l.to < today ? 'Ended' : l.from <= today ? 'On leave now' : 'Coming up');
+  return (
+    <div style={{ maxWidth: 900 }}>
+      {error && <p role="alert" className="st-alert">{error}</p>}
+      <section className="st-panel">
+        <header><h3>Add leave</h3><p>Harry and Deeksha cover each other</p></header>
+        <div className="st-body">
+          {canUse ? (
+            <>
+              <p className="st-hint" style={{ marginBottom: 10 }}>While you are on leave your open leads are worked by {COVER[person]}, new leads for you go to {COVER[person]} too, and the ones still open come back to you when the leave is over. Positive and closed leads stay where they are.</p>
+              <div className="st-row" style={{ flexWrap: 'wrap', gap: 10 }}>
+                {isAdmin
+                  ? <select className="st-input" aria-label="Person" value={person} onChange={e => setPerson(e.target.value)}>{Object.keys(COVER).map(p => <option key={p} value={p}>{p}</option>)}</select>
+                  : <b>{person}</b>}
+                <label className="st-row" style={{ gap: 6 }}>From<input type="date" className="st-input" value={from} onChange={e => { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); }} /></label>
+                <label className="st-row" style={{ gap: 6 }}>To<input type="date" className="st-input" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>
+                <button type="button" className="st-btn primary" disabled={busy || !from || !to} onClick={() => act(() => addLeave(person, from, to))}>Add leave</button>
+              </div>
+            </>
+          ) : <p className="st-hint">Leave moves leads between Harry and Deeksha. {me ? `${me} has no cover person yet.` : ''}</p>}
+        </div>
+      </section>
+      <section className="st-panel" style={{ marginTop: 14 }}>
+        <header><h3>Leave</h3><p>India time</p></header>
+        {!leaves && !error && <p className="st-hint" style={{ padding: 16 }}>Loading</p>}
+        {leaves && !leaves.length && <p className="st-hint" style={{ padding: 16 }}>No leave is planned</p>}
+        {leaves && leaves.length > 0 && (
+          <div className="st-scroll" style={{ maxHeight: 'none' }}>
+            <table className="st-table">
+              <thead><tr><th>Person</th><th>From</th><th>To</th><th>Status</th><th>Covered by</th><th /></tr></thead>
+              <tbody>{leaves.map(l => (
+                <tr key={l.id} style={{ cursor: 'default' }}>
+                  <td><div className="st-who"><Avatar name={l.person} size="sm" /><b>{l.person}</b></div></td>
+                  <td>{dayLabel(l.from)}</td><td>{dayLabel(l.to)}</td><td>{status(l)}</td><td>{COVER[l.person]}</td>
+                  <td className="r">{(isAdmin || l.person === me) && <button type="button" className="st-btn sm ghost" disabled={busy} onClick={() => act(() => removeLeave(l.id))} aria-label={`Remove the leave of ${l.person} from ${l.from}`}>Remove</button>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 // ---- Leads: the person's own leads with every ATS column, editable; an admin also sees the tracking times ---------------------------------
 // [ATS column, label, editable here]. Latest comment goes through the lead window (it moves the task); the rest are fixed or filled in by the system.
 const LEAD_COLS = [['Full Name', 'Name', true], ['Email', 'Email', true], ['AlternateEmail', 'Alternate email', true], ['Date', 'Date', false], ['Region', 'Region', true], ['Position', 'Position', true], ['References', 'Reference', false], ['Status', 'Status', true], ['Latest Comments', 'Latest comment', false], ['Qualified Lead', 'Qualified lead', true], ['Sales Qualified Lead', 'Sales qualified lead', true], ['Lead Relevancy', 'Lead relevancy', true], ['Top Priority', 'Top priority', false], ['Category', 'Category', false], ['Screening Date', 'Screening date', true], ['Candidate Follow-up Date', 'Candidate follow-up date', true]];
@@ -1108,9 +1165,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     setData(updated);
     setRev(n => n + 1);
   };
-  const noun = { numbers: 'numbers', leads: 'leads', emails: 'emails', tasks: 'tasks' }[view] || 'tasks';
+  const noun = { numbers: 'numbers', leads: 'leads', emails: 'emails', leave: 'leave', tasks: 'tasks' }[view] || 'tasks';
   const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
-  const subtitle = view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
+  const subtitle = view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
 
   return (
     <div className="st">
@@ -1146,12 +1203,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       <main className="st-main">
         <header className="st-head">
           <div><h1>{title}</h1><p>{subtitle}</p></div>
-          {['tasks', 'leads', 'emails', 'numbers'].includes(view) && (
+          {['tasks', 'leads', 'emails', 'numbers', 'leave'].includes(view) && (
             <div className="st-seg" role="group" aria-label="View">
               <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
               <button type="button" aria-pressed={view === 'leads'} onClick={() => setView('leads')}><Table2 size={16} />Leads</button>
               <button type="button" aria-pressed={view === 'emails'} onClick={() => setView('emails')}><Mail size={16} />Emails</button>
               <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={16} />Numbers</button>
+              <button type="button" aria-pressed={view === 'leave'} onClick={() => setView('leave')}><CalendarOff size={16} />Leave</button>
             </div>
           )}
           {view === 'tasks' && (
@@ -1169,6 +1227,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'tracking' && isAdmin && <Tracking today={todayInIst()} />}
         {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} />}
         {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={todayInIst()} person={shownPerson} isAdmin={isAdmin} />}
+        {view === 'leave' && <LeavePage isAdmin={isAdmin} me={me} today={todayInIst()} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
           <>

@@ -77,6 +77,12 @@ export function assignExistingLead({ reference, comment }, splitIndex = 0) {
   return { owner: 'Harry', pool: 'existing', counted: false };
 }
 
+// Leave: Harry and Deeksha cover each other. `leaves` = [{ id, person, from, to }] (IST days, both included).
+export const LEAVE_COVER = { Harry: 'Deeksha', Deeksha: 'Harry' };
+export const onLeave = (leaves, person, day) => (leaves || []).some(l => l.person === person && l.from <= day && day <= l.to);
+// How a lead handed over for a leave is marked, so it can go back when the leave ends.
+export const leaveMark = (person) => `${person} (on leave)`;
+
 // What a handover changes. A Positive lead keeps its Positive state and only changes hands (it shows in the new owner's Positive tab);
 // any other closed lead is opened again for the new owner, and an open one is due the next working day.
 export function assignValues(task, { to, by, today, holidays = new Set() }) {
