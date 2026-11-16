@@ -13,6 +13,10 @@ const mocks = vi.hoisted(() => ({
   getLeaves: vi.fn(async () => ({ success: true, leaves: [{ id: 'abc12345', person: 'Harry', from: '2026-11-13', to: '2026-11-20', by: 'Harry' }] })),
   addLeave: vi.fn(async (person, from, to) => ({ success: true, leaves: [{ id: 'new11111', person, from, to, by: person }] })),
   removeLeave: vi.fn(async () => ({ success: true, leaves: [] })),
+  getFollowups: vi.fn(async () => ({ success: true, rows: [
+    { lead_id: 7, name: 'Lead 7', reference: 'Marketing Leads', position: 'Radiographer', owner: 'Vivek', first_contact: 'Not responding', followup1: 'Not responding | called, no answer', followup2: null, followup3: null, followup4: null, updated_at: '2026-11-16T09:15:00+05:30' },
+    { lead_id: 8, name: 'Lead 8', reference: 'Migration Leads', position: 'Nurse', owner: 'Vivek', first_contact: 'Dead lead - wrong number', followup1: null, followup2: null, followup3: null, followup4: null, updated_at: '2026-11-15T10:00:00+05:30' }
+  ] })),
   assignManyTasks: vi.fn(async (ids) => ({ success: true, moved: ids.length, skipped: 0 })),
   assignTask: vi.fn(async () => ({ success: true })),
   logPhoneCopy: vi.fn(async () => ({})),
@@ -99,11 +103,16 @@ describe('TasksBoard', () => {
     expect(mocks.saveTask).toHaveBeenCalledWith(7, 'not_responding', '', undefined, '');
   });
 
-  it('"Other" needs a comment and a date before it can be saved', async () => {
+  it('"Other" needs its text but not a followup date', async () => {
+    const typeIn = async (el, value) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
     await render();
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     await click(byText('label', 'Other').querySelector('input'));
     expect(byText('button', 'Save comment').disabled).toBe(true);
+    await typeIn(host.querySelector('.st-other textarea'), 'will call back on Friday');
+    expect(byText('button', 'Save comment').disabled).toBe(false);
+    await click(byText('button', 'Save comment'));
+    expect(mocks.saveTask).toHaveBeenCalledWith(7, 'other', 'will call back on Friday', undefined, '');
   });
 
   it("shows today's progress and filters the list by the latest comment", async () => {
@@ -122,9 +131,14 @@ describe('TasksBoard', () => {
     await render();
     await click(byText('[role=tab]', 'Due leads'));
     await click(byText('tr', 'Lead 8').querySelector('button.primary'));
+    const typeIn = async (el, value) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
     await click(byText('label', 'Dead lead').querySelector('input'));
+    const box = host.querySelector('.st-other textarea');
+    expect(box.value).toBe('Dead lead - ');                                    // the box opens with the start of the comment
+    expect(byText('button', 'Save comment').disabled).toBe(true);              // the reason is asked for
+    await typeIn(box, 'Dead lead - wrong number');
     await click(byText('button', 'Save comment'));
-    expect(mocks.saveTask).toHaveBeenCalledWith(8, 'dead', '', undefined, 'Not responding');
+    expect(mocks.saveTask).toHaveBeenCalledWith(8, 'dead', 'wrong number', undefined, 'Not responding');
     expect(mocks.openTask).toHaveBeenCalledWith(11);
   });
 
@@ -391,5 +405,20 @@ describe('TasksBoard', () => {
     await click(byText('button', 'Remove'));
     expect(mocks.removeLeave).toHaveBeenCalledWith('new11111');
     expect(host.textContent).toContain('No leave is planned');
+  });
+  it('has a comment log with a column for the first contact and each followup, and a filter on every column', async () => {
+    await render();
+    await click(byText('.st-seg button', 'Log'));
+    expect(mocks.getFollowups).toHaveBeenCalled();
+    for (const h of ['First contact', 'Followup 1', 'Followup 2', 'Followup 3', 'Followup 4']) expect(host.textContent).toContain(h);
+    expect(host.textContent).toContain('Not responding | called, no answer');
+    expect(host.textContent).toContain('Dead lead - wrong number');
+    expect(host.textContent).toContain('2 of 2 leads');
+    // the search box narrows the list
+    const search = host.querySelector('.rf-bar input');
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'wrong number'); search.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(host.textContent).toContain('1 of 2 leads');
+    expect(host.textContent).not.toContain('called, no answer');
+    expect(host.querySelectorAll('.rf-btn').length).toBe(10); // a filter button on every column
   });
 });

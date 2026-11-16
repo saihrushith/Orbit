@@ -80,8 +80,8 @@ describe('what a save does', () => {
   it('the Nurses list has no automatic followups', () => {
     expect(decide({ pool: 'nurses', step: 0 }, { kind: 'not_responding' }, ctx)).toMatchObject({ state: 'active', due_date: null });
   });
-  it('other needs a followup date that is not in the past, and moves it to a working day', () => {
-    expect(() => decide({ pool: 'new', step: 0 }, { kind: 'other' }, ctx)).toThrow('Pick the followup date');
+  it('other may have no followup date (the lead stays open), a date must not be in the past, and moves to a working day', () => {
+    expect(decide({ pool: 'new', step: 2 }, { kind: 'other' }, ctx)).toMatchObject({ state: 'active', due_date: null, step: 2, closed_reason: null });
     expect(() => decide({ pool: 'new', step: 0 }, { kind: 'other', date: '2026-11-12' }, ctx)).toThrow('past');
     expect(decide({ pool: 'new', step: 1 }, { kind: 'other', date: '2026-11-15' }, ctx)).toMatchObject({ due_date: '2026-11-16', step: 1 });
     expect(decide({ pool: 'nurses', step: 0 }, { kind: 'other' }, ctx)).toMatchObject({ due_date: null });

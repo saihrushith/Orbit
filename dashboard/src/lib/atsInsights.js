@@ -14,6 +14,7 @@ export const COMMENT_GROUPS = [
 export function commentGroupOf(text) {
   const s = clean(text).toLowerCase();
   if (!s) return 'No comment';
+  if (/^dead lead\b/.test(s)) return /no whats/.test(s) ? 'Dead lead - no WhatsApp' : 'Dead lead - not responded'; // "Dead lead - <reason>" is a dead lead whatever the reason says
   if (/repeated/.test(s)) return 'Repeated lead';
   if (/work visa|permanent visa|not relevent|not relevant/.test(s)) return 'Wants work visa / PR (not relevant)';
   if (/no whats/.test(s)) return 'Dead lead - no WhatsApp';

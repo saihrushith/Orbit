@@ -4,7 +4,7 @@ import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnaly
 import { trackingVisits } from '../src/lib/tracking.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, withoutPriority, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -60,6 +60,7 @@ export function validateTasksRequest(body) {
       if (!['dead', 'not_responding', 'positive', 'closed', 'other'].includes(body.kind)) throw new HttpError(400, 'Pick a comment');
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (body.kind === 'other' && (!text || text.length > 2000)) throw new HttpError(400, 'Write the comment (up to 2000 characters)');
+      if (body.kind === 'dead' && (!text || text.length > 2000)) throw new HttpError(400, 'Write why it is a dead lead (up to 2000 characters)');
       if (body.date !== undefined && body.date !== null && body.date !== '' && !isDay(body.date)) throw new HttpError(400, 'Invalid followup date');
       const current = typeof body.current === 'string' ? body.current : '';
       if (current.length > 50_000) throw new HttpError(400, 'Invalid current comment');
@@ -139,6 +140,10 @@ export function validateTasksRequest(body) {
       if (!ids.length || ids.length > MAX_BULK || !ids.every(isId)) throw new HttpError(400, `Pick between 1 and ${MAX_BULK} leads`);
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
       return { action, leadIds: ids, to: body.to };
+    }
+    case 'followups': {
+      if (body.person !== undefined && body.person !== 'All' && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, person: body.person };
     }
     case 'leaves': {
       if (body.op === 'add') {
@@ -250,6 +255,14 @@ async function priorityTimes(ids) {
     }
   }
   return out;
+}
+
+// The comment log (table lead_followups): the comment saved at each step of the contact cycle, one column per step. Comments saved at the same step are joined with " | ".
+export async function appendFollowup(leadId, task, comment) {
+  const column = stepColumn(task.step);
+  const row = (await select('lead_followups', `lead_id,${column}`, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0];
+  const value = row?.[column] ? `${row[column]} | ${comment}` : comment;
+  await run({ op: 'upsert', table: 'lead_followups', values: [{ lead_id: leadId, owner: task.owner, [column]: value, updated_at: istIso() }], onConflict: 'lead_id', returning: false });
 }
 
 // A new lead that turns out to be a duplicate is merged into the older ATS row and its own row disappears, but its task was already made.
@@ -675,6 +688,7 @@ export default async function handler(req, res) {
       if (!saved.length) return res.status(200).json({ success: true, task: await taskOf(request.leadId), already: true });
       const actor = actorOf(me, task);
       const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
+      await appendFollowup(request.leadId, task, commentTextFor(request.kind, request.text)).catch(e => console.error('comment log failed', e?.message)); // the log must never stop a save
       // A save on a Top priority lead is not counted in the numbers, so it is marked right next to the save.
       await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }, ...(wasHot ? [{ lead_id: request.leadId, person: actor, kind: 'priority', detail: 'saved' }] : [])]);
       // The lead has been worked: its Top Priority mark ends now, even when the comment text did not change (the database clears the mark only when it does).
@@ -721,6 +735,13 @@ export default async function handler(req, res) {
       const holidays = await loadHolidays();
       const result = await assignMany(request.leadIds, { to: request.to, member, me, today, holidays });
       return res.status(200).json({ success: true, ...result });
+    }
+
+    if (request.action === 'followups') {
+      const who = isAdmin ? (request.person || 'All') : me;
+      const rows = await selectAll('lead_followups', 'lead_id,owner,first_contact,followup1,followup2,followup3,followup4,updated_at', who === 'All' ? [] : [{ col: 'owner', op: 'eq', value: who }], [{ col: 'updated_at', ascending: false }]);
+      const leads = await leadsOf(rows.map(r => r.lead_id));
+      return res.status(200).json({ success: true, person: who, rows: rows.filter(r => leads[r.lead_id]).map(r => ({ ...r, name: leads[r.lead_id]['Full Name'] || '', reference: leads[r.lead_id].References || '', position: leads[r.lead_id].Position || '' })) });
     }
 
     if (request.action === 'leaves') {

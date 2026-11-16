@@ -95,7 +95,16 @@ export function assignValues(task, { to, by, today, holidays = new Set() }) {
 }
 
 // The text written to Latest Comments for a save.
-export const commentTextFor = (kind, text) => (kind === 'other' ? String(text ?? '').trim() : KINDS[kind]);
+// A dead lead is written as "Dead lead - <reason>" (the reason is asked for); without a reason it is just "Dead lead".
+export const commentTextFor = (kind, text) => {
+  const t = String(text ?? '').trim();
+  if (kind === 'other') return t;
+  if (kind === 'dead' && t) return `Dead lead - ${t}`;
+  return KINDS[kind];
+};
+// The comment log keeps what was saved at each step of the contact cycle: step 0 is the first contact, steps 1 to 4 the followups.
+export const STEP_COLUMNS = ['first_contact', 'followup1', 'followup2', 'followup3', 'followup4'];
+export const stepColumn = (step) => STEP_COLUMNS[Math.min(Math.max(Number(step) || 0, 0), STEP_COLUMNS.length - 1)];
 
 // What a save does to a task. task = { pool, step }, input = { kind: 'dead'|'not_responding'|'positive'|'other', date? ('YYYY-MM-DD', for other) }.
 // Returns { state, due_date, step, closed_reason } or throws an Error with a message for the person.
@@ -115,8 +124,8 @@ export function decide(task, input, { today, holidays = new Set() }) {
     }
     case 'other': {
       const date = input.date;
-      if (!date && nurses) return { state: 'active', due_date: null, step, closed_reason: null };
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? ''))) throw new Error('Pick the followup date.');
+      if (!date) return { state: 'active', due_date: null, step, closed_reason: null }; // the followup date is optional: the lead stays open with no date
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('Pick a valid followup date.');
       if (date < today) throw new Error('The followup date cannot be in the past.');
       return { state: 'active', due_date: nextWorkingDay(date, holidays), step, closed_reason: null };
     }

@@ -64,6 +64,7 @@ const COLUMNS = {
   // Sales tasks (dashboard/api/tasks.js): who works which lead, the tracker events, the days off and the days the older leads were fed in.
   lead_tasks: ['lead_id', 'owner', 'pool', 'state', 'due_date', 'step', 'closed_reason', 'assigned_by', 'created_at', 'updated_at'],
   task_events: ['id', 'at', 'lead_id', 'person', 'kind', 'detail', 'opened_at'],
+  lead_followups: ['lead_id', 'owner', 'first_contact', 'followup1', 'followup2', 'followup3', 'followup4', 'updated_at'],
   work_holidays: ['day', 'name'],
   task_drip: ['person', 'day', 'count'],
   // Email automation for one mailbox at a time (api/mail.js and the n8n workflow "Email automation - Deeksha").
