@@ -896,6 +896,7 @@ function EmailsPage({ today, person, isAdmin }) {
   const [to, setTo] = useState(today);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
+  const [open, setOpen] = useState(null); // the sent email being read
   useEffect(() => {
     let live = true;
     setRows(null); setError('');
@@ -916,7 +917,7 @@ function EmailsPage({ today, person, isAdmin }) {
               <table className="st-grid">
                 <thead><tr><th>Sent</th><th>Lead</th><th>Sent to</th><th>Email</th><th>Subject</th>{isAdmin && <th>Sent by</th>}</tr></thead>
                 <tbody>{rows.map((r, i) => (
-                  <tr key={`${r.lead_id}-${r.at}-${i}`}>
+                  <tr key={`${r.lead_id}-${r.at}-${i}`} className="st-click" tabIndex={0} onClick={() => setOpen(r)} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(r); }} aria-label={`Read the email sent to ${r.to}`}>
                     <td className="st-muted">{exactText(r.at)}</td>
                     <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.position || r.reference || '–'}</span></div></div></td>
                     <td className="st-mono">{r.to}</td><td>{r.template}</td><td className="st-muted" title={r.subject}>{r.subject}</td>
@@ -927,6 +928,28 @@ function EmailsPage({ today, person, isAdmin }) {
             </div>
           )}
         </section>
+      )}
+      {open && (
+        <div className="st-scrim center" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
+          <section className="st-modal" role="dialog" aria-modal="true" aria-label="Email sent" style={{ maxWidth: 640 }}>
+            <div className="st-d-head">
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <h2>{open.subject || 'Email'}</h2>
+                <p className="st-d-sub">To {open.to}{open.name ? ` \u00b7 ${open.name}` : ''}</p>
+              </div>
+              <button type="button" className="st-btn icon" onClick={() => setOpen(null)} aria-label="Close"><X size={16} /></button>
+            </div>
+            <div className="st-m-body" style={{ display: 'block' }}>
+              <dl className="st-facts">
+                <div><dt>Sent</dt><dd>{exactText(open.at)}</dd></div>
+                <div><dt>Sent by</dt><dd>{open.person || '–'}</dd></div>
+                <div><dt>Email</dt><dd>{open.template || '–'}</dd></div>
+              </dl>
+              <pre className="st-mailbody">{open.body || 'The text of this email was not kept.'}</pre>
+              {open.body && open.bodyIsCurrent && <p className="st-hint">Sent before the text was kept with each email, so this is the template it used, as it reads now.</p>}
+            </div>
+          </section>
+        </div>
       )}
     </>
   );

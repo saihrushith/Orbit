@@ -650,7 +650,7 @@ export default async function handler(req, res) {
       const actor = actorOf(me, task);
       const at = istIso();
       try {
-        await logEvent([{ at, lead_id: task.lead_id, person: actor, kind: 'emailed', detail: JSON.stringify({ to: plan.to, template: plan.template.id, name: plan.template.name, subject: plan.template.subject, via: out.via }) }]);
+        await logEvent([{ at, lead_id: task.lead_id, person: actor, kind: 'emailed', detail: JSON.stringify({ to: plan.to, template: plan.template.id, name: plan.template.name, subject: plan.template.subject, body: plan.template.body, via: out.via }) }]);
       } catch (e) { console.error('The sent email could not be logged:', e?.message); }
       return res.status(200).json({ success: true, sent: { at, person: actor, to: plan.to, lead_id: task.lead_id } });
     }
@@ -660,7 +660,9 @@ export default async function handler(req, res) {
       const filters = [{ col: 'kind', op: 'eq', value: 'emailed' }, { col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }, ...(who ? [{ col: 'person', op: 'eq', value: who }] : [])];
       const events = await select('task_events', 'at,lead_id,person,detail', filters, [{ col: 'id', ascending: false }], 2000);
       const leads = await leadsOf([...new Set(events.map(e => e.lead_id))]);
-      return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who || null, rows: events.map(e => { const d = parseJson(e.detail); return { at: e.at, lead_id: e.lead_id, person: e.person, to: d.to || '', template: d.name || d.template || '', subject: d.subject || '', name: leads[e.lead_id]?.['Full Name'] || '', reference: leads[e.lead_id]?.References || '', position: leads[e.lead_id]?.Position || '' }; }) });
+      // The text of the message is kept with each send; sends from before that was kept show the template they used.
+      const templates = await getTemplates();
+      return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who || null, rows: events.map(e => { const d = parseJson(e.detail); return { at: e.at, lead_id: e.lead_id, person: e.person, to: d.to || '', template: d.name || d.template || '', subject: d.subject || '', body: d.body || templates.find(t => t.id === d.template)?.body || '', bodyIsCurrent: !d.body, name: leads[e.lead_id]?.['Full Name'] || '', reference: leads[e.lead_id]?.References || '', position: leads[e.lead_id]?.Position || '' }; }) });
     }
 
     if (request.action === 'emailSettings') {
