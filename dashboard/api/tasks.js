@@ -4,7 +4,7 @@ import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnaly
 import { trackingVisits } from '../src/lib/tracking.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, isDeekshaReference, isHarryReference, assignValues, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -282,29 +282,6 @@ export async function pruneGhostTasks(nowMs = Date.now()) {
   return removed;
 }
 
-// A new lead whose reference has a fixed owner (Social selling and LinkedIn Leads Deeksha -> Deeksha, LinkedIn Leads -> Harry) can have been given to the
-// time-of-day owner before the rule existed. Such a task that nobody has worked or handed over yet moves to the right person.
-export async function fixFixedOwners(nowMs = Date.now()) {
-  const tasks = await selectAll('lead_tasks', 'lead_id,owner', [{ col: 'created_at', op: 'gte', value: istIso(nowMs - 14 * 86_400_000) }, { col: 'pool', op: 'eq', value: 'new' }, { col: 'state', op: 'eq', value: 'active' }, { col: 'step', op: 'eq', value: 0 }, { col: 'assigned_by', op: 'is', value: null }], [{ col: 'lead_id', ascending: true }]);
-  const moves = { Deeksha: [], Harry: [] };
-  for (const part of chunks(tasks.map(t => t.lead_id), 1000)) {
-    const owners = new Map(tasks.filter(t => part.includes(t.lead_id)).map(t => [t.lead_id, t.owner]));
-    for (const r of await select('ats', 'id,References', [{ col: 'id', op: 'in', value: part }], undefined, PAGE)) {
-      const want = isDeekshaReference(r.References) ? 'Deeksha' : isHarryReference(r.References) ? 'Harry' : null;
-      if (want && owners.get(r.id) !== want) moves[want].push(r.id);
-    }
-  }
-  let moved = 0;
-  for (const [owner, ids] of Object.entries(moves)) {
-    for (const part of chunks(ids)) {
-      const done = await run({ op: 'update', table: 'lead_tasks', values: { owner, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: part }, { col: 'owner', op: 'neq', value: owner }, { col: 'state', op: 'eq', value: 'active' }, { col: 'step', op: 'eq', value: 0 }, { col: 'assigned_by', op: 'is', value: null }] });
-      await logEvent(done.map(r => ({ lead_id: r.lead_id, person: owner, kind: 'assigned', detail: 'reference rule' })));
-      moved += done.length;
-    }
-  }
-  return moved;
-}
-
 // Two marks in the ATS decide where a lead goes, whenever it is set:
 //  - Qualified Lead (any text): the lead goes to Harry and is kept in his Positive tab.
 //  - Top Priority (any text): the lead goes first, on its owner's Top priority tab. A lead with no task yet is given to the owner of its reference
@@ -526,7 +503,7 @@ export default async function handler(req, res) {
       }
       if (last !== null && Date.now() - lastGhostPrune > GHOST_PRUNE_MS) {
         lastGhostPrune = Date.now();
-        try { await pruneGhostTasks(); await fixFixedOwners(); } catch (e) { lastGhostPrune = 0; console.error('pruneGhostTasks failed', e?.message); }
+        try { await pruneGhostTasks(); } catch (e) { lastGhostPrune = 0; console.error('pruneGhostTasks failed', e?.message); }
       }
       const weekStart = addDays(today, -6);
       const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
