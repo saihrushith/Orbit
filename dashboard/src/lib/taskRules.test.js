@@ -50,8 +50,10 @@ describe('who gets a lead', () => {
     expect(assignExistingLead({ reference: 'AU University', comment: '' }).owner).toBe('Harry');
     expect(assignNewLead({ reference: 'Social Selling', atMs: ist('2026-11-13T11:00:00') })).toEqual({ owner: 'Deeksha', pool: 'new' });
     expect(assignExistingLead({ reference: 'social selling', comment: '' })).toMatchObject({ owner: 'Deeksha', pool: 'existing' });
-    expect(assignNewLead({ reference: 'LinkedIn Leads', atMs: ist('2026-11-13T11:00:00') })).toEqual({ owner: 'Deeksha', pool: 'new' });
-    expect(assignExistingLead({ reference: 'LinkedIn Leads', comment: '' })).toMatchObject({ owner: 'Deeksha', pool: 'existing' });
+    expect(assignNewLead({ reference: 'LinkedIn Leads Deeksha', atMs: ist('2026-11-13T11:00:00') })).toEqual({ owner: 'Deeksha', pool: 'new' });
+    expect(assignExistingLead({ reference: 'LinkedIn Leads Deeksha', comment: '' })).toMatchObject({ owner: 'Deeksha', pool: 'existing' });
+    expect(assignNewLead({ reference: 'LinkedIn Leads', atMs: ist('2026-11-13T23:00:00') })).toEqual({ owner: 'Harry', pool: 'new' });
+    expect(assignExistingLead({ reference: 'LinkedIn Leads', comment: '' })).toMatchObject({ owner: 'Harry', pool: 'existing' });
     expect(assignExistingLead({ reference: 'Sales team', comment: 'anything' })).toMatchObject({ owner: 'Deeksha', pool: 'nurses' });
   });
   it('knows the three people by first name', () => {

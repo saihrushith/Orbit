@@ -51,15 +51,17 @@ export const followupDate = (fromDay, holidays) => nextWorkingDay(addDays(fromDa
 
 const refOf = (v) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const isSalesTeamReference = (reference) => refOf(reference) === 'sales team';
-// These references always go to Deeksha.
-export const isDeekshaReference = (reference) => ['social selling', 'linkedin leads'].includes(refOf(reference));
+// These references always go to Deeksha; LinkedIn Leads always go to Harry.
+export const isDeekshaReference = (reference) => ['social selling', 'linkedin leads deeksha'].includes(refOf(reference));
+export const isHarryReference = (reference) => refOf(reference) === 'linkedin leads';
 export const isMigrationLeadsReference = (reference) => refOf(reference) === 'migration leads';
 
 // Who gets a lead that has just arrived (atMs = the moment it entered the ATS).
-// Sales team -> Deeksha's Nurses list; Social selling and LinkedIn Leads -> Deeksha; Marketing -> Vivek; Migration -> Deeksha from 6:30 PM to 9:30 AM IST, Harry otherwise.
+// Sales team -> Deeksha's Nurses list; Social selling and LinkedIn Leads Deeksha -> Deeksha; LinkedIn Leads -> Harry; Marketing -> Vivek; Migration -> Deeksha from 6:30 PM to 9:30 AM IST, Harry otherwise.
 export function assignNewLead({ reference, atMs }) {
   if (isSalesTeamReference(reference)) return { owner: 'Deeksha', pool: 'nurses' };
   if (isDeekshaReference(reference)) return { owner: 'Deeksha', pool: 'new' };
+  if (isHarryReference(reference)) return { owner: 'Harry', pool: 'new' };
   if (scopeOfReference(reference) === 'marketing') return { owner: 'Vivek', pool: 'new' };
   return { owner: isNightMinute(istMinuteOfDay(atMs)) ? 'Deeksha' : 'Harry', pool: 'new' };
 }
@@ -76,6 +78,7 @@ export function assignExistingLead({ reference, comment }, splitIndex = 0) {
   if (isSalesTeamReference(reference)) return { owner: 'Deeksha', pool: 'nurses', counted: false };
   if (!isExistingTaskComment(comment)) return null;
   if (isDeekshaReference(reference)) return { owner: 'Deeksha', pool: 'existing', counted: false };
+  if (isHarryReference(reference)) return { owner: 'Harry', pool: 'existing', counted: false };
   if (scopeOfReference(reference) === 'marketing') return { owner: 'Vivek', pool: 'existing', counted: false };
   if (isMigrationLeadsReference(reference)) return { owner: splitIndex % 2 === 0 ? 'Deeksha' : 'Harry', pool: 'existing', counted: true };
   return { owner: 'Harry', pool: 'existing', counted: false };
