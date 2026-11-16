@@ -351,12 +351,15 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Lead 7').textContent).toMatch(/11:45:00 am/);
   });
   it('lists a lead with the Top Priority mark on its own Top priority tab, ahead of the other queues', async () => {
-    mocks.loadTasks.mockResolvedValue({ ...tasks, priority: [7] });
+    mocks.loadTasks.mockResolvedValue({ ...tasks, priority: [7], priorityAt: { 7: { at: '2026-11-16T09:15:00+05:30', estimated: false, source: 'WhatsApp' } }, leads: { ...tasks.leads, 7: { ...tasks.leads[7], 'Top Priority': 'WhatsApp' } } });
     await render();
     expect(byText('[role=tab]', 'Top priority').textContent).toMatch(/Top priority\s*1/);
     expect(host.textContent).not.toContain('Lead 7'); // no longer in New leads
     await click(byText('[role=tab]', 'Top priority'));
     expect(host.textContent).toContain('Lead 7');
+    expect(host.textContent).toContain('Marked top priority');
+    expect(byText('tr', 'Lead 7').textContent).toMatch(/9:15:00 am/);
+    expect(byText('tr', 'Lead 7').textContent).toContain('WhatsApp');
   });
   it('selects every lead of a tab and transfers them to another person after a confirmation', async () => {
     await render();

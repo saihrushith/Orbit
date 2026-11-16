@@ -240,6 +240,18 @@ async function adoptNewLeads(holidays, last) {
   await setSetting(KEY_LAST_EVENT, events[events.length - 1].id, 'Sales tasks: the last "added" lead event that was turned into a task');
 }
 
+// When each Top Priority mark was set (the database writes a 'priority' event at that moment; marks set before that was recorded are worked out from the
+// messages and flagged `estimated`; a few older ones have no time at all). The latest event of a lead is its current mark.
+async function priorityTimes(ids) {
+  const out = {};
+  for (const part of chunks(ids, 500)) {
+    for (const e of await select('ats_lead_events', 'row_id,at,estimated,detail', [{ col: 'row_id', op: 'in', value: part }, { col: 'kind', op: 'eq', value: 'priority' }], [{ col: 'id', ascending: true }], PAGE)) {
+      out[e.row_id] = { at: e.at, estimated: Boolean(e.estimated), source: e.detail || '' };
+    }
+  }
+  return out;
+}
+
 // A new lead that turns out to be a duplicate is merged into the older ATS row and its own row disappears, but its task was already made.
 // Such a task has nothing to show, so it is hidden on every screen and, once the row has been gone for ten minutes, removed.
 let lastGhostPrune = 0;
@@ -509,7 +521,8 @@ export default async function handler(req, res) {
       const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
       const touched = [...new Set(touchedRows.map(r => r.lead_id))];
       const times = isAdmin ? await timesOf(tasks) : undefined;
-      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, priority, ...(isAdmin ? { times } : {}), queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
+      const priorityAt = priority.length ? await priorityTimes(priority) : {};
+      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, priority, priorityAt, ...(isAdmin ? { times } : {}), queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
     }
 
     if (request.action === 'personLeads') {

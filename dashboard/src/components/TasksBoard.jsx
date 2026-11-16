@@ -91,7 +91,7 @@ async function copyNumber(leadId) {
 }
 
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
+function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, priorityMark, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
   const [history, setHistory] = useState([]);
   const [newComments, setNewComments] = useState('');
   const [row, setRow] = useState(null);
@@ -180,6 +180,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
             <dl className="st-facts">
               <div><dt>Step</dt><dd><Steps task={task} /></dd></div>
               <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
+              {String(lead?.['Top Priority'] ?? '').trim() && <div><dt>Marked top priority</dt><dd>{priorityMark?.at ? `${exactText(priorityMark.at)}${priorityMark.estimated ? ' (est.)' : ''}` : '–'}{lead['Top Priority'] ? ` \u00b7 ${lead['Top Priority']}` : ''}</dd></div>}
               <div><dt>Assigned by</dt><dd className={task.assigned_by ? '' : 'st-muted'}>{task.assigned_by || '–'}</dd></div>
               {isAdmin && <div><dt>Lead came</dt><dd>{cameText(times)}</dd></div>}
               {isAdmin && <div><dt>Comment updated</dt><dd>{commentedText(times)}{times?.commentedBy ? ` \u00b7 ${String(times.commentedBy).split(' ')[0]}` : ''}</dd></div>}
@@ -278,7 +279,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
 }
 
 // ---- The list of one queue ---------------------------------------------------------------------------------------------------------
-function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, times, selected, onToggle, onToggleAll }) {
+function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, times, priorityAt, selected, onToggle, onToggleAll }) {
   const [shown, setShown] = useState(SHOWN);
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
@@ -290,7 +291,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
     <div className="st-listwrap">
       <div className="st-scroll">
         <table className="st-table">
-          <thead><tr><th className="sel"><input type="checkbox" className="st-check" aria-label="Select all leads in this list" checked={rows.length > 0 && rows.every(r => selected.has(r.task.lead_id))} onChange={() => onToggleAll(rows.map(r => r.task.lead_id))} /></th><th>Lead</th><th className="st-col-ref">Reference</th><th>Latest comment</th>{isAdmin && <th>Lead came</th>}{isAdmin && <th>Comment updated</th>}<th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
+          <thead><tr><th className="sel"><input type="checkbox" className="st-check" aria-label="Select all leads in this list" checked={rows.length > 0 && rows.every(r => selected.has(r.task.lead_id))} onChange={() => onToggleAll(rows.map(r => r.task.lead_id))} /></th><th>Lead</th><th className="st-col-ref">Reference</th><th>Latest comment</th>{queue === 'priority' && <th>Marked top priority</th>}{isAdmin && <th>Lead came</th>}{isAdmin && <th>Comment updated</th>}<th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
           <tbody>
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
@@ -298,6 +299,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
                 <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{queue === 'assigned' && r.task.assigned_by ? `From ${String(r.task.assigned_by).split(' ')[0]}` : 'Number hidden'}</span></div></div></td>
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
                 <td>{commentPill(r.lead?.['Latest Comments'])}</td>
+                {queue === 'priority' && <td>{markedCell(priorityAt?.[r.task.lead_id], r.lead?.['Top Priority'])}</td>}
                 {isAdmin && <td className="st-muted">{cameText(times?.[r.task.lead_id])}</td>}
                 {isAdmin && <td className="st-muted">{commentedText(times?.[r.task.lead_id])}</td>}
                 <td><Steps task={r.task} /></td>
@@ -633,6 +635,10 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
 
 // ---- Admin only: the tracker. Per visit to a lead: opened, number previewed, number copied, comment saved ---------------------------------
 const CHOICE_LABELS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', other: 'Other', closed: 'Closed lead' };
+// When the Top Priority mark was set, and where it came from (WhatsApp, a form, another sheet). A mark whose time was never recorded shows a dash.
+const markedCell = (m, source) => (m?.at
+  ? <div className="st-two"><b>{exactText(m.at)}{m.estimated ? ' (est.)' : ''}</b><span>{m.source || source || ''}</span></div>
+  : <div className="st-two"><b className="st-muted">–</b><span>{source || ''}</span></div>);
 const cameText = (t) => (t?.came ? `${exactText(t.came)}${t.cameEstimated ? ' (est.)' : ''}` : '–');
 const commentedText = (t) => (t?.commented ? exactText(t.commented) : '–');
 const exactText = (iso) => (iso ? `${formatIstTime(iso).split(',')[0]}, ${formatIstClock(iso)}` : '–');
@@ -1248,13 +1254,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             )}
             {moveNote && <p className="st-note" role="status" style={{ marginBottom: 10 }}>{moveNote}</p>}
             {data && selected.size > 0 && <TransferBar count={selected.size} total={list.length} targets={transferTargets} busy={moveBusy} onTransfer={transfer} onSelectAll={() => setSelected(new Set(list.map(r => r.task.lead_id)))} onClear={() => setSelected(new Set())} />}
-            <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
+            <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} priorityAt={data?.priorityAt} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
           </>
         )}
       </main>
 
       {openTaskRow && (
-        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing} isAdmin={isAdmin}
+        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing} isAdmin={isAdmin} priorityMark={data.priorityAt?.[openId]}
           autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onAssigned={afterAssign} />
       )}
     </div>
