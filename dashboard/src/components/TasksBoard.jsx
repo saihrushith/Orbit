@@ -314,15 +314,15 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
                 <td className="sel" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="st-check" aria-label={`Select ${r.lead?.['Full Name'] || 'lead'}`} checked={selected.has(r.task.lead_id)} onChange={() => onToggle(r.task.lead_id)} /></td>
-                <td><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{queue === 'assigned' && r.task.assigned_by ? `From ${String(r.task.assigned_by).split(' ')[0]}` : 'Number hidden'}</span></div></div></td>
+                <td className="c-lead"><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{queue === 'assigned' && r.task.assigned_by ? `From ${String(r.task.assigned_by).split(' ')[0]}` : 'Number hidden'}</span></div></div></td>
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
-                <td>{commentPill(r.lead?.['Latest Comments'])}</td>
-                {queue === 'priority' && <td>{markedCell(priorityAt?.[r.task.lead_id], r.lead?.['Top Priority'])}</td>}
-                {isAdmin && <td className="st-muted">{cameText(times?.[r.task.lead_id])}</td>}
-                {isAdmin && <td className="st-muted">{commentedText(times?.[r.task.lead_id])}</td>}
-                <td><Steps task={r.task} /></td>
-                <td>{dueCell(r.task, today, holidays)}</td>
-                <td className="r"><span className="st-row" style={{ justifyContent: 'flex-end' }}><button type="button" className="st-btn sm ghost" onClick={(e) => { e.stopPropagation(); copyNumber(r.task.lead_id).catch(() => {}); }} aria-label={`Copy number of ${r.lead?.['Full Name'] || 'lead'}`}><Copy size={16} />Copy</button><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></span></td>
+                <td className="c-comment">{commentPill(r.lead?.['Latest Comments'])}</td>
+                {queue === 'priority' && <td className="c-extra">{markedCell(priorityAt?.[r.task.lead_id], r.lead?.['Top Priority'])}</td>}
+                {isAdmin && <td className="st-muted c-extra">{cameText(times?.[r.task.lead_id])}</td>}
+                {isAdmin && <td className="st-muted c-extra">{commentedText(times?.[r.task.lead_id])}</td>}
+                <td className="c-step"><Steps task={r.task} /></td>
+                <td className="c-due">{dueCell(r.task, today, holidays)}</td>
+                <td className="r c-act"><span className="st-row" style={{ justifyContent: 'flex-end' }}><button type="button" className="st-btn sm ghost" onClick={(e) => { e.stopPropagation(); copyNumber(r.task.lead_id).catch(() => {}); }} aria-label={`Copy number of ${r.lead?.['Full Name'] || 'lead'}`}><Copy size={16} />Copy</button><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></span></td>
               </tr>
             ))}
           </tbody>
@@ -872,7 +872,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
                     {LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l, editable]) => (editable
                       ? <EditCell key={k} value={String(r.lead[k] ?? '')} label={`${l} of ${r.lead['Full Name'] || 'lead'}`} onSave={(v) => save(r.task.lead_id, k, v)} />
                       : <td key={k} className="st-muted" title={String(r.lead[k] ?? '')}>{String(r.lead[k] ?? '') || '–'}</td>))}
-                    {LOG_COLS.map(([k]) => <td key={k} className="st-log" title={String(r.log?.[k] ?? '')}>{String(r.log?.[k] ?? '') || <span className="st-muted">–</span>}</td>)}
+                    {LOG_COLS.map(([k]) => <td key={k} className="st-log" title={String(r.log?.[k] ?? '')}>{String(r.log?.[k] ?? '') ? <div className="st-clamp">{String(r.log[k])}</div> : <span className="st-muted">–</span>}</td>)}
                     {isAdmin && <td className="adm">{cameText(r.times)}</td>}
                     {isAdmin && <td className="adm">{commentedText(r.times)}</td>}
                     {isAdmin && TRACK_COLS.map(([k]) => <td key={k} className="adm">{exactText(r.track?.[k])}</td>)}
