@@ -26,13 +26,14 @@ describe('who gets a lead', () => {
     expect(assignNewLead({ reference: 'Sales team', atMs: ist('2026-11-13T11:00:00') })).toEqual({ owner: 'Deeksha', pool: 'nurses' });
     expect(assignNewLead({ reference: 'Toyota Leads', atMs: ist('2026-11-13T23:00:00') })).toEqual({ owner: 'Vivek', pool: 'new' });
   });
-  it('splits migration by the IST time: 9:30 PM - 6:30 AM Deeksha, otherwise Harry', () => {
+  it('splits migration by the IST time: 6:30 PM - 9:30 AM Deeksha, otherwise Harry', () => {
     const who = (t) => assignNewLead({ reference: 'Migration Leads', atMs: ist(`2026-11-13T${t}`) }).owner;
-    expect(who('21:29:00')).toBe('Harry');
-    expect(who('21:30:00')).toBe('Deeksha');
+    expect(who('18:29:00')).toBe('Harry');
+    expect(who('18:30:00')).toBe('Deeksha');
+    expect(who('23:00:00')).toBe('Deeksha');
     expect(who('02:00:00')).toBe('Deeksha');
-    expect(who('06:29:00')).toBe('Deeksha');
-    expect(who('06:30:00')).toBe('Harry');
+    expect(who('09:29:00')).toBe('Deeksha');
+    expect(who('09:30:00')).toBe('Harry');
     expect(who('14:00:00')).toBe('Harry');
     expect(isNightMinute(istMinuteOfDay(ist('2026-11-13T00:00:00')))).toBe(true);
   });
@@ -49,6 +50,8 @@ describe('who gets a lead', () => {
     expect(assignExistingLead({ reference: 'AU University', comment: '' }).owner).toBe('Harry');
     expect(assignNewLead({ reference: 'Social Selling', atMs: ist('2026-11-13T11:00:00') })).toEqual({ owner: 'Deeksha', pool: 'new' });
     expect(assignExistingLead({ reference: 'social selling', comment: '' })).toMatchObject({ owner: 'Deeksha', pool: 'existing' });
+    expect(assignNewLead({ reference: 'LinkedIn Leads', atMs: ist('2026-11-13T11:00:00') })).toEqual({ owner: 'Deeksha', pool: 'new' });
+    expect(assignExistingLead({ reference: 'LinkedIn Leads', comment: '' })).toMatchObject({ owner: 'Deeksha', pool: 'existing' });
     expect(assignExistingLead({ reference: 'Sales team', comment: 'anything' })).toMatchObject({ owner: 'Deeksha', pool: 'nurses' });
   });
   it('knows the three people by first name', () => {
