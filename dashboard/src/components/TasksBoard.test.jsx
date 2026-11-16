@@ -229,7 +229,7 @@ describe('TasksBoard', () => {
     mocks.getLeadComments.mockResolvedValueOnce({ history: [{ at: '2026-11-13T15:00:00+05:30', by: 'Vivek', text: 'Not responding' }, { at: '2026-11-13T10:15:00+05:30', by: 'Vivek', text: 'called, no answer' }] });
     await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
     await act(async () => {});
-    mocks.getPersonLeads.mockResolvedValueOnce({ rows: [{ lead_id: 7, name: 'Lead 7', phone: '+61400000007', reference: 'Marketing Leads', position: 'Radiographer', comment: 'Not responding', came: '2026-11-13T09:30:00+05:30', first: '2026-11-13T10:15:00+05:30', last: '2026-11-13T15:00:00+05:30', comments: 2, state: 'active', due_date: '2026-11-16', step: 1, closed_reason: null }] });
+    mocks.getPersonLeads.mockResolvedValueOnce({ rows: [{ lead_id: 7, name: 'Lead 7', phone: '+61400000007', reference: 'Marketing Leads', position: 'Radiographer', comment: 'Not responding', came: '2026-11-13T09:30:00+05:30', first: '2026-11-13T10:15:00+05:30', last: '2026-11-13T15:00:00+05:30', comments: 2, state: 'active', due_date: '2030-11-18', step: 1, closed_reason: null }] });
     await click(byText('button.st-nav', 'Vivek'));
     await click(byText('button', 'Numbers'));
     await act(async () => {});

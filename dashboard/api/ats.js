@@ -53,7 +53,7 @@ function validateAction(body) {
       const { from, to } = body;
       if (!isDay(from) || !isDay(to) || to < from) throw new HttpError(400, 'Invalid dates');
       if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 >= GA_MAX_DAYS) throw new HttpError(400, `Pick at most ${GA_MAX_DAYS} days`);
-      return { action, from, to };
+      return { action, from, to, kind: body.kind === 'channels' ? 'channels' : 'overview' };
     }
     case 'update': {
       const { id, column, value, expected } = body;
@@ -99,13 +99,13 @@ function validateAction(body) {
 }
 
 // The website traffic of the period, or a clear message when Google Analytics is not connected yet.
-export async function trafficReport({ from, to }, member) {
+export async function trafficReport({ from, to, kind }, member) {
   if (restrictedScope(member) === 'marketing') throw new HttpError(403, 'Website traffic is part of the Migration dashboard');
   const propertyId = (process.env.GA4_PROPERTY_ID || '').trim();
   if (!/^\d{5,15}$/.test(propertyId)) throw new HttpError(503, 'Google Analytics is not connected yet. Set GA4_PROPERTY_ID (the number of the GA4 property) in Vercel.');
   let upstream;
   try {
-    upstream = await fetch(GA_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': WEBHOOK_KEY }, body: JSON.stringify({ propertyId, from, to }), signal: AbortSignal.timeout(25_000) });
+    upstream = await fetch(GA_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': WEBHOOK_KEY }, body: JSON.stringify({ propertyId, from, to, kind }), signal: AbortSignal.timeout(25_000) });
   } catch (netErr) {
     console.error('Google Analytics service unreachable:', netErr);
     throw new HttpError(502, 'Could not reach the Google Analytics service. Please try again.');

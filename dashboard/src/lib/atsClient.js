@@ -36,6 +36,8 @@ async function callAts(body) {
 export const listSheets = () => callAts({ action: 'tables' });
 // Website traffic from Google Analytics for the Migration dashboard: { totals, daily, sourceMedium, campaigns, landingPages, countries }.
 export const getWebsiteTraffic = (from, to) => callAts({ action: 'analytics', from, to });
+// The same by channel (Session primary channel group): { totals, channels: [{ name, sessions, engagedSessions, engagementRate, userEngagementDuration, eventsPerSession, eventCount, keyEvents, sessionKeyEventRate }] }.
+export const getWebsiteChannels = (from, to) => callAts({ action: 'analytics', kind: 'channels', from, to });
 // Phone-number copy tracking (api/phone-copy.js). logPhoneCopy: anyone; getCopyStatus: admins only.
 async function callCopy(body) {
   const token = await getAccessToken();

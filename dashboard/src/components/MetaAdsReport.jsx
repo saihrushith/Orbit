@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
-import { loadAts } from '../lib/atsClient';
+import { getWebsiteChannels, loadAts } from '../lib/atsClient';
 import { fetchAdContacts, fetchMeta } from '../lib/adData';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { buildMetaReport, buildMigrationReport } from '../lib/metaReport';
@@ -57,6 +57,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [traffic, setTraffic] = useState({ key: '', data: null, error: '' }); // Google Analytics channels of the picked days (Migration only)
   const [sel, setSel] = useState({});     // column filters, one set per lead list (each list filters and counts on its own, like its own sheet)
   const [q, setQ] = useState('');
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to && to <= today;
@@ -70,7 +71,16 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
   }, []);
   useEffect(() => { loadAll(); }, [loadAll]);
 
-  const report = useMemo(() => (data && valid ? BUILDERS[kind]({ ...data, from, to }) : null), [data, from, to, valid, kind]);
+  useEffect(() => {
+    if (kind !== 'migration' || !valid) return undefined;
+    let live = true;
+    const key = `${from}_${to}`;
+    getWebsiteChannels(from, to).then(d => { if (live) setTraffic({ key, data: d, error: '' }); }).catch(e => { if (live) setTraffic({ key, data: null, error: e?.message || 'Google Analytics did not answer.' }); });
+    return () => { live = false; };
+  }, [kind, from, to, valid]);
+  const trafficNow = traffic.key === `${from}_${to}` ? traffic : { data: null, error: '' };
+  const trafficLoading = kind === 'migration' && valid && traffic.key !== `${from}_${to}`; // the Excel waits for the website traffic so it is never missing from the file
+  const report = useMemo(() => (data && valid ? BUILDERS[kind]({ ...data, from, to, ...(kind === 'migration' ? { traffic: trafficNow.data, trafficError: trafficNow.error } : {}) }) : null), [data, from, to, valid, kind, trafficNow.data, trafficNow.error]);
   const layout = report?.layout;
   const selOf = (l) => sel[l.title] || {};
   const lists = useMemo(() => (layout ? layout.lists.map(l => ({ ...l, all: l.rows.length, source: l.rows, rows: applyRowFilters(l.rows, sel[l.title] || {}, q) })) : []), [layout, sel, q]);
@@ -105,11 +115,12 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
           <label style={{ fontSize: 13 }}>Start <input type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} aria-label="Start date" /></label>
           <label style={{ fontSize: 13 }}>End <input type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} aria-label="End date" /></label>
           <button type="button" className="la-btn" onClick={loadAll} aria-label="Refresh"><RefreshCw size={14} aria-hidden="true" />Refresh</button>
-          <button type="button" className="la-btn" onClick={download} disabled={!report || busy}><Download size={14} aria-hidden="true" />{busy ? 'Making file…' : filtered ? 'Download Excel (filtered)' : 'Download Excel'}</button>
+          <button type="button" className="la-btn" onClick={download} disabled={!report || busy || trafficLoading}><Download size={14} aria-hidden="true" />{busy ? 'Making file…' : filtered ? 'Download Excel (filtered)' : 'Download Excel'}</button>
         </div>
       </div>
       {error && <div className="la-card" role="alert"><p className="la-note">{error}</p></div>}
       {!valid && <div className="la-card"><p className="la-note" role="status">Pick a start date that is not after the end date, and no day in the future.</p></div>}
+      {kind === 'migration' && trafficNow.error && <div className="la-card" role="status"><p className="la-note">Website traffic (Google Analytics) is not in this report: {trafficNow.error}</p></div>}
       {valid && !report && !error && <div className="la-card"><p className="la-note" role="status">Loading…</p></div>}
       {layout && (
         <>

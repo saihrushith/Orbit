@@ -42,9 +42,9 @@ export function buildWorkbook(ExcelJS, report) {
   }
   ws.addRow([]);
 
-  const bar = (text) => {
+  const bar = (text, span = 4) => {
     const r = ws.addRow([text]);
-    for (let c = 1; c <= 4; c += 1) fill(r.getCell(c), NAVY);
+    for (let c = 1; c <= span; c += 1) fill(r.getCell(c), NAVY);
     r.getCell(1).font = { bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
   };
   const head = (labels) => {
@@ -63,7 +63,7 @@ export function buildWorkbook(ExcelJS, report) {
   };
 
   for (const block of layout.blocks) {
-    bar(block.title);
+    bar(block.title, Math.max(4, block.head.length));
     head(block.head);
     block.rows.forEach(r => tableRow(r));
     if (block.total) tableRow(block.total, true);

@@ -1,3 +1,4 @@
+import { CHANNEL_HEAD, channelCells, groupChannels } from './websiteChannels.js';
 import { metaAtsInRange, recruitmentRoleOfPosition, toAtsRecords, toMetaRecords } from './atsInsights.js';
 
 // The Marketing performance and Migration performance reports for one date range (IST days, both ends included).
@@ -112,7 +113,8 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
   return { from, to, top, spend, roles, cost, rows, rowHeader: header, sales, atsMetaLeads: atsMeta.length, layout };
 }
 
-export function buildMigrationReport({ insights, ats, adContacts, from, to, columns = null }) {
+// `traffic` = the Google Analytics channels of the period ({ channels }) or null; `trafficError` says why it is missing.
+export function buildMigrationReport({ insights, ats, adContacts, from, to, columns = null, traffic = null, trafficError = '' }) {
   const header = sheetColumns(columns, ats);
   const rowOut = sheetRow(header);
   const meta = toMetaRecords(insights).filter(r => r.date >= from && r.date <= to && r.side === 'Migration');
@@ -158,6 +160,7 @@ export function buildMigrationReport({ insights, ats, adContacts, from, to, colu
     impressions: sum(meta, r => r.impressions), reach: sum(meta, r => r.reach), clicks: sum(meta, r => r.clicks), migration: sum(meta, r => r.spend)
   };
 
+  const channels = groupChannels(traffic?.channels, traffic?.totals);
   const layout = {
     title: 'Orbit AU | Migration Performance',
     fileName: `Orbit_Migration_Performance_${from}_to_${to}.xlsx`,
@@ -175,7 +178,9 @@ export function buildMigrationReport({ insights, ats, adContacts, from, to, colu
         rows: positionRows, total: ['Total', ...totalsOfCols(positionRows, 1)] },
       { title: 'Cost per ATS lead', head: ['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)'], rows: cost.map(c => [c.side, money(c.spend), c.ats, money(c.costPerAts)]) },
       { title: 'Latest comments', head: ['Measure', 'Leads'], rows: [['Migration leads added in this period', comments.added], ['Latest comment empty', comments.empty], ['Called (latest comment added)', comments.called]],
-        note: 'Migration Leads rows with an ATS Date in the period. Called means the Latest Comments is filled in.' }
+        note: 'Migration Leads rows with an ATS Date in the period. Called means the Latest Comments is filled in.' },
+      ...(traffic?.channels ? [{ title: 'Website traffic by channel (Google Analytics)', head: CHANNEL_HEAD, rows: channels.rows.map(channelCells), total: channelCells(channels.total),
+        note: 'Session primary channel group. Cross-network, Referral and Unassigned are shown together as one row.' }] : [])
     ],
     lists: [
       { title: 'Form leads', note: 'Leads that came from a Meta form (RN EOI, 417 Visa, Skilled Migration).', rows: rows.form },
@@ -186,8 +191,10 @@ export function buildMigrationReport({ insights, ats, adContacts, from, to, colu
     notes: [
       'Meta leads are the numbers Meta Ads Manager reports for the migration campaigns: form leads for RN EOI, 417 Visa and Skilled Migration; chats for every other migration ad.',
       'ATS leads from Meta are Migration Leads rows that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',
-      'Organic website leads are ATS rows with the Reference "Website Leads". All days are India time (IST).'
+      'Organic website leads are ATS rows with the Reference "Website Leads". All days are India time (IST).',
+      ...(traffic?.channels ? ['Website traffic comes from Google Analytics (GA4), Traffic acquisition by Session primary channel group.'] : []),
+      ...(trafficError ? [`Website traffic is not in this report: ${trafficError}`] : [])
     ]
   };
-  return { from, to, top, spend, cost, rows, rowHeader: header, comments, atsMetaLeads: atsMeta.length, layout };
+  return { from, to, top, spend, cost, rows, rowHeader: header, comments, atsMetaLeads: atsMeta.length, channels, layout };
 }

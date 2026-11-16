@@ -80,10 +80,13 @@ describe('ats handler', () => {
 
 describe('website traffic (Google Analytics)', () => {
   it('needs real dates in a sensible range', () => {
-    expect(validateAtsRequest({ action: 'analytics', from: '2026-11-01', to: '2026-11-14' })).toEqual({ action: 'analytics', from: '2026-11-01', to: '2026-11-14' });
+    expect(validateAtsRequest({ action: 'analytics', from: '2026-11-01', to: '2026-11-14' })).toEqual({ action: 'analytics', from: '2026-11-01', to: '2026-11-14', kind: 'overview' });
     expect(() => validateAtsRequest({ action: 'analytics', from: '2026-11-14', to: '2026-11-01' })).toThrow('Invalid dates');
     expect(() => validateAtsRequest({ action: 'analytics', from: '2026-02-31', to: '2026-03-01' })).toThrow('Invalid dates');
     expect(() => validateAtsRequest({ action: 'analytics', from: '2025-01-01', to: '2026-11-14' })).toThrow('at most');
+  });
+  it('asks for the channel report when told to', () => {
+    expect(validateAtsRequest({ action: 'analytics', kind: 'channels', from: '2026-11-01', to: '2026-11-14' }).kind).toBe('channels');
   });
   it('says plainly when the property is not set up', async () => {
     delete process.env.GA4_PROPERTY_ID;

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { getWebsiteTraffic } from '../lib/atsClient';
+import { getWebsiteChannels, getWebsiteTraffic } from '../lib/atsClient';
+import { CHANNEL_HEAD, channelCells, groupChannels } from '../lib/websiteChannels';
 import { DownloadButton, Tile, nf } from './LeadAnalytics';
 
 // Website traffic from Google Analytics (GA4) for the Migration dashboard: visitors, where they came from, what they opened and how many of them became ATS leads.
@@ -32,6 +33,29 @@ function Table({ rows, label, name }) {
   );
 }
 
+// The Traffic acquisition table of Google Analytics; Cross-network, Referral and Unassigned are one row.
+function ChannelTable({ channels, name }) {
+  const g = groupChannels(channels?.channels, channels?.totals);
+  const rows = g.rows.map(channelCells);
+  const total = channelCells(g.total);
+  const cell = (c) => (typeof c === 'number' ? nf.format(c) : c);
+  return (
+    <>
+      <div className="la-dlrow" style={{ marginTop: 0, marginBottom: 6 }}><DownloadButton name={name} header={CHANNEL_HEAD} rows={[...rows, total]} /></div>
+      <div className="la-scroll">
+        <table className="la-table aa-table">
+          <thead><tr>{CHANNEL_HEAD.map((h, i) => <th key={h} scope="col" className={i === 0 ? 'l' : undefined}>{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map(r => <tr key={r[0]}>{r.map((c, i) => <td key={i} className={i === 0 ? 'l' : undefined}>{cell(c)}</td>)}</tr>)}
+            {rows.length > 0 && <tr style={{ fontWeight: 700 }}>{total.map((c, i) => <td key={i} className={i === 0 ? 'l' : undefined}>{cell(c)}</td>)}</tr>}
+            {!rows.length && <tr><td colSpan={CHANNEL_HEAD.length} className="l">Nothing in this period.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 // One column per day, the height is the number of visits. A table view of the same numbers is the CSV download.
 function DailyVisits({ daily, name }) {
   const max = Math.max(1, ...daily.map(d => d.sessions));
@@ -54,14 +78,15 @@ function DailyVisits({ daily, name }) {
 export default function WebsiteTraffic({ from, to, prevFrom, prevTo, compare, leads, leadsPrev, period, periodLabel }) {
   const [data, setData] = useState(null);
   const [prev, setPrev] = useState(null);
+  const [channels, setChannels] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
 
   const load = useCallback(async () => {
     setBusy(true); setError('');
     try {
-      const [cur, before] = await Promise.all([getWebsiteTraffic(from, to), compare ? getWebsiteTraffic(prevFrom, prevTo).catch(() => null) : Promise.resolve(null)]);
-      setData(cur); setPrev(before);
+      const [cur, before, byChannel] = await Promise.all([getWebsiteTraffic(from, to), compare ? getWebsiteTraffic(prevFrom, prevTo).catch(() => null) : Promise.resolve(null), getWebsiteChannels(from, to).catch(() => null)]);
+      setData(cur); setPrev(before); setChannels(byChannel);
     } catch (e) { setData(null); setError(e.message); }
     setBusy(false);
   }, [from, to, prevFrom, prevTo, compare]);
@@ -88,6 +113,7 @@ export default function WebsiteTraffic({ from, to, prevFrom, prevTo, compare, le
         <h3>Visits per day</h3><p className="la-sub">{periodLabel}</p>
         {data.daily.length ? <DailyVisits daily={data.daily} name={`website-visits-per-day-${period}`} /> : <p className="la-note">No visits in this period.</p>}
       </section>
+      {channels && <section className="la-card" style={{ margin: '0 0 12px' }}><h3>By channel</h3><p className="la-sub">Traffic acquisition, Session primary channel group. Cross-network, Referral and Unassigned are shown together.</p><ChannelTable channels={channels} name={`website-channels-${period}`} /></section>}
       <div className="la-grid wide">
         <section className="la-card"><h3>Where visitors came from</h3><p className="la-sub">Source / medium, top 15</p><Table rows={data.sourceMedium} label="Source / medium" name={`website-sources-${period}`} /></section>
         <section className="la-card"><h3>Campaigns</h3><p className="la-sub">The campaign name in the link (UTM), top 15</p><Table rows={data.campaigns} label="Campaign" name={`website-campaigns-${period}`} /></section>
