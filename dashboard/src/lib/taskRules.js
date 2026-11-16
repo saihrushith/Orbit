@@ -51,12 +51,14 @@ export const followupDate = (fromDay, holidays) => nextWorkingDay(addDays(fromDa
 
 const refOf = (v) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const isSalesTeamReference = (reference) => refOf(reference) === 'sales team';
+export const isSocialSellingReference = (reference) => refOf(reference) === 'social selling';
 export const isMigrationLeadsReference = (reference) => refOf(reference) === 'migration leads';
 
 // Who gets a lead that has just arrived (atMs = the moment it entered the ATS).
-// Sales team -> Deeksha's Nurses list; Marketing -> Vivek; Migration -> Deeksha from 9:30 PM to 6:30 AM IST, Harry otherwise.
+// Sales team -> Deeksha's Nurses list; Social selling -> Deeksha; Marketing -> Vivek; Migration -> Deeksha from 9:30 PM to 6:30 AM IST, Harry otherwise.
 export function assignNewLead({ reference, atMs }) {
   if (isSalesTeamReference(reference)) return { owner: 'Deeksha', pool: 'nurses' };
+  if (isSocialSellingReference(reference)) return { owner: 'Deeksha', pool: 'new' };
   if (scopeOfReference(reference) === 'marketing') return { owner: 'Vivek', pool: 'new' };
   return { owner: isNightMinute(istMinuteOfDay(atMs)) ? 'Deeksha' : 'Harry', pool: 'new' };
 }
@@ -72,6 +74,7 @@ export const isExistingTaskComment = (comment) => EXISTING_GROUPS.has(commentGro
 export function assignExistingLead({ reference, comment }, splitIndex = 0) {
   if (isSalesTeamReference(reference)) return { owner: 'Deeksha', pool: 'nurses', counted: false };
   if (!isExistingTaskComment(comment)) return null;
+  if (isSocialSellingReference(reference)) return { owner: 'Deeksha', pool: 'existing', counted: false };
   if (scopeOfReference(reference) === 'marketing') return { owner: 'Vivek', pool: 'existing', counted: false };
   if (isMigrationLeadsReference(reference)) return { owner: splitIndex % 2 === 0 ? 'Deeksha' : 'Harry', pool: 'existing', counted: true };
   return { owner: 'Harry', pool: 'existing', counted: false };

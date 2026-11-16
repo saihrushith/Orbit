@@ -47,6 +47,8 @@ describe('who gets a lead', () => {
     expect(assignExistingLead({ reference: 'Migration Leads', comment: 'not responding' }, 0).owner).toBe('Deeksha');
     expect(assignExistingLead({ reference: 'Migration Leads', comment: 'not responding' }, 1).owner).toBe('Harry');
     expect(assignExistingLead({ reference: 'AU University', comment: '' }).owner).toBe('Harry');
+    expect(assignNewLead({ reference: 'Social Selling', atMs: ist('2026-11-13T11:00:00') })).toEqual({ owner: 'Deeksha', pool: 'new' });
+    expect(assignExistingLead({ reference: 'social selling', comment: '' })).toMatchObject({ owner: 'Deeksha', pool: 'existing' });
     expect(assignExistingLead({ reference: 'Sales team', comment: 'anything' })).toMatchObject({ owner: 'Deeksha', pool: 'nurses' });
   });
   it('knows the three people by first name', () => {
