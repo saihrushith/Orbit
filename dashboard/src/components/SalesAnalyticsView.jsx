@@ -34,6 +34,8 @@ function getPageNumbers(current, total) {
 import { BRANCHES, getActivityLogs } from '../lib/teamAuth';
 import { getCandidateTagline, formatPhoneNumber, parseTimestamp } from '../lib/formatters';
 
+const istDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
 export default function SalesAnalyticsView({
   salesSession,
   conversations = [],
@@ -49,7 +51,8 @@ export default function SalesAnalyticsView({
   const branchInfo = BRANCHES[rep.branch] || BRANCHES.recruitment;
   const isRecruitment = rep.branch === 'recruitment';
 
-  const [timeFilter, setTimeFilter] = useState('all'); // 'all' | '7d' | '24h'
+  const [timeFilter, setTimeFilter] = useState('all'); // 'all' | '7d' | '24h' | 'day'
+  const [pickedDay, setPickedDay] = useState(''); // YYYY-MM-DD (India time) when timeFilter is 'day'
   const [copiedPhones, setCopiedPhones] = useState(false);
   const [candidateSearch, setCandidateSearch] = useState('');
   const [candidateTab, setCandidateTab] = useState('all'); // 'all' | 'hot' | 'scheduled' | 'stale'
@@ -59,7 +62,7 @@ export default function SalesAnalyticsView({
 
   useEffect(() => {
     setRosterPage(1);
-  }, [candidateSearch, candidateTab, timeFilter]);
+  }, [candidateSearch, candidateTab, timeFilter, pickedDay]);
 
   const now = Date.now();
 
@@ -126,12 +129,13 @@ export default function SalesAnalyticsView({
     return repLeads.filter(c => {
       const ts = parseTimestamp(c.last_message_at || c.created_at);
       if (!ts) return false;
+      if (timeFilter === 'day') return istDay(ts) === pickedDay;
       const diff = now - ts;
       if (timeFilter === '24h') return diff <= 24 * 60 * 60 * 1000;
       if (timeFilter === '7d') return diff <= 7 * 24 * 60 * 60 * 1000;
       return true;
     });
-  }, [repLeads, timeFilter, now]);
+  }, [repLeads, timeFilter, pickedDay, now]);
 
   // 3. Performance Metrics
   const totalAssigned = timeFilteredLeads.length;
@@ -377,7 +381,7 @@ export default function SalesAnalyticsView({
             ].map(t => (
               <button
                 key={t.id}
-                onClick={() => setTimeFilter(t.id)}
+                onClick={() => { setTimeFilter(t.id); setPickedDay(''); }}
                 style={{
                   padding: '5px 12px',
                   borderRadius: '6px',
@@ -393,6 +397,29 @@ export default function SalesAnalyticsView({
               </button>
             ))}
           </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', fontWeight: 700, color: 'var(--wa-text-secondary)' }}>
+            <Calendar size={14} />
+            <input
+              type="date"
+              aria-label="Pick a date"
+              value={pickedDay}
+              max={istDay(now)}
+              onChange={(e) => {
+                setPickedDay(e.target.value);
+                setTimeFilter(e.target.value ? 'day' : 'all');
+              }}
+              style={{
+                backgroundColor: timeFilter === 'day' ? 'var(--wa-green)' : 'var(--wa-sidebar-bg)',
+                color: timeFilter === 'day' ? '#ffffff' : 'var(--wa-text-primary)',
+                border: '1px solid var(--wa-border)',
+                borderRadius: '8px',
+                padding: '4px 8px',
+                fontSize: '11.5px',
+                fontWeight: 700
+              }}
+            />
+          </label>
 
           <button
             onClick={handleExportCSV}
