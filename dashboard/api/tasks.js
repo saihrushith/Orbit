@@ -240,6 +240,24 @@ async function adoptNewLeads(holidays, last) {
   await setSetting(KEY_LAST_EVENT, events[events.length - 1].id, 'Sales tasks: the last "added" lead event that was turned into a task');
 }
 
+// A new lead that turns out to be a duplicate is merged into the older ATS row and its own row disappears, but its task was already made.
+// Such a task has nothing to show, so it is hidden on every screen and, once the row has been gone for ten minutes, removed.
+let lastGhostPrune = 0;
+const GHOST_PRUNE_MS = 5 * 60_000;
+export async function pruneGhostTasks(nowMs = Date.now()) {
+  const tasks = await selectAll('lead_tasks', 'lead_id', [{ col: 'created_at', op: 'gte', value: istIso(nowMs - 14 * 86_400_000) }, { col: 'created_at', op: 'lt', value: istIso(nowMs - 10 * 60_000) }], [{ col: 'lead_id', ascending: true }]);
+  let removed = 0;
+  for (const part of chunks(tasks.map(t => t.lead_id), 1000)) {
+    const have = new Set((await select('ats', 'id', [{ col: 'id', op: 'in', value: part }], undefined, PAGE)).map(r => r.id));
+    if (!have.size) continue; // nothing came back at all: more likely a problem with the read than a whole batch of ghosts
+    const ghosts = part.filter(id => !have.has(id));
+    if (!ghosts.length) continue;
+    await run({ op: 'delete', table: 'lead_tasks', filters: [{ col: 'lead_id', op: 'in', value: ghosts }], returning: false });
+    removed += ghosts.length;
+  }
+  return removed;
+}
+
 // Two marks in the ATS decide where a lead goes, whenever it is set:
 //  - Qualified Lead (any text): the lead goes to Harry and is kept in his Positive tab.
 //  - Top Priority (any text): the lead goes first, on its owner's Top priority tab. A lead with no task yet is given to the owner of its reference
@@ -459,10 +477,14 @@ export default async function handler(req, res) {
         try { await syncSpecialLeads(today); } catch (e) { lastSpecialSync = 0; console.error('syncSpecialLeads failed', e?.message); } // a failed sync must never take the Tasks screen down
         try { await syncLeaves(today, await readLeaves()); } catch (e) { lastSpecialSync = 0; console.error('syncLeaves failed', e?.message); }
       }
+      if (last !== null && Date.now() - lastGhostPrune > GHOST_PRUNE_MS) {
+        lastGhostPrune = Date.now();
+        try { await pruneGhostTasks(); } catch (e) { lastGhostPrune = 0; console.error('pruneGhostTasks failed', e?.message); }
+      }
       const weekStart = addDays(today, -6);
       const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
       const owner = { col: 'owner', op: 'eq', value: person };
-      const [tasks, queued, nursesCount, dripSetting, nursesSetting, saves, holidayRows] = await Promise.all([
+      const [taskRows, queued, nursesCount, dripSetting, nursesSetting, saves, holidayRows] = await Promise.all([
         selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at,assigned_by', [owner, { col: 'state', op: 'neq', value: 'queued' }, ...(request.nurses ? [] : [{ col: 'pool', op: 'neq', value: 'nurses' }])], [{ col: 'lead_id', ascending: true }]),
         count([owner, { col: 'state', op: 'eq', value: 'queued' }]),
         count([owner, { col: 'pool', op: 'eq', value: 'nurses' }, { col: 'state', op: 'eq', value: 'active' }]),
@@ -471,7 +493,8 @@ export default async function handler(req, res) {
         selectAll('task_events', 'at,lead_id,kind', [{ col: 'person', op: 'eq', value: person }, { col: 'kind', op: 'in', value: ['saved', 'priority'] }, { col: 'at', op: 'gte', value: `${weekStart}T00:00:00+05:30` }], [{ col: 'id', ascending: true }]),
         isAdmin ? select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) : Promise.resolve(undefined)
       ]);
-      const allLeads = await leadsOf(tasks.map(t => t.lead_id));
+      const allLeads = await leadsOf(taskRows.map(t => t.lead_id));
+      const tasks = taskRows.filter(t => allLeads[t.lead_id]); // a task whose lead is gone from the ATS (merged into an older row, deleted) has nothing to show
       const leads = Object.fromEntries(Object.entries(allLeads).map(([id, l]) => [id, withoutPhone(l)]));
       const priority = tasks.filter(t => filled(allLeads[t.lead_id]?.['Top Priority'])).map(t => t.lead_id);
       // What the person finished: comments saved per IST day over the last week (the Nurses list and the Top priority leads are not counted).
@@ -500,7 +523,7 @@ export default async function handler(req, res) {
       const [leads, ...eventParts] = await Promise.all([leadsOf(ids), ...chunks(ids).map(part => select('task_events', 'lead_id,at', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], [{ col: 'id', ascending: true }], PAGE))]);
       const touch = new Map();
       for (const e of eventParts.flat()) { const t = touch.get(e.lead_id) || { first: e.at, last: e.at, n: 0 }; t.last = e.at; t.n += 1; touch.set(e.lead_id, t); }
-      const rows = tasks.filter(t => !filled(leads[t.lead_id]?.['Top Priority'])).map(t => {
+      const rows = tasks.filter(t => leads[t.lead_id] && !filled(leads[t.lead_id]['Top Priority'])).map(t => {
         const lead = leads[t.lead_id] || {}; const hit = touch.get(t.lead_id);
         return { lead_id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', comment: lead['Latest Comments'] || '',
           came: t.created_at, first: hit?.first || null, last: hit?.last || null, comments: hit?.n || 0, state: t.state, due_date: t.due_date, step: t.step, closed_reason: t.closed_reason };
@@ -565,7 +588,7 @@ export default async function handler(req, res) {
         }
       }
       const times = isAdmin ? await timesOf(tasks) : {};
-      return res.status(200).json({ success: true, person, today, rows: tasks.map(t => ({ task: t, lead: byId[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {}, times: times[t.lead_id] || {} } : {}) })) });
+      return res.status(200).json({ success: true, person, today, rows: tasks.filter(t => byId[t.lead_id]).map(t => ({ task: t, lead: byId[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {}, times: times[t.lead_id] || {} } : {}) })) });
     }
 
     if (request.action === 'edit') {
