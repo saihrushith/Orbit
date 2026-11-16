@@ -166,15 +166,27 @@ export const stepLabel = (task) => (task.pool === 'nurses' ? 'Nurses list' : !ta
 // tasks = [{ lead_id, owner, pool, state, due_date, step, closed_reason, created_at }], events = [{ at, lead_id, person, kind, detail, opened_at }].
 // Result: per person (and 'All'): what is open, overdue, waiting, finished, and how fast they work; `daily` = comments saved per day.
 // The Nurses list is a temporary work list, so it is left out of every number.
-export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays = new Set() }) {
+// Top priority leads are left out of every number: they have usually been called already, so counting them would only mix up the work. That is the leads
+// that carry the mark now, and the comments saved while a lead carried it (the server writes a 'priority' event next to such a save, at the same moment).
+// `priorityIds` = Set of lead ids (as text). The 'priority' events themselves are dropped too.
+export function withoutPriority(allEvents, priorityIds = new Set()) {
+  const marks = new Map();
+  for (const e of allEvents) if (e.kind === 'priority') { const k = String(e.lead_id); if (!marks.has(k)) marks.set(k, []); marks.get(k).push(Date.parse(e.at)); }
+  const near = (e) => (marks.get(String(e.lead_id)) || []).some(t => Math.abs(t - Date.parse(e.at)) <= 10_000);
+  return allEvents.filter(e => e.kind !== 'priority' && !priorityIds.has(String(e.lead_id)) && !(e.kind === 'saved' && near(e)));
+}
+
+// The numbers of the three people (and everyone) for a period. Nurses and Top priority leads are not counted; Existing leads count as Due leads (today / overdue),
+// and the open leads someone handed over are counted as `assigned`.
+export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays = new Set(), priority = new Set() }) {
   const nurseLeads = new Set(allTasks.filter(t => t.pool === 'nurses').map(t => String(t.lead_id)));
-  const tasks = allTasks.filter(t => t.pool !== 'nurses');
-  const events = allEvents.filter(e => !nurseLeads.has(String(e.lead_id)));
+  const tasks = allTasks.filter(t => t.pool !== 'nurses' && !priority.has(String(t.lead_id)));
+  const events = withoutPriority(allEvents.filter(e => !nurseLeads.has(String(e.lead_id))), priority);
   const inRange = (iso) => { const d = istDayOf(Date.parse(iso)); return d >= from && d <= to; };
   const people = [...PEOPLE, 'All'];
   const out = {};
   for (const p of people) {
-    out[p] = { person: p, total: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0, weekdays: Array(7).fill(0), activeDays: 0, avgPerActiveDay: null, medianFirstTouchHours: null, fastestSeconds: null, slowestSeconds: null };
+    out[p] = { person: p, total: 0, assigned: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0, weekdays: Array(7).fill(0), activeDays: 0, avgPerActiveDay: null, medianFirstTouchHours: null, fastestSeconds: null, slowestSeconds: null };
   }
   const bump = (p, f) => { f(out[p]); f(out.All); };
   for (const t of tasks) {
@@ -182,6 +194,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
     const b = bucketOf(t, today, holidays);
     bump(t.owner, (o) => {
       o.total += 1;
+      if (t.state === 'active' && t.assigned_by) o.assigned += 1;
       o.byPool[t.pool] = (o.byPool[t.pool] || 0) + 1;
       if (b === 'queued') o.queued += 1; else if (b === 'today') o.today += 1; else if (b === 'upcoming') o.upcoming += 1;
       else if (b === 'overdue') {

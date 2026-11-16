@@ -4,7 +4,7 @@ import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnaly
 import { trackingVisits } from '../src/lib/tracking.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, withoutPriority, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -339,7 +339,7 @@ async function leadsOf(ids) {
 // Nobody receives a phone number with the lead, an admin included: it is sent only on Preview number or Copy (both tracked).
 const withoutPhone = (lead) => { const { PhoneNumber, ...rest } = lead || {}; return rest; };
 // Their own numbers are counts only: how many, never how fast or when.
-const COUNT_FIELDS = ['person', 'saves', 'leadsWorked', 'outcomes'];
+const COUNT_FIELDS = ['person', 'saves', 'leadsWorked', 'outcomes', 'assigned'];
 const countsOnly = (o) => (o ? Object.fromEntries(COUNT_FIELDS.map(k => [k, o[k]])) : o);
 const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
 // ---- Emails: the template for a lead, who already got one, the mailbox -------------------------------------------------------------
@@ -468,18 +468,19 @@ export default async function handler(req, res) {
         count([owner, { col: 'pool', op: 'eq', value: 'nurses' }, { col: 'state', op: 'eq', value: 'active' }]),
         getSetting(KEY_DRIP),
         getSetting(KEY_NURSES),
-        selectAll('task_events', 'at,lead_id', [{ col: 'person', op: 'eq', value: person }, { col: 'kind', op: 'eq', value: 'saved' }, { col: 'at', op: 'gte', value: `${weekStart}T00:00:00+05:30` }], [{ col: 'id', ascending: true }]),
+        selectAll('task_events', 'at,lead_id,kind', [{ col: 'person', op: 'eq', value: person }, { col: 'kind', op: 'in', value: ['saved', 'priority'] }, { col: 'at', op: 'gte', value: `${weekStart}T00:00:00+05:30` }], [{ col: 'id', ascending: true }]),
         isAdmin ? select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) : Promise.resolve(undefined)
       ]);
-      // What the person finished: comments saved per IST day over the last week (the Nurses list is not counted).
-      const savedLeads = [...new Set(saves.map(e => e.lead_id))];
-      const nurseLeads = new Set(savedLeads.length ? (await select('lead_tasks', 'lead_id', [{ col: 'lead_id', op: 'in', value: savedLeads }, { col: 'pool', op: 'eq', value: 'nurses' }])).map(r => String(r.lead_id)) : []);
-      const perDay = new Map();
-      for (const e of saves) if (!nurseLeads.has(String(e.lead_id))) { const d = istDayOf(Date.parse(e.at)); perDay.set(d, (perDay.get(d) || 0) + 1); }
-      const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
       const allLeads = await leadsOf(tasks.map(t => t.lead_id));
       const leads = Object.fromEntries(Object.entries(allLeads).map(([id, l]) => [id, withoutPhone(l)]));
       const priority = tasks.filter(t => filled(allLeads[t.lead_id]?.['Top Priority'])).map(t => t.lead_id);
+      // What the person finished: comments saved per IST day over the last week (the Nurses list and the Top priority leads are not counted).
+      const savedEvents = withoutPriority(saves, new Set(priority.map(String)));
+      const savedLeads = [...new Set(savedEvents.map(e => e.lead_id))];
+      const nurseLeads = new Set(savedLeads.length ? (await select('lead_tasks', 'lead_id', [{ col: 'lead_id', op: 'in', value: savedLeads }, { col: 'pool', op: 'eq', value: 'nurses' }])).map(r => String(r.lead_id)) : []);
+      const perDay = new Map();
+      for (const e of savedEvents) if (!nurseLeads.has(String(e.lead_id))) { const d = istDayOf(Date.parse(e.at)); perDay.set(d, (perDay.get(d) || 0) + 1); }
+      const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
       // New leads that arrived today and already have a comment: they are not "new" any more (they leave that tab for Due leads).
       const arrivedToday = tasks.filter(t => t.pool === 'new' && arrivalDay(t, holidays) === workDay(today, holidays)).map(t => t.lead_id);
       const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
@@ -499,7 +500,7 @@ export default async function handler(req, res) {
       const [leads, ...eventParts] = await Promise.all([leadsOf(ids), ...chunks(ids).map(part => select('task_events', 'lead_id,at', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], [{ col: 'id', ascending: true }], PAGE))]);
       const touch = new Map();
       for (const e of eventParts.flat()) { const t = touch.get(e.lead_id) || { first: e.at, last: e.at, n: 0 }; t.last = e.at; t.n += 1; touch.set(e.lead_id, t); }
-      const rows = tasks.map(t => {
+      const rows = tasks.filter(t => !filled(leads[t.lead_id]?.['Top Priority'])).map(t => {
         const lead = leads[t.lead_id] || {}; const hit = touch.get(t.lead_id);
         return { lead_id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', comment: lead['Latest Comments'] || '',
           came: t.created_at, first: hit?.first || null, last: hit?.last || null, comments: hit?.n || 0, state: t.state, due_date: t.due_date, step: t.step, closed_reason: t.closed_reason };
@@ -632,12 +633,14 @@ export default async function handler(req, res) {
       const holidays = await loadHolidays();
       let next;
       try { next = decide(task, { kind: request.kind, date: request.date }, { today, holidays }); } catch (e) { throw new HttpError(400, e.message); }
+      const wasHot = filled((await select('ats', 'Top Priority', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0]?.['Top Priority']);
       await writeComment(member, request.leadId, commentTextFor(request.kind, request.text), request.current);
       const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
       if (!saved.length) return res.status(200).json({ success: true, task: await taskOf(request.leadId), already: true });
       const actor = actorOf(me, task);
       const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
-      await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }]);
+      // A save on a Top priority lead is not counted in the numbers, so it is marked right next to the save.
+      await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }, ...(wasHot ? [{ lead_id: request.leadId, person: actor, kind: 'priority', detail: 'saved' }] : [])]);
       // The lead has been worked: its Top Priority mark ends now, even when the comment text did not change (the database clears the mark only when it does).
       await run({ op: 'update', table: 'ats', values: { 'Top Priority': '' }, filters: [{ col: 'id', op: 'eq', value: request.leadId }, { col: 'Top Priority', op: 'neq', value: '' }], returning: false }).catch(() => {});
       return res.status(200).json({ success: true, task: saved[0] });
@@ -724,10 +727,11 @@ export default async function handler(req, res) {
     // Everyone's numbers for an admin; one person's (their own, or the one an admin picks) otherwise.
     const who = isAdmin ? request.person : me;
     const [tasks, events] = await Promise.all([
-      selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at', who ? [{ col: 'owner', op: 'eq', value: who }] : [], [{ col: 'lead_id', ascending: true }]),
+      selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at,assigned_by', who ? [{ col: 'owner', op: 'eq', value: who }] : [], [{ col: 'lead_id', ascending: true }]),
       selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', who ? [...range, { col: 'person', op: 'eq', value: who }] : range, [{ col: 'id', ascending: true }])
     ]);
-    const full = summarizeTasks(tasks, events, { today, from: request.from, to: request.to, holidays: await loadHolidays() });
+    const hot = new Set((await selectAll('ats', 'id,Top Priority', [{ col: 'Top Priority', op: 'neq', value: '' }], [{ col: 'id', ascending: true }])).filter(r => filled(r['Top Priority'])).map(r => String(r.id)));
+    const full = summarizeTasks(tasks, events, { today, from: request.from, to: request.to, holidays: await loadHolidays(), priority: hot });
     const summary = who ? { [who]: isAdmin ? full[who] : countsOnly(full[who]), daily: full.daily.map(d => ({ day: d.day, [who]: d[who] })) } : full;
     return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who || null, summary });
   } catch (err) {

@@ -604,7 +604,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
       {o && (
         <>
-          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ...(counts ? [] : [['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber']])]} />
+          <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Assigned', nf.format(o.assigned || 0), 'open leads handed over', '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ...(counts ? [] : [['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber']])]} />
           {everyone && <PeopleTable summary={data.summary} from={from} to={to} onPick={onPick} />}
           <DailyChart daily={data.summary.daily} people={everyone ? PEOPLE : [person]} title="Comments saved each day" />
           <section className="st-panel">
@@ -1105,7 +1105,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   useEffect(() => { if (tab === 'nurses' && data && !nursesOn) setTab('new'); }, [tab, data, nursesOn]);
 
   // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
-  const work = useMemo(() => [...[...inTab.priority].sort(byDue), ...[...inTab.new, ...inTab.due, ...inTab.assigned, ...inTab.existing].sort(byDue)], [inTab]);
+  // The day's numbers: New, Due (Existing leads are Due leads) and Assigned. Top priority leads are not counted; they are worked first from their own tab.
+  const work = useMemo(() => [...inTab.new, ...inTab.due, ...inTab.assigned, ...inTab.existing].sort(byDue), [inTab]);
+  const startList = useMemo(() => [...[...inTab.priority].sort(byDue), ...work], [inTab, work]);
   const overdueNow = work.filter(r => r.bucket === 'overdue').length;
   const needMore = Boolean(data) && (tab === 'new' || tab === 'existing') && inTab.existing.length === 0 && data.queued > 0 && !skipMore;
   useEffect(() => { setSkipMore(false); }, [person, tab, view]);
@@ -1130,7 +1132,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     } catch (e) { setError(e.message); }
     setMoveBusy(false);
   };
-  const startNext = () => { if (work.length) setOpenId(work[0].task.lead_id); };
+  const startNext = () => { if (startList.length) setOpenId(startList[0].task.lead_id); };
 
   const openTaskRow = rows.find(r => r.task.lead_id === openId);
   const canEdit = Boolean(openTaskRow) && (isAdmin || openTaskRow.task.owner === me);
@@ -1236,7 +1238,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             {data && tab !== 'nurses' && (
               <>
                 {(tab === 'new' || tab === 'due' || tab === 'assigned' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
-                <Strip items={[['Due today', nf.format(work.length - overdueNow), null, '', 'amber'], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : '', 'red'], ['Upcoming followups', nf.format(inTab.upcoming.length), null, '', 'blue'], ['Older leads waiting', nf.format(data.queued), `${data.dripPerDay} added each working day`, '', 'taupe']]} />
+                <Strip items={[['Due today', nf.format(work.length - overdueNow), null, '', 'amber'], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : '', 'red'], ['Upcoming followups', nf.format(inTab.upcoming.length), null, '', 'blue']]} />
               </>
             )}
             {data && (

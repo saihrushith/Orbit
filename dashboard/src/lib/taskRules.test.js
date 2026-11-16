@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, assignValues, istIso, assignNewLead, bucketOf, decide, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, assignValues, withoutPriority, istIso, assignNewLead, bucketOf, decide, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
 
@@ -223,5 +223,34 @@ describe('assignValues', () => {
   it('any other closed lead is opened again for the new owner, an open one is due the next working day (today when it is one)', () => {
     expect(assignValues({ owner: 'Deeksha', pool: 'new', state: 'closed', closed_reason: 'dead' }, input)).toMatchObject({ owner: 'Harry', state: 'active', closed_reason: null, pool: 'new', due_date: '2026-11-13' });
     expect(assignValues({ owner: 'Deeksha', pool: 'nurses', state: 'active' }, input)).toMatchObject({ state: 'active', pool: 'new', due_date: '2026-11-13' });
+  });
+});
+
+describe('the numbers leave Top priority leads out', () => {
+  const task = (id, extra = {}) => ({ lead_id: id, owner: 'Harry', pool: 'new', state: 'active', due_date: '2026-11-16', step: 0, closed_reason: null, created_at: '2026-11-10T09:00:00+05:30', assigned_by: null, ...extra });
+  const saved = (id, at, extra = {}) => ({ at, lead_id: id, person: 'Harry', kind: 'saved', detail: 'not_responding', opened_at: null, ...extra });
+  const opts = { today: '2026-11-16', from: '2026-11-16', to: '2026-11-16' };
+
+  it('does not count the tasks and the work of a lead that carries the mark', () => {
+    const tasks = [task(1), task(2), task(3, { pool: 'existing' })];
+    const events = [saved(1, '2026-11-16T10:00:00+05:30'), saved(2, '2026-11-16T11:00:00+05:30')];
+    const out = summarizeTasks(tasks, events, { ...opts, priority: new Set(['2']) });
+    expect(out.Harry.total).toBe(2);          // lead 2 is left out; the Existing lead 3 counts as a Due lead
+    expect(out.Harry.today).toBe(2);
+    expect(out.Harry.saves).toBe(1);
+    expect(out.All.saves).toBe(1);
+  });
+  it('does not count a comment saved while the lead carried the mark, even after the mark is gone', () => {
+    const events = [saved(1, '2026-11-16T10:00:00+05:30'), { at: '2026-11-16T10:00:00+05:30', lead_id: 1, person: 'Harry', kind: 'priority', detail: 'saved' }, saved(1, '2026-11-16T12:00:00+05:30')];
+    const out = summarizeTasks([task(1)], events, opts);
+    expect(out.Harry.saves).toBe(1);          // only the later save
+  });
+  it('withoutPriority drops the marker events, the marked leads and the matching saves only', () => {
+    const events = [saved(1, '2026-11-16T10:00:00+05:30'), { at: '2026-11-16T10:00:03+05:30', lead_id: 1, person: 'Harry', kind: 'priority' }, saved(2, '2026-11-16T10:00:00+05:30'), saved(3, '2026-11-16T10:00:00+05:30')];
+    expect(withoutPriority(events, new Set(['3'])).map(e => e.lead_id)).toEqual([2]);
+  });
+  it('counts the open leads that were handed over as assigned', () => {
+    const tasks = [task(1, { assigned_by: 'Deeksha Divakar' }), task(2, { assigned_by: 'Deeksha Divakar', state: 'closed', closed_reason: 'positive' }), task(3)];
+    expect(summarizeTasks(tasks, [], opts).Harry.assigned).toBe(1);
   });
 });
