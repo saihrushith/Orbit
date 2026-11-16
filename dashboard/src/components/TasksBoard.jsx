@@ -578,6 +578,7 @@ function PeriodTools({ today, from, to, setFrom, setTo }) {
         <button type="button" aria-pressed={preset(addDays(today, -6), today)} onClick={() => { setFrom(addDays(today, -6)); setTo(today); }}>Last 7 days</button>
         <button type="button" aria-pressed={preset(addDays(today, -29), today)} onClick={() => { setFrom(addDays(today, -29)); setTo(today); }}>Last 30 days</button>
       </div>
+      <label className="st-label">Pick a date <input type="date" className="st-input" aria-label="Pick a date" value={from === to ? from : ''} max={today} onChange={e => { if (e.target.value) { setFrom(e.target.value); setTo(e.target.value); } }} /></label>
       <label className="st-label">From <input type="date" className="st-input" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
       <label className="st-label">To <input type="date" className="st-input" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
     </>
