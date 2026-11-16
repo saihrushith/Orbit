@@ -115,10 +115,12 @@ textarea.st-input{height:auto;padding:8px;resize:vertical;width:100%;line-height
 .st-selbar b{font-weight:600}
 .st-selbar .st-input{min-width:140px}
 .st-grid td.st-log{min-width:230px;max-width:320px;font-size:12.5px;line-height:18px}
+.st-mail-body{flex:1;min-height:0;overflow-y:auto;padding:20px 24px 24px}
+.st-mail-body .st-facts{grid-template-columns:repeat(3,minmax(0,1fr))}
 .st-click{cursor:pointer}
 .st-click:hover td{background:var(--st-hover)}
 .st-click:focus-visible{outline:2px solid var(--st-accent);outline-offset:-2px}
-.st-mailbody{margin:14px 0 0;padding:14px 16px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-surface);font:inherit;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto}
+.st-mailbody{margin:20px 0 0;padding:14px 16px;border:1px solid var(--st-line);border-radius:10px;background:var(--st-surface);font:inherit;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;}
 .st-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere}
 .st .rf-h{white-space:nowrap}
 .st .rf-btn{color:var(--st-ink-3)}

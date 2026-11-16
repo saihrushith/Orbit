@@ -931,7 +931,7 @@ function EmailsPage({ today, person, isAdmin }) {
       )}
       {open && (
         <div className="st-scrim center" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
-          <section className="st-modal" role="dialog" aria-modal="true" aria-label="Email sent" style={{ maxWidth: 640 }}>
+          <section className="st-modal" role="dialog" aria-modal="true" aria-label="Email sent" style={{ width: 'min(680px,100%)', height: 'auto', maxHeight: '100%' }}>
             <div className="st-d-head">
               <div style={{ minWidth: 0, flex: 1 }}>
                 <h2>{open.subject || 'Email'}</h2>
@@ -939,7 +939,7 @@ function EmailsPage({ today, person, isAdmin }) {
               </div>
               <button type="button" className="st-btn icon" onClick={() => setOpen(null)} aria-label="Close"><X size={16} /></button>
             </div>
-            <div className="st-m-body" style={{ display: 'block' }}>
+            <div className="st-mail-body">
               <dl className="st-facts">
                 <div><dt>Sent</dt><dd>{exactText(open.at)}</dd></div>
                 <div><dt>Sent by</dt><dd>{open.person || '–'}</dd></div>
