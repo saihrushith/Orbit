@@ -9,7 +9,8 @@ export function downloadBlob(filename, blob) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  // Revoked later: some browsers have not started reading the file yet when the click returns.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function save(filename, text) {

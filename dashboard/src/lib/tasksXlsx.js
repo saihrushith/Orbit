@@ -144,7 +144,8 @@ export function buildTasksWorkbook(ExcelJS, sheets) {
 
 // Writes the sheets into one .xlsx and hands it to the browser.
 export async function downloadTasksWorkbook(fileName, sheets) {
-  const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
+  // A page left open across an update asks for an Excel file that no longer exists; say so instead of failing silently.
+  const ExcelJS = (await import('exceljs/dist/exceljs.min.js').catch(() => { throw new Error('The portal was updated while this page was open. Refresh the page (Ctrl+F5) and download again.'); })).default;
   const buffer = await buildTasksWorkbook(ExcelJS, sheets).xlsx.writeBuffer();
   const name = String(fileName).replace(/[^a-z0-9._ -]+/gi, '-').replace(/-+/g, '-');
   downloadBlob(name.endsWith('.xlsx') ? name : `${name}.xlsx`, new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
