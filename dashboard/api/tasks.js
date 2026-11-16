@@ -141,10 +141,9 @@ export function validateTasksRequest(body) {
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
       return { action, leadIds: ids, to: body.to };
     }
-    case 'followups': {
-      if (body.person !== undefined && body.person !== 'All' && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
-      return { action, person: body.person };
-    }
+    case 'reopen':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      return { action, leadId: body.leadId };
     case 'leaves': {
       if (body.op === 'add') {
         if (!Object.hasOwn(LEAVE_COVER, body.person)) throw new HttpError(400, 'Leave moves leads between Harry and Deeksha, so only they can take leave');
@@ -614,7 +613,10 @@ export default async function handler(req, res) {
         }
       }
       const times = isAdmin ? await timesOf(tasks) : {};
-      return res.status(200).json({ success: true, person, today, rows: tasks.filter(t => byId[t.lead_id]).map(t => ({ task: t, lead: byId[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {}, times: times[t.lead_id] || {} } : {}) })) });
+      // The comment saved at each step (table lead_followups).
+      const log = {};
+      for (const part of chunks(ids, 500)) for (const r of await select('lead_followups', 'lead_id,first_contact,followup1,followup2,followup3,followup4', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE)) log[r.lead_id] = r;
+      return res.status(200).json({ success: true, person, today, rows: tasks.filter(t => byId[t.lead_id]).map(t => ({ task: t, lead: byId[t.lead_id] || {}, log: log[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {}, times: times[t.lead_id] || {} } : {}) })) });
     }
 
     if (request.action === 'edit') {
@@ -737,11 +739,18 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: true, ...result });
     }
 
-    if (request.action === 'followups') {
-      const who = isAdmin ? (request.person || 'All') : me;
-      const rows = await selectAll('lead_followups', 'lead_id,owner,first_contact,followup1,followup2,followup3,followup4,updated_at', who === 'All' ? [] : [{ col: 'owner', op: 'eq', value: who }], [{ col: 'updated_at', ascending: false }]);
-      const leads = await leadsOf(rows.map(r => r.lead_id));
-      return res.status(200).json({ success: true, person: who, rows: rows.filter(r => leads[r.lead_id]).map(r => ({ ...r, name: leads[r.lead_id]['Full Name'] || '', reference: leads[r.lead_id].References || '', position: leads[r.lead_id].Position || '' })) });
+    // A closed lead (Positive, dead, closed, finished) is opened again: it is an open task of its owner, due today. A lead that finished its four followups starts again from the first contact.
+    if (request.action === 'reopen') {
+      const task = await taskOf(request.leadId);
+      if (!task) throw new HttpError(404, 'This lead has no task');
+      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      if (task.state !== 'closed') throw new HttpError(409, 'This lead is already open');
+      const holidays = await loadHolidays();
+      const values = { state: 'active', closed_reason: null, due_date: nextWorkingDay(today, holidays), step: task.closed_reason === 'finished' ? 0 : task.step, updated_at: istIso() };
+      const done = await run({ op: 'update', table: 'lead_tasks', values, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'state', op: 'eq', value: 'closed' }] });
+      if (!done.length) throw new HttpError(409, 'This lead just changed. Open it again and try once more');
+      await logEvent([{ lead_id: request.leadId, person: actorOf(me, task), kind: 'reopened', detail: task.closed_reason || '' }]);
+      return res.status(200).json({ success: true, task: done[0] });
     }
 
     if (request.action === 'leaves') {

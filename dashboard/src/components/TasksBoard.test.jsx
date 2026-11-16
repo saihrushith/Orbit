@@ -13,10 +13,7 @@ const mocks = vi.hoisted(() => ({
   getLeaves: vi.fn(async () => ({ success: true, leaves: [{ id: 'abc12345', person: 'Harry', from: '2026-11-13', to: '2026-11-20', by: 'Harry' }] })),
   addLeave: vi.fn(async (person, from, to) => ({ success: true, leaves: [{ id: 'new11111', person, from, to, by: person }] })),
   removeLeave: vi.fn(async () => ({ success: true, leaves: [] })),
-  getFollowups: vi.fn(async () => ({ success: true, rows: [
-    { lead_id: 7, name: 'Lead 7', reference: 'Marketing Leads', position: 'Radiographer', owner: 'Vivek', first_contact: 'Not responding', followup1: 'Not responding | called, no answer', followup2: null, followup3: null, followup4: null, updated_at: '2026-11-16T09:15:00+05:30' },
-    { lead_id: 8, name: 'Lead 8', reference: 'Migration Leads', position: 'Nurse', owner: 'Vivek', first_contact: 'Dead lead - wrong number', followup1: null, followup2: null, followup3: null, followup4: null, updated_at: '2026-11-15T10:00:00+05:30' }
-  ] })),
+  reopenTask: vi.fn(async () => ({ success: true, task: {} })),
   assignManyTasks: vi.fn(async (ids) => ({ success: true, moved: ids.length, skipped: 0 })),
   assignTask: vi.fn(async () => ({ success: true })),
   logPhoneCopy: vi.fn(async () => ({})),
@@ -406,19 +403,34 @@ describe('TasksBoard', () => {
     expect(mocks.removeLeave).toHaveBeenCalledWith('new11111');
     expect(host.textContent).toContain('No leave is planned');
   });
-  it('has a comment log with a column for the first contact and each followup, and a filter on every column', async () => {
+  it('shows the first contact and the four followups on the Leads tab, with a filter on every column', async () => {
+    mocks.getLeadRows.mockResolvedValue({ rows: [
+      { task: { lead_id: 7, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 2, closed_reason: null, assigned_by: null }, lead: { id: 7, 'Full Name': 'Lead 7', Status: 'Sourced', 'Latest Comments': 'Not responding' }, log: { first_contact: 'Not responding', followup1: 'Not responding | called, no answer' } },
+      { task: { lead_id: 8, owner: 'Vivek', pool: 'new', state: 'closed', due_date: null, step: 0, closed_reason: 'dead', assigned_by: null }, lead: { id: 8, 'Full Name': 'Lead 8', Status: 'Sourced', 'Latest Comments': 'Dead lead - wrong number' }, log: { first_contact: 'Dead lead - wrong number' } }
+    ] });
     await render();
-    await click(byText('.st-seg button', 'Log'));
-    expect(mocks.getFollowups).toHaveBeenCalled();
-    for (const h of ['First contact', 'Followup 1', 'Followup 2', 'Followup 3', 'Followup 4']) expect(host.textContent).toContain(h);
+    await click(byText('.st-seg button', 'Leads'));
+    expect(byText('.st-seg button', 'Log')).toBeUndefined();
+    for (const h of ['First contact', 'Followup 1', 'Followup 2', 'Followup 3', 'Followup 4']) expect(host.querySelector('thead').textContent).toContain(h);
     expect(host.textContent).toContain('Not responding | called, no answer');
-    expect(host.textContent).toContain('Dead lead - wrong number');
     expect(host.textContent).toContain('2 of 2 leads');
-    // the search box narrows the list
-    const search = host.querySelector('.rf-bar input');
+    expect(host.querySelectorAll('thead .rf-btn').length).toBe(host.querySelectorAll('thead th').length); // a filter button on every column
+    const search = host.querySelector('.st-search input');
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'wrong number'); search.dispatchEvent(new Event('input', { bubbles: true })); });
     expect(host.textContent).toContain('1 of 2 leads');
     expect(host.textContent).not.toContain('called, no answer');
-    expect(host.querySelectorAll('.rf-btn').length).toBe(10); // a filter button on every column
+  });
+
+  it('opens a closed lead again from its window', async () => {
+    mocks.loadTasks.mockResolvedValue({ ...tasks });
+    mocks.reopenTask.mockResolvedValueOnce({ success: true, task: { lead_id: 10, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 1, closed_reason: null } });
+    await render();
+    await click(byText('[role=tab]', 'Positive'));
+    await click(byText('tr', 'Lead 10').querySelector('button.primary'));
+    expect(host.querySelector('.st-modal').textContent).toContain('Closed lead');
+    expect(host.querySelector('.st-modal').textContent).not.toContain('Save comment');
+    await click(byText('.st-modal button', 'Open this lead again'));
+    expect(mocks.reopenTask).toHaveBeenCalledWith(10);
+    expect(host.querySelector('.st-modal').textContent).toContain('Save comment'); // the comment options are back
   });
 });

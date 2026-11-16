@@ -3,10 +3,10 @@ import {
   Activity, AlarmClock, Archive, ArrowLeft, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   Mail, PencilLine, PhoneOff, Play, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, X
 } from 'lucide-react';
-import { addLeave, assignManyTasks, assignTask, getFollowups, getLeaves, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
 import { downloadCsv } from '../lib/download';
-import RowFilters, { HeaderFilter, applyRowFilters, columnOptions } from './RowFilters';
+import { HeaderFilter, RF_STYLE, applyRowFilters, columnOptions } from './RowFilters';
 import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet, trackingSheet } from '../lib/tasksXlsx';
 import { trackingTotals } from '../lib/tracking';
 import { personInsights } from '../lib/personInsights';
@@ -93,7 +93,7 @@ async function copyNumber(leadId) {
 }
 
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, priorityMark, autoNext, onAutoNext, onClose, onSaved, onAssigned }) {
+function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, priorityMark, autoNext, onAutoNext, onClose, onSaved, onAssigned, onReopened }) {
   const [history, setHistory] = useState([]);
   const [newComments, setNewComments] = useState('');
   const [row, setRow] = useState(null);
@@ -133,6 +133,11 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
       const r = await saveTask(task.lead_id, kind, sent, date || undefined, lead?.['Latest Comments'] || '');
       onSaved(task.lead_id, r?.task, commentTextFor(kind, sent));
     } catch (e) { setMsg(e.message); }
+    setBusy(false);
+  };
+  const reopen = async () => {
+    setBusy(true); setMsg('');
+    try { const r = await reopenTask(task.lead_id); onReopened(task.lead_id, r?.task); } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
   const assign = async () => {
@@ -222,6 +227,13 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
           </div>
           <div className="st-d-side">
             {adminActing && <p className="st-note">You are working on {task.owner}'s lead as admin. Your changes are saved exactly like theirs.</p>}
+            {canEdit && task.state === 'closed' && (
+              <section className="st-sec">
+                <h3>Closed lead</h3>
+                <p className="st-hint" style={{ marginBottom: 10 }}>{CLOSED_REASONS[task.closed_reason] || 'Closed'}. Open it again to work on it: it comes back to the due leads, due today.</p>
+                <button type="button" className="st-btn primary" onClick={reopen} disabled={busy}>Open this lead again</button>
+              </section>
+            )}
             {canEdit && task.state === 'active' && (
               <div className="st-options" role="radiogroup" aria-label="Latest comment">
                 <div className="st-sec"><h3>Latest comment</h3></div>
@@ -707,61 +719,6 @@ function Tracking({ today }) {
   );
 }
 
-// ---- Comment log: the comment saved at each step of the contact cycle (first contact, followups 1 to 4), with a filter on every column ----------
-const LOG_HEAD = ['Lead', 'Reference', 'Position', 'Owner', 'First contact', 'Followup 1', 'Followup 2', 'Followup 3', 'Followup 4', 'Last saved'];
-// The filter popups are shared with the analytics reports, which name their colours differently.
-const LOG_VARS = { '--la-surface': 'var(--st-surface)', '--la-border': 'var(--st-line-2)', '--la-ink': 'var(--st-ink)', '--la-muted': 'var(--st-ink-3)', '--la-grid': 'var(--st-hover)', '--la-accent': 'var(--st-accent)' };
-function CommentLog({ person }) {
-  const [rows, setRows] = useState(null);
-  const [error, setError] = useState('');
-  const [sel, setSel] = useState({});
-  const [q, setQ] = useState('');
-  const [shown, setShown] = useState(SHOWN);
-  useEffect(() => {
-    let live = true;
-    setRows(null); setError(''); setSel({});
-    getFollowups(person).then(r => { if (live) setRows(r.rows); }).catch(e => { if (live) setError(e.message); });
-    return () => { live = false; };
-  }, [person]);
-  const table = useMemo(() => (rows || []).map(r => [r.name || 'No name', r.reference, r.position, r.owner, r.first_contact, r.followup1, r.followup2, r.followup3, r.followup4, exactText(r.updated_at)]), [rows]);
-  const list = useMemo(() => applyRowFilters(table, sel, q), [table, sel, q]);
-  useEffect(() => setShown(SHOWN), [sel, q, rows]);
-  const active = Object.values(sel).filter(v => v && v.length).length;
-  return (
-    <div style={LOG_VARS}>
-      {error && <p role="alert" className="st-alert">{error}</p>}
-      {!rows && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>}
-      {rows && !rows.length && <div className="st-listwrap"><div className="st-empty"><History size={26} /><b>No comments saved yet</b><p>Every comment saved from now on is listed here, one column for the first contact and one for each followup.</p></div></div>}
-      {rows && rows.length > 0 && (
-        <>
-          <RowFilters count={active} onClear={() => setSel({})} q={q} onQ={setQ}
-            extra={<button type="button" className="st-btn sm" onClick={() => downloadCsv(`comment-log${person ? `-${person}` : ''}`, LOG_HEAD, list)}><Download size={16} />Download CSV</button>} />
-          <p className="st-hint" style={{ margin: '0 0 10px' }}>{nf.format(list.length)} of {nf.format(table.length)} leads. The comments saved at the same step are joined with a bar. Times are India time.</p>
-          <section className="st-panel">
-            <div className="st-gridwrap">
-              <table className="st-grid">
-                <thead><tr>{LOG_HEAD.map((h, i) => (
-                  <th key={h} className={i === 0 ? 'stick' : undefined}>
-                    <span className="rf-h">{h}<HeaderFilter label={h} getOptions={() => columnOptions(table, sel, q, i)} selected={sel[i]} onChange={(v) => setSel(s => ({ ...s, [i]: v }))} /></span>
-                  </th>))}</tr></thead>
-                <tbody>
-                  {list.slice(0, shown).map((r, k) => (
-                    <tr key={`${r[0]}-${k}`}>{r.map((c, i) => (i === 0
-                      ? <td key={i} className="stick"><b>{c}</b></td>
-                      : <td key={i} className={i >= 4 && i <= 8 ? '' : 'st-muted'} title={String(c ?? '')} style={i >= 4 && i <= 8 ? { minWidth: 220, whiteSpace: 'normal' } : undefined}>{String(c ?? '').trim() || '–'}</td>))}</tr>
-                  ))}
-                  {!list.length && <tr><td colSpan={LOG_HEAD.length} className="st-muted">No lead matches the filters</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            {list.length > shown && <div className="st-more"><button type="button" className="st-btn" onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, list.length - shown)} more ({nf.format(list.length - shown)} left)</button></div>}
-          </section>
-        </>
-      )}
-    </div>
-  );
-}
-
 // ---- Leave: Harry and Deeksha cover each other; while one is away the other works their open leads --------------------------------------------
 const COVER = { Harry: 'Deeksha', Deeksha: 'Harry' };
 function LeavePage({ isAdmin, me, today }) {
@@ -846,10 +803,27 @@ function EditCell({ value, label, onSave }) {
   return <td className={`edit${err ? ' bad' : ''}`} title={err || value} tabIndex={0} onClick={() => { setDraft(value); setEditing(true); }} onKeyDown={(e) => { if (e.key === 'Enter') { setDraft(value); setEditing(true); } }}>{err ? <span className="st-late">{err}</span> : value || <span className="st-muted">–</span>}</td>;
 }
 
+// The comment saved at the first contact and at each followup (table lead_followups), one column for each.
+const LOG_COLS = [['first_contact', 'First contact'], ['followup1', 'Followup 1'], ['followup2', 'Followup 2'], ['followup3', 'Followup 3'], ['followup4', 'Followup 4']];
+// The filter popups are shared with the analytics reports, which name their colours differently.
+const LEADS_VARS = { '--la-surface': 'var(--st-surface)', '--la-border': 'var(--st-line-2)', '--la-ink': 'var(--st-ink)', '--la-muted': 'var(--st-ink-3)', '--la-grid': 'var(--st-hover)', '--la-accent': 'var(--st-accent)' };
+const stageOf = (t) => (t.state === 'closed' ? (CLOSED_REASONS[t.closed_reason] || 'Closed') : stepLabel(t));
+// Every column of the page: its name, how to read it from a row, and how it is drawn (admin = a tracking column).
+const leadsColumns = (isAdmin) => [
+  { label: 'Lead', get: r => r.lead['Full Name'] || 'No name' },
+  { label: 'Stage', get: r => stageOf(r.task) },
+  { label: 'Assigned by', get: r => (r.task.assigned_by ? String(r.task.assigned_by).split(' ')[0] : '') },
+  ...LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l]) => ({ label: l, get: r => String(r.lead[k] ?? '') })),
+  ...LOG_COLS.map(([k, l]) => ({ label: l, get: r => String(r.log?.[k] ?? '') })),
+  ...(isAdmin ? [{ label: 'Lead came', adm: true, get: r => (r.times?.came ? cameText(r.times) : '') }, { label: 'Comment updated', adm: true, get: r => (r.times?.commented ? commentedText(r.times) : '') },
+    ...TRACK_COLS.map(([k, l]) => ({ label: l, adm: true, get: r => (r.track?.[k] ? exactText(r.track[k]) : '') }))] : [])
+];
+
 function LeadsPage({ person, isAdmin, rev, onOpen }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
+  const [sel, setSel] = useState({});
   const [shown, setShown] = useState(SHOWN);
   useEffect(() => {
     let live = true;
@@ -857,20 +831,26 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
     getLeadRows(isAdmin ? person : undefined).then(r => { if (live) setRows(r.rows); }).catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
   }, [person, isAdmin, rev]);
-  const needle = q.trim().toLowerCase();
-  const list = useMemo(() => (rows || []).filter(r => !needle || LEAD_COLS.some(([k]) => String(r.lead[k] ?? '').toLowerCase().includes(needle)) || String(r.task.assigned_by || '').toLowerCase().includes(needle)), [rows, needle]);
-  useEffect(() => setShown(SHOWN), [needle, rows]);
+  const columns = useMemo(() => leadsColumns(isAdmin), [isAdmin]);
+  // One array of cell texts per lead: the column filters and the search work on these, the same way as on the sheets.
+  const table = useMemo(() => (rows || []).map((r, i) => Object.assign(columns.map(c => c.get(r)), { i })), [rows, columns]);
+  const list = useMemo(() => applyRowFilters(table, sel, q).map(c => rows[c.i]), [table, sel, q, rows]);
+  useEffect(() => setShown(SHOWN), [sel, q, rows]);
+  const active = Object.values(sel).filter(v => v && v.length).length;
   const save = async (leadId, column, value) => {
     const before = String(rows.find(r => r.task.lead_id === leadId)?.lead[column] ?? '');
     await editLeadCell(leadId, column, value, before);
     setRows(rs => rs.map(r => (r.task.lead_id === leadId ? { ...r, lead: { ...r.lead, [column]: value } } : r)));
   };
-  const stage = (t) => (t.state === 'closed' ? (CLOSED_REASONS[t.closed_reason] || 'Closed') : stepLabel(t));
+  const plain = (text) => <td className="st-muted" title={text}>{text || '–'}</td>;
   return (
-    <>
+    <div style={LEADS_VARS}>
+      <style>{RF_STYLE}</style>
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
         <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search any column" aria-label="Search leads" /></label>
-        <span className="st-hint">{rows ? `${nf.format(list.length)} lead${list.length === 1 ? '' : 's'} · click a cell to change it. A change is saved to the ATS dashboard and sheet` : ''}</span>
+        {(active > 0 || q) && <button type="button" className="st-btn sm" onClick={() => { setSel({}); setQ(''); }}><X size={16} />Clear filters{active ? ` (${active})` : ''}</button>}
+        {rows && rows.length > 0 && <button type="button" className="st-btn sm" onClick={() => downloadCsv(`leads${isAdmin && person ? `-${person}` : ''}`, columns.map(c => c.label), list.map(r => columns.map(c => c.get(r))))}><Download size={16} />Download CSV</button>}
+        <span className="st-hint">{rows ? `${nf.format(list.length)} of ${nf.format(rows.length)} lead${rows.length === 1 ? '' : 's'} · click a cell to change it. A change is saved to the ATS dashboard and sheet` : ''}</span>
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!rows && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>}
@@ -879,29 +859,34 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
         <section className="st-panel">
           <div className="st-gridwrap">
             <table className="st-grid">
-              <thead><tr><th className="stick">Lead</th><th>Stage</th><th>Assigned by</th>{LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l]) => <th key={k}>{l}</th>)}{isAdmin && <th className="adm">Lead came</th>}{isAdmin && <th className="adm">Comment updated</th>}{isAdmin && TRACK_COLS.map(([k, l]) => <th key={k} className="adm">{l}</th>)}</tr></thead>
+              <thead><tr>{columns.map((c, i) => (
+                <th key={c.label} className={i === 0 ? 'stick' : c.adm ? 'adm' : undefined}>
+                  <span className="rf-h">{c.label}<HeaderFilter label={c.label} getOptions={() => columnOptions(table, sel, q, i)} selected={sel[i]} onChange={(v) => setSel(s => ({ ...s, [i]: v }))} /></span>
+                </th>))}</tr></thead>
               <tbody>
                 {list.slice(0, shown).map(r => (
                   <tr key={r.task.lead_id}>
                     <td className="stick"><button type="button" className="st-link" onClick={() => onOpen(r.task.lead_id)}>{r.lead['Full Name'] || 'No name'}</button></td>
-                    <td className="st-muted">{stage(r.task)}</td>
-                    <td className="st-muted">{r.task.assigned_by ? String(r.task.assigned_by).split(' ')[0] : '–'}</td>
+                    {plain(stageOf(r.task))}
+                    {plain(r.task.assigned_by ? String(r.task.assigned_by).split(' ')[0] : '')}
                     {LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l, editable]) => (editable
                       ? <EditCell key={k} value={String(r.lead[k] ?? '')} label={`${l} of ${r.lead['Full Name'] || 'lead'}`} onSave={(v) => save(r.task.lead_id, k, v)} />
                       : <td key={k} className="st-muted" title={String(r.lead[k] ?? '')}>{String(r.lead[k] ?? '') || '–'}</td>))}
+                    {LOG_COLS.map(([k]) => <td key={k} className="st-log" title={String(r.log?.[k] ?? '')}>{String(r.log?.[k] ?? '') || <span className="st-muted">–</span>}</td>)}
                     {isAdmin && <td className="adm">{cameText(r.times)}</td>}
                     {isAdmin && <td className="adm">{commentedText(r.times)}</td>}
                     {isAdmin && TRACK_COLS.map(([k]) => <td key={k} className="adm">{exactText(r.track?.[k])}</td>)}
                   </tr>
                 ))}
+                {!list.length && <tr><td colSpan={columns.length} className="st-muted">No lead matches the filters</td></tr>}
               </tbody>
             </table>
           </div>
           {list.length > shown && <div className="st-more"><button type="button" className="st-btn" onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, list.length - shown)} more ({nf.format(list.length - shown)} left)</button></div>}
         </section>
       )}
-      {isAdmin && <p className="st-hint" style={{ marginTop: 12 }}>The shaded columns are tracking and are only visible to admins. Times are India time.</p>}
-    </>
+      <p className="st-hint" style={{ marginTop: 12 }}>First contact and Followup 1 to 4 show the comments saved at each step, from the day this was switched on.{isAdmin ? ' The shaded columns are tracking and are only visible to admins. Times are India time.' : ''}</p>
+    </div>
   );
 }
 
@@ -1227,6 +1212,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     setOpenId(next ? next.task.lead_id : null);
     setRev(n => n + 1);
   };
+  const afterReopen = (leadId, task) => {
+    if (!data || !task) return;
+    const updated = { ...data, tasks: data.tasks.map(t => (t.lead_id === leadId ? { ...t, ...task } : t)) };
+    cache.tasks[key] = updated;
+    setData(updated);
+    setRev(n => n + 1);
+  };
   const afterAssign = (leadId, task) => {
     if (!data) return;
     const updated = { ...data, tasks: patchTask(leadId, task) };
@@ -1234,9 +1226,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     setData(updated);
     setRev(n => n + 1);
   };
-  const noun = { numbers: 'numbers', leads: 'leads', emails: 'emails', leave: 'leave', log: 'comment log', tasks: 'tasks' }[view] || 'tasks';
+  const noun = { numbers: 'numbers', leads: 'leads', emails: 'emails', leave: 'leave', tasks: 'tasks' }[view] || 'tasks';
   const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
-  const subtitle = view === 'log' ? 'The comment saved at the first contact and at each followup, with a filter on every column' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
+  const subtitle = view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
 
   return (
     <div className="st">
@@ -1247,7 +1239,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           <div className="st-group">
             <div className="st-group-title">Team</div>
             <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
-            {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={['tasks', 'numbers', 'leads', 'emails', 'log'].includes(view) && person === p} onClick={() => { setPerson(p); setView(['numbers', 'leads', 'emails', 'log'].includes(view) ? view : 'tasks'); }}><UserRound size={16} />{p}</button>)}
+            {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={['tasks', 'numbers', 'leads', 'emails'].includes(view) && person === p} onClick={() => { setPerson(p); setView(['numbers', 'leads', 'emails'].includes(view) ? view : 'tasks'); }}><UserRound size={16} />{p}</button>)}
             <button type="button" className="st-nav" aria-current={view === 'tracking'} onClick={() => setView('tracking')}><Activity size={16} />Tracking</button>
             <button type="button" className="st-nav" aria-current={view === 'settings'} onClick={() => setView('settings')}><SlidersHorizontal size={16} />Holidays &amp; settings</button>
           </div>
@@ -1272,13 +1264,12 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       <main className="st-main">
         <header className="st-head">
           <div><h1>{title}</h1><p>{subtitle}</p></div>
-          {['tasks', 'leads', 'emails', 'numbers', 'log', 'leave'].includes(view) && (
+          {['tasks', 'leads', 'emails', 'numbers', 'leave'].includes(view) && (
             <div className="st-seg" role="group" aria-label="View">
               <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
               <button type="button" aria-pressed={view === 'leads'} onClick={() => setView('leads')}><Table2 size={16} />Leads</button>
               <button type="button" aria-pressed={view === 'emails'} onClick={() => setView('emails')}><Mail size={16} />Emails</button>
               <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={16} />Numbers</button>
-              <button type="button" aria-pressed={view === 'log'} onClick={() => setView('log')}><History size={16} />Log</button>
               <button type="button" aria-pressed={view === 'leave'} onClick={() => setView('leave')}><CalendarOff size={16} />Leave</button>
             </div>
           )}
@@ -1297,7 +1288,6 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'tracking' && isAdmin && <Tracking today={todayInIst()} />}
         {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} />}
         {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={todayInIst()} person={shownPerson} isAdmin={isAdmin} />}
-        {view === 'log' && shownPerson && <CommentLog key={shownPerson} person={isAdmin ? shownPerson : undefined} />}
         {view === 'leave' && <LeavePage isAdmin={isAdmin} me={me} today={todayInIst()} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
@@ -1324,7 +1314,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
 
       {openTaskRow && (
         <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing} isAdmin={isAdmin} priorityMark={data.priorityAt?.[openId]}
-          autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onAssigned={afterAssign} />
+          autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onAssigned={afterAssign} onReopened={afterReopen} />
       )}
     </div>
   );

@@ -26,7 +26,7 @@ export const filterSummary = (header, sel, q) => [
   ...(String(q || '').trim() ? [`Search: ${String(q).trim()}`] : [])
 ].join(' | ');
 
-const STYLE = `
+export const RF_STYLE = `
 .rf-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
 .rf-h{display:inline-flex;align-items:center;gap:4px;white-space:normal}
 .rf-btn{display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--la-muted);cursor:pointer;padding:2px;border-radius:4px;line-height:0}
@@ -90,7 +90,7 @@ export function HeaderFilter({ label, getOptions, selected, onChange }) {
 export default function RowFilters({ count, onClear, q, onQ, extra }) {
   return (
     <>
-      <style>{STYLE}</style>
+      <style>{RF_STYLE}</style>
       <div className="rf-bar">
         <input type="search" placeholder="Search the rows" value={q} onChange={e => onQ(e.target.value)} aria-label="Search the rows" style={{ minWidth: 220 }} />
         {(count > 0 || q) && <button type="button" className="la-btn" onClick={() => { onClear(); onQ(''); }}><X size={14} aria-hidden="true" />Clear filters{count > 0 ? ` (${count})` : ''}</button>}

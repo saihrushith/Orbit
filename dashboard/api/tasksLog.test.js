@@ -41,10 +41,9 @@ describe('the comment log', () => {
   it('is only read and written by the tasks function', () => {
     expect(denied({ id: 'a', role: 'admin' }, { table: 'lead_followups', op: 'select' })).toBe('Not available');
   });
-  it('asks for a person or everyone', () => {
-    expect(validateTasksRequest({ action: 'followups' })).toEqual({ action: 'followups', person: undefined });
-    expect(validateTasksRequest({ action: 'followups', person: 'Harry' }).person).toBe('Harry');
-    expect(() => validateTasksRequest({ action: 'followups', person: 'Eve' })).toThrow('Unknown person');
+  it('opening a closed lead again needs a real lead', () => {
+    expect(validateTasksRequest({ action: 'reopen', leadId: 7 })).toEqual({ action: 'reopen', leadId: 7 });
+    expect(() => validateTasksRequest({ action: 'reopen', leadId: 1 })).toThrow('Invalid lead');
   });
 });
 
