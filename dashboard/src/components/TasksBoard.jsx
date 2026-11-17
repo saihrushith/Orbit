@@ -831,11 +831,14 @@ function EditCell({ value, label, onSave }) {
 const LOG_COLS = [['first_contact', 'First contact'], ['followup1', 'Followup 1'], ['followup2', 'Followup 2'], ['followup3', 'Followup 3'], ['followup4', 'Followup 4']];
 // The filter popups are shared with the analytics reports, which name their colours differently.
 const LEADS_VARS = { '--la-surface': 'var(--st-surface)', '--la-border': 'var(--st-line-2)', '--la-ink': 'var(--st-ink)', '--la-muted': 'var(--st-ink-3)', '--la-grid': 'var(--st-hover)', '--la-accent': 'var(--st-accent)' };
-// What the log column of a step shows: the comment saved there. The step a lead is waiting at has no comment yet, so it shows the date that followup is due (only that one).
+// What the log column of a step shows: the comment saved there. The next followup (Followup 1 after a first contact comment, otherwise the step the lead is
+// waiting at) also shows the date it is due, in that one column only. A lead nobody has commented on yet has no next followup.
 const logText = (r, i) => {
   const saved = String(r.log?.[LOG_COLS[i][0]] ?? '');
   const t = r.task;
-  return saved || (i > 0 && t && t.state === 'active' && t.step === i && t.due_date ? `Due ${dayLabel(t.due_date)}` : '');
+  const worked = LOG_COLS.some(([k]) => String(r.log?.[k] ?? '') !== '');
+  const next = t && t.state === 'active' && t.due_date && worked && Math.max(Number(t.step) || 0, 1) === i ? `Next followup ${dayLabel(t.due_date)}` : '';
+  return [next, saved].filter(Boolean).join(' | ');
 };
 const stageOf = (t) => (t.state === 'closed' ? (CLOSED_REASONS[t.closed_reason] || 'Closed') : stepLabel(t));
 // Every column of the page: its name, how to read it from a row, and how it is drawn (admin = a tracking column).
@@ -918,7 +921,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
           {list.length > shown && <div className="st-more"><button type="button" className="st-btn" onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, list.length - shown)} more ({nf.format(list.length - shown)} left)</button></div>}
         </section>
       )}
-      <p className="st-hint" style={{ marginTop: 12 }}>First contact and Followup 1 to 4 show the comments saved at each step, from the day this was switched on. The step a lead is waiting at shows the date that followup is due.{isAdmin ? ' The shaded columns are tracking and are only visible to admins. Times are India time.' : ''}</p>
+      <p className="st-hint" style={{ marginTop: 12 }}>First contact and Followup 1 to 4 show the comments saved at each step, from the day this was switched on. The next followup column also shows the date that followup is due.{isAdmin ? ' The shaded columns are tracking and are only visible to admins. Times are India time.' : ''}</p>
     </div>
   );
 }
