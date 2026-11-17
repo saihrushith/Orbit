@@ -59,12 +59,10 @@ export function numbersSheets(o, daily, person, from, to, countsOnly = false) {
 }
 
 // The comments one person saved in the period: what they worked on, with the text that was written.
-const STEP_COLUMNS = ['first_contact', 'followup1', 'followup2', 'followup3', 'followup4'];
-const CHOICES = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', other: 'Other', closed: 'Closed lead' };
-export function workedSheet(rows, person, from, to, text) {
+// columns = [{ label, get(row) }], the same columns as the table on the page.
+export function workedSheet(rows, person, from, to, columns) {
   return { name: 'Comments saved', title: `${person} · comments saved ${from} to ${to} · ${TITLE_NOTE}`,
-    header: ['Saved', 'Lead', 'Reference', 'Position', 'Choice', 'Comment', 'First contact', 'Followup 1', 'Followup 2', 'Followup 3', 'Followup 4'],
-    rows: rows.map(r => [text.when(r.at), r.name, r.reference, r.position, CHOICES[r.choice] || r.choice, r.comment, ...STEP_COLUMNS.map(c => r.log?.[c] || '')]) };
+    header: columns.map(c => c.label), rows: rows.map(r => columns.map(c => c.get(r))) };
 }
 
 // The admin tracker: one row per visit to a lead.

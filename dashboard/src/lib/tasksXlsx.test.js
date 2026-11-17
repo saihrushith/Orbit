@@ -27,9 +27,10 @@ describe('Excel sheets of the Sales team screens', () => {
     const { hours, avgSecondsToSave, ...counts } = summary.Harry;
     const sheets = numbersSheets(counts, summary.daily, 'Harry', '2026-11-07', '2026-11-13', true);
     expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'What was chosen']);
-    const worked = workedSheet([{ at: '2026-11-13T11:45:00+05:30', name: 'Rosa', reference: 'Marketing Leads', position: 'Nurse', choice: 'not_responding', comment: 'Not responding', log: { first_contact: 'Not responding', followup1: 'Called again' } }], 'Harry', '2026-11-13', '2026-11-13', { when: (v) => v });
-    expect(worked.header).toEqual(['Saved', 'Lead', 'Reference', 'Position', 'Choice', 'Comment', 'First contact', 'Followup 1', 'Followup 2', 'Followup 3', 'Followup 4']);
-    expect(worked.rows[0]).toEqual(['2026-11-13T11:45:00+05:30', 'Rosa', 'Marketing Leads', 'Nurse', 'Not responding', 'Not responding', 'Not responding', 'Called again', '', '', '']);
+    const columns = [{ label: 'Lead', get: r => r.name }, { label: 'Followup 1', get: r => r.log.followup1 }];
+    const worked = workedSheet([{ name: 'Rosa', log: { followup1: 'Due Wed 18 Nov' } }], 'Harry', '2026-11-13', '2026-11-13', columns);
+    expect(worked.header).toEqual(['Lead', 'Followup 1']);
+    expect(worked.rows[0]).toEqual(['Rosa', 'Due Wed 18 Nov']);
   });
 
   it('a queue: every lead with the columns of the list', () => {

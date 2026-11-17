@@ -619,7 +619,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
     <>
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
         <PeriodTools today={today} from={from} to={to} setFrom={setFrom} setTo={setTo} />
-        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to, counts), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(data.worked ? [workedSheet(data.worked, label, from, to, { when: whenText })] : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
+        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to, counts), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(data.worked ? [workedSheet(data.worked, label, from, to, workedColumns(whenText))] : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
@@ -636,22 +636,21 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
             </div>
           </section>
           {data.worked && (
-            <section className="st-panel">
-              <header><h3>Comments saved</h3><p>{nf.format(data.worked.length)} lead{data.worked.length === 1 ? '' : 's'} worked · {from} to {to}</p></header>
+            <section className="st-panel" data-testid="worked">
+              <header><h3>Leads worked</h3><p>{nf.format(data.worked.length)} lead{data.worked.length === 1 ? '' : 's'} · {from} to {to}</p></header>
               {!data.worked.length && <p className="st-hint" style={{ padding: 16 }}>No comments were saved in this period</p>}
               {data.worked.length > 0 && (
-                <div className="st-scroll" style={{ maxHeight: 420 }}>
-                  <table className="st-table">
-                    <thead><tr><th>Saved</th><th>Lead</th><th>Reference</th><th>Position</th><th>Choice</th><th>Comment</th><th>First contact</th><th>Followup 1</th><th>Followup 2</th><th>Followup 3</th><th>Followup 4</th></tr></thead>
-                    <tbody>{data.worked.map((r, i) => (
-                      <tr key={`${r.lead_id}-${r.at}-${i}`} style={{ cursor: 'default' }}>
-                        <td className="st-muted">{whenText(r.at)}</td>
-                        <td><b>{r.name || '–'}</b></td>
-                        <td>{r.reference || '–'}</td>
-                        <td>{r.position || '–'}</td>
-                        <td>{CHOICE_LABELS[r.choice] || r.choice || '–'}</td>
-                        <td><span className="st-clamp">{r.comment || '–'}</span></td>
-                        {['first_contact', 'followup1', 'followup2', 'followup3', 'followup4'].map(c => <td key={c}><span className="st-clamp">{r.log?.[c] || '–'}</span></td>)}
+                <div className="st-gridwrap">
+                  <table className="st-grid">
+                    <thead><tr>{workedColumns(whenText).map((c, i) => <th key={c.label} className={i === 0 ? 'stick' : undefined}>{c.label}</th>)}</tr></thead>
+                    <tbody>{data.worked.map(r => (
+                      <tr key={r.lead_id}>
+                        {workedColumns(whenText).map((c, i) => {
+                          const text = c.get(r);
+                          if (i === 0) return <td key={c.label} className="stick"><b>{text}</b></td>;
+                          if (c.log) return <td key={c.label} className="st-log" title={text}>{text ? <div className="st-clamp">{text}</div> : <span className="st-muted">–</span>}</td>;
+                          return <td key={c.label} className="st-muted" title={text}>{text || '–'}</td>;
+                        })}
                       </tr>
                     ))}</tbody>
                   </table>
@@ -832,6 +831,12 @@ function EditCell({ value, label, onSave }) {
 const LOG_COLS = [['first_contact', 'First contact'], ['followup1', 'Followup 1'], ['followup2', 'Followup 2'], ['followup3', 'Followup 3'], ['followup4', 'Followup 4']];
 // The filter popups are shared with the analytics reports, which name their colours differently.
 const LEADS_VARS = { '--la-surface': 'var(--st-surface)', '--la-border': 'var(--st-line-2)', '--la-ink': 'var(--st-ink)', '--la-muted': 'var(--st-ink-3)', '--la-grid': 'var(--st-hover)', '--la-accent': 'var(--st-accent)' };
+// What the log column of a step shows: the comment saved there. The step a lead is waiting at has no comment yet, so it shows the date that followup is due (only that one).
+const logText = (r, i) => {
+  const saved = String(r.log?.[LOG_COLS[i][0]] ?? '');
+  const t = r.task;
+  return saved || (i > 0 && t && t.state === 'active' && t.step === i && t.due_date ? `Due ${dayLabel(t.due_date)}` : '');
+};
 const stageOf = (t) => (t.state === 'closed' ? (CLOSED_REASONS[t.closed_reason] || 'Closed') : stepLabel(t));
 // Every column of the page: its name, how to read it from a row, and how it is drawn (admin = a tracking column).
 const leadsColumns = (isAdmin) => [
@@ -839,10 +844,13 @@ const leadsColumns = (isAdmin) => [
   { label: 'Stage', get: r => stageOf(r.task) },
   { label: 'Assigned by', get: r => (r.task.assigned_by ? String(r.task.assigned_by).split(' ')[0] : '') },
   ...LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l]) => ({ label: l, get: r => String(r.lead[k] ?? '') })),
-  ...LOG_COLS.map(([k, l]) => ({ label: l, get: r => String(r.log?.[k] ?? '') })),
+  ...LOG_COLS.map(([k, l], i) => ({ label: l, log: true, get: r => logText(r, i) })),
   ...(isAdmin ? [{ label: 'Lead came', adm: true, get: r => (r.times?.came ? cameText(r.times) : '') }, { label: 'Comment updated', adm: true, get: r => (r.times?.commented ? commentedText(r.times) : '') },
     ...TRACK_COLS.map(([k, l]) => ({ label: l, adm: true, get: r => (r.track?.[k] ? exactText(r.track[k]) : '') }))] : [])
 ];
+
+// The Numbers page lists the leads a person saved a comment on with the same columns as the Leads tab, after the lead's name: when it was saved and what was chosen.
+const workedColumns = (when) => { const [lead, ...rest] = leadsColumns(false); return [lead, { label: 'Saved', get: r => when(r.at) }, { label: 'Choice', get: r => CHOICE_LABELS[r.choice] || r.choice || '' }, ...rest]; };
 
 function LeadsPage({ person, isAdmin, rev, onOpen }) {
   const [rows, setRows] = useState(null);
@@ -897,7 +905,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
                     {LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l, editable]) => (editable
                       ? <EditCell key={k} value={String(r.lead[k] ?? '')} label={`${l} of ${r.lead['Full Name'] || 'lead'}`} onSave={(v) => save(r.task.lead_id, k, v)} />
                       : <td key={k} className="st-muted" title={String(r.lead[k] ?? '')}>{String(r.lead[k] ?? '') || '–'}</td>))}
-                    {LOG_COLS.map(([k]) => <td key={k} className="st-log" title={String(r.log?.[k] ?? '')}>{String(r.log?.[k] ?? '') ? <div className="st-clamp">{String(r.log[k])}</div> : <span className="st-muted">–</span>}</td>)}
+                    {LOG_COLS.map(([k], i) => <td key={k} className="st-log" title={logText(r, i)}>{logText(r, i) ? <div className="st-clamp">{logText(r, i)}</div> : <span className="st-muted">–</span>}</td>)}
                     {isAdmin && <td className="adm">{cameText(r.times)}</td>}
                     {isAdmin && <td className="adm">{commentedText(r.times)}</td>}
                     {isAdmin && TRACK_COLS.map(([k]) => <td key={k} className="adm">{exactText(r.track?.[k])}</td>)}
@@ -910,7 +918,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
           {list.length > shown && <div className="st-more"><button type="button" className="st-btn" onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, list.length - shown)} more ({nf.format(list.length - shown)} left)</button></div>}
         </section>
       )}
-      <p className="st-hint" style={{ marginTop: 12 }}>First contact and Followup 1 to 4 show the comments saved at each step, from the day this was switched on.{isAdmin ? ' The shaded columns are tracking and are only visible to admins. Times are India time.' : ''}</p>
+      <p className="st-hint" style={{ marginTop: 12 }}>First contact and Followup 1 to 4 show the comments saved at each step, from the day this was switched on. The step a lead is waiting at shows the date that followup is due.{isAdmin ? ' The shaded columns are tracking and are only visible to admins. Times are India time.' : ''}</p>
     </div>
   );
 }

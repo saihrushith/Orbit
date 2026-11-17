@@ -801,23 +801,22 @@ export default async function handler(req, res) {
     const hot = new Set((await selectAll('ats', 'id,Top Priority', [{ col: 'Top Priority', op: 'neq', value: '' }], [{ col: 'id', ascending: true }])).filter(r => filled(r['Top Priority'])).map(r => String(r.id)));
     const full = summarizeTasks(tasks, events, { today, from: request.from, to: request.to, holidays: await loadHolidays(), priority: hot });
     const summary = who ? { [who]: isAdmin ? full[who] : countsOnly(full[who]), daily: full.daily.map(d => ({ day: d.day, [who]: d[who] })) } : full;
-    // The comments the person saved in the period (the ones counted above), newest first, with the text that was written.
+    // The leads the person saved a comment on in the period (the ones counted above), newest first: the whole row of the Leads tab, the comment log,
+    // and when and what was last chosen.
     let worked;
     if (who) {
       const nurse = new Set(tasks.filter(t => t.pool === 'nurses').map(t => String(t.lead_id)));
-      const saved = withoutPriority(events.filter(e => !nurse.has(String(e.lead_id))), hot).filter(e => e.kind === 'saved').slice(-3000).reverse();
-      const ids = [...new Set(saved.map(e => e.lead_id))];
+      const saved = withoutPriority(events.filter(e => !nurse.has(String(e.lead_id))), hot).filter(e => e.kind === 'saved').reverse();
+      const latest = new Map();
+      for (const e of saved) if (!latest.has(e.lead_id)) latest.set(e.lead_id, { at: e.at, choice: e.detail || '', saves: 0 });
+      for (const e of saved) latest.get(e.lead_id).saves += 1;
+      const ids = [...latest.keys()].slice(0, 3000);
+      const taskOfLead = new Map(tasks.map(t => [t.lead_id, t]));
+      const byId = {};
+      for (const part of chunks(ids, 1000)) for (const r of await select('ats', ROWS_COLUMNS, [{ col: 'id', op: 'in', value: part }], undefined, PAGE)) byId[r.id] = r;
       const log = {};
       for (const part of chunks(ids, 500)) for (const r of await select('lead_followups', 'lead_id,first_contact,followup1,followup2,followup3,followup4', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE)) log[r.lead_id] = r;
-      const [leads, ...commentParts] = await Promise.all([leadsOf(ids), ...chunks(ids, 200).map(part => select('ats_lead_events', 'row_id,at,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'in', value: part }, ...range], [{ col: 'at', ascending: true }], PAGE))]);
-      const texts = new Map();
-      for (const c of commentParts.flat()) { const list = texts.get(c.row_id) || []; list.push(c); texts.set(c.row_id, list); }
-      worked = saved.map(e => {
-        const at = Date.parse(e.at);
-        const near = (texts.get(e.lead_id) || []).map(c => [Math.abs(Date.parse(c.at) - at), c]).filter(([d]) => d <= 10 * 60_000).sort((a, b) => a[0] - b[0])[0];
-        const lead = leads[e.lead_id] || {};
-        return { at: e.at, lead_id: e.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', choice: e.detail || '', comment: near ? near[1].detail || '' : '', log: log[e.lead_id] || {} };
-      });
+      worked = ids.filter(id => byId[id] && taskOfLead.get(id)).map(id => ({ ...latest.get(id), lead_id: id, task: taskOfLead.get(id), lead: byId[id], log: log[id] || {} }));
     }
     return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who || null, summary, ...(worked ? { worked } : {}) });
   } catch (err) {
