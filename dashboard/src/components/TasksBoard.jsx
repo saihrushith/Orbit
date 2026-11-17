@@ -642,7 +642,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
               {data.worked.length > 0 && (
                 <div className="st-scroll" style={{ maxHeight: 420 }}>
                   <table className="st-table">
-                    <thead><tr><th>Saved</th><th>Lead</th><th>Reference</th><th>Position</th><th>Choice</th><th>Comment</th></tr></thead>
+                    <thead><tr><th>Saved</th><th>Lead</th><th>Reference</th><th>Position</th><th>Choice</th><th>Comment</th><th>First contact</th><th>Followup 1</th><th>Followup 2</th><th>Followup 3</th><th>Followup 4</th></tr></thead>
                     <tbody>{data.worked.map((r, i) => (
                       <tr key={`${r.lead_id}-${r.at}-${i}`} style={{ cursor: 'default' }}>
                         <td className="st-muted">{whenText(r.at)}</td>
@@ -651,6 +651,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
                         <td>{r.position || '–'}</td>
                         <td>{CHOICE_LABELS[r.choice] || r.choice || '–'}</td>
                         <td><span className="st-clamp">{r.comment || '–'}</span></td>
+                        {['first_contact', 'followup1', 'followup2', 'followup3', 'followup4'].map(c => <td key={c}><span className="st-clamp">{r.log?.[c] || '–'}</span></td>)}
                       </tr>
                     ))}</tbody>
                   </table>
