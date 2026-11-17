@@ -1,19 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
-import { getWebsiteChannels, loadAts } from '../lib/atsClient';
-import { fetchAdContacts, fetchMeta } from '../lib/adData';
-import { addDays, todayInIst } from '../lib/leadAnalytics';
+import { getWebsiteChannels } from '../lib/atsClient';
 import { buildMetaReport, buildMigrationReport } from '../lib/metaReport';
+import { buildCombinedReport } from '../lib/combinedReport';
+import { useReportData, useReportRange } from '../lib/useReportFeed';
 import { periodText } from '../lib/metaReportXlsx';
 import { downloadBlob, downloadCsv } from '../lib/download';
 import { STYLE, nf } from './LeadAnalytics';
 import RowFilters, { HeaderFilter, applyRowFilters, columnOptions, filterSummary } from './RowFilters';
 import SavedFilters from './SavedFilters';
 
-// The "Marketing performance" and "Migration performance" tabs: pick a start and an end date, check the numbers, download them as an Excel
+// The "Marketing performance", "Migration performance" and "Combined" tabs: pick a start and an end date, check the numbers, download them as an Excel
 // report. All the numbers come from lib/metaReport.js (one `layout` per report) and the file from lib/metaReportXlsx.js; this only draws the layout.
-const BUILDERS = { marketing: buildMetaReport, migration: buildMigrationReport };
-const HEADINGS = { marketing: 'Marketing performance', migration: 'Migration performance' };
+const BUILDERS = { marketing: buildMetaReport, migration: buildMigrationReport, combined: buildCombinedReport };
+const HEADINGS = { marketing: 'Marketing performance', migration: 'Migration performance', combined: 'Combined performance' };
+const NEEDS_TRAFFIC = ['migration', 'combined']; // these reports carry the Google Analytics website traffic
 
 const TILE_STYLE = `
 .mr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:0 0 14px}
@@ -50,37 +51,29 @@ function Table({ head, rows, foot, headExtra }) {
   );
 }
 
-export default function MetaAdsReport({ kind = 'marketing' }) {
-  const today = todayInIst();
-  const [from, setFrom] = useState(() => addDays(today, -6));
-  const [to, setTo] = useState(today);
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+// `range` and `feed` (from lib/useReportFeed.js) are given by the Analytics portal so every tab shares the days and the loaded data; on its own the report keeps its own.
+export default function MetaAdsReport({ kind = 'marketing', range = null, feed = null }) {
+  const own = useReportRange();
+  const { today, from, to, setFrom, setTo, valid } = range || own;
+  const ownFeed = useReportData(!feed);
+  const { data, error: loadError, reload: loadAll } = feed || ownFeed;
+  const [failure, setFailure] = useState('');
+  const error = failure || loadError;
   const [busy, setBusy] = useState(false);
   const [traffic, setTraffic] = useState({ key: '', data: null, error: '' }); // Google Analytics channels of the picked days (Migration only)
   const [sel, setSel] = useState({});     // column filters, one set per lead list (each list filters and counts on its own, like its own sheet)
   const [q, setQ] = useState('');
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to && to <= today;
-
-  const loadAll = useCallback(async () => {
-    setError('');
-    try {
-      const [insights, ats, adContacts] = await Promise.all([fetchMeta(), loadAts('ats'), fetchAdContacts()]);
-      setData({ insights, ats: ats.rows || [], columns: ats.columns || null, adContacts });
-    } catch (e) { setError(e?.message || 'Could not load the data.'); }
-  }, []);
-  useEffect(() => { loadAll(); }, [loadAll]);
 
   useEffect(() => {
-    if (kind !== 'migration' || !valid) return undefined;
+    if (!NEEDS_TRAFFIC.includes(kind) || !valid) return undefined;
     let live = true;
     const key = `${from}_${to}`;
     getWebsiteChannels(from, to).then(d => { if (live) setTraffic({ key, data: d, error: '' }); }).catch(e => { if (live) setTraffic({ key, data: null, error: e?.message || 'Google Analytics did not answer.' }); });
     return () => { live = false; };
   }, [kind, from, to, valid]);
   const trafficNow = traffic.key === `${from}_${to}` ? traffic : { data: null, error: '' };
-  const trafficLoading = kind === 'migration' && valid && traffic.key !== `${from}_${to}`; // the Excel waits for the website traffic so it is never missing from the file
-  const report = useMemo(() => (data && valid ? BUILDERS[kind]({ ...data, from, to, ...(kind === 'migration' ? { traffic: trafficNow.data, trafficError: trafficNow.error } : {}) }) : null), [data, from, to, valid, kind, trafficNow.data, trafficNow.error]);
+  const trafficLoading = NEEDS_TRAFFIC.includes(kind) && valid && traffic.key !== `${from}_${to}`; // the Excel waits for the website traffic so it is never missing from the file
+  const report = useMemo(() => (data && valid ? BUILDERS[kind]({ ...data, from, to, ...(NEEDS_TRAFFIC.includes(kind) ? { traffic: trafficNow.data, trafficError: trafficNow.error } : {}) }) : null), [data, from, to, valid, kind, trafficNow.data, trafficNow.error]);
   const layout = report?.layout;
   const selOf = (l) => sel[l.title] || {};
   const lists = useMemo(() => (layout ? layout.lists.map(l => ({ ...l, all: l.rows.length, source: l.rows, rows: applyRowFilters(l.rows, sel[l.title] || {}, q) })) : []), [layout, sel, q]);
@@ -99,7 +92,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
         : report;
       const buffer = await buildWorkbook(ExcelJS, out).xlsx.writeBuffer();
       downloadBlob(out.layout.fileName, new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    } catch (e) { setError(e?.message || 'Could not make the file.'); }
+    } catch (e) { setFailure(e?.message || 'Could not make the file.'); }
     setBusy(false);
   };
 
@@ -120,7 +113,7 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
       </div>
       {error && <div className="la-card" role="alert"><p className="la-note">{error}</p></div>}
       {!valid && <div className="la-card"><p className="la-note" role="status">Pick a start date that is not after the end date, and no day in the future.</p></div>}
-      {kind === 'migration' && trafficNow.error && <div className="la-card" role="status"><p className="la-note">Website traffic (Google Analytics) is not in this report: {trafficNow.error}</p></div>}
+      {NEEDS_TRAFFIC.includes(kind) && trafficNow.error && <div className="la-card" role="status"><p className="la-note">Website traffic (Google Analytics) is not in this report: {trafficNow.error}</p></div>}
       {valid && !report && !error && <div className="la-card"><p className="la-note" role="status">Loading…</p></div>}
       {layout && (
         <>
@@ -141,9 +134,11 @@ export default function MetaAdsReport({ kind = 'marketing' }) {
               {b.note && <p className="la-sub">{b.note}</p>}
             </section>
           ))}
-          <p className="la-sub" style={{ margin: '14px 0 6px' }}>{layout.listNote}</p>
-          <RowFilters count={activeColumns} onClear={() => setSel({})} q={q} onQ={setQ}
-            extra={<SavedFilters scope={`report:${kind}`} canSave={filtered} value={{ sel, q }} onApply={(v) => { setSel(v.sel || {}); setQ(v.q || ''); }} />} />
+          {layout.lists.length > 0 && <>
+            <p className="la-sub" style={{ margin: '14px 0 6px' }}>{layout.listNote}</p>
+            <RowFilters count={activeColumns} onClear={() => setSel({})} q={q} onQ={setQ}
+              extra={<SavedFilters scope={`report:${kind}`} canSave={filtered} value={{ sel, q }} onApply={(v) => { setSel(v.sel || {}); setQ(v.q || ''); }} />} />
+          </>}
           {lists.map(l => (
             <section key={l.title} className="la-card" style={{ marginBottom: 12 }}>
               <h3>{l.title} ({nf.format(l.rows.length)}{filtered ? ` of ${nf.format(l.all)}` : ''})</h3>
