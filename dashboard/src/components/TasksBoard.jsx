@@ -831,15 +831,17 @@ function EditCell({ value, label, onSave }) {
 const LOG_COLS = [['first_contact', 'First contact'], ['followup1', 'Followup 1'], ['followup2', 'Followup 2'], ['followup3', 'Followup 3'], ['followup4', 'Followup 4']];
 // The filter popups are shared with the analytics reports, which name their colours differently.
 const LEADS_VARS = { '--la-surface': 'var(--st-surface)', '--la-border': 'var(--st-line-2)', '--la-ink': 'var(--st-ink)', '--la-muted': 'var(--st-ink-3)', '--la-grid': 'var(--st-hover)', '--la-accent': 'var(--st-accent)' };
-// What the log column of a step shows: the comment saved there. The next followup (Followup 1 after a first contact comment, otherwise the step the lead is
-// waiting at) also shows the date it is due, in that one column only. A lead nobody has commented on yet has no next followup.
-const logText = (r, i) => {
-  const saved = String(r.log?.[LOG_COLS[i][0]] ?? '');
+// Each followup has its comment column and, next to it, its date column. Only the next followup has a date: Followup 1 after a first contact comment,
+// otherwise the step the lead is waiting at. A lead nobody has commented on yet has no next followup.
+const nextFollowupDate = (r, i) => {
   const t = r.task;
   const worked = LOG_COLS.some(([k]) => String(r.log?.[k] ?? '') !== '');
-  const next = t && t.state === 'active' && t.due_date && worked && Math.max(Number(t.step) || 0, 1) === i ? `Next followup ${dayLabel(t.due_date)}` : '';
-  return [next, saved].filter(Boolean).join(' | ');
+  return t && t.state === 'active' && t.due_date && worked && Math.max(Number(t.step) || 0, 1) === i ? dayLabel(t.due_date) : '';
 };
+const LOG_COLUMNS = LOG_COLS.flatMap(([k, l], i) => [
+  { label: l, log: true, get: r => String(r.log?.[k] ?? '') },
+  ...(i > 0 ? [{ label: `${l} date`, log: true, get: r => nextFollowupDate(r, i) }] : [])
+]);
 const stageOf = (t) => (t.state === 'closed' ? (CLOSED_REASONS[t.closed_reason] || 'Closed') : stepLabel(t));
 // Every column of the page: its name, how to read it from a row, and how it is drawn (admin = a tracking column).
 const leadsColumns = (isAdmin) => [
@@ -847,7 +849,7 @@ const leadsColumns = (isAdmin) => [
   { label: 'Stage', get: r => stageOf(r.task) },
   { label: 'Assigned by', get: r => (r.task.assigned_by ? String(r.task.assigned_by).split(' ')[0] : '') },
   ...LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l]) => ({ label: l, get: r => String(r.lead[k] ?? '') })),
-  ...LOG_COLS.map(([k, l], i) => ({ label: l, log: true, get: r => logText(r, i) })),
+  ...LOG_COLUMNS,
   ...(isAdmin ? [{ label: 'Lead came', adm: true, get: r => (r.times?.came ? cameText(r.times) : '') }, { label: 'Comment updated', adm: true, get: r => (r.times?.commented ? commentedText(r.times) : '') },
     ...TRACK_COLS.map(([k, l]) => ({ label: l, adm: true, get: r => (r.track?.[k] ? exactText(r.track[k]) : '') }))] : [])
 ];
@@ -908,7 +910,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
                     {LEAD_COLS.filter(([k]) => k !== 'Full Name').map(([k, l, editable]) => (editable
                       ? <EditCell key={k} value={String(r.lead[k] ?? '')} label={`${l} of ${r.lead['Full Name'] || 'lead'}`} onSave={(v) => save(r.task.lead_id, k, v)} />
                       : <td key={k} className="st-muted" title={String(r.lead[k] ?? '')}>{String(r.lead[k] ?? '') || '–'}</td>))}
-                    {LOG_COLS.map(([k], i) => <td key={k} className="st-log" title={logText(r, i)}>{logText(r, i) ? <div className="st-clamp">{logText(r, i)}</div> : <span className="st-muted">–</span>}</td>)}
+                    {LOG_COLUMNS.map(c => <td key={c.label} className="st-log" title={c.get(r)}>{c.get(r) ? <div className="st-clamp">{c.get(r)}</div> : <span className="st-muted">–</span>}</td>)}
                     {isAdmin && <td className="adm">{cameText(r.times)}</td>}
                     {isAdmin && <td className="adm">{commentedText(r.times)}</td>}
                     {isAdmin && TRACK_COLS.map(([k]) => <td key={k} className="adm">{exactText(r.track?.[k])}</td>)}
@@ -921,7 +923,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
           {list.length > shown && <div className="st-more"><button type="button" className="st-btn" onClick={() => setShown(n => n + SHOWN)}>Show {Math.min(SHOWN, list.length - shown)} more ({nf.format(list.length - shown)} left)</button></div>}
         </section>
       )}
-      <p className="st-hint" style={{ marginTop: 12 }}>First contact and Followup 1 to 4 show the comments saved at each step, from the day this was switched on. The next followup column also shows the date that followup is due.{isAdmin ? ' The shaded columns are tracking and are only visible to admins. Times are India time.' : ''}</p>
+      <p className="st-hint" style={{ marginTop: 12 }}>First contact and Followup 1 to 4 show the comments saved at each step, from the day this was switched on. The date column next to a followup shows when that followup is due (only the next one).{isAdmin ? ' The shaded columns are tracking and are only visible to admins. Times are India time.' : ''}</p>
     </div>
   );
 }
