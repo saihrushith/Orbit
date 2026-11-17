@@ -1100,7 +1100,7 @@ function Settings({ holidayRows, dripPerDay, nursesVisible, onChanged }) {
         <div className="st-body">
           <label className="st-switch">
             <input type="checkbox" checked={nursesVisible} onChange={e => act(() => setTaskSettings({ nursesVisible: e.target.checked }))} />
-            <span><b>Show the Nurses list to Deeksha</b><span className="st-hint" style={{ display: 'block' }}>It is a work list for now, not daily work. Switch it off when it is finished. Nurse leads are never counted in the numbers.</span></span>
+            <span><b>Show the Nurses list to Deeksha</b><span className="st-hint" style={{ display: 'block' }}>It is a work list for now, not daily work. Switch it off when it is finished. Nurse leads are never counted in the reports.</span></span>
           </label>
         </div>
       </section>
