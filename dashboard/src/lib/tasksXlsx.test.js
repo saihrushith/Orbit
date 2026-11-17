@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
-import { buildTasksWorkbook, numbersSheets, overviewSheets, queueSheet } from './tasksXlsx';
+import { buildTasksWorkbook, numbersSheets, overviewSheets, queueSheet, workedSheet } from './tasksXlsx';
 
 const person = (name, k) => ({ person: name, total: 100 * k, queued: 40 * k, today: 6 * k, overdue: 3 * k, upcoming: 14 * k, positive: 4 * k, dead: 9 * k, closed: k, finished: 2 * k, aging: { d1: k, d3: k, d7: 0 }, leadsWorked: 20 * k, hours: Array.from({ length: 24 }, (_, h) => (h === 11 ? 5 * k : 0)), saves: 30 * k, opened: 36 * k, openedNoSave: 5 * k, outcomes: { dead: 6 * k, not_responding: 17 * k, positive: 5 * k, other: 2 * k, closed: k }, avgSecondsToSave: 115, medianSecondsToSave: 80, avgFirstTouchHours: 2.44 });
 const summary = { Vivek: person('Vivek', 1), Deeksha: person('Deeksha', 2), Harry: person('Harry', 3), All: person('All', 6), daily: [{ day: '2026-11-12', Vivek: 3, Deeksha: 5, Harry: 2 }, { day: '2026-11-13', Vivek: 4, Deeksha: 1, Harry: 0 }] };
@@ -21,6 +21,15 @@ describe('Excel sheets of the Sales team screens', () => {
     expect(sheets[0].rows[2]).toEqual(['Positive rate', '17%', '5 positive']);
     expect(sheets[2].rows[1]).toEqual(['Not responding', 17, '55%']);
     expect(sheets[4].rows[11]).toEqual(['11:00-12:00', 5]);
+  });
+
+  it('a sales person gets counts only (no hours): the numbers still download, and the comments they saved go in too', () => {
+    const { hours, avgSecondsToSave, ...counts } = summary.Harry;
+    const sheets = numbersSheets(counts, summary.daily, 'Harry', '2026-11-07', '2026-11-13', true);
+    expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'What was chosen']);
+    const worked = workedSheet([{ at: '2026-11-13T11:45:00+05:30', name: 'Rosa', reference: 'Marketing Leads', position: 'Nurse', choice: 'not_responding', comment: 'Not responding' }], 'Harry', '2026-11-13', '2026-11-13', { when: (v) => v });
+    expect(worked.header).toEqual(['Saved', 'Lead', 'Reference', 'Position', 'Choice', 'Comment']);
+    expect(worked.rows[0]).toEqual(['2026-11-13T11:45:00+05:30', 'Rosa', 'Marketing Leads', 'Nurse', 'Not responding', 'Not responding']);
   });
 
   it('a queue: every lead with the columns of the list', () => {

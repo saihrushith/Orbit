@@ -51,11 +51,19 @@ export function numbersSheets(o, daily, person, from, to, countsOnly = false) {
     { name: 'Comments each day', title, header: ['Day', ...(everyone ? PEOPLE : [person])], rows: daily.map(d => [d.day, ...(everyone ? PEOPLE : [person]).map(p => d[p] || 0)]) },
     { name: 'What was chosen', title, header: ['Choice', 'Comments', 'Share'], rows: choices.map(([label, n]) => [label, n, share(n)]) },
     { name: 'By weekday', title, header: ['Weekday', 'Comments'], rows: [1, 2, 3, 4, 5, 6, 0].map(i => [['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i], (o.weekdays || [])[i] || 0]) },
-    { name: 'When comments get saved', title: `${title} · by hour of the day`, header: ['Hour (India time)', 'Comments'], rows: o.hours.map((n, h) => [`${hh(h)}-${hh(h + 1)}`, n]) }
+    { name: 'When comments get saved', title: `${title} · by hour of the day`, header: ['Hour (India time)', 'Comments'], rows: (o.hours || []).map((n, h) => [`${hh(h)}-${hh(h + 1)}`, n]) }
   ];
   if (!countsOnly) return sheets;
   const [summary, perDay, chosenSheet] = sheets;
   return [{ ...summary, rows: summary.rows.slice(0, 3) }, perDay, chosenSheet];
+}
+
+// The comments one person saved in the period: what they worked on, with the text that was written.
+const CHOICES = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', other: 'Other', closed: 'Closed lead' };
+export function workedSheet(rows, person, from, to, text) {
+  return { name: 'Comments saved', title: `${person} · comments saved ${from} to ${to} · ${TITLE_NOTE}`,
+    header: ['Saved', 'Lead', 'Reference', 'Position', 'Choice', 'Comment'],
+    rows: rows.map(r => [text.when(r.at), r.name, r.reference, r.position, CHOICES[r.choice] || r.choice, r.comment]) };
 }
 
 // The admin tracker: one row per visit to a lead.

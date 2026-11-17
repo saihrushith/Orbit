@@ -7,7 +7,7 @@ import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLea
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
 import { downloadCsv } from '../lib/download';
 import { HeaderFilter, RF_STYLE, applyRowFilters, columnOptions } from './RowFilters';
-import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet, trackingSheet } from '../lib/tasksXlsx';
+import { downloadTasksWorkbook, numbersSheets, overviewSheets, personInsightsSheets, personLeadsSheet, queueSheet, trackingSheet, workedSheet } from '../lib/tasksXlsx';
 import { trackingTotals } from '../lib/tracking';
 import { personInsights } from '../lib/personInsights';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
@@ -619,7 +619,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
     <>
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
         <PeriodTools today={today} from={from} to={to} setFrom={setFrom} setTo={setTo} />
-        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to, counts), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
+        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to, counts), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(data.worked ? [workedSheet(data.worked, label, from, to, { when: whenText })] : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
@@ -635,6 +635,29 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
               <div className="st-legend">{OUTCOME_ROWS.map(([k, label, c]) => <span key={k}><i style={{ background: c }} />{label} <b style={{ color: 'var(--st-ink)' }}>{o.outcomes[k] || 0}</b>{chosen ? ` (${Math.round(((o.outcomes[k] || 0) / chosen) * 100)}%)` : ''}</span>)}</div>
             </div>
           </section>
+          {data.worked && (
+            <section className="st-panel">
+              <header><h3>Comments saved</h3><p>{nf.format(data.worked.length)} lead{data.worked.length === 1 ? '' : 's'} worked · {from} to {to}</p></header>
+              {!data.worked.length && <p className="st-hint" style={{ padding: 16 }}>No comments were saved in this period</p>}
+              {data.worked.length > 0 && (
+                <div className="st-scroll" style={{ maxHeight: 420 }}>
+                  <table className="st-table">
+                    <thead><tr><th>Saved</th><th>Lead</th><th>Reference</th><th>Position</th><th>Choice</th><th>Comment</th></tr></thead>
+                    <tbody>{data.worked.map((r, i) => (
+                      <tr key={`${r.lead_id}-${r.at}-${i}`} style={{ cursor: 'default' }}>
+                        <td className="st-muted">{whenText(r.at)}</td>
+                        <td><b>{r.name || '–'}</b></td>
+                        <td>{r.reference || '–'}</td>
+                        <td>{r.position || '–'}</td>
+                        <td>{CHOICE_LABELS[r.choice] || r.choice || '–'}</td>
+                        <td><span className="st-clamp">{r.comment || '–'}</span></td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
           {!counts && <section className="st-panel">
             <header><h3>When comments get saved</h3><p>India time{best >= 0 ? ` · busiest ${hh(best)}-${hh(best + 1)}` : ''}</p></header>
             <div className="st-body">
