@@ -1,8 +1,10 @@
 -- Sales tasks: a lead gets its owner the moment it is added to the ATS (no one has to open the Tasks screen first).
 -- Same rules as dashboard/src/lib/taskRules.js (assignNewLead, firstDueDay), all in IST:
 --   Sales team                     -> Deeksha, Nurses list (no automatic followups)
+--   Social selling, Linkedin Leads Deeksha -> Deeksha (any time)
+--   Linkedin Leads                 -> Harry (any time)
 --   Marketing / Scania / Toyota / Orbit AU Website -> Vivek
---   everything else (Migration)    -> Deeksha from 9:30 PM to 6:30 AM, Harry otherwise
+--   everything else (Migration)    -> Deeksha from 6:30 PM to 9:30 AM, Harry otherwise
 --   due: the day it arrived, or the next working day (Sunday and work_holidays are off)
 -- Only runs once the tasks are switched on (app_settings tasks_last_event_id exists). The Tasks screen still picks up anything missed.
 
@@ -19,9 +21,13 @@ BEGIN
     RETURN;
   END IF;
   WHILE extract(dow FROM d) = 0 OR EXISTS (SELECT 1 FROM public.work_holidays h WHERE h.day = d) LOOP d := d + 1; END LOOP;
-  IF ref ~* 'marketing|scania|toyota|^orbit au website$' THEN
+  IF lower(regexp_replace(ref, '\s+', ' ', 'g')) IN ('social selling', 'linkedin leads deeksha') THEN
+    RETURN QUERY SELECT 'Deeksha'::text, 'new'::text, d;
+  ELSIF lower(regexp_replace(ref, '\s+', ' ', 'g')) = 'linkedin leads' THEN
+    RETURN QUERY SELECT 'Harry'::text, 'new'::text, d;
+  ELSIF ref ~* 'marketing|scania|toyota|^orbit au website$' THEN
     RETURN QUERY SELECT 'Vivek'::text, 'new'::text, d;
-  ELSIF mins >= 21 * 60 + 30 OR mins < 6 * 60 + 30 THEN
+  ELSIF mins >= 18 * 60 + 30 OR mins < 9 * 60 + 30 THEN
     RETURN QUERY SELECT 'Deeksha'::text, 'new'::text, d;
   ELSE
     RETURN QUERY SELECT 'Harry'::text, 'new'::text, d;
