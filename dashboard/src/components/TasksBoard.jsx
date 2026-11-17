@@ -833,10 +833,15 @@ const LOG_COLS = [['first_contact', 'First contact'], ['followup1', 'Followup 1'
 const LEADS_VARS = { '--la-surface': 'var(--st-surface)', '--la-border': 'var(--st-line-2)', '--la-ink': 'var(--st-ink)', '--la-muted': 'var(--st-ink-3)', '--la-grid': 'var(--st-hover)', '--la-accent': 'var(--st-accent)' };
 // Each followup has its comment column and, next to it, its date column. Only the next followup has a date: Followup 1 after a first contact comment,
 // otherwise the step the lead is waiting at. A lead nobody has commented on yet has no next followup.
+// The next followup is the first one from the lead's step on that has no comment yet (a followup that already has a comment is done).
+const nextFollowupIndex = (r) => {
+  for (let i = Math.max(Number(r.task?.step) || 0, 1); i < LOG_COLS.length; i += 1) if (!String(r.log?.[LOG_COLS[i][0]] ?? '')) return i;
+  return LOG_COLS.length - 1;
+};
 const nextFollowupDate = (r, i) => {
   const t = r.task;
   const worked = LOG_COLS.some(([k]) => String(r.log?.[k] ?? '') !== '');
-  return t && t.state === 'active' && t.due_date && worked && Math.max(Number(t.step) || 0, 1) === i ? dayLabel(t.due_date) : '';
+  return t && t.state === 'active' && t.due_date && worked && nextFollowupIndex(r) === i ? dayLabel(t.due_date) : '';
 };
 const LOG_COLUMNS = LOG_COLS.flatMap(([k, l], i) => [
   { label: l, log: true, get: r => String(r.log?.[k] ?? '') },
