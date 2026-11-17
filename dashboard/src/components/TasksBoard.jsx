@@ -398,7 +398,7 @@ function PeopleTable({ summary, from, to, onPick }) {
       </div>
       <div className="st-body" style={{ padding: '10px 16px 14px', display: 'grid', gap: 6 }}>
         <div className="st-legend"><span><i style={{ background: '#6f6957' }} />Dead lead</span><span><i style={{ background: '#d29a2e' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#5b8fc2' }} />Other</span><span><i style={{ background: '#b8ad94' }} />Closed lead</span></div>
-        <p className="st-hint">Click a person to open their detailed numbers. Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
+        <p className="st-hint">Click a person to open their detailed report. Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
       </div>
     </section>
   );
