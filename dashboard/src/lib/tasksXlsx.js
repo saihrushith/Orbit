@@ -32,7 +32,7 @@ export function overviewSheets(summary, from, to) {
 // countsOnly: what a sales person gets, only how many (no times, no speeds).
 export function numbersSheets(o, daily, person, from, to, countsOnly = false) {
   const everyone = person === 'All';
-  const title = `${everyone ? 'Everyone' : person} · numbers · ${from} to ${to} · ${TITLE_NOTE}`;
+  const title = `${everyone ? 'Everyone' : person} · report · ${from} to ${to} · ${TITLE_NOTE}`;
   const chosen = o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0);
   const share = (n) => (chosen ? `${Math.round((n / chosen) * 100)}%` : '–');
   const rate = o.saves ? `${Math.round((o.outcomes.positive / o.saves) * 100)}%` : '–';

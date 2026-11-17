@@ -168,10 +168,10 @@ describe('TasksBoard', () => {
   it('gives each person their own numbers', async () => {
     mocks.getTasksSummary.mockResolvedValueOnce({ summary: { daily: [{ day: '2026-11-13', Vivek: 4 }], Vivek: { person: 'Vivek', saves: 12, leadsWorked: 9, overdue: 3, today: 5, upcoming: 2, queued: 40, positive: 1, dead: 2, finished: 0, openedNoSave: 1, aging: { d1: 2, d3: 1, d7: 0 }, outcomes: { dead: 2, not_responding: 7, positive: 3, other: 0 }, hours: Array.from({ length: 24 }, (_, h) => (h === 11 ? 6 : 0)), avgSecondsToSave: 90, medianSecondsToSave: 80, avgFirstTouchHours: 1.5 } } });
     await render();
-    await click(byText('button', 'Numbers'));
+    await click(byText('button', 'Reports'));
     await act(async () => {});
     expect(mocks.getTasksSummary).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'Vivek');
-    expect(host.textContent).toContain('My numbers – Vivek');
+    expect(host.textContent).toContain('My reports – Vivek');
     expect(host.textContent).toContain('Leads worked');
     expect(host.textContent).toContain('25%'); // 3 positive out of 12
     expect(host.textContent).not.toContain('busiest'); // a sales person sees how many, never how fast or when
@@ -233,7 +233,7 @@ describe('TasksBoard', () => {
     await click(byText('tr', 'Deeksha'));
     await act(async () => {});
     expect(mocks.getTasksSummary).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), 'Deeksha');
-    expect(host.textContent).toContain("Deeksha's numbers");
+    expect(host.textContent).toContain("Deeksha's reports");
   });
 
   it('a person page (admin) lists the new leads with when they came, the first and latest comment, and shows every comment on click', async () => {
@@ -242,7 +242,7 @@ describe('TasksBoard', () => {
     await act(async () => {});
     mocks.getPersonLeads.mockResolvedValueOnce({ rows: [{ lead_id: 7, name: 'Lead 7', phone: '+61400000007', reference: 'Marketing Leads', position: 'Radiographer', comment: 'Not responding', came: '2026-11-13T09:30:00+05:30', first: '2026-11-13T10:15:00+05:30', last: '2026-11-13T15:00:00+05:30', comments: 2, state: 'active', due_date: '2030-11-18', step: 1, closed_reason: null }] });
     await click(byText('button.st-nav', 'Vivek'));
-    await click(byText('button', 'Numbers'));
+    await click(byText('button', 'Reports'));
     await act(async () => {});
     expect(mocks.getPersonLeads).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'Vivek');
     expect(host.textContent).toContain('New leads that came');

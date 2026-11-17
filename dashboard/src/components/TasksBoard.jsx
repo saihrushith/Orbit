@@ -619,7 +619,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
     <>
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
         <PeriodTools today={today} from={from} to={to} setFrom={setFrom} setTo={setTo} />
-        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-numbers_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to, counts), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(data.worked ? [workedSheet(data.worked, label, from, to, workedColumns(whenText))] : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
+        {o && <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${label}-reports_${from}_to_${to}`, [...numbersSheets(o, data.summary.daily, person, from, to, counts), ...(everyone ? overviewSheets(data.summary, from, to).filter(x => x.name === 'Activity') : []), ...(data.worked ? [workedSheet(data.worked, label, from, to, workedColumns(whenText))] : []), ...(leadRows && ins ? [...personInsightsSheets(ins, label, from, to, { when: whenText, duration: formatDuration }), ...personLeadsSheet(leadRows, label, from, to, { when: whenText, gap: gapText, status: (r) => statusText(r, today) })] : [])]).catch(e => setError(e.message))}><Download size={16} />Download Excel</button>}
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!o && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div></div>}
@@ -1292,7 +1292,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     setData(updated);
     setRev(n => n + 1);
   };
-  const noun = { numbers: 'numbers', leads: 'leads', emails: 'emails', leave: 'leave', tasks: 'tasks' }[view] || 'tasks';
+  const noun = { numbers: 'reports', leads: 'leads', emails: 'emails', leave: 'leave', tasks: 'tasks' }[view] || 'tasks';
   const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
   const subtitle = view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
 
@@ -1335,7 +1335,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
               <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
               <button type="button" aria-pressed={view === 'leads'} onClick={() => setView('leads')}><Table2 size={16} />Leads</button>
               <button type="button" aria-pressed={view === 'emails'} onClick={() => setView('emails')}><Mail size={16} />Emails</button>
-              <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={16} />Numbers</button>
+              <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={16} />Reports</button>
               <button type="button" aria-pressed={view === 'leave'} onClick={() => setView('leave')}><CalendarOff size={16} />Leave</button>
             </div>
           )}
