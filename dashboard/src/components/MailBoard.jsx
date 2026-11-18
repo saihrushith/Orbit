@@ -13,6 +13,7 @@ import AutoEmails from './AutoEmails';
 const MAIL_CSS = `
 .mail-drafts{display:grid;grid-template-columns:240px minmax(0,1fr);gap:20px;align-items:start}
 .mail-list{display:grid;gap:2px}
+.mail-list .st-nav{height:auto;min-height:32px;padding:6px 8px;line-height:20px;white-space:normal}   /* a long draft name wraps inside its own row instead of running into the next one */
 .mail-editor{display:grid;gap:12px}
 .mail-editor textarea.st-input{min-height:280px;font-family:var(--st-mono);font-size:13px}
 .mail-preview{margin:0;padding:16px;border:1px solid var(--st-line);border-radius:12px;background:var(--st-surface);white-space:pre-wrap;font-size:14px;line-height:22px}
