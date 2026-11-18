@@ -26,6 +26,7 @@ export function denied(member, request) {
     case 'ats_lead_events':
     case 'saved_filters': // only api/saved-filters.js, which scopes every call to the signed-in person
     case 'lead_followups': // the comment log: only api/tasks.js
+    case 'auto_emails': // the automatic first-contact emails: only api/mail.js
     case 'ats': // only api/sales-board.js reads its Reference and Position; the sheet itself goes through api/ats.js
       return 'Not available';
     default:

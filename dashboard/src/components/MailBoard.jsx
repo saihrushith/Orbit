@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FileText, SlidersHorizontal, UserPlus } from 'lucide-react';
+import { FileText, Send, SlidersHorizontal, UserPlus } from 'lucide-react';
 import { mailAddContacts, mailOverview, mailSaveTemplate, mailSettings, mailTemplates } from '../lib/atsClient';
 import { parseContacts, renderTemplate, stepName, unknownFields } from '../lib/mailRules';
 import { formatIstTime } from '../lib/phoneCopy';
 import EmailDashboard from './EmailDashboard';
+import AutoEmails from './AutoEmails';
 
 // Deeksha's email dashboard: the same screen as Maria's (EmailDashboard.jsx), pointed at her mailbox (dk_ tables, her sender and her sheet),
 // plus the three pages her automation needs: Add contacts, Drafts (the main email and four follow-ups) and Settings (pace, send time, pause switch).
@@ -141,6 +142,7 @@ export default function MailBoard({ member, onSwitchPortal, onLogout }) {
   const a = data.account || {};
   const account = { email: a.from_email || '', displayName: a.from_name || 'Deeksha', dailyQuota: data.cap || 0, dailySentCount: data.sentToday || 0, nextWave: `${a.send_time || ''} IST`, incoming: { user: a.from_email || 'Set the sender email in Settings' }, outgoing: { user: a.from_email || 'Set the sender email in Settings' } };
   const extras = [
+    { key: 'first', label: 'First emails', icon: Send, title: 'First emails', sub: 'The automatic email to every Migration lead with an email address', node: <AutoEmails canControl /> },
     { key: 'add', label: 'Add contacts', icon: UserPlus, title: 'Add contacts', sub: 'Paste people to email. They also go to the Google Sheet', node: <AddContacts onChanged={load} /> },
     { key: 'drafts', label: 'Drafts', icon: FileText, title: 'Drafts', sub: 'The main email and four follow-ups', node: <><style>{MAIL_CSS}</style><Drafts onChanged={load} /></> },
     { key: 'settings', label: 'Settings', icon: SlidersHorizontal, title: 'Email settings', sub: 'Pace, send time and the pause switch', node: <><style>{MAIL_CSS}</style><Settings account={data.account} ready={data.ready} onChanged={load} /></> }

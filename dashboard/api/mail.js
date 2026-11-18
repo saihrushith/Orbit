@@ -1,4 +1,6 @@
+import { timingSafeEqual } from 'node:crypto';
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
+import { retryFailed, setOn, stats, tick } from './_lib/autoMail.js';
 import { callData } from './_lib/orbitData.js';
 import { addDays, todayInIst } from '../src/lib/leadAnalytics.js';
 import { canUseMail } from '../src/lib/portalAccess.js';
@@ -11,6 +13,17 @@ import { MAX_EMAILS, STATUS_LABELS, STEPS, effectiveCap, isEmail, parseContacts,
 //   contacts   the list (filter by status, search)        addContacts   paste new contacts        setContact   change one contact
 //   templates  the five drafts                            saveTemplate  save one draft
 //   inbox      the latest replies and emails sent         settings      cap, warm-up, send time, gaps, pause
+// The first-contact emails to the Migration leads (api/_lib/autoMail.js):
+//   autoTick   one step of the automation, called every minute by the n8n workflow with the shared key (no login)
+//   autoStats  status, queue and the emails sent in the picked days      autoOn  switch it on or off      autoRetry  queue the failed ones again
+export const config = { maxDuration: 30 };
+
+const hasKey = (req) => {
+  const expected = Buffer.from((process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim());
+  const given = Buffer.from(String(req.headers['x-orbit-key'] || '').trim());
+  return expected.length > 0 && given.length === expected.length && timingSafeEqual(given, expected);
+};
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T12:00:00+05:30`));
 const PAGE = 5000;
 const MAX_ADD = 2000;
 const CLASSES = ['hot', 'warm', 'cold', 'auto', 'unsubscribe', 'bounce'];
@@ -21,7 +34,15 @@ export function validateMailRequest(body) {
   switch (action) {
     case 'overview':
     case 'templates':
+    case 'autoTick':
+    case 'autoRetry':
       return { action };
+    case 'autoStats':
+      if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
+      return { action, from: body.from, to: body.to };
+    case 'autoOn':
+      if (typeof body.on !== 'boolean') throw new HttpError(400, 'Invalid setting');
+      return { action, on: body.on };
     case 'contacts':
       if (body.status !== undefined && body.status !== 'all' && !STATUS_LABELS[body.status]) throw new HttpError(400, 'Unknown status');
       return { action, status: body.status || 'all', q: typeof body.q === 'string' ? body.q.trim().toLowerCase().slice(0, 100) : '', limit: Math.min(Math.max(Number(body.limit) || 200, 1), 1000), offset: Math.max(Number(body.offset) || 0, 0) };
@@ -82,11 +103,18 @@ export default async function handler(req, res) {
     return res.status(405).json({ success: false, error: 'Method not allowed' });
   }
   try {
+    if (req.body?.action === 'autoTick') {
+      if (!hasKey(req)) throw new HttpError(401, 'Not allowed');
+      return res.status(200).json({ success: true, ...(await tick()) });
+    }
     assertSameOrigin(req);
     const { member } = await requireTeamMember(req);
     rateLimit(`mail:${member.id}`, 180, 60_000);
     if (!canUseMail(member)) throw new HttpError(403, 'The email automation is for Deeksha and admins');
     const request = validateMailRequest(req.body);
+    if (request.action === 'autoStats') return res.status(200).json({ success: true, ...(await stats(request)) });
+    if (request.action === 'autoOn') return res.status(200).json({ success: true, ...(await setOn(request.on)) });
+    if (request.action === 'autoRetry') return res.status(200).json({ success: true, ...(await retryFailed()) });
     const account = await accountOf();
     if (!account) throw new HttpError(503, 'The mailbox is not set up yet');
     const id = account.id;

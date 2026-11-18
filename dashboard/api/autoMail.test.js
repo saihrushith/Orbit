@@ -1,0 +1,173 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// A small in-memory database: just enough of the data API (select with filters/order/limit/count, update, insert, upsert) for the automation.
+const db = vi.hoisted(() => ({ tables: {}, sent: [], failNext: false }));
+vi.mock('./_lib/orbitData.js', () => ({
+  callData: vi.fn(async ({ request: r }) => {
+    const rows = (db.tables[r.table] ||= []);
+    const ok = (row) => (r.filters || []).every(f => {
+      const v = row[f.col];
+      if (f.op === 'eq') return String(v) === String(f.value);
+      if (f.op === 'neq') return String(v) !== String(f.value);
+      if (f.op === 'in') return f.value.map(String).includes(String(v));
+      if (f.op === 'gte') return v !== null && v !== undefined && Date.parse(v) >= Date.parse(f.value);
+      if (f.op === 'lt') return v !== null && v !== undefined && Date.parse(v) < Date.parse(f.value);
+      throw new Error(`filter ${f.op}`);
+    });
+    if (r.op === 'select') {
+      let out = rows.filter(ok);
+      for (const o of [...(r.order || [])].reverse()) out = [...out].sort((a, b) => (a[o.col] > b[o.col] ? 1 : a[o.col] < b[o.col] ? -1 : 0) * (o.ascending === false ? -1 : 1));
+      return r.count ? { rows: [], count: out.length } : { rows: out.slice(0, r.limit || 5000).map(x => ({ ...x })) };
+    }
+    if (r.op === 'update') { const hit = rows.filter(ok); hit.forEach(x => Object.assign(x, r.values)); return { rows: hit.map(x => ({ ...x })) }; }
+    if (r.op === 'insert') { rows.push(...r.values.map(x => ({ ...x }))); return { rows: [] }; }
+    if (r.op === 'upsert') { for (const v of r.values) { const i = rows.findIndex(x => x[r.onConflict] === v[r.onConflict]); if (i >= 0) Object.assign(rows[i], v); else rows.push({ ...v }); } return { rows: [] }; }
+    throw new Error(`op ${r.op}`);
+  })
+}));
+vi.mock('./_lib/salesMail.js', async () => ({
+  ...(await vi.importActual('./_lib/salesMail.js')),
+  sendSalesMail: vi.fn(async (smtp, mail) => { if (db.failNext) { db.failNext = false; throw new Error('The mail server did not accept the email.'); } db.sent.push(mail); return { messageId: `<m${db.sent.length}@orbit>`, via: 'dashboard' }; })
+}));
+
+const { inWindow, problemWith, retryFailed, setOn, stats, tick } = await import('./_lib/autoMail.js');
+
+// 2026-11-18 11:00 IST (inside the sending hours) and 2026-11-18 21:00 IST (outside)
+const NOON = Date.parse('2026-11-18T11:00:00+05:30');
+const NIGHT = Date.parse('2026-11-18T21:00:00+05:30');
+const lead = (id, extra = {}) => ({ id, 'Full Name': `Lead ${id}`, Email: `lead${id}@example.com`, AlternateEmail: '', Position: 'Visitor Visa', References: 'Migration Leads', ...extra });
+const queue = (id, extra = {}) => ({ lead_id: id, email: `lead${id}@example.com`, status: 'queued', is_new: false, queued_at: '2026-11-18T05:00:00+05:30', attempts: 0, ...extra });
+const cfgOf = () => JSON.parse(db.tables.app_settings.find(r => r.key === 'auto_mail').value);
+const row = (id) => db.tables.auto_emails.find(r => r.lead_id === id);
+
+beforeEach(() => {
+  db.sent = []; db.failNext = false;
+  db.tables = { app_settings: [{ key: 'auto_mail', value: JSON.stringify({ on: true, perDay: 2, from: '09:00', to: '18:00', nextAt: 0 }) }], auto_emails: [], ats: [], task_events: [], dk_email_messages: [] };
+});
+
+describe('who may be emailed', () => {
+  it('is a Migration lead with an address that is not a Sales Team lead', () => {
+    expect(problemWith(lead(1))).toBe('');
+    expect(problemWith(lead(1, { References: ' Sales   Team ' }))).toBe('Sales Team lead');
+    for (const References of ['Marketing Leads', 'Scania Leads', 'Toyota Leads', 'Orbit AU Website']) expect(problemWith(lead(1, { References }))).toBe('Marketing lead');
+    expect(problemWith(lead(1, { Email: 'not an email' }))).toBe('No valid email address');
+    expect(problemWith(lead(1, { Email: '', AlternateEmail: 'alt@example.com' }))).toBe('');
+    expect(problemWith(undefined)).toMatch('not in the ATS');
+  });
+  it('knows the sending hours (India time)', () => {
+    const cfg = { from: '09:00', to: '18:00' };
+    expect(inWindow(cfg, NOON)).toBe(true);
+    expect(inWindow(cfg, NIGHT)).toBe(false);
+    expect(inWindow(cfg, Date.parse('2026-11-18T08:59:00+05:30'))).toBe(false);
+    expect(inWindow(cfg, Date.parse('2026-11-18T17:59:00+05:30'))).toBe(true);
+    expect(inWindow(cfg, Date.parse('2026-11-18T18:00:00+05:30'))).toBe(false);
+  });
+});
+
+describe('tick', () => {
+  it('does nothing while it is off or not set up', async () => {
+    db.tables.app_settings = [];
+    expect(await tick(NOON)).toEqual({ status: 'off' });
+    db.tables.app_settings = [{ key: 'auto_mail', value: JSON.stringify({ on: false }) }];
+    expect(await tick(NOON)).toEqual({ status: 'off' });
+  });
+
+  it('sends the email of the lead\'s Position from the sales drafts, logs it, and sets the next send 1 to 2 minutes away', async () => {
+    db.tables.ats = [lead(7, { Position: 'AHPRA Registered Nurse' })];
+    db.tables.auto_emails = [queue(7)];
+    const out = await tick(NOON, () => 0.5);
+    expect(out).toMatchObject({ status: 'sent', leadId: 7, nextInSeconds: 90 });
+    expect(db.sent).toHaveLength(1);
+    expect(db.sent[0].to).toBe('lead7@example.com');
+    expect(db.sent[0].subject).toBe('One question about your Australian healthcare career plans');
+    expect(row(7)).toMatchObject({ status: 'sent', template_id: 'health', position: 'AHPRA Registered Nurse', reference: 'Migration Leads', message_id: '<m1@orbit>' });
+    expect(db.tables.task_events[0]).toMatchObject({ lead_id: 7, person: 'Auto', kind: 'emailed' });
+    expect(db.tables.dk_email_messages[0]).toMatchObject({ folder: 'sent', direction: 'outbound', recipient_email: 'lead7@example.com' });
+    expect(cfgOf().nextAt).toBe(NOON + 90_000);
+    // a second tick inside the gap only says how long to wait
+    expect(await tick(NOON + 20_000)).toEqual({ status: 'wait', waitSeconds: 70 });
+    expect(db.sent).toHaveLength(1);
+  });
+
+  it('keeps every gap between 1 and 2 minutes', async () => {
+    db.tables.ats = [lead(1)]; db.tables.auto_emails = [queue(1)];
+    await tick(NOON, () => 0); expect(cfgOf().nextAt - NOON).toBe(60_000);
+    db.tables.ats.push(lead(2)); db.tables.auto_emails.push(queue(2));
+    await tick(NOON + 60_000, () => 0.9999999); expect(cfgOf().nextAt - (NOON + 60_000)).toBe(120_000);
+  });
+
+  it('sends a new lead at once, at any hour, before the backlog', async () => {
+    db.tables.ats = [lead(1), lead(2)];
+    db.tables.auto_emails = [queue(1), queue(2, { is_new: true })];
+    expect(await tick(NIGHT)).toMatchObject({ status: 'sent', leadId: 2 });
+  });
+
+  it('sends the backlog newest first, only inside the sending hours, and stops at the daily limit', async () => {
+    db.tables.ats = [lead(1), lead(2), lead(3)];
+    db.tables.auto_emails = [queue(1), queue(2), queue(3)];
+    expect(await tick(NIGHT)).toEqual({ status: 'idle' });
+    expect(await tick(NOON)).toMatchObject({ status: 'sent', leadId: 3 });
+    expect(await tick(NOON + 200_000)).toMatchObject({ status: 'sent', leadId: 2 });
+    expect(await tick(NOON + 400_000)).toEqual({ status: 'idle' }); // perDay is 2
+    expect(row(1).status).toBe('queued');
+  });
+
+  it('skips a lead that is no longer eligible or was emailed by the sales team, without using up the gap', async () => {
+    db.tables.ats = [lead(1), lead(2, { References: 'Sales Team' }), lead(3), lead(4, { Email: 'same@example.com' })];
+    db.tables.auto_emails = [queue(1), queue(2), queue(3), queue(4)];
+    db.tables.task_events = [{ lead_id: 3, person: 'Harry', kind: 'emailed', detail: JSON.stringify({ to: 'lead3@example.com' }) }, { lead_id: 99, person: 'Harry', kind: 'emailed', detail: JSON.stringify({ to: 'same@example.com' }) }];
+    const out = await tick(NOON);
+    expect(row(4)).toMatchObject({ status: 'skipped', error: 'The sales team already emailed this person' });
+    expect(row(3)).toMatchObject({ status: 'skipped' });
+    expect(row(2)).toMatchObject({ status: 'skipped', error: 'Sales Team lead' });
+    expect(out).toMatchObject({ status: 'sent', leadId: 1 });
+  });
+
+  it('marks a failed send as failed, never retries it by itself, and retries it on request', async () => {
+    db.tables.ats = [lead(1)]; db.tables.auto_emails = [queue(1)];
+    db.failNext = true;
+    expect(await tick(NOON)).toMatchObject({ status: 'failed', leadId: 1 });
+    expect(row(1)).toMatchObject({ status: 'failed', error: 'The mail server did not accept the email.' });
+    expect(await tick(NOON + 200_000)).toEqual({ status: 'idle' });
+    expect(await retryFailed()).toEqual({ retried: 1 });
+    expect(row(1).status).toBe('queued');
+    expect(await tick(NOON + 400_000)).toMatchObject({ status: 'sent' });
+  });
+
+  it('never sends the same lead twice when two runs meet', async () => {
+    db.tables.ats = [lead(1)]; db.tables.auto_emails = [queue(1, { status: 'sending' })]; // the other run already took it
+    expect(await tick(NOON)).toEqual({ status: 'idle' });
+    expect(db.sent).toHaveLength(0);
+  });
+
+  it('marks a send that never finished as failed (it may have gone out) and does not retry it', async () => {
+    db.tables.auto_emails = [queue(1, { status: 'sending', at: '2026-11-18T10:00:00+05:30' })];
+    await tick(NOON);
+    expect(row(1)).toMatchObject({ status: 'failed', error: expect.stringMatching(/^Interrupted/) });
+    expect(await retryFailed()).toEqual({ retried: 0 });
+  });
+});
+
+describe('switch and numbers', () => {
+  it('switches on and off, and refuses when it was never set up', async () => {
+    expect(await setOn(false)).toEqual({ on: false });
+    expect(cfgOf()).toMatchObject({ on: false, perDay: 2 });
+    db.tables.app_settings = [];
+    await expect(setOn(true)).rejects.toThrow('not set up');
+  });
+
+  it('counts what is waiting and what was sent in the picked days', async () => {
+    db.tables.ats = [lead(1), lead(2)];
+    db.tables.auto_emails = [
+      queue(1, { status: 'sent', at: '2026-11-18T10:00:00+05:30', template_id: 'visitor', position: 'Visitor Visa', reference: 'Migration Leads' }),
+      queue(2, { status: 'failed', at: '2026-11-18T10:05:00+05:30', error: 'x' }),
+      queue(3, { is_new: true }), queue(4), queue(5)
+    ];
+    const s = await stats({ from: '2026-11-18', to: '2026-11-18' }, NOON);
+    expect(s.totals).toMatchObject({ sentToday: 1, sentInRange: 1, failedInRange: 1, queuedNew: 1, queuedBacklog: 2, failed: 1 });
+    expect(s.daily).toEqual([{ day: '2026-11-18', sent: 1, failed: 1 }]);
+    expect(s.byPosition).toEqual([{ name: 'Visitor Visa', count: 1 }]);
+    expect(s.recent[0]).toMatchObject({ name: 'Lead 2', status: 'failed' });
+    expect(s.config).toMatchObject({ on: true, perDay: 2, from: '09:00', to: '18:00' });
+  });
+});

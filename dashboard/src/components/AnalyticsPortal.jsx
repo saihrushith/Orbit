@@ -8,13 +8,15 @@ import { STYLE } from './LeadAnalytics';
 
 const MetaAdsReport = lazy(() => import('./MetaAdsReport'));
 const WebsiteTraffic = lazy(() => import('./WebsiteTraffic'));
+const AutoEmails = lazy(() => import('./AutoEmails'));
 
-// The Analytics portal: Meta ads and Google Analytics in one place. Four tabs share one pair of dates and one load of the ATS and Meta data.
+// The Analytics portal: Meta ads, Google Analytics and the automatic emails in one place. The tabs share one pair of dates and one load of the ATS and Meta data.
 const TABS = [
   { id: 'marketing', label: 'Marketing performance' },
   { id: 'migration', label: 'Migration performance' },
   { id: 'combined', label: 'Combined' },
-  { id: 'google', label: 'Google Analytics' }
+  { id: 'google', label: 'Google Analytics' },
+  { id: 'email', label: 'Email' }
 ];
 
 const dayCount = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
@@ -81,7 +83,9 @@ export default function AnalyticsPortal({ member, onSwitchPortal, onLogout }) {
       <div role="tabpanel" style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         {tab === 'google'
           ? <GoogleAnalyticsTab range={range} feed={feed} />
-          : <Suspense fallback={null}><MetaAdsReport key={tab} kind={tab} range={range} feed={feed} /></Suspense>}
+          : tab === 'email'
+            ? <Suspense fallback={null}><AutoEmails range={range} canControl /></Suspense>
+            : <Suspense fallback={null}><MetaAdsReport key={tab} kind={tab} range={range} feed={feed} /></Suspense>}
       </div>
     </div>
   );
