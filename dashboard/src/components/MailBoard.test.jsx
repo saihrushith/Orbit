@@ -54,6 +54,8 @@ afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); 
 const render = async () => { await act(async () => { root.render(<MailBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); }); await act(async () => {}); };
 const click = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await act(async () => {}); };
 const byText = (sel, t) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(t));
+// The pages load their data a moment after they open: wait until the screen shows what is expected (up to 3 seconds).
+const until = async (check) => { for (let i = 0; i < 60 && !check(); i += 1) await act(async () => { await new Promise(r => setTimeout(r, 50)); }); };
 const type = async (el, value) => act(async () => { const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
 
 describe('MailBoard (Deeksha)', () => {
@@ -76,17 +78,19 @@ describe('MailBoard (Deeksha)', () => {
   it('people emailed: every lead with what happened and who wrote back, filtered by status', async () => {
     await render();
     await click(byText('button.st-nav', 'People emailed'));
+    await until(() => host.textContent.includes('Rosa'));
     expect(host.textContent).toContain('Rosa');
     expect(host.textContent).toContain('Replied · Hot');
     expect(host.textContent).toContain('Failed: The mail server did not accept the email.');
     await click(byText('button.st-chip', 'Failed'));
-    await act(async () => { await new Promise(r => setTimeout(r, 30)); });
+    await until(() => mocks.autoMailContacts.mock.calls.at(-1)?.[0] === 'failed');
     expect(mocks.autoMailContacts).toHaveBeenLastCalledWith('failed', '', 300);
   });
 
   it('drafts: the sales team\'s drafts by Position can be edited, saved and added to', async () => {
     await render();
     await click(byText('button.st-nav', 'Drafts'));
+    await until(() => host.querySelector('[role="tab"]'));
     expect(host.querySelector('input[value="visitor, subclass 600"]')).toBeTruthy();
     expect(host.textContent).toContain('Thank you for your interest.');
     await type(host.querySelector('input[value="A quick question about your Australian travel plans"]'), 'New subject');
@@ -99,6 +103,7 @@ describe('MailBoard (Deeksha)', () => {
   it('settings: the switch, the backlog pace and the failed ones', async () => {
     await render();
     await click(byText('button.st-nav', 'Settings'));
+    await until(() => host.textContent.includes('migrationassistant12'));
     expect(host.textContent).toContain('migrationassistant12@orbitsi.com');
     expect(host.textContent).toContain('650 waiting');
     await type(host.querySelector('input[type="number"]'), '200');
