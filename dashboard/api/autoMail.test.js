@@ -13,6 +13,7 @@ vi.mock('./_lib/orbitData.js', () => ({
       if (f.op === 'gte') return v !== null && v !== undefined && Date.parse(v) >= Date.parse(f.value);
       if (f.op === 'lt') return v !== null && v !== undefined && Date.parse(v) < Date.parse(f.value);
       if (f.op === 'like') return String(v).startsWith(String(f.value).replace(/%$/, ''));
+      if (f.op === 'ilike') return String(v).toLowerCase() === String(f.value).toLowerCase();
       throw new Error(`filter ${f.op}`);
     });
     if (r.op === 'select') {
@@ -220,6 +221,14 @@ describe('incoming mail', () => {
     expect(db.tables.dk_email_messages.filter(r => r.direction === 'inbound')).toHaveLength(1);
     db.tables.dk_email_messages.push({ thread_id: 'sales-12', direction: 'outbound', folder: 'sent', message_id: '<salesmail@orbit>' });
     expect(await recordInbound(incoming({ messageId: '<r2@example.com>', inReplyTo: '<salesmail@orbit>' }))).toMatchObject({ leadId: 12 });
+  });
+
+  it('links a reply to the sales team\'s own email by the address it was sent to, whatever the letter case', async () => {
+    db.tables.dk_email_messages = [{ thread_id: 'sales-12', direction: 'outbound', folder: 'sent', message_id: '<old@orbit>', recipient_email: 'Rosa@Example.com' }];
+    db.tables.ats = [lead(12, { 'Full Name': 'Rosa' })];
+    const out = await recordInbound(incoming({ from: 'Rosa <rosa@example.com>', inReplyTo: '' }));
+    expect(out).toMatchObject({ leadId: 12 });
+    expect(db.tables.dk_email_messages.find(r => r.direction === 'inbound').thread_id).toBe('sales-12');
   });
 
   it('counts replies, bounces and automatic replies in the numbers', async () => {

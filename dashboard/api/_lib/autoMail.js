@@ -143,8 +143,8 @@ export function classifyInbound(m) {
   return { folder: 'inbox', cls: 'Warm', reason: 'Replied' };
 }
 
-// The lead an incoming message belongs to, from what we sent: the message it answers (In-Reply-To / References), the address that failed (a bounce),
-// or the sender's address. Returns the lead id or null.
+// The lead an incoming message belongs to, from what we sent: the message it answers (In-Reply-To / References), else the email we sent to the address that
+// wrote (or, for a bounce, the address that failed). Works for the automatic emails and for the sales team's own. Returns the lead id or null.
 async function leadOfInbound(m, kind, ownAddress) {
   const refs = [m.inReplyTo, ...String(m.references ?? '').split(/\s+/)].map(x => String(x).trim()).filter(Boolean).slice(0, 20);
   if (refs.length) {
@@ -154,6 +154,11 @@ async function leadOfInbound(m, kind, ownAddress) {
   }
   const candidates = kind === 'bounced' ? [...new Set((String(m.text ?? '').match(ADDRESS) || []).map(a => a.toLowerCase()))].filter(a => a !== ownAddress && !/mailer-daemon|postmaster/.test(a)).slice(0, 10) : [addressOf(m.from)].filter(Boolean);
   if (!candidates.length) return null;
+  for (const address of candidates.slice(0, 5)) {
+    const sent = (await select('dk_email_messages', 'thread_id,recipient_email', [{ col: 'direction', op: 'eq', value: 'outbound' }, { col: 'recipient_email', op: 'ilike', value: address }], [{ col: 'date', ascending: false }], 5)).find(r => String(r.recipient_email).toLowerCase() === address);
+    const lead = /^(auto|sales)-(\d+)$/.exec(sent?.thread_id || '');
+    if (lead) return Number(lead[2]);
+  }
   const row = (await select('auto_emails', 'lead_id', [{ col: 'email', op: 'in', value: candidates }, { col: 'status', op: 'eq', value: 'sent' }], [{ col: 'at', ascending: false }], 1))[0];
   return row ? row.lead_id : null;
 }
@@ -167,10 +172,11 @@ export async function recordInbound(m) {
   const { folder, cls, reason } = classifyInbound(m);
   const smtp = parseSmtp(await getSetting(KEY_SMTP));
   const leadId = await leadOfInbound(m, folder, String(smtp.user || '').toLowerCase());
+  const threadKind = leadId ? ((await select('dk_email_messages', 'thread_id', [{ col: 'thread_id', op: 'eq', value: `sales-${leadId}` }], undefined, 1)).length ? 'sales' : 'auto') : '';
   const lead = leadId ? (await select('ats', 'id,Full Name', [{ col: 'id', op: 'eq', value: leadId }], undefined, 1))[0] : null;
   const from = addressOf(m.from);
   try {
-    await run({ op: 'insert', table: 'dk_email_messages', values: [{ thread_id: leadId ? `auto-${leadId}` : messageId.slice(0, 150), direction: 'inbound', folder, sender_email: from || String(m.from ?? '').slice(0, 250) || 'unknown', sender_name: String(m.fromName ?? '').slice(0, 250) || null, recipient_email: addressOf(m.to) || smtp.user, subject: String(m.subject || '(no subject)').slice(0, 480), body_html: m.html ? String(m.html).slice(0, 200_000) : null, body_text: String(m.text ?? '').slice(0, 200_000), lead_class: cls, lead_reason: reason, contact_name: lead?.['Full Name'] || null, is_read: false, message_id: messageId, in_reply_to: String(m.inReplyTo ?? '').slice(0, 250) || null, date: istIso(at) }], returning: false });
+    await run({ op: 'insert', table: 'dk_email_messages', values: [{ thread_id: leadId ? `${threadKind}-${leadId}` : messageId.slice(0, 150), direction: 'inbound', folder, sender_email: from || String(m.from ?? '').slice(0, 250) || 'unknown', sender_name: String(m.fromName ?? '').slice(0, 250) || null, recipient_email: addressOf(m.to) || smtp.user, subject: String(m.subject || '(no subject)').slice(0, 480), body_html: m.html ? String(m.html).slice(0, 200_000) : null, body_text: String(m.text ?? '').slice(0, 200_000), lead_class: cls, lead_reason: reason, contact_name: lead?.['Full Name'] || null, is_read: false, message_id: messageId, in_reply_to: String(m.inReplyTo ?? '').slice(0, 250) || null, date: istIso(at) }], returning: false });
   } catch (e) {
     if (/duplicate|unique/i.test(e?.message || '')) return { status: 'duplicate' };
     throw e;
