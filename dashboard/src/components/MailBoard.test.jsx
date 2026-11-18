@@ -7,13 +7,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
   mailOverview: vi.fn(),
-  mailContacts: vi.fn(),
-  mailAddContacts: vi.fn(async () => ({ success: true, added: 2, alreadyThere: 0, invalid: [] })),
-  mailSetContact: vi.fn(async (id, c) => ({ contact: { id, ...c } })),
-  mailTemplates: vi.fn(),
-  mailSaveTemplate: vi.fn(async (step, subject, body, active) => ({ template: { step, subject, body, active } })),
-  mailInbox: vi.fn(async () => ({ messages: [] })),
-  mailSettings: vi.fn(async () => ({ success: true }))
+  autoMailContacts: vi.fn(), autoMailTemplates: vi.fn(), autoMailSaveTemplates: vi.fn(), autoMailSettings: vi.fn(async () => ({ perDay: 200 })),
+  autoMailStats: vi.fn(), autoMailOn: vi.fn(async () => ({ on: false })), autoMailRetry: vi.fn(async () => ({ retried: 1 }))
 }));
 vi.mock('../lib/atsClient', () => mocks);
 const mail = vi.hoisted(() => ({
@@ -26,19 +21,30 @@ vi.mock('./AtsSheetWorkspace', () => ({ default: () => null }));
 
 import MailBoard from './MailBoard';
 
-const overview = {
-  success: true, today: '2026-11-13', cap: 20, sentToday: 5, sendingDays: 0, ready: [], replies30: 3, replyClasses: { hot: 1 },
-  account: { id: 1, name: 'Deeksha', daily_cap: 100, ramp_start: 20, ramp_step: 10, send_time: '05:30', gaps: '3,3,4,7', paused: true, connected_at: null, from_name: 'Deeksha Divakar' },
-  counts: { queued: 120, active: 30, replied: 4, bounced: 2, unsubscribed: 1, completed: 0, invalid: 0 },
-  daily: [{ day: '2026-11-12', sent: 18, replies: 1, bounces: 0 }], hot: [{ at: '2026-11-13T10:00:00+05:30', subject: 'Re: Visas', contact: { name: 'Asha Rao', company: 'Acme', email: 'a@acme.com' } }]
+const overview = { success: true, today: '2026-11-18', cap: 0, sentToday: 0, account: { id: 1, name: 'Deeksha', from_name: 'Deeksha Divakar', from_email: '' } };
+const stats = {
+  today: '2026-11-18', from: '2026-11-17', to: '2026-11-18',
+  config: { on: true, setUp: true, perDay: 325, from: '09:00', to: '18:00', nextAt: 0, sender: { user: 'migrationassistant12@orbitsi.com', fromName: 'Orbit Migration Advisory' } },
+  totals: { sentAll: 1, sentToday: 1, queuedNew: 0, queuedBacklog: 650, failed: 1, skipped: 0, sentInRange: 1, failedInRange: 0 },
+  daily: [], byTemplate: [], byPosition: [], byReference: [], recent: [], replies: { people: 0, messages: 0, bounced: 0, automatic: 0, otherInbound: 0, byClass: [], latest: [] }
 };
-const templates = [0, 1, 2, 3, 4].map(step => ({ step, label: `Email ${step}`, subject: step === 0 ? 'Hello {{first_name}}' : '', body: step === 0 ? 'Hi {{first_name}} from {{company}}' : '', active: false }));
+const templates = [
+  { id: 'visitor', name: 'Visitor visa', match: 'visitor, subclass 600', subject: 'A quick question about your Australian travel plans', body: 'Hello,\n\nThank you for your interest.' },
+  { id: 'pathway', name: 'Fallback', match: '', subject: 'What is your preferred migration pathway?', body: 'Hello,' }
+];
+const people = { counts: { all: 3, sent: 1, queued: 1, failed: 1, skipped: 0 }, total: 3, rows: [
+  { lead_id: 1, name: 'Rosa', email: 'rosa@example.com', position: 'Visitor Visa', reference: 'Migration Leads', status: 'sent', template_id: 'visitor', at: '2026-11-18T10:00:00+05:30', error: null, reply: { cls: 'Hot', folder: 'inbox', at: '2026-11-18T11:00:00+05:30' } },
+  { lead_id: 2, name: 'Bo', email: 'bo@example.com', position: 'Nurse', reference: 'Migration Leads', status: 'queued', template_id: null, at: null, error: null, reply: null },
+  { lead_id: 3, name: 'Cy', email: 'cy@example.com', position: '189', reference: 'Migration Leads', status: 'failed', template_id: 'gsm', at: '2026-11-18T10:05:00+05:30', error: 'The mail server did not accept the email.', reply: null }
+] };
 
 let root; let host;
 beforeEach(() => {
   mocks.mailOverview.mockResolvedValue(overview);
-  mocks.mailTemplates.mockResolvedValue({ templates });
-  mocks.mailContacts.mockResolvedValue({ total: 1, rows: [{ id: 7, email: 'asha@acme.com', name: 'Asha Rao', company: 'Acme', role: 'Director', status: 'active', step: 1, last_sent_at: '2026-11-12T05:30:00+05:30', next_due: '2026-11-17', reply_class: null, notes: '' }] });
+  mocks.autoMailStats.mockResolvedValue(stats);
+  mocks.autoMailTemplates.mockResolvedValue({ templates });
+  mocks.autoMailSaveTemplates.mockImplementation(async (list) => ({ templates: list }));
+  mocks.autoMailContacts.mockResolvedValue(people);
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -48,35 +54,59 @@ afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); 
 const render = async () => { await act(async () => { root.render(<MailBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); }); await act(async () => {}); };
 const click = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await act(async () => {}); };
 const byText = (sel, t) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(t));
+const type = async (el, value) => act(async () => { const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
 
-describe('MailBoard', () => {
-  it('opens the same dashboard as Maria on her own mailbox, with her three extra pages', async () => {
+describe('MailBoard (Deeksha)', () => {
+  it('has the pages of the automatic first emails and none of the old follow-up ones', async () => {
     await render();
     expect(mail.setMailbox).toHaveBeenCalledWith('dk_', expect.objectContaining({ displayName: expect.any(String) }));
-    expect(host.textContent).toContain('Overview');
-    expect(host.textContent).toContain('Analytics');
-    expect(byText('button.st-nav', 'Add contacts')).toBeTruthy();
-    expect(byText('button.st-nav', 'Drafts')).toBeTruthy();
-    expect(byText('button.st-nav', 'Settings')).toBeTruthy();
+    const nav = [...host.querySelectorAll('button.st-nav')].map(b => b.textContent);
+    for (const page of ['Overview', 'Analytics', 'Inbox', 'New email', 'First emails', 'People emailed', 'Drafts', 'Settings']) expect(nav.some(n => n.includes(page))).toBe(true);
+    for (const gone of ['Contacts', 'Sheet', 'Add contacts']) expect(nav.some(n => n === gone || n.startsWith(`${gone}`) && !n.includes('emailed'))).toBe(false);
   });
 
-  it('drafts: a preview with a sample contact, and unknown merge fields are refused', async () => {
+  it('analytics has no follow-up steps or columns', async () => {
+    await render();
+    await click(byText('button.st-nav', 'Analytics'));
+    expect(host.textContent).toContain('Emails sent');
+    expect(host.textContent).not.toContain('Sequence funnel');
+    expect(host.textContent).not.toContain('Follow-up 1');
+  });
+
+  it('people emailed: every lead with what happened and who wrote back, filtered by status', async () => {
+    await render();
+    await click(byText('button.st-nav', 'People emailed'));
+    expect(host.textContent).toContain('Rosa');
+    expect(host.textContent).toContain('Replied · Hot');
+    expect(host.textContent).toContain('Failed: The mail server did not accept the email.');
+    await click(byText('button.st-chip', 'Failed'));
+    await act(async () => { await new Promise(r => setTimeout(r, 30)); });
+    expect(mocks.autoMailContacts).toHaveBeenLastCalledWith('failed', '', 300);
+  });
+
+  it('drafts: the sales team\'s drafts by Position can be edited, saved and added to', async () => {
     await render();
     await click(byText('button.st-nav', 'Drafts'));
-    expect(host.textContent).toContain('Hello Asha');
-    expect(host.textContent).toContain('Hi Asha from Acme Pty');
-    const body = host.querySelector('textarea[aria-label="Email"]');
-    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(body, 'Hi {{frist_name}}'); body.dispatchEvent(new Event('input', { bubbles: true })); });
-    expect(host.textContent).toContain('Unknown merge field');
-    expect(byText('button', 'Save').disabled).toBe(true);
+    expect(host.querySelector('input[value="visitor, subclass 600"]')).toBeTruthy();
+    expect(host.textContent).toContain('Thank you for your interest.');
+    await type(host.querySelector('input[value="A quick question about your Australian travel plans"]'), 'New subject');
+    await click(byText('button', 'Save drafts'));
+    expect(mocks.autoMailSaveTemplates).toHaveBeenCalledWith([expect.objectContaining({ id: 'visitor', subject: 'New subject' }), expect.objectContaining({ id: 'pathway' })]);
+    await click(byText('button', 'Add a draft'));
+    expect(host.querySelectorAll('[role="tab"]')).toHaveLength(3);
   });
 
-  it('add contacts: pasted lines are parsed and sent', async () => {
+  it('settings: the switch, the backlog pace and the failed ones', async () => {
     await render();
-    await click(byText('button.st-nav', 'Add contacts'));
-    const box = host.querySelector('#mail-paste');
-    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(box, 'b@corp.com, Bob\nc@corp.com'); box.dispatchEvent(new Event('input', { bubbles: true })); });
-    await click(byText('button', 'Add 2 contacts'));
-    expect(mocks.mailAddContacts).toHaveBeenCalledWith('b@corp.com, Bob\nc@corp.com');
+    await click(byText('button.st-nav', 'Settings'));
+    expect(host.textContent).toContain('migrationassistant12@orbitsi.com');
+    expect(host.textContent).toContain('650 waiting');
+    await type(host.querySelector('input[type="number"]'), '200');
+    await click(byText('button', 'Save'));
+    expect(mocks.autoMailSettings).toHaveBeenCalledWith({ perDay: 200, from: '09:00', to: '18:00' });
+    await click(byText('button', 'Try the failed ones again'));
+    expect(mocks.autoMailRetry).toHaveBeenCalled();
+    await click(host.querySelector('input[type="checkbox"]'));
+    expect(mocks.autoMailOn).toHaveBeenCalledWith(false);
   });
 });

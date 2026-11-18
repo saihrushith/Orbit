@@ -64,7 +64,7 @@ const Empty = ({ title, text }) => <div className="st-empty"><Mail size={26} /><
 const Loading = () => <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
 
 // ---- Overview ---------------------------------------------------------------------------------------------------------------------------
-function Overview({ messages, leads, onOpen, onGo }) {
+function Overview({ messages, leads, onOpen, onGo, single }) {
   const today = todayInIst();
   const kpi = useMemo(() => computeEmailKpis({ messages, leads }), [messages, leads]);
   const daily = useMemo(() => computeDailyBatches({ messages, leads }), [messages, leads]);
@@ -86,12 +86,14 @@ function Overview({ messages, leads, onOpen, onGo }) {
         </div>
       </section>
       <Strip items={[['Sent', nf.format(kpi.totalSent), `${kpi.deliveryRate}% delivered`, 'blue'], ['Replied', nf.format(kpi.totalResponses), `${kpi.responseRate}% of sent`, 'green'], ['Interested', nf.format(kpi.totalHot), `${nf.format(kpi.totalWarm)} warm, ${nf.format(kpi.totalCold)} cold`, 'green'], ['Bounced', nf.format(kpi.totalBounced), `${kpi.bounceRate}% of sent`, 'red'], ['Automated replies', nf.format(kpi.totalAutoReply), null, 'taupe']]} />
+      {!single && (
       <section className="st-panel">
         <header><h3>Sequence</h3><p>Emails sent by step</p></header>
         <div className="st-hol" style={{ display: 'flex', flexWrap: 'wrap', gap: 24, padding: 16 }}>
           {[['Main email', kpi.freshSent], ['Follow-up 1', kpi.followup1Sent], ['Follow-up 2', kpi.followup2Sent], ['Follow-up 3', kpi.followup3Sent], ['Follow-up 4', kpi.followup4Sent], ['Replies by hand', kpi.directReplies]].map(([l, n]) => <div key={l}><div className="st-muted" style={{ fontSize: 12 }}>{l}</div><b style={{ fontSize: 20, fontWeight: 500 }}>{nf.format(n)}</b></div>)}
         </div>
       </section>
+      )}
       <section className="st-panel">
         <header><h3>Latest replies</h3><p>Sorted as hot, warm or cold</p></header>
         {recent.length ? recent.map(m => (
@@ -119,7 +121,9 @@ const cells = (b) => {
   return [b.fresh_sent, b.fu1_sent, b.fu2_sent, b.fu3_sent, b.fu4_sent, b.total_followups, b.total_sent, b.bounced, b.automated_reply, b.hot, b.warm, b.cold, pct(delivered, b.total_sent), pct(b.hot + b.warm + b.cold, b.total_sent)];
 };
 
-function AnalyticsView({ messages, leads }) {
+function AnalyticsView({ messages, leads, single }) {
+  const head = single ? DAY_HEAD.slice(6) : DAY_HEAD;   // a mailbox without follow-ups has no main/follow-up columns, just Sent and what came back
+  const cellsOf = (b) => (single ? cells(b).slice(6) : cells(b));
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [report, setReport] = useState('both');
@@ -135,8 +139,8 @@ function AnalyticsView({ messages, leads }) {
   const shownDays = month === 'all' ? days : days.filter(d => d.summary_date.startsWith(month));
   const stagesTotal = kpi.freshSent;
   const download = () => downloadTasksWorkbook(`maria-analytics-${todayInIst()}`, [
-    { name: 'Months', title: `Month by month${range ? ` · ${range.from} to ${range.to}` : ''} · India time`, header: ['Month', 'Active days', ...DAY_HEAD], rows: monthsList.map(m => [m.name, m.active, ...cells({ ...m, total_followups: m.total_followups })]) },
-    { name: 'Days', title: `Day by day${range ? ` · ${range.from} to ${range.to}` : ''} · India time`, header: ['Date', ...DAY_HEAD, 'Notes'], rows: days.map(d => [d.summary_date, ...cells(d), d.notes]) }
+    { name: 'Months', title: `Month by month${range ? ` · ${range.from} to ${range.to}` : ''} · India time`, header: ['Month', 'Active days', ...head], rows: monthsList.map(m => [m.name, m.active, ...cellsOf({ ...m, total_followups: m.total_followups })]) },
+    { name: 'Days', title: `Day by day${range ? ` · ${range.from} to ${range.to}` : ''} · India time`, header: ['Date', ...head, 'Notes'], rows: days.map(d => [d.summary_date, ...cellsOf(d), d.notes]) }
   ]);
   const table = (head, rows, foot) => (
     <div className="mm-scroll"><table className="st-table" style={{ whiteSpace: 'nowrap' }}>
@@ -157,8 +161,9 @@ function AnalyticsView({ messages, leads }) {
         <button type="button" className="st-btn" onClick={download} disabled={!days.length}><Download size={16} />Download Excel</button>
       </div>
       <p className="st-hint" style={{ margin: '0 0 12px' }}>{range ? (range.from === range.to ? `Showing ${fullDay(range.from)}` : `Showing ${fullDay(range.from)} to ${fullDay(range.to)}`) : 'Showing all days'} · counted from the mails that really exist</p>
-      <Strip items={[['Emails sent', nf.format(kpi.totalSent), `${nf.format(kpi.freshSent)} main · ${nf.format(kpi.totalFollowups)} follow-ups`, 'blue'], ['Delivered', `${kpi.deliveryRate}%`, `${nf.format(kpi.totalDelivered)} reached the inbox`, 'green'], ['Bounced', nf.format(kpi.totalBounced), `${kpi.bounceRate}% of sent`, 'red'], ['Replied', `${kpi.responseRate}%`, `${nf.format(kpi.totalResponses)} people wrote back`, 'green']]} />
+      <Strip items={[['Emails sent', nf.format(kpi.totalSent), single ? `${nf.format(kpi.totalSent)} first emails` : `${nf.format(kpi.freshSent)} main · ${nf.format(kpi.totalFollowups)} follow-ups`, 'blue'], ['Delivered', `${kpi.deliveryRate}%`, `${nf.format(kpi.totalDelivered)} reached the inbox`, 'green'], ['Bounced', nf.format(kpi.totalBounced), `${kpi.bounceRate}% of sent`, 'red'], ['Replied', `${kpi.responseRate}%`, `${nf.format(kpi.totalResponses)} people wrote back`, 'green']]} />
       <Strip items={[['Hot', nf.format(kpi.totalHot), 'visa or hiring intent now', 'green'], ['Warm', nf.format(kpi.totalWarm), 'brochure or price requests', 'blue'], ['Cold', nf.format(kpi.totalCold), 'not interested', 'taupe'], ['Automated replies', nf.format(kpi.totalAutoReply), 'out of office and the like', 'amber'], ['Replies by hand', nf.format(kpi.directReplies), 'sent from this dashboard', 'blue']]} />
+      {!single && (
       <section className="st-panel">
         <header><h3>Sequence funnel</h3><p>{nf.format(kpi.freshSent + kpi.totalFollowups)} emails: {nf.format(kpi.freshSent)} main, {nf.format(kpi.totalFollowups)} follow-ups</p></header>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 1, background: 'var(--st-line)' }}>
@@ -172,6 +177,7 @@ function AnalyticsView({ messages, leads }) {
           ))}
         </div>
       </section>
+      )}
       <div className="st-chips" role="group" aria-label="Report">
         {[['both', 'Months and days'], ['month', 'Month by month'], ['day', 'Day by day']].map(([k, l]) => <button key={k} type="button" className="st-chip" aria-pressed={report === k} onClick={() => setReport(k)}>{l}</button>)}
         {report !== 'month' && <select className="st-input" style={{ width: 'auto' }} value={month} onChange={e => setMonth(e.target.value)} aria-label="Month">
@@ -181,17 +187,17 @@ function AnalyticsView({ messages, leads }) {
       {(report === 'both' || report === 'month') && (
         <section className="st-panel">
           <header><h3>Month by month</h3><p>{monthsList.length} month{monthsList.length === 1 ? '' : 's'}</p></header>
-          {!monthsList.length ? <p className="st-hint" style={{ padding: 16 }}>No emails in these days</p> : table(['Month', 'Active days', ...DAY_HEAD, ''],
-            monthsList.map(m => [m.name, m.active, ...cells(m), <button key="d" type="button" className="st-btn sm" onClick={() => { setMonth(m.key); if (report === 'month') setReport('both'); }}>{month === m.key ? 'Showing days' : 'View days'}</button>]),
-            ['Total', monthsList.reduce((n, m) => n + m.active, 0), ...cells(monthTot), ''])}
+          {!monthsList.length ? <p className="st-hint" style={{ padding: 16 }}>No emails in these days</p> : table(['Month', 'Active days', ...head, ''],
+            monthsList.map(m => [m.name, m.active, ...cellsOf(m), <button key="d" type="button" className="st-btn sm" onClick={() => { setMonth(m.key); if (report === 'month') setReport('both'); }}>{month === m.key ? 'Showing days' : 'View days'}</button>]),
+            ['Total', monthsList.reduce((n, m) => n + m.active, 0), ...cellsOf(monthTot), ''])}
         </section>
       )}
       {(report === 'both' || report === 'day') && (
         <section className="st-panel">
           <header><h3>Day by day</h3><p>{shownDays.length} day{shownDays.length === 1 ? '' : 's'}{month !== 'all' ? ` in ${monthsList.find(m => m.key === month)?.name || month}` : ''}</p></header>
-          {!shownDays.length ? <p className="st-hint" style={{ padding: 16 }}>No emails on these days</p> : table(['Date', ...DAY_HEAD, 'Notes'],
-            shownDays.map(d => [fullDay(d.summary_date), ...cells(d), d.notes]),
-            ['Total', ...cells(dayTot), ''])}
+          {!shownDays.length ? <p className="st-hint" style={{ padding: 16 }}>No emails on these days</p> : table(['Date', ...head, 'Notes'],
+            shownDays.map(d => [fullDay(d.summary_date), ...cellsOf(d), d.notes]),
+            ['Total', ...cellsOf(dayTot), ''])}
         </section>
       )}
     </>
@@ -427,7 +433,7 @@ function ComposeView({ onSent }) {
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['analytics', 'Analytics', BarChart3], ['inbox', 'Inbox', Inbox], ['contacts', 'Contacts', Users], ['compose', 'New email', PenLine], ['sheet', 'Sheet', Table2]];
 const SUB = { overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The email automation sheet' };
 
-export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailbox = '', account = null, sheetUrl = '', extras = [] }) {
+export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailbox = '', account = null, sheetUrl = '', extras = [], hide = [], single = false }) {
   setMailbox(mailbox, account); // before any load below reads the mailbox's tables
   const [view, setView] = useState('overview');
   const [messages, setMessages] = useState(null);
@@ -447,7 +453,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>{nameOf()}</span></div></div>
         <div className="st-group">
           <div className="st-group-title">Campaign</div>
-          {[...VIEWS, ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
+          {[...VIEWS.filter(v => !hide.includes(v[0])), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
         </div>
         <div className="st-side-foot">
           <div className="st-me"><span className="st-avatar sm">{initials(member?.name || nameOf())}</span><div><b>{member?.name || nameOf()}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
@@ -467,8 +473,8 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
           <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded allowedTables={EMAIL_SHEET_TABLES} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
         ) : !messages ? <Loading /> : (
           <>
-            {view === 'overview' && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} />}
-            {view === 'analytics' && <AnalyticsView messages={messages} leads={leads} />}
+            {view === 'overview' && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}
+            {view === 'analytics' && <AnalyticsView messages={messages} leads={leads} single={single} />}
             {view === 'inbox' && <InboxView messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
             {view === 'contacts' && <ContactsView leads={leads} />}
             {view === 'compose' && <ComposeView onSent={(m) => setMessages(list => [m, ...list])} />}

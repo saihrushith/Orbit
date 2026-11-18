@@ -8,6 +8,7 @@
 // Replies: an n8n workflow reads the mailbox (IMAP) and posts every incoming message to recordInbound(), which sorts it (reply, bounce, automatic reply),
 // links it to the email it answers and stores it in Deeksha's Inbox (dk_email_messages, thread "auto-<lead id>"). Nothing is marked read in the mailbox.
 import { callData } from './orbitData.js';
+import { HttpError } from './errors.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../../src/lib/salesEmail.js';
 import { parseSmtp, sendSalesMail } from './salesMail.js';
 import { scopeOfReference } from '../../src/lib/atsScope.js';
@@ -44,7 +45,7 @@ export function problemWith(lead) {
   return '';
 }
 
-async function getTemplates() {
+export async function getTemplates() {
   const text = await getSetting(KEY_TEMPLATES);
   if (!text) return DEFAULT_TEMPLATES;
   try { return cleanTemplates(JSON.parse(text)); } catch { return DEFAULT_TEMPLATES; }
@@ -185,10 +186,50 @@ export async function recordInbound(m) {
   return { status: 'stored', folder, cls, leadId };
 }
 
+// ---- The pages of Deeksha's dashboard: the people emailed, the drafts, the settings ---------------------------------------------------------
+// Every lead in the queue with its name, what happened and whether they wrote back (the latest message of its thread).
+export async function contacts({ status = 'all', q = '', limit = 300 }) {
+  const rows = await select('auto_emails', 'lead_id,email,status,is_new,queued_at,at,template_id,subject,position,reference,error', [], [{ col: 'lead_id', ascending: false }], 5000);
+  const counts = { all: rows.length, sent: 0, queued: 0, failed: 0, skipped: 0 };
+  for (const r of rows) if (r.status in counts) counts[r.status] += 1; else if (r.status === 'sending') counts.queued += 1;
+  const wanted = rows.filter(r => status === 'all' || r.status === status || (status === 'queued' && r.status === 'sending'));
+  const names = {};
+  for (let i = 0; i < wanted.length; i += 1000) for (const r of await select('ats', 'id,Full Name', [{ col: 'id', op: 'in', value: wanted.slice(i, i + 1000).map(x => x.lead_id) }], undefined, 1000)) names[r.id] = r['Full Name'] || '';
+  const replies = {};
+  for (const m of await select('dk_email_messages', 'thread_id,folder,lead_class,date', [{ col: 'direction', op: 'eq', value: 'inbound' }, { col: 'thread_id', op: 'like', value: 'auto-%' }], [{ col: 'date', ascending: false }], 5000)) {
+    const id = Number(String(m.thread_id).slice(5));
+    if (!(id in replies)) replies[id] = { cls: m.lead_class, folder: m.folder, at: m.date };
+  }
+  const needle = String(q).trim().toLowerCase();
+  const list = wanted.map(r => ({ ...r, name: names[r.lead_id] || '', reply: replies[r.lead_id] || null }))
+    .filter(r => !needle || `${r.name} ${r.email} ${r.position || ''} ${r.reference || ''}`.toLowerCase().includes(needle))
+    .sort((a, b) => String(b.at || b.queued_at).localeCompare(String(a.at || a.queued_at)));
+  return { counts, total: list.length, rows: list.slice(0, limit) };
+}
+
+// The drafts (the sales team's email templates, by Position) and saving them. One list for the sales dashboard and this one.
+export const readTemplates = async () => ({ templates: await getTemplates() });
+export async function saveTemplates(list) {
+  let clean;
+  try { clean = cleanTemplates(list); } catch (e) { throw new HttpError(400, e.message); }
+  await run({ op: 'upsert', table: 'app_settings', values: [{ key: KEY_TEMPLATES, value: JSON.stringify(clean), description: 'Sales team and Deeksha emails: the drafts by Position' }], onConflict: 'key', returning: false });
+  return { templates: clean };
+}
+
+// Backlog per day and sending hours (the on/off switch is setOn).
+export async function saveSettings({ perDay, from, to }) {
+  const text = await getSetting(KEY);
+  if (!text) throw new HttpError(503, 'The automatic emails are not set up yet');
+  const cfg = { ...parseConfig(text), ...(perDay !== undefined ? { perDay } : {}), ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) };
+  if (minutesOf(cfg.from) >= minutesOf(cfg.to)) throw new HttpError(400, 'The sending hours must end after they start');
+  await run({ op: 'upsert', table: 'app_settings', values: [{ key: KEY, value: JSON.stringify(cfg), description: 'Deeksha first-contact emails: on, per day, sending hours, next send time' }], onConflict: 'key', returning: false });
+  return { perDay: cfg.perDay, from: cfg.from, to: cfg.to };
+}
+
 // ---- Settings, retry and the numbers for the screens ---------------------------------------------------------------------------------------
 export async function setOn(on) {
   const text = await getSetting(KEY);
-  if (!text) throw Object.assign(new Error('The automatic emails are not set up yet'), { status: 503 });
+  if (!text) throw new HttpError(503, 'The automatic emails are not set up yet');
   await run({ op: 'upsert', table: 'app_settings', values: [{ key: KEY, value: JSON.stringify({ ...parseConfig(text), on: Boolean(on) }), description: 'Deeksha first-contact emails: on, per day, sending hours, next send time' }], onConflict: 'key', returning: false });
   return { on: Boolean(on) };
 }
@@ -215,6 +256,7 @@ const tally = (rows, keyOf) => {
 export async function stats({ from, to }, now = Date.now()) {
   const text = await getSetting(KEY);
   const cfg = parseConfig(text);
+  const smtp = parseSmtp(await getSetting(KEY_SMTP));
   const today = istDayOf(now);
   const inRange = [{ col: 'status', op: 'in', value: ['sent', 'failed'] }, { col: 'at', op: 'gte', value: `${from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${addDays(to, 1)}T00:00:00+05:30` }];
   const [rows, queuedNew, queuedBacklog, failed, skipped, sentAll, sentToday] = await Promise.all([
@@ -241,7 +283,7 @@ export async function stats({ from, to }, now = Date.now()) {
   for (let i = 0; i < ids.length; i += 200) for (const r of await select('ats', 'id,Full Name', [{ col: 'id', op: 'in', value: ids.slice(i, i + 200) }], undefined, 200)) names[r.id] = r['Full Name'] || '';
   return {
     today, from, to,
-    config: { on: Boolean(text) && cfg.on, setUp: Boolean(text), perDay: cfg.perDay, from: cfg.from, to: cfg.to, nextAt: cfg.nextAt },
+    config: { on: Boolean(text) && cfg.on, setUp: Boolean(text), perDay: cfg.perDay, from: cfg.from, to: cfg.to, nextAt: cfg.nextAt, sender: { user: smtp.user, fromName: smtp.fromName } },
     totals: { sentAll, sentToday, queuedNew, queuedBacklog, failed, skipped, sentInRange: sent.length, failedInRange: rows.length - sent.length },
     daily: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
     byTemplate: tally(sent, r => r.template_id), byPosition: tally(sent, r => String(r.position || '').trim()), byReference: tally(sent, r => String(r.reference || '').trim()),

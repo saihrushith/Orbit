@@ -39,6 +39,10 @@ export const listSheets = () => callAts({ action: 'tables' });
 export const autoMailStats = (from, to) => callMail({ action: 'autoStats', from, to });
 export const autoMailOn = (on) => callMail({ action: 'autoOn', on });
 export const autoMailRetry = () => callMail({ action: 'autoRetry' });
+export const autoMailContacts = (status, q, limit) => callMail({ action: 'autoContacts', status, q, limit });
+export const autoMailTemplates = () => callMail({ action: 'autoTemplates' });
+export const autoMailSaveTemplates = (templates) => callMail({ action: 'autoSaveTemplates', templates });
+export const autoMailSettings = (settings) => callMail({ action: 'autoSettings', ...settings });
 export const getWebsiteTraffic = (from, to) => callAts({ action: 'analytics', from, to });
 // The same by channel (Session primary channel group): { totals, channels: [{ name, sessions, engagedSessions, engagementRate, userEngagementDuration, eventsPerSession, eventCount, keyEvents, sessionKeyEventRate }] }.
 export const getWebsiteChannels = (from, to) => callAts({ action: 'analytics', kind: 'channels', from, to });

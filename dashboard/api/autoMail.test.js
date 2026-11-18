@@ -32,7 +32,7 @@ vi.mock('./_lib/salesMail.js', async () => ({
   sendSalesMail: vi.fn(async (smtp, mail) => { if (db.failNext) { db.failNext = false; throw new Error('The mail server did not accept the email.'); } db.sent.push(mail); return { messageId: `<m${db.sent.length}@orbit>`, via: 'dashboard' }; })
 }));
 
-const { classifyInbound, inWindow, problemWith, recordInbound, retryFailed, setOn, stats, tick } = await import('./_lib/autoMail.js');
+const { classifyInbound, contacts, inWindow, problemWith, readTemplates, recordInbound, retryFailed, saveSettings, saveTemplates, setOn, stats, tick } = await import('./_lib/autoMail.js');
 
 // 2026-11-18 11:00 IST (inside the sending hours) and 2026-11-18 21:00 IST (outside)
 const NOON = Date.parse('2026-11-18T11:00:00+05:30');
@@ -243,5 +243,36 @@ describe('incoming mail', () => {
     const s = await stats({ from: '2026-11-18', to: '2026-11-18' }, NOON);
     expect(s.replies).toMatchObject({ people: 1, messages: 1, bounced: 1, automatic: 1, otherInbound: 1, byClass: [{ name: 'Hot', count: 1 }] });
     expect(s.replies.latest.find(r => r.folder === 'inbox')).toMatchObject({ lead_id: 7, name: 'Lead 7', cls: 'Hot', snippet: 'Yes please call' });
+  });
+});
+
+describe('the pages of the dashboard', () => {
+  it('lists the people emailed with their name, what happened and whether they wrote back, and counts each status', async () => {
+    db.tables.ats = [lead(1), lead(2), lead(3)];
+    db.tables.auto_emails = [queue(1, { status: 'sent', at: '2026-11-18T10:00:00+05:30', template_id: 'visitor' }), queue(2), queue(3, { status: 'failed', error: 'x', at: '2026-11-18T10:05:00+05:30' })];
+    db.tables.dk_email_messages = [{ thread_id: 'auto-1', direction: 'inbound', folder: 'inbox', lead_class: 'Hot', date: '2026-11-18T11:00:00+05:30' }];
+    const all = await contacts({});
+    expect(all.counts).toEqual({ all: 3, sent: 1, queued: 1, failed: 1, skipped: 0 });
+    expect(all.rows.find(r => r.lead_id === 1)).toMatchObject({ name: 'Lead 1', status: 'sent', reply: { cls: 'Hot', folder: 'inbox' } });
+    expect(all.rows.find(r => r.lead_id === 2).reply).toBeNull();
+    expect((await contacts({ status: 'failed' })).rows.map(r => r.lead_id)).toEqual([3]);
+    expect((await contacts({ q: 'lead 2' })).rows.map(r => r.lead_id)).toEqual([2]);
+  });
+
+  it('keeps the drafts of the sales team and refuses a broken list', async () => {
+    expect((await readTemplates()).templates.length).toBeGreaterThan(5); // the built-in drafts until someone saves their own
+    const saved = await saveTemplates([{ id: 'visitor', name: 'Visitor visa', match: 'Visitor, 600', subject: 'Hello', body: 'Hi' }]);
+    expect(saved.templates).toEqual([{ id: 'visitor', name: 'Visitor visa', match: 'visitor, 600', subject: 'Hello', body: 'Hi' }]);
+    expect((await readTemplates()).templates).toHaveLength(1);
+    await expect(saveTemplates([{ id: 'x', name: '', match: '', subject: 'S', body: 'B' }])).rejects.toMatchObject({ status: 400, message: expect.stringContaining('needs a name') });
+  });
+
+  it('changes the emails a day and the sending hours without touching the switch or the next send time', async () => {
+    db.tables.app_settings = [{ key: 'auto_mail', value: JSON.stringify({ on: true, perDay: 325, from: '09:00', to: '18:00', nextAt: 12345 }) }];
+    expect(await saveSettings({ perDay: 200, from: '10:00' })).toEqual({ perDay: 200, from: '10:00', to: '18:00' });
+    expect(cfgOf()).toEqual({ on: true, perDay: 200, from: '10:00', to: '18:00', nextAt: 12345 });
+    await expect(saveSettings({ from: '19:00' })).rejects.toMatchObject({ status: 400 });
+    db.tables.app_settings = [];
+    await expect(saveSettings({ perDay: 1 })).rejects.toMatchObject({ status: 503 });
   });
 });

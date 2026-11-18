@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
-import { recordInbound, retryFailed, setOn, stats, tick } from './_lib/autoMail.js';
+import { contacts, readTemplates, recordInbound, retryFailed, saveSettings, saveTemplates, setOn, stats, tick } from './_lib/autoMail.js';
 import { callData } from './_lib/orbitData.js';
 import { addDays, todayInIst } from '../src/lib/leadAnalytics.js';
 import { canUseMail } from '../src/lib/portalAccess.js';
@@ -17,6 +17,7 @@ import { MAX_EMAILS, STATUS_LABELS, STEPS, effectiveCap, isEmail, parseContacts,
 //   autoTick   one step of the automation, called every minute by the n8n workflow with the shared key (no login)
 //   autoInbound  one incoming message of Deeksha's mailbox, posted by the n8n inbox workflow with the shared key (no login)
 //   autoStats  status, queue and the emails sent in the picked days      autoOn  switch it on or off      autoRetry  queue the failed ones again
+//   autoContacts  the leads that were or will be emailed      autoTemplates / autoSaveTemplates  the drafts by Position      autoSettings  per day and sending hours
 export const config = { maxDuration: 30 };
 
 const hasKey = (req) => {
@@ -45,6 +46,23 @@ export function validateMailRequest(body) {
     case 'autoStats':
       if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
       return { action, from: body.from, to: body.to };
+    case 'autoContacts': {
+      const status = body.status === undefined ? 'all' : body.status;
+      if (!['all', 'sent', 'queued', 'failed', 'skipped'].includes(status)) throw new HttpError(400, 'Unknown status');
+      return { action, status, q: typeof body.q === 'string' ? body.q.trim().slice(0, 100) : '', limit: Math.min(Math.max(Number(body.limit) || 300, 1), 1000) };
+    }
+    case 'autoTemplates':
+      return { action };
+    case 'autoSaveTemplates':
+      if (!Array.isArray(body.templates)) throw new HttpError(400, 'Invalid drafts');
+      return { action, templates: body.templates };
+    case 'autoSettings': {
+      const out = { action };
+      if (body.perDay !== undefined) { if (!Number.isInteger(body.perDay) || body.perDay < 1 || body.perDay > 1000) throw new HttpError(400, 'Emails a day must be between 1 and 1000'); out.perDay = body.perDay; }
+      for (const k of ['from', 'to']) if (body[k] !== undefined) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body[k]))) throw new HttpError(400, 'Sending hours must look like 09:00'); out[k] = body[k]; }
+      if (Object.keys(out).length === 1) throw new HttpError(400, 'Nothing to save');
+      return out;
+    }
     case 'autoOn':
       if (typeof body.on !== 'boolean') throw new HttpError(400, 'Invalid setting');
       return { action, on: body.on };
@@ -124,6 +142,10 @@ export default async function handler(req, res) {
     if (request.action === 'autoStats') return res.status(200).json({ success: true, ...(await stats(request)) });
     if (request.action === 'autoOn') return res.status(200).json({ success: true, ...(await setOn(request.on)) });
     if (request.action === 'autoRetry') return res.status(200).json({ success: true, ...(await retryFailed()) });
+    if (request.action === 'autoContacts') return res.status(200).json({ success: true, ...(await contacts(request)) });
+    if (request.action === 'autoTemplates') return res.status(200).json({ success: true, ...(await readTemplates()) });
+    if (request.action === 'autoSaveTemplates') return res.status(200).json({ success: true, ...(await saveTemplates(request.templates)) });
+    if (request.action === 'autoSettings') return res.status(200).json({ success: true, ...(await saveSettings(request)) });
     const account = await accountOf();
     if (!account) throw new HttpError(503, 'The mailbox is not set up yet');
     const id = account.id;
