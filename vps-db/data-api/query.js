@@ -65,6 +65,8 @@ const COLUMNS = {
   lead_tasks: ['lead_id', 'owner', 'pool', 'state', 'due_date', 'step', 'closed_reason', 'assigned_by', 'created_at', 'updated_at'],
   task_events: ['id', 'at', 'lead_id', 'person', 'kind', 'detail', 'opened_at'],
   lead_followups: ['lead_id', 'owner', 'first_contact', 'followup1', 'followup2', 'followup3', 'followup4', 'updated_at'],
+  // The automatic first-contact emails (queue and result, one row per lead; see dashboard/api/_lib/autoMail.js and auto-mail.sql).
+  auto_emails: ['lead_id', 'email', 'status', 'is_new', 'queued_at', 'at', 'template_id', 'subject', 'position', 'reference', 'message_id', 'error', 'attempts'],
   work_holidays: ['day', 'name'],
   task_drip: ['person', 'day', 'count'],
   // Email automation for one mailbox at a time (api/mail.js and the n8n workflow "Email automation - Deeksha").
