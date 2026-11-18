@@ -652,6 +652,10 @@ export default async function handler(req, res) {
       try {
         await logEvent([{ at, lead_id: task.lead_id, person: actor, kind: 'emailed', detail: JSON.stringify({ to: plan.to, template: plan.template.id, name: plan.template.name, subject: plan.template.subject, body: plan.template.body, via: out.via }) }]);
       } catch (e) { console.error('The sent email could not be logged:', e?.message); }
+      try {
+        const mail = renderEmail(plan.template);
+        await run({ op: 'insert', table: 'dk_email_messages', values: [{ thread_id: `sales-${task.lead_id}`, direction: 'outbound', folder: 'sent', sender_email: smtp.user, sender_name: smtp.fromName, recipient_email: plan.to, recipient_name: plan.lead['Full Name'] || '', subject: mail.subject, body_html: mail.html, body_text: mail.text, contact_name: plan.lead['Full Name'] || '', is_read: true, message_id: out.messageId || `sales-${task.lead_id}-${Date.now()}@orbit`, date: at }], returning: false });
+      } catch (e) { console.error('The sent email could not be added to the Sent folder:', e?.message); }
       return res.status(200).json({ success: true, sent: { at, person: actor, to: plan.to, lead_id: task.lead_id } });
     }
 

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
-import { retryFailed, setOn, stats, tick } from './_lib/autoMail.js';
+import { recordInbound, retryFailed, setOn, stats, tick } from './_lib/autoMail.js';
 import { callData } from './_lib/orbitData.js';
 import { addDays, todayInIst } from '../src/lib/leadAnalytics.js';
 import { canUseMail } from '../src/lib/portalAccess.js';
@@ -15,6 +15,7 @@ import { MAX_EMAILS, STATUS_LABELS, STEPS, effectiveCap, isEmail, parseContacts,
 //   inbox      the latest replies and emails sent         settings      cap, warm-up, send time, gaps, pause
 // The first-contact emails to the Migration leads (api/_lib/autoMail.js):
 //   autoTick   one step of the automation, called every minute by the n8n workflow with the shared key (no login)
+//   autoInbound  one incoming message of Deeksha's mailbox, posted by the n8n inbox workflow with the shared key (no login)
 //   autoStats  status, queue and the emails sent in the picked days      autoOn  switch it on or off      autoRetry  queue the failed ones again
 export const config = { maxDuration: 30 };
 
@@ -37,6 +38,10 @@ export function validateMailRequest(body) {
     case 'autoTick':
     case 'autoRetry':
       return { action };
+    case 'autoInbound': {
+      const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+      return { action, from: text(body.from, 500), fromName: text(body.fromName, 300), to: text(body.to, 500), subject: text(body.subject, 1000), text: text(body.text, 200_000), html: text(body.html, 200_000), messageId: text(body.messageId, 500), inReplyTo: text(body.inReplyTo, 500), references: text(body.references, 4000), date: text(body.date, 100), autoSubmitted: text(body.autoSubmitted, 100) };
+    }
     case 'autoStats':
       if (!isDay(body.from) || !isDay(body.to) || body.to < body.from) throw new HttpError(400, 'Invalid dates');
       return { action, from: body.from, to: body.to };
@@ -106,6 +111,10 @@ export default async function handler(req, res) {
     if (req.body?.action === 'autoTick') {
       if (!hasKey(req)) throw new HttpError(401, 'Not allowed');
       return res.status(200).json({ success: true, ...(await tick()) });
+    }
+    if (req.body?.action === 'autoInbound') {
+      if (!hasKey(req)) throw new HttpError(401, 'Not allowed');
+      return res.status(200).json({ success: true, ...(await recordInbound(validateMailRequest(req.body))) });
     }
     assertSameOrigin(req);
     const { member } = await requireTeamMember(req);

@@ -5,6 +5,8 @@
 //   - The backlog (leads that were already there) is sent newest first, only inside the sending hours, up to perDay a day.
 // Nothing here changes a lead; the sent email is logged in auto_emails, in the sales team's email log (task_events 'emailed', so the sales
 // screen shows "already emailed") and in Deeksha's Sent folder (dk_email_messages).
+// Replies: an n8n workflow reads the mailbox (IMAP) and posts every incoming message to recordInbound(), which sorts it (reply, bounce, automatic reply),
+// links it to the email it answers and stores it in Deeksha's Inbox (dk_email_messages, thread "auto-<lead id>"). Nothing is marked read in the mailbox.
 import { callData } from './orbitData.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../../src/lib/salesEmail.js';
 import { parseSmtp, sendSalesMail } from './salesMail.js';
@@ -120,6 +122,63 @@ async function log(lead, to, template, mail, smtp, out, at) {
   } catch (e) { console.error('The automatic email could not be added to the Sent folder:', e?.message); }
 }
 
+// ---- Incoming mail -------------------------------------------------------------------------------------------------------------------------
+const ADDRESS = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+const addressOf = (v) => (String(v ?? '').match(ADDRESS) || [])[0]?.toLowerCase() || '';
+// What the person wrote, without the quoted mail below it.
+const ownWords = (text) => String(text ?? '').replace(/\r\n/g, '\n').split(/\n(?:-{2,}\s*Original Message|On .{5,120}wrote:|From:\s.+\nSent:)/i)[0].split('\n').filter(l => !l.trim().startsWith('>')).join('\n').slice(0, 3000);
+
+// Sorts one incoming message: { folder, cls, reason }. cls is one of the classes of the email tables (Hot, Warm, Cold, Do Not Contact, Bounced, Auto Reply).
+// Rules, not guesswork: a delivery failure, an automatic reply, a request to stop, a no, a question or an interest, otherwise a plain reply (Warm).
+export function classifyInbound(m) {
+  const from = String(m.from ?? '').toLowerCase();
+  const subject = String(m.subject ?? '');
+  if (/mailer-daemon|postmaster|mail delivery (sub)?system/.test(from) || /undeliver|delivery status notification|delivery has failed|returned mail|failure notice|mail delivery failed|message not delivered/i.test(subject)) return { folder: 'bounced', cls: 'Bounced', reason: 'Delivery failure' };
+  const auto = String(m.autoSubmitted ?? '').toLowerCase();
+  if ((auto && auto !== 'no') || /automatic reply|auto[- ]?reply|autoreply|out of office|away from (the )?office|on annual leave|vacation reply/i.test(subject)) return { folder: 'auto_reply', cls: 'Auto Reply', reason: 'Automatic reply' };
+  const words = ownWords(m.text) || String(m.text ?? '').slice(0, 3000);
+  if (/unsubscribe|remove me|stop (emailing|contacting|sending|messaging)|do not (contact|email)|don'?t (contact|email)/i.test(words)) return { folder: 'inbox', cls: 'Do Not Contact', reason: 'Asked to stop' };
+  if (/not interested|no longer interested|don'?t need|do not need|already (have|got|applied|lodged)|not looking/i.test(words)) return { folder: 'inbox', cls: 'Cold', reason: 'Not interested' };
+  if (/interested|call me|please call|phone|whatsapp|contact me|more info|more details|how much|cost|fee|price|consult|appointment|book|eligib|please (send|share|advise)|can you help|\byes\b/i.test(words)) return { folder: 'inbox', cls: 'Hot', reason: 'Asked for contact or details' };
+  return { folder: 'inbox', cls: 'Warm', reason: 'Replied' };
+}
+
+// The lead an incoming message belongs to, from what we sent: the message it answers (In-Reply-To / References), the address that failed (a bounce),
+// or the sender's address. Returns the lead id or null.
+async function leadOfInbound(m, kind, ownAddress) {
+  const refs = [m.inReplyTo, ...String(m.references ?? '').split(/\s+/)].map(x => String(x).trim()).filter(Boolean).slice(0, 20);
+  if (refs.length) {
+    const sent = (await select('dk_email_messages', 'thread_id', [{ col: 'direction', op: 'eq', value: 'outbound' }, { col: 'message_id', op: 'in', value: refs }], undefined, 1))[0];
+    const lead = /^(auto|sales)-(\d+)$/.exec(sent?.thread_id || '');
+    if (lead) return Number(lead[2]);
+  }
+  const candidates = kind === 'bounced' ? [...new Set((String(m.text ?? '').match(ADDRESS) || []).map(a => a.toLowerCase()))].filter(a => a !== ownAddress && !/mailer-daemon|postmaster/.test(a)).slice(0, 10) : [addressOf(m.from)].filter(Boolean);
+  if (!candidates.length) return null;
+  const row = (await select('auto_emails', 'lead_id', [{ col: 'email', op: 'in', value: candidates }, { col: 'status', op: 'eq', value: 'sent' }], [{ col: 'at', ascending: false }], 1))[0];
+  return row ? row.lead_id : null;
+}
+
+// Stores one incoming message in Deeksha's Inbox. Returns { status: 'stored' | 'duplicate', folder, cls, leadId }.
+export async function recordInbound(m) {
+  const sentAt = Date.parse(m.date);
+  const at = Number.isNaN(sentAt) ? Date.now() : sentAt;
+  const messageId = String(m.messageId || '').trim().slice(0, 250) || `in-${at}-${addressOf(m.from)}-${String(m.subject ?? '').length}`;
+  if ((await select('dk_email_messages', 'id', [{ col: 'message_id', op: 'eq', value: messageId }], undefined, 1)).length) return { status: 'duplicate' };
+  const { folder, cls, reason } = classifyInbound(m);
+  const smtp = parseSmtp(await getSetting(KEY_SMTP));
+  const leadId = await leadOfInbound(m, folder, String(smtp.user || '').toLowerCase());
+  const lead = leadId ? (await select('ats', 'id,Full Name', [{ col: 'id', op: 'eq', value: leadId }], undefined, 1))[0] : null;
+  const from = addressOf(m.from);
+  try {
+    await run({ op: 'insert', table: 'dk_email_messages', values: [{ thread_id: leadId ? `auto-${leadId}` : messageId.slice(0, 150), direction: 'inbound', folder, sender_email: from || String(m.from ?? '').slice(0, 250) || 'unknown', sender_name: String(m.fromName ?? '').slice(0, 250) || null, recipient_email: addressOf(m.to) || smtp.user, subject: String(m.subject || '(no subject)').slice(0, 480), body_html: m.html ? String(m.html).slice(0, 200_000) : null, body_text: String(m.text ?? '').slice(0, 200_000), lead_class: cls, lead_reason: reason, contact_name: lead?.['Full Name'] || null, is_read: false, message_id: messageId, in_reply_to: String(m.inReplyTo ?? '').slice(0, 250) || null, date: istIso(at) }], returning: false });
+  } catch (e) {
+    if (/duplicate|unique/i.test(e?.message || '')) return { status: 'duplicate' };
+    throw e;
+  }
+  if (folder === 'bounced' && leadId) await finish(leadId, { error: 'Bounced' });
+  return { status: 'stored', folder, cls, leadId };
+}
+
 // ---- Settings, retry and the numbers for the screens ---------------------------------------------------------------------------------------
 export async function setOn(on) {
   const text = await getSetting(KEY);
@@ -162,10 +221,16 @@ export async function stats({ from, to }, now = Date.now()) {
     count('auto_emails', [{ col: 'status', op: 'eq', value: 'sent' }, { col: 'at', op: 'gte', value: `${today}T00:00:00+05:30` }])
   ]);
   const sent = rows.filter(r => r.status === 'sent');
+  const dayRange = [{ col: 'date', op: 'gte', value: `${from}T00:00:00+05:30` }, { col: 'date', op: 'lt', value: `${addDays(to, 1)}T00:00:00+05:30` }];
+  const inbound = await select('dk_email_messages', 'id,thread_id,folder,lead_class,sender_email,subject,body_text,date', [{ col: 'direction', op: 'eq', value: 'inbound' }, { col: 'thread_id', op: 'like', value: 'auto-%' }, ...dayRange], [{ col: 'date', ascending: false }], 5000);
+  const replies = inbound.filter(r => r.folder === 'inbox');
+  const inboundAll = await count('dk_email_messages', [{ col: 'direction', op: 'eq', value: 'inbound' }, ...dayRange]);
   const days = new Map();
   for (const r of rows) { const d = istDayOf(Date.parse(r.at)); const x = days.get(d) || { day: d, sent: 0, failed: 0 }; x[r.status] += 1; days.set(d, x); }
   const recent = rows.slice(0, 200);
-  const ids = [...new Set(recent.map(r => r.lead_id))];
+  const leadOfThread = (r) => Number(String(r.thread_id).slice(5));
+  const latestReplies = inbound.slice(0, 100);
+  const ids = [...new Set([...recent.map(r => r.lead_id), ...latestReplies.map(leadOfThread)])];
   const names = {};
   for (let i = 0; i < ids.length; i += 200) for (const r of await select('ats', 'id,Full Name', [{ col: 'id', op: 'in', value: ids.slice(i, i + 200) }], undefined, 200)) names[r.id] = r['Full Name'] || '';
   return {
@@ -174,6 +239,11 @@ export async function stats({ from, to }, now = Date.now()) {
     totals: { sentAll, sentToday, queuedNew, queuedBacklog, failed, skipped, sentInRange: sent.length, failedInRange: rows.length - sent.length },
     daily: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
     byTemplate: tally(sent, r => r.template_id), byPosition: tally(sent, r => String(r.position || '').trim()), byReference: tally(sent, r => String(r.reference || '').trim()),
-    recent: recent.map(r => ({ ...r, name: names[r.lead_id] || '' }))
+    recent: recent.map(r => ({ ...r, name: names[r.lead_id] || '' })),
+    replies: {
+      people: new Set(replies.map(r => r.thread_id)).size, messages: replies.length, bounced: inbound.filter(r => r.folder === 'bounced').length, automatic: inbound.filter(r => r.folder === 'auto_reply').length, otherInbound: inboundAll - inbound.length,
+      byClass: tally(replies, r => r.lead_class),
+      latest: latestReplies.map(r => ({ id: r.id, at: r.date, lead_id: leadOfThread(r), name: names[leadOfThread(r)] || '', from: r.sender_email, subject: r.subject, folder: r.folder, cls: r.lead_class, snippet: ownWords(r.body_text).replace(/\s+/g, ' ').trim().slice(0, 200) }))
+    }
   };
 }

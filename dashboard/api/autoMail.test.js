@@ -12,6 +12,7 @@ vi.mock('./_lib/orbitData.js', () => ({
       if (f.op === 'in') return f.value.map(String).includes(String(v));
       if (f.op === 'gte') return v !== null && v !== undefined && Date.parse(v) >= Date.parse(f.value);
       if (f.op === 'lt') return v !== null && v !== undefined && Date.parse(v) < Date.parse(f.value);
+      if (f.op === 'like') return String(v).startsWith(String(f.value).replace(/%$/, ''));
       throw new Error(`filter ${f.op}`);
     });
     if (r.op === 'select') {
@@ -30,7 +31,7 @@ vi.mock('./_lib/salesMail.js', async () => ({
   sendSalesMail: vi.fn(async (smtp, mail) => { if (db.failNext) { db.failNext = false; throw new Error('The mail server did not accept the email.'); } db.sent.push(mail); return { messageId: `<m${db.sent.length}@orbit>`, via: 'dashboard' }; })
 }));
 
-const { inWindow, problemWith, retryFailed, setOn, stats, tick } = await import('./_lib/autoMail.js');
+const { classifyInbound, inWindow, problemWith, recordInbound, retryFailed, setOn, stats, tick } = await import('./_lib/autoMail.js');
 
 // 2026-11-18 11:00 IST (inside the sending hours) and 2026-11-18 21:00 IST (outside)
 const NOON = Date.parse('2026-11-18T11:00:00+05:30');
@@ -169,5 +170,69 @@ describe('switch and numbers', () => {
     expect(s.byPosition).toEqual([{ name: 'Visitor Visa', count: 1 }]);
     expect(s.recent[0]).toMatchObject({ name: 'Lead 2', status: 'failed' });
     expect(s.config).toMatchObject({ on: true, perDay: 2, from: '09:00', to: '18:00' });
+  });
+});
+
+describe('incoming mail', () => {
+  const sentMail = (id, extra = {}) => ({ thread_id: `auto-${id}`, direction: 'outbound', folder: 'sent', message_id: `<sent${id}@orbit>`, ...extra });
+  const incoming = (extra = {}) => ({ from: 'Rosa <lead7@example.com>', fromName: 'Rosa', to: 'migrationassistant12@orbitsi.com', subject: 'Re: One question', text: 'Yes, please call me tomorrow.', messageId: '<r1@example.com>', inReplyTo: '<sent7@orbit>', date: '2026-11-18T06:00:00Z', ...extra });
+
+  it('sorts delivery failures, automatic replies, stops, noes, interest and plain replies', () => {
+    expect(classifyInbound({ from: 'Mail Delivery Subsystem <mailer-daemon@googlemail.com>', subject: 'Delivery Status Notification (Failure)' })).toMatchObject({ folder: 'bounced', cls: 'Bounced' });
+    expect(classifyInbound({ from: 'a@b.co', subject: 'Automatic reply: One question' })).toMatchObject({ folder: 'auto_reply', cls: 'Auto Reply' });
+    expect(classifyInbound({ from: 'a@b.co', subject: 'Re: x', autoSubmitted: 'auto-replied' })).toMatchObject({ folder: 'auto_reply' });
+    expect(classifyInbound({ from: 'a@b.co', subject: 'Re: x', autoSubmitted: 'no', text: 'Please remove me from your list' })).toMatchObject({ folder: 'inbox', cls: 'Do Not Contact' });
+    expect(classifyInbound({ from: 'a@b.co', subject: 'Re: x', text: 'Thanks but I am not interested' })).toMatchObject({ cls: 'Cold' });
+    expect(classifyInbound({ from: 'a@b.co', subject: 'Re: x', text: 'Yes, please call me' })).toMatchObject({ cls: 'Hot' });
+    expect(classifyInbound({ from: 'a@b.co', subject: 'Re: x', text: 'I completed my studies last year.' })).toMatchObject({ cls: 'Warm' });
+  });
+
+  it('only reads what the person wrote, not the quoted email below it', () => {
+    const quoted = 'I completed my studies.\n\nOn Wed, 18 Nov 2026 at 7:30 AM Orbit <migrationassistant12@orbitsi.com> wrote:\n> Are you interested in a visa?\n> Please call us';
+    expect(classifyInbound({ from: 'a@b.co', subject: 'Re: x', text: quoted }).cls).toBe('Warm');
+  });
+
+  it('stores a reply in the mailbox Inbox on the thread of the email it answers, found by In-Reply-To', async () => {
+    db.tables.dk_email_messages = [sentMail(7)];
+    db.tables.ats = [lead(7)];
+    expect(await recordInbound(incoming())).toMatchObject({ status: 'stored', folder: 'inbox', cls: 'Hot', leadId: 7 });
+    const stored = db.tables.dk_email_messages.find(r => r.direction === 'inbound');
+    expect(stored).toMatchObject({ thread_id: 'auto-7', folder: 'inbox', lead_class: 'Hot', sender_email: 'lead7@example.com', contact_name: 'Lead 7', message_id: '<r1@example.com>', is_read: false });
+  });
+
+  it('finds the lead by the sender address when the mail does not say what it answers', async () => {
+    db.tables.auto_emails = [queue(7, { status: 'sent', at: '2026-11-18T10:00:00+05:30' })];
+    expect(await recordInbound(incoming({ inReplyTo: '' }))).toMatchObject({ leadId: 7 });
+  });
+
+  it('matches a bounce by the address that failed, and marks the email as bounced', async () => {
+    db.tables.auto_emails = [queue(7, { status: 'sent', at: '2026-11-18T10:00:00+05:30' })];
+    const out = await recordInbound(incoming({ from: 'Mail Delivery Subsystem <mailer-daemon@googlemail.com>', subject: 'Delivery Status Notification (Failure)', text: 'Your message was not delivered to lead7@example.com because the address could not be found.', inReplyTo: '' }));
+    expect(out).toMatchObject({ folder: 'bounced', leadId: 7 });
+    expect(db.tables.dk_email_messages[0]).toMatchObject({ folder: 'bounced', lead_class: 'Bounced', thread_id: 'auto-7' });
+    expect(row(7).error).toBe('Bounced');
+  });
+
+  it('keeps mail that answers nothing we sent, never stores a message twice, and finds the lead of a sales team email too', async () => {
+    expect(await recordInbound(incoming({ from: 'Someone <x@elsewhere.com>', inReplyTo: '' }))).toMatchObject({ status: 'stored', leadId: null });
+    expect(db.tables.dk_email_messages[0].thread_id).toBe('<r1@example.com>');
+    expect(await recordInbound(incoming())).toEqual({ status: 'duplicate' });
+    expect(db.tables.dk_email_messages.filter(r => r.direction === 'inbound')).toHaveLength(1);
+    db.tables.dk_email_messages.push({ thread_id: 'sales-12', direction: 'outbound', folder: 'sent', message_id: '<salesmail@orbit>' });
+    expect(await recordInbound(incoming({ messageId: '<r2@example.com>', inReplyTo: '<salesmail@orbit>' }))).toMatchObject({ leadId: 12 });
+  });
+
+  it('counts replies, bounces and automatic replies in the numbers', async () => {
+    db.tables.ats = [lead(7), lead(8)];
+    db.tables.auto_emails = [queue(7, { status: 'sent', at: '2026-11-18T10:00:00+05:30' }), queue(8, { status: 'sent', at: '2026-11-18T10:01:00+05:30' })];
+    db.tables.dk_email_messages = [
+      { thread_id: 'auto-7', direction: 'inbound', folder: 'inbox', lead_class: 'Hot', sender_email: 'lead7@example.com', subject: 'Re: x', body_text: 'Yes please call', date: '2026-11-18T12:00:00+05:30' },
+      { thread_id: 'auto-8', direction: 'inbound', folder: 'bounced', lead_class: 'Bounced', sender_email: 'mailer-daemon@x.com', subject: 'Undelivered', body_text: '', date: '2026-11-18T12:01:00+05:30' },
+      { thread_id: 'auto-8', direction: 'inbound', folder: 'auto_reply', lead_class: 'Auto Reply', sender_email: 'lead8@example.com', subject: 'Out of office', body_text: '', date: '2026-11-18T12:02:00+05:30' },
+      { thread_id: '<other@x>', direction: 'inbound', folder: 'inbox', lead_class: 'Warm', sender_email: 'x@y.com', subject: 'Hello', body_text: 'hi', date: '2026-11-18T12:03:00+05:30' }
+    ];
+    const s = await stats({ from: '2026-11-18', to: '2026-11-18' }, NOON);
+    expect(s.replies).toMatchObject({ people: 1, messages: 1, bounced: 1, automatic: 1, otherInbound: 1, byClass: [{ name: 'Hot', count: 1 }] });
+    expect(s.replies.latest.find(r => r.folder === 'inbox')).toMatchObject({ lead_id: 7, name: 'Lead 7', cls: 'Hot', snippet: 'Yes please call' });
   });
 });

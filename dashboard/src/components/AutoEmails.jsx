@@ -5,9 +5,11 @@ import { useReportRange } from '../lib/useReportFeed';
 import { formatIstTime } from '../lib/phoneCopy';
 import { DownloadButton, STYLE, Tile, nf } from './LeadAnalytics';
 
-// The automatic first-contact emails to the Migration leads (api/_lib/autoMail.js): is it on, what is waiting, what was sent in the picked days.
+// The automatic first-contact emails to the Migration leads (api/_lib/autoMail.js): is it on, what is waiting, what was sent in the picked days, and what came back
+// (replies, bounces, automatic replies, read from the mailbox by the n8n inbox workflow).
 // Shown in Deeksha's email dashboard (with the on/off switch) and in the Analytics portal.
 const STATUS = { sent: 'Sent', failed: 'Failed' };
+const KIND = { inbox: 'Reply', bounced: 'Bounced', auto_reply: 'Automatic reply' };
 
 function Breakdown({ title, rows, name }) {
   return (
@@ -48,6 +50,7 @@ export default function AutoEmails({ range = null, canControl = false }) {
   };
   const cfg = data?.config;
   const t = data?.totals;
+  const rp = data?.replies;
 
   return (
     <div className="la-root" style={{ flex: 1, minWidth: 0 }}>
@@ -82,6 +85,8 @@ export default function AutoEmails({ range = null, canControl = false }) {
             <Tile label="Sent in this period" value={t.sentInRange}><span className="la-note">{nf.format(t.sentAll)} sent in total</span></Tile>
             <Tile label="New leads waiting" value={t.queuedNew}><span className="la-note">sent at once</span></Tile>
             <Tile label="Backlog waiting" value={t.queuedBacklog}><span className="la-note">{t.skipped ? `${nf.format(t.skipped)} skipped (already emailed or not eligible)` : 'leads already in the ATS'}</span></Tile>
+            <Tile label="People who replied" value={rp.people}><span className="la-note">{nf.format(rp.messages)} message{rp.messages === 1 ? '' : 's'}{t.sentInRange ? ` · ${Math.round((rp.people / t.sentInRange) * 1000) / 10}% of the ${nf.format(t.sentInRange)} sent` : ''}</span></Tile>
+            <Tile label="Bounced" value={rp.bounced}><span className="la-note">{nf.format(rp.automatic)} automatic repl{rp.automatic === 1 ? 'y' : 'ies'}</span></Tile>
             <Tile label="Failed" value={t.failed}>
               {t.failed > 0 && canControl && <button type="button" className="la-btn la-dl" disabled={busy} onClick={() => act(autoMailRetry)}>Try the failed ones again</button>}
             </Tile>
@@ -100,10 +105,29 @@ export default function AutoEmails({ range = null, canControl = false }) {
             {data.daily.length > 0 && <div className="la-dlrow"><DownloadButton name={`first-emails-per-day-${from}_to_${to}`} header={['Day', 'Sent', 'Failed']} rows={data.daily.map(d => [d.day, d.sent, d.failed])} /></div>}
           </section>
           <div className="la-grid wide">
+            <Breakdown title="By reply type" rows={rp.byClass} name={`first-emails-replies-by-type-${from}_to_${to}`} />
             <Breakdown title="By position" rows={data.byPosition} name={`first-emails-by-position-${from}_to_${to}`} />
             <Breakdown title="By draft" rows={data.byTemplate} name={`first-emails-by-draft-${from}_to_${to}`} />
             <Breakdown title="By reference" rows={data.byReference} name={`first-emails-by-reference-${from}_to_${to}`} />
           </div>
+          <section className="la-card" style={{ marginTop: 12 }}>
+            <h3>Latest replies</h3>
+            <p className="la-sub">Mail that came back from the people we emailed, newest first{rp.otherInbound > 0 ? `. ${nf.format(rp.otherInbound)} other incoming message${rp.otherInbound === 1 ? '' : 's'} in this period are in the mailbox Inbox` : ''}.</p>
+            <div className="la-scroll">
+              <table className="la-table aa-table">
+                <thead><tr>{['When', 'Lead', 'From', 'Kind', 'Type', 'Subject', 'What they wrote'].map(h => <th key={h} scope="col" className="l">{h}</th>)}</tr></thead>
+                <tbody>
+                  {rp.latest.map(r => (
+                    <tr key={r.id}>
+                      <td className="l">{formatIstTime(r.at)}</td><td className="l">{r.name || `Lead ${r.lead_id}`}</td><td className="l">{r.from}</td><td className="l">{KIND[r.folder] || r.folder}</td><td className="l">{r.cls}</td><td className="l" title={r.subject}>{r.subject}</td><td className="l" title={r.snippet}>{r.snippet || '–'}</td>
+                    </tr>
+                  ))}
+                  {!rp.latest.length && <tr><td colSpan={7} className="l">No replies in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            {rp.latest.length > 0 && <div className="la-dlrow"><DownloadButton name={`first-emails-replies-${from}_to_${to}`} header={['When', 'Lead', 'From', 'Kind', 'Type', 'Subject', 'What they wrote']} rows={rp.latest.map(r => [formatIstTime(r.at), r.name, r.from, KIND[r.folder] || r.folder, r.cls, r.subject, r.snippet])} /></div>}
+          </section>
           <section className="la-card" style={{ marginTop: 12 }}>
             <h3>Latest emails</h3>
             <p className="la-sub">The latest 200 of this period.</p>
