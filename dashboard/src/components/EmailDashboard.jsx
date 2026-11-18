@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BarChart3, Download, Inbox, LayoutDashboard, LogOut, Mail, PenLine, Search, Table2, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, Download, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Table2, Trash2, Users, X } from 'lucide-react';
 import {
   composeNewEmail, deleteEmailMessage, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
 } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis, isOutbound, outboundKind } from '../lib/emailAnalytics';
 import { isFlatWrapper, readableText } from '../lib/emailText';
 import { escapeHtml, sanitizeEmailHtml } from '../lib/security';
+import { MAX_FILES, attachmentProblem, readAttachment, sizeText } from '../lib/attachments';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { formatIstTime } from '../lib/phoneCopy';
 import { downloadTasksWorkbook } from '../lib/tasksXlsx';
@@ -31,6 +32,9 @@ const MARIA_CSS = `
 .mm-form textarea.st-input{min-height:220px}
 .mm-scroll{overflow-x:auto}
 .mm-split{display:flex;gap:8px;flex-wrap:wrap}
+.mm-files{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mm-file{display:inline-flex;align-items:center;gap:6px;padding:4px 8px 4px 10px;border:1px solid var(--st-line);border-radius:999px;background:var(--st-surface);font-size:13px}
+.mm-file button{border:0;background:transparent;cursor:pointer;color:var(--st-ink-3);display:inline-flex;padding:2px}
 `;
 const nf = new Intl.NumberFormat('en-IN');
 const dayShort = (day) => (day ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' }).format(new Date(`${day}T12:00:00+05:30`)) : '–');
@@ -205,11 +209,47 @@ const FOLDERS = [
   ['auto_reply', 'Automated', m => m.folder === 'auto_reply']
 ];
 
+// Attach files to the email being written: up to MAX_FILES files, 3 MB together, no programs or scripts. `files` = [{ name, type, size, data }].
+function AttachFiles({ files, onChange, disabled }) {
+  const [error, setError] = useState('');
+  const pick = async (e) => {
+    const chosen = [...e.target.files];
+    e.target.value = '';
+    if (!chosen.length) return;
+    const next = [...files, ...chosen.map(f => ({ name: f.name, size: f.size }))];
+    const problem = attachmentProblem(next);
+    if (problem) { setError(problem); return; }
+    try { const read = await Promise.all(chosen.map(readAttachment)); setError(''); onChange([...files, ...read]); } catch (err) { setError(err.message); }
+  };
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <div className="mm-files">
+        <label className="st-btn" style={{ cursor: disabled ? 'default' : 'pointer' }}>
+          <Paperclip size={16} />Attach files
+          <input type="file" multiple hidden disabled={disabled || files.length >= MAX_FILES} onChange={pick} aria-label="Attach files" />
+        </label>
+        {files.map((f, i) => (
+          <span key={`${f.name}-${i}`} className="mm-file">{f.name} <span className="st-muted">{sizeText(f.size)}</span>
+            <button type="button" aria-label={`Remove ${f.name}`} disabled={disabled} onClick={() => onChange(files.filter((_, j) => j !== i))}><X size={14} /></button>
+          </span>
+        ))}
+      </div>
+      {error ? <p role="alert" className="st-alert" style={{ margin: 0 }}>{error}</p> : <p className="st-hint" style={{ margin: 0 }}>Up to {MAX_FILES} files, 3 MB together</p>}
+    </div>
+  );
+}
+
+// The files that went with a sent message (their names and sizes are kept; the files themselves are not).
+const Attached = ({ mail }) => (Array.isArray(mail.headers?.attachments) && mail.headers.attachments.length > 0
+  ? <p className="st-hint" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 0' }}><Paperclip size={14} />{mail.headers.attachments.map(a => `${a.name}${a.size ? ` (${sizeText(a.size)})` : ''}`).join(', ')}</p>
+  : null);
+
 function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
   const inbound = !isOutbound(mail);
   const thread = useMemo(() => all.filter(m => m.thread_id && m.thread_id === mail.thread_id && m.id !== mail.id).sort((a, b) => String(a.date).localeCompare(String(b.date))), [all, mail]);
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
+  const [files, setFiles] = useState([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { const esc = (e) => { if (e.key === 'Escape') onClose(); }; document.addEventListener('keydown', esc); return () => document.removeEventListener('keydown', esc); }, [onClose]);
@@ -218,8 +258,8 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
   const run = async (fn, done) => { setBusy(true); setMsg(''); try { await fn(); if (done) done(); } catch (e) { setMsg(e.message); } setBusy(false); };
   const send = () => run(async () => {
     const subject = /^re:/i.test(mail.subject || '') ? mail.subject : `Re: ${mail.subject || ''}`;
-    const sent = await sendEmailReply({ threadId: mail.thread_id, recipientEmail: String(to).toLowerCase(), recipientName: toName || to, subject, bodyHtml: letter(text), bodyText: text, leadClass: mail.lead_class || 'Neutral', company: mail.company || '', contactName: toName || '', inReplyTo: mail.id, sequenceStage: 'Direct Reply' });
-    onSent(sent); setText(''); setReplying(false); setMsg(`Sent to ${to}`);
+    const sent = await sendEmailReply({ threadId: mail.thread_id, recipientEmail: String(to).toLowerCase(), recipientName: toName || to, subject, bodyHtml: letter(text), bodyText: text, leadClass: mail.lead_class || 'Neutral', company: mail.company || '', contactName: toName || '', inReplyTo: mail.id, sequenceStage: 'Direct Reply', attachments: files });
+    onSent(sent); setText(''); setFiles([]); setReplying(false); setMsg(`Sent to ${to}`);
   });
   const classify = (cls) => run(async () => { await updateMessageClassification(mail.id, cls, `Sorted as ${cls} by ${nameOf()}`); onChanged({ ...mail, lead_class: cls }); });
   const read = (isRead) => run(async () => { await markEmailReadStatus(mail.id, isRead, mail.thread_id); onChanged({ ...mail, is_read: isRead }); });
@@ -238,7 +278,7 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
               <div className="mm-split">{['Hot', 'Warm', 'Cold', 'Neutral'].map(c => <button key={c} type="button" className={`st-chip`} aria-pressed={(mail.lead_class || 'Neutral') === c} disabled={busy} onClick={() => classify(c)}>{c}</button>)}</div>
             </section>
           )}
-          <section className="st-sec"><h3>Message</h3><div className="mm-body" dangerouslySetInnerHTML={{ __html: bodyHtml(mail) }} /></section>
+          <section className="st-sec"><h3>Message</h3><div className="mm-body" dangerouslySetInnerHTML={{ __html: bodyHtml(mail) }} /><Attached mail={mail} /></section>
           {thread.length > 0 && (
             <section className="st-sec"><h3>Earlier in this conversation</h3>
               <div className="mm-thread">{thread.map(m => <div key={m.id} className="mm-body" style={{ maxHeight: 200 }}><div className="st-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isOutbound(m) ? `${nameOf()} sent` : `${m.sender_name || m.sender_email} wrote`} · {formatIstTime(m.date)}</div><div dangerouslySetInnerHTML={{ __html: bodyHtml(m) }} /></div>)}</div>
@@ -247,6 +287,7 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
           {replying && (
             <section className="st-sec"><h3>Reply to {to}</h3>
               <textarea className="st-input" rows={8} value={text} onChange={e => setText(e.target.value)} aria-label="Reply" placeholder={`Write your reply. ${nameOf()}'s signature is added when it is sent`} />
+              <div style={{ marginTop: 8 }}><AttachFiles files={files} onChange={setFiles} disabled={busy} /></div>
             </section>
           )}
           {msg && <p role="status" className="st-hint">{msg}</p>}
@@ -356,16 +397,17 @@ function ContactsView({ leads }) {
 // ---- Compose ----------------------------------------------------------------------------------------------------------------------------
 function ComposeView({ onSent }) {
   const [form, setForm] = useState({ to: '', company: '', subject: '', body: '' });
+  const [files, setFiles] = useState([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
   const to = (form.to.match(/<([^>]+)>/) ? form.to.match(/<([^>]+)>/)[1] : form.to).trim().toLowerCase();
-  const ok = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(to) && form.subject.trim() && form.body.trim();
+  const ok = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(to) && form.subject.trim() && form.body.trim() && !attachmentProblem(files);
   const send = async () => {
     setBusy(true); setMsg('');
     try {
-      const sent = await composeNewEmail({ recipientEmail: to, recipientName: to.split('@')[0], subject: form.subject.trim(), bodyHtml: letter(form.body), bodyText: form.body, company: form.company.trim() });
-      onSent(sent); setForm({ to: '', company: '', subject: '', body: '' }); setMsg(`Sent to ${to}`);
+      const sent = await composeNewEmail({ recipientEmail: to, recipientName: to.split('@')[0], subject: form.subject.trim(), bodyHtml: letter(form.body), bodyText: form.body, company: form.company.trim(), attachments: files });
+      onSent(sent); setForm({ to: '', company: '', subject: '', body: '' }); setFiles([]); setMsg(`Sent to ${to}`);
     } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
@@ -375,6 +417,7 @@ function ComposeView({ onSent }) {
       <label className="st-label">Company <input className="st-input" value={form.company} onChange={set('company')} /></label>
       <label className="st-label">Subject <input className="st-input" value={form.subject} onChange={set('subject')} /></label>
       <label className="st-label">Email <textarea className="st-input" value={form.body} onChange={set('body')} placeholder={`${nameOf()}'s signature is added when it is sent`} /></label>
+      <AttachFiles files={files} onChange={setFiles} disabled={busy} />
       <div className="st-row"><button type="button" className="st-btn primary" disabled={!ok || busy} onClick={send}>Send email</button>{msg && <span role="status" className="st-hint">{msg}</span>}</div>
     </div>
   );

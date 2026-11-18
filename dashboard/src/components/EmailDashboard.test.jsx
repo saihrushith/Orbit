@@ -44,6 +44,32 @@ describe('EmailDashboard', () => {
     await click(byText('button', 'Reply'));
     expect(host.querySelector('textarea[aria-label="Reply"]')).toBeTruthy();
   });
+  it('attaches files to a new email and sends them with it', async () => {
+    mocks.composeNewEmail.mockResolvedValue({ id: 'n', thread_id: 't9', direction: 'outbound', folder: 'sent', recipient_email: 'new@acme.com', subject: 'Hello', date: '2026-11-18T10:00:00+05:30' });
+    await render();
+    await click(byText('button.st-nav', 'New email'));
+    const fill = async (el, value) => act(async () => { const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
+    const labelled = (t) => [...host.querySelectorAll('label')].find(l => l.textContent.startsWith(t)).querySelector('input,textarea');
+    await fill(labelled('To'), 'new@acme.com'); await fill(labelled('Subject'), 'Hello'); await fill(labelled('Email'), 'Please see the attached');
+    const input = host.querySelector('input[type="file"]');
+    const pdf = new File(['PDFDATA'], 'offer.pdf', { type: 'application/pdf' });
+    Object.defineProperty(input, 'files', { value: [pdf], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    expect(host.textContent).toContain('offer.pdf');
+    await click(byText('button', 'Send email'));
+    const call = mocks.composeNewEmail.mock.calls[0][0];
+    expect(call.attachments).toEqual([{ name: 'offer.pdf', type: 'application/pdf', size: 7, data: Buffer.from('PDFDATA').toString('base64') }]);
+  });
+  it('refuses a program as an attachment and says why', async () => {
+    await render();
+    await click(byText('button.st-nav', 'New email'));
+    const input = host.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'setup.exe')], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(host.textContent).toContain('programs and scripts are not allowed');
+    expect(host.textContent).not.toContain('setup.exe 1 B');
+  });
   it('analytics: funnel, month by month and day by day, with a date filter', async () => {
     await render();
     await click(byText('button.st-nav', 'Analytics'));

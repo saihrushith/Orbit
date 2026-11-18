@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { HttpError } from './errors.js';
+import { callData } from './orbitData.js';
 
 export const DEFAULT_SMTP = { host: 'mail.orbitsi.com', port: 465, user: 'migrationassistant12@orbitsi.com', fromName: 'Orbit Migration Advisory' };
 
@@ -43,12 +44,19 @@ export const parseSmtp = (text) => {
 
 const FALLBACK_URL = (process.env.ORBIT_MAIL_SEND_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-mail-send-deeksha';
 
+// The saved mailbox settings (JSON text in app_settings) over the defaults.
+export async function loadSmtp() {
+  const data = await callData({ op: 'query', request: { op: 'select', table: 'app_settings', columns: 'value', filters: [{ col: 'key', op: 'eq', value: 'sales_email_smtp' }], limit: 1 } });
+  return parseSmtp(data?.rows?.[0]?.value ?? null);
+}
+
 // Sends one mail. Returns { messageId, via }. Throws an HttpError with a message the person can read.
-export async function sendSalesMail(smtp, { to, subject, html, text }) {
+// cc, inReplyTo and attachments ([{ filename, contentType, content }]) are optional; attachments need the saved mailbox password (the n8n fallback cannot carry files).
+export async function sendSalesMail(smtp, { to, subject, html, text, cc, inReplyTo, attachments }) {
   if (smtp.passEnc) {
     const transport = nodemailer.createTransport({ host: smtp.host, port: Number(smtp.port) || 465, secure: Number(smtp.port) === 465 || !smtp.port, auth: { user: smtp.user, pass: decryptSecret(smtp.passEnc) }, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 25_000 });
     try {
-      const info = await transport.sendMail({ from: `"${String(smtp.fromName || DEFAULT_SMTP.fromName).replace(/["\r\n]/g, '')}" <${smtp.user}>`, to, subject, html, text });
+      const info = await transport.sendMail({ from: `"${String(smtp.fromName || DEFAULT_SMTP.fromName).replace(/["\r\n]/g, '')}" <${smtp.user}>`, to, cc: cc && cc.length ? cc : undefined, subject, html, text, inReplyTo: inReplyTo || undefined, references: inReplyTo || undefined, attachments: attachments && attachments.length ? attachments : undefined });
       return { messageId: info.messageId || '', via: 'dashboard' };
     } catch (err) {
       console.error('Sales mail SMTP error:', err?.code || err?.message);
@@ -57,11 +65,12 @@ export async function sendSalesMail(smtp, { to, subject, html, text }) {
       transport.close();
     }
   }
+  if (attachments && attachments.length) throw new HttpError(400, 'Files can only be attached once the mailbox password is saved (Holidays & settings in the Sales team portal).');
   const key = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
   if (!key) throw new HttpError(500, 'The mail service is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
   let upstream;
   try {
-    upstream = await fetch(FALLBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key }, body: JSON.stringify({ to: [to], cc: [], subject, html, text, inReplyTo: '' }), signal: AbortSignal.timeout(40_000) });
+    upstream = await fetch(FALLBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key }, body: JSON.stringify({ to: Array.isArray(to) ? to : [to], cc: cc || [], subject, html, text, inReplyTo: inReplyTo || '' }), signal: AbortSignal.timeout(40_000) });
   } catch {
     throw new HttpError(502, 'Could not reach the mail service. The email was not sent.');
   }

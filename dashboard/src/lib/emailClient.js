@@ -701,12 +701,15 @@ export async function fetchEmailSummaries() {
   return getLocalEmailSummaries();
 }
 
+// The names and sizes of the attached files, kept with the sent message (the files themselves are not stored).
+const attachmentNames = (attachments) => (attachments || []).map(({ name, size }) => ({ name, size }));
+
 /**
  * Sends one email through /api/send-email. The server holds the SMTP password
  * and checks that the caller is a signed-in admin or email lead.
  * Throws if the message was not accepted by the mail server.
  */
-async function dispatchEmail({ to, subject, html, text, inReplyTo, cc }) {
+async function dispatchEmail({ to, subject, html, text, inReplyTo, cc, attachments = [] }) {
   const token = await getAccessToken();
   if (!token) throw new Error('Your session has expired. Please sign in again.');
 
@@ -715,7 +718,7 @@ async function dispatchEmail({ to, subject, html, text, inReplyTo, cc }) {
     res = await fetch('/api/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ to, subject, html, text, inReplyTo, cc: cc || undefined, mailbox: MAILBOX ? 'deeksha' : undefined })
+      body: JSON.stringify({ to, subject, html, text, inReplyTo, cc: cc || undefined, attachments: attachments.length ? attachments : undefined, mailbox: MAILBOX ? 'deeksha' : undefined })
     });
   } catch (netErr) {
     throw new Error(`Could not reach the server. The email was not sent. (${netErr.message})`);
@@ -746,7 +749,8 @@ export async function sendEmailReply({
   contactName = '',
   inReplyTo = null,
   isFollowup = false,
-  sequenceStage = 'Direct Reply'
+  sequenceStage = 'Direct Reply',
+  attachments = []
 }) {
   const now = new Date().toISOString();
   const currentMessages = getLocalEmailMessages();
@@ -779,6 +783,7 @@ export async function sendEmailReply({
     is_read: true,
     is_flagged: false,
     in_reply_to: inReplyTo,
+    headers: { attachments: attachmentNames(attachments) },
     date: now
   };
 
@@ -789,7 +794,8 @@ export async function sendEmailReply({
     html: newMsg.body_html,
     text: newMsg.body_text,
     inReplyTo,
-    cc
+    cc,
+    attachments
   });
   newMsg.message_id = smtpDeliveryResult.messageId;
 
@@ -836,7 +842,8 @@ export async function sendEmailReply({
         is_read: true,
         headers: {
           sequence_stage: newMsg.sequence_stage,
-          is_followup: Boolean(isFollowup)
+          is_followup: Boolean(isFollowup),
+          attachments: attachmentNames(attachments)
         },
         date: now
       };
@@ -880,7 +887,8 @@ export async function composeNewEmail({
   subject,
   bodyHtml,
   bodyText,
-  company = ''
+  company = '',
+  attachments = []
 }) {
   const now = new Date().toISOString();
   const currentMessages = getLocalEmailMessages();
@@ -918,6 +926,7 @@ export async function composeNewEmail({
     contact_name: recipientName,
     is_read: true,
     is_flagged: false,
+    headers: { attachments: attachmentNames(attachments) },
     date: now
   };
 
@@ -926,7 +935,8 @@ export async function composeNewEmail({
     to: recipientEmail,
     subject: newMsg.subject,
     html: newMsg.body_html,
-    text: newMsg.body_text
+    text: newMsg.body_text,
+    attachments
   });
   newMsg.message_id = smtpDeliveryResult.messageId;
 
@@ -972,7 +982,8 @@ export async function composeNewEmail({
         is_read: true,
         headers: {
           sequence_stage: newMsg.sequence_stage,
-          is_followup: Boolean(isFollowup)
+          is_followup: Boolean(isFollowup),
+          attachments: attachmentNames(attachments)
         },
         date: now
       };

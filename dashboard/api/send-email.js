@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
 import { canUseMail } from '../src/lib/portalAccess.js';
+import { decodeAttachments } from '../src/lib/attachments.js';
+import { loadSmtp, sendSalesMail } from './_lib/salesMail.js';
 import {
   HttpError,
   assertSameOrigin,
@@ -59,6 +61,8 @@ export default async function handler(req, res) {
     rateLimit(`email:${member.id}`, 20, 60_000);
 
     const { to, subject, html, text, inReplyTo, cc } = req.body || {};
+    let attachments;
+    try { attachments = decodeAttachments(req.body?.attachments); } catch (e) { throw new HttpError(e.status || 400, e.message); }
     const toList = parseEmailList(to, 1);
     const ccList = parseEmailList(cc, 5);
     if (toList.length === 0) throw new HttpError(400, 'Missing recipient');
@@ -74,8 +78,10 @@ export default async function handler(req, res) {
     const threadRef = typeof inReplyTo === 'string' && /^<[^<>\s]+@[^<>\s]+>$/.test(inReplyTo) ? inReplyTo : undefined;
 
     if (viaDeeksha) {
-      const out = await sendViaDeeksha({ to: toList, cc: ccList, subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef || '' });
-      console.log(`Email sent by ${member.email} from Deeksha's mailbox to ${toList[0]}`);
+      const message = { to: toList, cc: ccList, subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef || '' };
+      // With files the mail goes through the saved mailbox login (the same sender as the sales team); without files it goes through the n8n workflow as before.
+      const out = attachments.length ? await sendSalesMail(await loadSmtp(), { ...message, inReplyTo: message.inReplyTo, attachments }) : await sendViaDeeksha(message);
+      console.log(`Email sent by ${member.email} from Deeksha's mailbox to ${toList[0]}${attachments.length ? ` with ${attachments.length} file(s)` : ''}`);
       return res.status(200).json({ success: true, messageId: out.messageId || '' });
     }
 
@@ -89,7 +95,8 @@ export default async function handler(req, res) {
       html: html || undefined,
       text: text || undefined,
       inReplyTo: threadRef,
-      references: threadRef
+      references: threadRef,
+      attachments: attachments.length ? attachments : undefined
     });
 
     console.log(`Email sent by ${member.email} to ${toList[0]}: ${info.messageId}`);
