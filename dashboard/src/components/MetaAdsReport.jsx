@@ -25,6 +25,7 @@ const TILE_STYLE = `
 .mr-blue{background:linear-gradient(135deg,#1d4ed8,#3b82f6)}
 .mr-green{background:linear-gradient(135deg,#047857,#10b981)}
 .mr-orange{background:linear-gradient(135deg,#c2410c,#f59e0b)}
+.mr-slate{background:linear-gradient(135deg,#334155,#64748b)}
 .mr-rows{max-height:380px;overflow:auto;border:1px solid var(--la-border);border-radius:10px}
 .mr-rows th{position:sticky;top:0;background:var(--la-surface)}
 `;

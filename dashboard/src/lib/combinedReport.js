@@ -20,6 +20,7 @@ export function buildCombinedReport(args) {
   const fm = col(r => r.top.formLeads);
   const ats = col(atsOf);
   const organic = col(r => r.top.organic);
+  const social = col(r => r.top.social || 0);   // Social Selling leads belong to the Migration report
   const total = col(r => r.top.total);
   const imp = col(r => r.spend.impressions);
   const reach = col(r => r.spend.reach);
@@ -58,13 +59,13 @@ export function buildCombinedReport(args) {
     tiles: [
       { label: 'Meta Leads', value: metaLeads.all, sub: `Marketing ${metaLeads.mk} · Migration ${metaLeads.mg}`, color: 'blue' },
       { label: 'Organic Leads', value: organic.all, sub: `Marketing ${organic.mk} · Migration (website) ${organic.mg}`, color: 'green' },
-      { label: 'Total Leads', value: total.all, sub: 'Meta Leads + Organic Leads, both teams', color: 'orange' }
+      { label: 'Total Leads', value: total.all, sub: 'Meta Leads + Organic Leads + Social Selling Leads, both teams', color: 'orange' }
     ],
     blocks: [
       { title: 'Marketing and Migration side by side', head: ['Metric', 'Marketing', 'Migration', 'Combined'], rows: [
         threeMoney('Meta ad spend (₹)', spend), three('Meta leads', metaLeads), three('Whatsapp leads', wa), three('Form leads', fm),
         threeMoney('Cost per Meta lead (₹)', perLead(spend, metaLeads)), three('ATS leads from Meta', ats), threeMoney('Cost per ATS lead (₹)', perLead(spend, ats)),
-        three('Organic leads', organic), three('Total leads', total), three('Impressions', imp), three('Reach (sum of ads)', reach), three('Clicks', clicks)],
+        three('Organic leads', organic), three('Social selling leads', social), three('Total leads', total), three('Impressions', imp), three('Reach (sum of ads)', reach), three('Clicks', clicks)],
         note: 'Marketing = the healthcare campaigns (AHC AD SETS, AHPRA Registered Radiographer, Candidates AL). Migration = every migration ad. Any other Meta campaign appears only in the campaign table.' },
       { title: 'Meta ads by campaign', head: ['Campaign', 'Team', 'Ad spend (₹)', 'Leads', 'Cost per lead (₹)', 'Impressions', 'Clicks'], rows: campaignRows,
         total: ['Total', '', money(sum.spend), sum.leads, money(ratio(sum.spend, sum.leads)), sum.impressions, sum.clicks],

@@ -2,7 +2,7 @@
 // tables, then the ATS rows behind the numbers. `ExcelJS` is passed in so the library only loads when someone downloads.
 const NAVY = 'FF17375E';
 const LIGHT = 'FFDCE6F1';
-const BAND = { blue: 'FF1D4ED8', green: 'FF047857', orange: 'FFC2410C' };
+const BAND = { blue: 'FF1D4ED8', green: 'FF047857', orange: 'FFC2410C', slate: 'FF334155' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export const longDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };

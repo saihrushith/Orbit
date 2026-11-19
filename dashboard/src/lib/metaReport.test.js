@@ -130,25 +130,34 @@ describe('Migration report', () => {
     { id: 2, 'Full Name': 'b', PhoneNumber: '+61400000012', Date: '04/11/2026', References: 'Migration Leads', Position: 'Skilled Migration Nurses', 'Latest Comments': '', 'New Comments': 'Source: RN - EOI (Meta form)' },
     { id: 3, 'Full Name': 'c', PhoneNumber: '+61400000013', Date: '04/11/2026', References: 'Website Leads', Position: 'Visitor Visa', 'Latest Comments': '', 'New Comments': 'x' },
     { id: 4, 'Full Name': 'd', PhoneNumber: '+61400000014', Date: '04/11/2026', References: 'Migration Leads', Position: 'Visitor Visa', 'Latest Comments': '', 'New Comments': 'x' },
-    { id: 5, 'Full Name': 'e', PhoneNumber: '+61400000015', Date: '01/10/2026', References: 'Migration Leads', Position: '189 visa', 'Latest Comments': 'called', 'New Comments': 'x' }
+    { id: 5, 'Full Name': 'e', PhoneNumber: '+61400000015', Date: '01/10/2026', References: 'Migration Leads', Position: '189 visa', 'Latest Comments': 'called', 'New Comments': 'x' },
+    { id: 6, 'Full Name': 'f', PhoneNumber: '+61400000016', Date: '04/11/2026', References: 'Social selling', Position: 'Visitor Visa', 'Latest Comments': 'called', 'New Comments': 'x' },
+    { id: 7, 'Full Name': 'g', PhoneNumber: '+61400000017', Date: '04/11/2026', References: ' Social Selling ', Position: 'Skilled Migration Nurses', 'Latest Comments': '', 'New Comments': 'x' },
+    { id: 8, 'Full Name': 'h', PhoneNumber: '+61400000018', Date: '01/10/2026', References: 'Social selling', Position: '189 visa', 'Latest Comments': '', 'New Comments': 'x' }   // outside the dates
   ];
   const m = buildMigrationReport({ insights: mi, ats: rows, adContacts: {}, from, to });
 
   it('Meta leads: chats for the chat ads, form leads for RN EOI, 417 and Skilled Migration; healthcare is left out', () => {
-    expect(m.top).toEqual({ metaLeads: 80 + 10 + 6, whatsappLeads: 80, formLeads: 16, organic: 1, total: 97 });
+    expect(m.top).toEqual({ metaLeads: 80 + 10 + 6, whatsappLeads: 80, formLeads: 16, organic: 1, social: 2, total: 99 });
     expect(m.spend).toMatchObject({ whatsapp: 900, form: 500, migration: 1400 });
   });
   it('lists the positions of the period only, with Meta, organic and all counts', () => {
     const block = m.layout.blocks.find(b => b.title.startsWith('Leads Performance by Position'));
-    expect(block.rows).toContainEqual(['Visitor Visa', 1, 1, 2]);              // 1 Meta lead, 1 website lead, 2 Migration Leads rows
+    expect(block.rows).toContainEqual(['Visitor Visa', 1, 1, 1, 2]);           // 1 Meta lead, 1 website lead, 1 social selling lead, 2 Migration Leads rows
+    expect(block.head).toEqual(['Position', 'ATS leads from Meta', 'Website leads (organic)', 'Social selling leads', 'All Migration leads']);
     expect(block.rows.map(r => r[0])).not.toContain('189 visa');               // added outside the dates
   });
   it('counts the latest comments of the migration leads added in the period', () => {
     expect(m.comments).toEqual({ added: 3, empty: 2, called: 1 });
   });
-  it('lists the exact ATS rows by Form, Whatsapp and Website', () => {
-    expect([m.rows.form.length, m.rows.whatsapp.length, m.rows.website.length]).toEqual([1, 1, 1]);
-    expect(m.layout.lists.map(l => l.title)).toEqual(['Form leads', 'Whatsapp leads', 'Website leads']);
+  it('counts the social selling leads and their latest comments separately, and only those of the period', () => {
+    expect(m.socialComments).toEqual({ added: 2, empty: 1, called: 1 });
+    expect(m.layout.tiles.map(t => [t.label, t.value])).toContainEqual(['Social Selling Leads', 2]);
+    expect(m.layout.tiles.map(t => [t.label, t.value])).toContainEqual(['Total Leads', 99]);
+  });
+  it('lists the exact ATS rows by Form, Whatsapp, Website and Social selling', () => {
+    expect([m.rows.form.length, m.rows.whatsapp.length, m.rows.website.length, m.rows.social.length]).toEqual([1, 1, 1, 2]);
+    expect(m.layout.lists.map(l => l.title)).toEqual(['Form leads', 'Whatsapp leads', 'Website leads', 'Social selling leads']);
   });
   it('draws to an Excel file with a coloured top and its own file name', () => {
     const wb = buildWorkbook(ExcelJS, m);

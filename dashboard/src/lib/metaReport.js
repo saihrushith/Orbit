@@ -15,6 +15,7 @@ export const SALES_PERSON = 'Vivek';   // the only person working the healthcare
 // Migration: Meta's form ads are RN EOI, 417 Visa and Skilled Migration; every other migration ad is a WhatsApp chat ad.
 export const MIGRATION_FORM_CAMPAIGNS = ['RN - EOI - Forms', 'Working Holiday Visa (417)', 'Skilled Migration Visa – Australia'];
 export const MIGRATION_WEBSITE_REFERENCE = 'website leads';
+export const isSocialSellingReference = (reference) => /^social[\s_-]*selling$/i.test(String(reference || '').trim());   // Deeksha's social selling leads (Reference Social Selling)
 
 const sum = (list, f) => list.reduce((t, r) => t + f(r), 0);
 const ratio = (a, b) => (b > 0 ? a / b : null);
@@ -130,17 +131,19 @@ export function buildMigrationReport({ insights, ats, adContacts, from, to, colu
   const inRange = records.filter(r => r.date && r.date >= from && r.date <= to);
   const atsMeta = metaAtsInRange(records, { from, to }).filter(r => r.fromMeta && migration(r));
   const organic = inRange.filter(r => r.rawReference.toLowerCase() === MIGRATION_WEBSITE_REFERENCE);
+  const social = inRange.filter(r => isSocialSellingReference(r.rawReference));
   const migrationInRange = inRange.filter(migration);
   const metaLeads = waLeads + fmLeads;
-  const top = { metaLeads, whatsappLeads: waLeads, formLeads: fmLeads, organic: organic.length, total: metaLeads + organic.length };
+  const top = { metaLeads, whatsappLeads: waLeads, formLeads: fmLeads, organic: organic.length, social: social.length, total: metaLeads + organic.length + social.length };
 
   // Positions that came in during the dates only, biggest first.
   const positions = new Map();
-  const slot = (p) => { const k = p || '(blank)'; if (!positions.has(k)) positions.set(k, { position: k, meta: 0, organic: 0, all: 0 }); return positions.get(k); };
+  const slot = (p) => { const k = p || '(blank)'; if (!positions.has(k)) positions.set(k, { position: k, meta: 0, organic: 0, social: 0, all: 0 }); return positions.get(k); };
   for (const r of migrationInRange) slot(r.position).all += 1;
   for (const r of atsMeta) slot(r.position).meta += 1;
   for (const r of organic) slot(r.position).organic += 1;
-  const positionRows = [...positions.values()].sort((a, b) => b.all + b.organic - (a.all + a.organic) || a.position.localeCompare(b.position)).map(p => [p.position, p.meta, p.organic, p.all]);
+  for (const r of social) slot(r.position).social += 1;
+  const positionRows = [...positions.values()].sort((a, b) => b.all + b.organic + b.social - (a.all + a.organic + a.social) || a.position.localeCompare(b.position)).map(p => [p.position, p.meta, p.organic, p.social, p.all]);
 
   const channelAts = (channel) => atsMeta.filter(r => r.channel === channel).length;
   const cost = [
@@ -150,10 +153,13 @@ export function buildMigrationReport({ insights, ats, adContacts, from, to, colu
 
   const empty = migrationInRange.filter(r => r.latestComment === '').length;
   const comments = { added: migrationInRange.length, empty, called: migrationInRange.length - empty };
+  const socialEmpty = social.filter(r => r.latestComment === '').length;
+  const socialComments = { added: social.length, empty: socialEmpty, called: social.length - socialEmpty };
   const rows = {
     form: atsMeta.filter(r => r.channel === 'form').map(rowOut),
     whatsapp: atsMeta.filter(r => r.channel === 'whatsapp').map(rowOut),
-    website: organic.map(rowOut)
+    website: organic.map(rowOut),
+    social: social.map(rowOut)
   };
   const spend = {
     whatsapp: waSpend, whatsappCostPerLead: ratio(waSpend, waLeads), form: fmSpend, formCostPerLead: ratio(fmSpend, fmLeads),
@@ -167,34 +173,37 @@ export function buildMigrationReport({ insights, ats, adContacts, from, to, colu
     tiles: [
       { label: 'Meta Leads', value: top.metaLeads, sub: `Whatsapp ${top.whatsappLeads} · Form ${top.formLeads}`, color: 'blue' },
       { label: 'Organic Website Leads', value: top.organic, sub: 'Reference: Website Leads', color: 'green' },
-      { label: 'Total Leads', value: top.total, sub: 'Meta Leads + Organic Website Leads', color: 'orange' }
+      { label: 'Social Selling Leads', value: top.social, sub: 'Reference: Social Selling', color: 'slate' },
+      { label: 'Total Leads', value: top.total, sub: 'Meta Leads + Website Leads + Social Selling Leads', color: 'orange' }
     ],
     blocks: [
       { title: 'Ad spend (₹)', head: ['Metric', 'Current period'], rows: [
         ['Whatsapp ads (migration chat ads)', money(spend.whatsapp)], ['Cost per lead (₹)', money(spend.whatsappCostPerLead)],
         ['Form ads (RN EOI, 417 Visa, Skilled Migration)', money(spend.form)], ['Cost per lead (₹)', money(spend.formCostPerLead)],
         ['Impressions', spend.impressions], ['Reach (sum of ads)', spend.reach], ['Clicks', spend.clicks], ['Migration ad spend (₹)', money(spend.migration)]] },
-      { title: 'Leads Performance by Position (positions that came in during these dates)', head: ['Position', 'ATS leads from Meta', 'Website leads (organic)', 'All Migration leads'],
+      { title: 'Leads Performance by Position (positions that came in during these dates)', head: ['Position', 'ATS leads from Meta', 'Website leads (organic)', 'Social selling leads', 'All Migration leads'],
         rows: positionRows, total: ['Total', ...totalsOfCols(positionRows, 1)] },
       { title: 'Cost per ATS lead', head: ['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)'], rows: cost.map(c => [c.side, money(c.spend), c.ats, money(c.costPerAts)]) },
-      { title: 'Latest comments', head: ['Measure', 'Leads'], rows: [['Migration leads added in this period', comments.added], ['Latest comment empty', comments.empty], ['Called (latest comment added)', comments.called]],
-        note: 'Migration Leads rows with an ATS Date in the period. Called means the Latest Comments is filled in.' },
+      { title: 'Latest comments', head: ['Measure', 'Leads'], rows: [['Migration leads added in this period', comments.added], ['Latest comment empty', comments.empty], ['Called (latest comment added)', comments.called],
+        ['Social selling leads added in this period', socialComments.added], ['Social selling: latest comment empty', socialComments.empty], ['Social selling: called (latest comment added)', socialComments.called]],
+        note: 'Migration Leads rows (and, in the last three lines, Social Selling rows) with an ATS Date in the period. Called means the Latest Comments is filled in.' },
       ...(traffic?.channels ? [{ title: 'Website traffic by channel (Google Analytics)', head: CHANNEL_HEAD, rows: channels.rows.map(channelCells), total: channelCells(channels.total),
         note: 'Session primary channel group. Cross-network, Referral and Unassigned are shown together as one row.' }] : [])
     ],
     lists: [
       { title: 'Form leads', note: 'Leads that came from a Meta form (RN EOI, 417 Visa, Skilled Migration).', rows: rows.form },
       { title: 'Whatsapp leads', note: 'Leads that came from a WhatsApp ad.', rows: rows.whatsapp },
-      { title: 'Website leads', note: 'Organic website leads: Reference Website Leads.', rows: rows.website }
+      { title: 'Website leads', note: 'Organic website leads: Reference Website Leads.', rows: rows.website },
+      { title: 'Social selling leads', note: 'Social selling leads: Reference Social Selling.', rows: rows.social }
     ],
     listNote: 'The ATS rows behind the numbers, exactly as in the ATS sheet.',
     notes: [
       'Meta leads are the numbers Meta Ads Manager reports for the migration campaigns: form leads for RN EOI, 417 Visa and Skilled Migration; chats for every other migration ad.',
       'ATS leads from Meta are Migration Leads rows that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',
-      'Organic website leads are ATS rows with the Reference "Website Leads". All days are India time (IST).',
+      'Organic website leads are ATS rows with the Reference "Website Leads". Social selling leads are ATS rows with the Reference "Social Selling". All days are India time (IST).',
       ...(traffic?.channels ? ['Website traffic comes from Google Analytics (GA4), Traffic acquisition by Session primary channel group.'] : []),
       ...(trafficError ? [`Website traffic is not in this report: ${trafficError}`] : [])
     ]
   };
-  return { from, to, top, spend, cost, rows, rowHeader: header, comments, atsMetaLeads: atsMeta.length, channels, layout };
+  return { from, to, top, spend, cost, rows, rowHeader: header, comments, socialComments, atsMetaLeads: atsMeta.length, channels, layout };
 }
