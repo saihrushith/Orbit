@@ -10,6 +10,10 @@ export const REPORT_ROLES = ['OT', 'Radiographer', 'Sonographer', 'Speech Pathol
 export const OTHER_ROLE = 'Other healthcare ads';
 export const ORGANIC_REFERENCE = 'Marketing Organic Leads';   // fed by the Marketing Organic Leads sheet (tab Orbit AU Organic Leads) through Leads -> ATS
 const MARKETING_WEBSITE_REFERENCE = 'orbit au website';   // Website Leads belongs to the Migration report
+// The Marketing website numbers are the leads of two References: the website forms (Orbit AU Website) and the Marketing Organic Leads sheet.
+// They are counted together everywhere (tile, Total Leads, by role, the lead list, Excel), next to the Meta numbers.
+const MARKETING_WEBSITE_REFERENCES = [ORGANIC_REFERENCE.toLowerCase(), MARKETING_WEBSITE_REFERENCE];
+export const isMarketingWebsiteReference = (reference) => MARKETING_WEBSITE_REFERENCES.includes(String(reference || '').trim().toLowerCase());
 export const SALES_PERSON = 'Vivek';   // the only person working the healthcare leads
 
 // Migration: Meta's form ads are RN EOI, 417 Visa and Skilled Migration; every other migration ad is a WhatsApp chat ad.
@@ -41,7 +45,7 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
   // A Meta lead whose campaign was never recorded (the bot saved it without one) still counts when its position is one of the healthcare roles.
   const atsMeta = metaAtsInRange(records, { from, to }).filter(r => r.fromMeta && (campaigns.includes(r.campaign) || (!r.campaign && relevant(r))));
   const inRange = records.filter(r => r.date && r.date >= from && r.date <= to);
-  const organic = inRange.filter(r => r.rawReference.toLowerCase() === ORGANIC_REFERENCE.toLowerCase());
+  const organic = inRange.filter(r => isMarketingWebsiteReference(r.rawReference));
 
   const waLeads = sum(wa, r => r.leads);
   const fmLeads = sum(fm, r => r.leads);
@@ -64,8 +68,8 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
   const rows = {
     form: atsMeta.filter(r => r.channel === 'form' && relevant(r)).map(rowOut),
     whatsapp: atsMeta.filter(r => r.channel === 'whatsapp' && relevant(r)).map(rowOut),
-    // Website enquiries come in with any position (mostly blank or non-healthcare), so every Orbit AU Website lead of the period is listed.
-    website: inRange.filter(r => r.rawReference.toLowerCase() === MARKETING_WEBSITE_REFERENCE).map(rowOut)
+    // Website enquiries come in with any position (mostly blank or non-healthcare), so every website and organic lead of the period is listed.
+    website: organic.map(rowOut)
   };
 
   // Sales: the relevant leads added in the period, and how many of them have a latest comment (that is "worked").
@@ -83,8 +87,8 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
     fileName: `Orbit_Marketing_Performance_${from}_to_${to}.xlsx`,
     tiles: [
       { label: 'Meta Leads', value: top.metaLeads, sub: `Whatsapp ${top.whatsappLeads} · Form ${top.formLeads}`, color: 'blue' },
-      { label: 'Orbit AU Organic Leads', value: top.organic, sub: 'Reference: Marketing Organic Leads', color: 'green' },
-      { label: 'Total Leads', value: top.total, sub: 'Meta Leads + Organic Leads', color: 'orange' }
+      { label: 'Website & Organic Leads', value: top.organic, sub: 'References: Orbit AU Website + Marketing Organic Leads', color: 'green' },
+      { label: 'Total Leads', value: top.total, sub: 'Meta Leads + Website & Organic Leads', color: 'orange' }
     ],
     blocks: [
       { title: 'Ad spend (₹)', head: ['Metric', 'Current period'], rows: [
@@ -94,21 +98,21 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
       { title: 'Leads Performance by Role', head: ['Role', 'Leads (Meta)', 'ATS leads from Meta'], rows: roles.map(r => [r.role, r.metaLeads, r.atsLeads]),
         total: ['Total', ...totalsOfCols(roles.map(r => [r.role, r.metaLeads, r.atsLeads]), 1)] },
       { title: 'Cost per ATS lead', head: ['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)'], rows: cost.map(c => [c.side, money(c.spend), c.ats, money(c.costPerAts)]) },
-      { title: 'Orbit AU Organic Leads by role', head: ['Role', 'Leads'], rows: roles.map(r => [r.role, r.organic]) },
+      { title: 'Website & Organic Leads by role', head: ['Role', 'Leads'], rows: roles.map(r => [r.role === OTHER_ROLE ? 'Other positions' : r.role, r.organic]) },
       { title: 'Sales Analytics', head: ['Person', 'Total Leads added', 'Leads worked'], rows: [[sales.person, sales.added, sales.worked]],
         note: 'Leads added in the period in these positions. A lead is worked when its Latest Comments is filled in.' }
     ],
     lists: [
       { title: 'Form leads', note: 'Leads that came from a Meta form.', rows: rows.form },
       { title: 'Whatsapp leads', note: 'Leads that came from a WhatsApp ad.', rows: rows.whatsapp },
-      { title: 'Website leads', note: 'Leads from the website forms (Reference Orbit AU Website), every position.', rows: rows.website }
+      { title: 'Website leads', note: 'Leads from the website forms and the organic sheet (References Orbit AU Website and Marketing Organic Leads), every position.', rows: rows.website }
     ],
-    listNote: 'The ATS rows behind the numbers, exactly as in the ATS sheet. Form and WhatsApp leads are only for the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist; website leads show every position.',
+    listNote: 'The ATS rows behind the numbers, exactly as in the ATS sheet. Form and WhatsApp leads are only for the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist; website and organic leads show every position.',
     notes: [
       'Meta leads are the numbers Meta Ads Manager reports for the named healthcare campaigns: chats for AHC AD SETS and AHPRA Registered Radiographer, form leads for Candidates AL.',
       'ATS leads from Meta are leads in the ATS that came from those campaigns (Meta form, WhatsApp ad contact, or a chat opened with the ad message), counted on the day they came from Meta.',
       'Only the positions OT, Radiographer, Sonographer, Speech Pathologist and Podiatrist are relevant in the cost table, the sales table and the lead lists.',
-      'Organic leads are ATS rows with the Reference "Marketing Organic Leads". All days are India time (IST).'
+      'Website & organic leads are ATS rows with the Reference "Orbit AU Website" or "Marketing Organic Leads", counted together and added to the Total Leads. All days are India time (IST).'
     ]
   };
   return { from, to, top, spend, roles, cost, rows, rowHeader: header, sales, atsMetaLeads: atsMeta.length, layout };

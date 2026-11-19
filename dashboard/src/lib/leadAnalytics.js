@@ -104,7 +104,7 @@ export function bucketsFor({ from, to }) {
 
 // ---- reading the sheet's free-text columns ----------------------------------------------------------------------
 
-export const REFERENCES = ['Marketing Leads', 'Migration Leads', 'Organic Leads Migration', 'Organic Leads', 'Marketing Organic Leads', 'Toyota Leads', 'Scania Leads', 'LinkedIn Leads', 'Website Leads'];
+export const REFERENCES = ['Marketing Leads', 'Migration Leads', 'Organic Leads Migration', 'Organic Leads', 'Marketing Organic Leads', 'Orbit AU Website', 'Toyota Leads', 'Scania Leads', 'LinkedIn Leads', 'Website Leads'];
 const REFERENCE_BY_LOWER = new Map(REFERENCES.map(r => [r.toLowerCase(), r]));
 
 // Spelling and capital letters differ in the sheet ("Marketing leads"); unknown text is kept under "Other".
@@ -118,7 +118,7 @@ export function normalizeReference(raw) {
 export const REFERENCE_GROUPS = ['Marketing Leads', 'Migration Leads', 'Organic', 'Other sources'];
 export function referenceGroup(reference) {
   if (reference === 'Marketing Leads' || reference === 'Migration Leads') return reference;
-  if (reference === 'Organic Leads Migration' || reference === 'Organic Leads' || reference === 'Marketing Organic Leads') return 'Organic';
+  if (reference === 'Organic Leads Migration' || reference === 'Organic Leads' || reference === 'Marketing Organic Leads' || reference === 'Orbit AU Website') return 'Organic';
   return 'Other sources';
 }
 

@@ -24,7 +24,7 @@ const to = '2026-11-05';
 const report = buildMetaReport({ insights, ats, adContacts, from, to });
 
 describe('website leads in the Marketing report', () => {
-  it('lists every Orbit AU Website lead of the period, whatever its position, and leaves Website Leads to Migration', () => {
+  it('lists every Orbit AU Website and Marketing Organic Leads lead of the period, whatever its position, and leaves Website Leads to Migration', () => {
     const rows = [
       ...ats,
       { id: 6, 'Full Name': 'Fay', PhoneNumber: '+61400000006', Date: '04/11/2026', References: 'Orbit AU Website', Position: '', Status: 'Sourced', 'New Comments': 'x' },
@@ -32,13 +32,16 @@ describe('website leads in the Marketing report', () => {
       { id: 8, 'Full Name': 'Hal', PhoneNumber: '+61400000008', Date: '04/11/2026', References: 'Website Leads', Position: 'Podiatrist', Status: 'Sourced', 'New Comments': 'x' }
     ];
     const r = buildMetaReport({ insights, ats: rows, adContacts, from, to });
-    expect(r.rows.website.map(x => x[0])).toEqual(['Di', 'Fay', 'Gus']);
+    expect(r.rows.website.map(x => x[0])).toEqual(['Di', 'Ed', 'Fay', 'Gus']);   // Ed is a Marketing Organic Leads lead
+    expect(r.top.organic).toBe(4);                                                // the website and organic leads are one number, and part of the Total Leads
+    expect(r.top.total).toBe(r.top.metaLeads + 4);
+    expect(r.layout.tiles.map(t => t.label)).toContain('Website & Organic Leads');
   });
 });
 
 describe('buildMetaReport', () => {
   it('counts only the named healthcare campaigns inside the dates', () => {
-    expect(report.top).toEqual({ metaLeads: 13 + 2 + 5 - 0 + 0, whatsappLeads: 15, formLeads: 5, organic: 1, total: 21 });
+    expect(report.top).toEqual({ metaLeads: 13 + 2 + 5 - 0 + 0, whatsappLeads: 15, formLeads: 5, organic: 2, total: 22 });
     expect(report.spend).toMatchObject({ whatsapp: 550, form: 300, impressions: 1800, reach: 1440, clicks: 85 });
     expect(report.spend.healthcare).toBe(850);
     expect(report.spend.whatsappCostPerLead).toBeCloseTo(550 / 15);
@@ -61,7 +64,7 @@ describe('buildMetaReport', () => {
     expect(wa.costPerAts).toBe(275);
     expect(fm.costPerAts).toBeNull();
     expect(report.rows.whatsapp).toHaveLength(2);
-    expect(report.rows.website).toHaveLength(1);
+    expect(report.rows.website).toHaveLength(2);                    // Orbit AU Website + Marketing Organic Leads
   });
   it('a lead from Meta placed outside the dates is not counted', () => {
     const none = buildMetaReport({ insights, ats, adContacts, from: '2026-11-05', to: '2026-11-05' });
@@ -102,7 +105,7 @@ describe('Excel file', () => {
     expect(col.indexOf('Total Leads')).toBeLessThan(col.indexOf('Metric'));                 // the coloured totals sit above everything
     expect(col.indexOf('Form leads (0)')).toBeGreaterThan(col.indexOf('Sales Analytics'));   // the lead rows are at the bottom, Form then Whatsapp then Website
     expect(col.indexOf('Whatsapp leads (2)')).toBeGreaterThan(col.indexOf('Form leads (0)'));
-    expect(col.indexOf('Website leads (1)')).toBeGreaterThan(col.indexOf('Whatsapp leads (2)'));
+    expect(col.indexOf('Website leads (2)')).toBeGreaterThan(col.indexOf('Whatsapp leads (2)'));
     expect((await wb.xlsx.writeBuffer()).byteLength).toBeGreaterThan(1000);
     expect(report.layout.fileName).toBe('Orbit_Marketing_Performance_2026-11-03_to_2026-11-05.xlsx');
     expect(periodText('2026-10-30', '2026-11-05')).toBe('30 October 2026 – 5 November 2026');
