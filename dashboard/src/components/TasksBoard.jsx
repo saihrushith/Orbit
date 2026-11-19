@@ -13,7 +13,7 @@ import { personInsights } from '../lib/personInsights';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
-import { CLOSED_REASONS, MAX_FOLLOWUPS, PEOPLE, bucketOf, commentTextFor, daysOverdue, decide, personOfMember, queueOf, stepLabel } from '../lib/taskRules';
+import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, PEOPLE, bucketOf, commentTextFor, daysOverdue, decide, personOfMember, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
@@ -153,11 +153,16 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
     setMsg('');
     try { await copyNumber(task.lead_id); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch (e) { setMsg(e.message); }
   };
-  // A dead lead is written "Dead lead - <reason>": the box opens with the start of it and the reason is asked for. Other needs its text; the followup date is optional.
-  const reason = text.replace(/^\s*dead lead\s*-?\s*/i, '').trim();
-  const sent = kind === 'dead' ? reason : text;
-  const canSave = canEdit && kind && (kind === 'other' ? Boolean(text.trim()) : kind === 'dead' ? Boolean(reason) : true);
-  const pickKind = (k) => { setKind(k); if (k === 'dead') setText(t => (/^\s*dead lead\s*-/i.test(t) ? t : 'Dead lead - ')); else if (kind === 'dead') setText(''); };
+  // Dead lead, Not responding and Positive are written "<Kind> - <note>": the box opens with the start of it and the note is asked for. Other needs its text; the followup date is optional.
+  const hasNote = NOTE_KINDS.includes(kind);
+  const reason = hasNote ? stripKindPrefix(kind, text) : '';
+  const sent = hasNote ? reason : text;
+  const canSave = canEdit && kind && (kind === 'other' ? Boolean(text.trim()) : hasNote ? Boolean(reason) : true);
+  const pickKind = (k) => {
+    setKind(k);
+    if (NOTE_KINDS.includes(k)) setText(t => `${KINDS[k]} - ${NOTE_KINDS.includes(kind) ? stripKindPrefix(kind, t) : ''}`);   // a note already typed stays when you switch between the three
+    else if (NOTE_KINDS.includes(kind)) setText('');
+  };
   const name = lead?.['Full Name'] || 'No name';
   const [mail, setMail] = useState(null); // { to, template, sent, sameAddress } once known
   const [mailBusy, setMailBusy] = useState(false);
@@ -244,9 +249,9 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
                     <span><b>{label}</b><span className="h">{hint}</span></span>
                   </label>
                 ))}
-                {(kind === 'other' || kind === 'dead') && (
+                {(kind === 'other' || hasNote) && (
                   <div className="st-other">
-                    <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder={kind === 'dead' ? 'Dead lead - add the reason' : 'Write the comment'} aria-label={kind === 'dead' ? 'Reason' : 'Comment'} />
+                    <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder={hasNote ? `${KINDS[kind]} - add the note` : 'Write the comment'} aria-label={hasNote ? 'Note' : 'Comment'} />
                     {kind === 'other' && <label className="st-row st-label">Followup date (optional) <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>}
                   </div>
                 )}

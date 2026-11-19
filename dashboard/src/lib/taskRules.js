@@ -16,6 +16,9 @@ export const DEFAULT_DRIP_PER_DAY = 10;
 export const NIGHT_START_MINUTE = 18 * 60 + 30; // 6:30 PM IST
 export const NIGHT_END_MINUTE = 9 * 60 + 30;    // 9:30 AM IST
 export const KINDS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', closed: 'Closed - not contacting' };
+// Dead lead, Not responding and Positive all ask for a note, and the comment is written "<Kind> - <note>" (the start decides how it is counted).
+export const NOTE_KINDS = ['dead', 'not_responding', 'positive'];
+export const stripKindPrefix = (kind, text) => String(text ?? '').replace(new RegExp('^\\s*' + KINDS[kind].replace(/\s+/g, '\\s+') + '\\s*-?\\s*', 'i'), '').trim();
 export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', closed: 'Closed, not contacting', finished: 'Finished (4 followups, no response)' };
 const IST_MS = 19_800_000;
 
@@ -102,11 +105,11 @@ export function assignValues(task, { to, by, today, holidays = new Set() }) {
 }
 
 // The text written to Latest Comments for a save.
-// A dead lead is written as "Dead lead - <reason>" (the reason is asked for); without a reason it is just "Dead lead".
+// Dead lead, Not responding and Positive are written "<Kind> - <note>" (the note is asked for); without a note it is just the kind.
 export const commentTextFor = (kind, text) => {
   const t = String(text ?? '').trim();
   if (kind === 'other') return t;
-  if (kind === 'dead' && t) return `Dead lead - ${t}`;
+  if (NOTE_KINDS.includes(kind) && t) return `${KINDS[kind]} - ${t}`;
   return KINDS[kind];
 };
 // The comment log keeps what was saved at each step of the contact cycle: step 0 is the first contact, steps 1 to 4 the followups.

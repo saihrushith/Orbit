@@ -61,6 +61,8 @@ export function validateTasksRequest(body) {
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (body.kind === 'other' && (!text || text.length > 2000)) throw new HttpError(400, 'Write the comment (up to 2000 characters)');
       if (body.kind === 'dead' && (!text || text.length > 2000)) throw new HttpError(400, 'Write why it is a dead lead (up to 2000 characters)');
+      if (body.kind === 'not_responding' && (!text || text.length > 2000)) throw new HttpError(400, 'Write a note for Not responding, for example what you tried (up to 2000 characters)');
+      if (body.kind === 'positive' && (!text || text.length > 2000)) throw new HttpError(400, 'Write a note for Positive, for example what the lead said (up to 2000 characters)');
       if (body.date !== undefined && body.date !== null && body.date !== '' && !isDay(body.date)) throw new HttpError(400, 'Invalid followup date');
       const current = typeof body.current === 'string' ? body.current : '';
       if (current.length > 50_000) throw new HttpError(400, 'Invalid current comment');

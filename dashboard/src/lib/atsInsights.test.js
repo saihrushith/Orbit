@@ -13,6 +13,8 @@ describe('Latest Comments groups', () => {
     expect(commentGroupOf('Not interested')).toBe('Not interested');
     expect(commentGroupOf('Interested, call arranged')).toBe('Interested - call arranged / to arrange');
     expect(commentGroupOf('dead lead not responded')).toBe('Dead lead - not responded');
+    expect(commentGroupOf('Positive - he is not interested in a visitor visa call')).toBe('Interested - call arranged / to arrange');   // the start decides, not the words after it
+    expect(commentGroupOf('Not responding - said he is interested, phone off')).toBe('Not responding');
     expect(commentGroupOf('not responding')).toBe('Not responding');
     expect(commentGroupOf('texted him')).toBe('Waiting for reply');
     expect(commentGroupOf('asdf')).toBe('Other');

@@ -3,7 +3,8 @@ import { validateTasksRequest } from './tasks.js';
 
 describe('validateTasksRequest', () => {
   it('accepts the comment options', () => {
-    expect(validateTasksRequest({ action: 'save', leadId: 5, kind: 'not_responding', current: '' })).toMatchObject({ kind: 'not_responding' });
+    expect(validateTasksRequest({ action: 'save', leadId: 5, kind: 'not_responding', text: ' phone off ', current: '' })).toMatchObject({ kind: 'not_responding', text: 'phone off' });
+    expect(validateTasksRequest({ action: 'save', leadId: 5, kind: 'positive', text: 'wants a call' })).toMatchObject({ kind: 'positive', text: 'wants a call' });
     expect(validateTasksRequest({ action: 'save', leadId: 5, kind: 'other', text: ' call back ', date: '2026-11-20' })).toMatchObject({ text: 'call back', date: '2026-11-20' });
   });
   it('accepts closing a lead and asking for more older leads', () => {
@@ -11,6 +12,9 @@ describe('validateTasksRequest', () => {
     expect(validateTasksRequest({ action: 'more' })).toEqual({ action: 'more', person: undefined });
     expect(validateTasksRequest({ action: 'more', person: 'Harry' })).toMatchObject({ person: 'Harry' });
     expect(() => validateTasksRequest({ action: 'more', person: 'Sirisha' })).toThrow('Unknown person');
+  });
+  it('asks for a note on Dead lead, Not responding and Positive', () => {
+    for (const kind of ['dead', 'not_responding', 'positive']) expect(() => validateTasksRequest({ action: 'save', leadId: 5, kind, text: '  ' })).toThrow('Write');
   });
   it('rejects bad input', () => {
     expect(() => validateTasksRequest({ action: 'save', leadId: 5, kind: 'other', text: '' })).toThrow('Write the comment');

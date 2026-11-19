@@ -94,10 +94,15 @@ describe('TasksBoard', () => {
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     expect(mocks.openTask).toHaveBeenCalledWith(7);
     expect(host.textContent).toContain('called, no answer');
+    const typeIn = async (el, value) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
     await click(byText('label', 'Not responding').querySelector('input'));
     expect(host.textContent).toMatch(/Next followup: Mon,? 16 Nov/);
+    const box = host.querySelector('.st-other textarea');
+    expect(box.value).toBe('Not responding - ');                               // like a dead lead, the box opens with the start of the comment
+    expect(byText('button', 'Save comment').disabled).toBe(true);              // and a note is asked for
+    await typeIn(box, 'Not responding - phone switched off');
     await click(byText('button', 'Save comment'));
-    expect(mocks.saveTask).toHaveBeenCalledWith(7, 'not_responding', '', undefined, '');
+    expect(mocks.saveTask).toHaveBeenCalledWith(7, 'not_responding', 'phone switched off', undefined, '');
   });
 
   it('"Other" needs its text but not a followup date', async () => {
@@ -149,6 +154,9 @@ describe('TasksBoard', () => {
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     expect(host.textContent).toContain('working on Harry');
     await click(byText('label', 'Positive').querySelector('input'));
+    expect(host.querySelector('.st-other textarea').value).toBe('Positive - ');
+    expect(byText('button', 'Save comment').disabled).toBe(true);              // Positive asks for a note too
+    await act(async () => { const el = host.querySelector('.st-other textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'Positive - wants a call tomorrow'); el.dispatchEvent(new Event('input', { bubbles: true })); });
     expect(byText('button', 'Save comment').disabled).toBe(false);
   });
 
