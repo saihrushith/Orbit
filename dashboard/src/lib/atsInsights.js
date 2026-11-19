@@ -243,6 +243,19 @@ const RECRUITMENT_POSITIONS = {
 export function recruitmentRoleOfPosition(position) {
   return RECRUITMENT_POSITIONS[clean(position).toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ')] || '';
 }
+// A looser reading for website and organic leads, whose Position is typed by the person ("Radiologic Technologist", "Occupational Therapy",
+// "Speech and Language Pathologist"). The exact reading above stays for the Meta numbers.
+export function healthcareRoleOfPosition(position) {
+  const exact = recruitmentRoleOfPosition(position);
+  if (exact) return exact;
+  const s = clean(position).toLowerCase();
+  if (/radiograph|radiologic|radiology tech/.test(s)) return 'Radiographer';
+  if (/sonograph|ultrasound/.test(s)) return 'Sonographer';
+  if (/occupational therap/.test(s)) return 'OT';
+  if (/podiatr/.test(s)) return 'Podiatrist';
+  if (/speech.*patholog|patholog.*speech|speech (and|&) language/.test(s)) return 'Speech Pathologist';
+  return '';
+}
 
 const num = (v) => Number(v) || 0;
 // Healthcare ads reach us through WhatsApp, so their "leads" are chats started; other ads use instant-form leads, else chats.

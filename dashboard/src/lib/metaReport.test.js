@@ -57,6 +57,13 @@ describe('buildMetaReport', () => {
     expect(by['Other healthcare ads'].atsLeads).toBe(1);           // the Dermatologist form lead
     expect(by.Radiographer.organic).toBe(1);
   });
+  it('reads the typed Positions of website and organic leads loosely: Radiologic Technologist, Occupational Therapy, Speech language pathologist', () => {
+    const pos = (id, Position, References = 'Marketing Organic Leads') => ({ id, 'Full Name': `L${id}`, PhoneNumber: `+6140000009${id}`, Date: '04/11/2026', References, Position, Status: 'Sourced', 'New Comments': 'x' });
+    const rows = [pos(21, 'Radiologic Technologist'), pos(22, 'Radiologic Technologist'), pos(23, 'Occupational Therapy'), pos(24, 'speech langauge pathologist'), pos(25, 'Registered Nurse'), pos(26, 'Speech and Language Pathologist', 'Orbit AU Website'), pos(27, 'Radiologist')];
+    const r = buildMetaReport({ insights: [], ats: rows, adContacts: {}, from, to });
+    const by = Object.fromEntries(r.roles.map(x => [x.role, x.organic]));
+    expect(by).toMatchObject({ Radiographer: 2, OT: 1, 'Speech Pathologist': 2, Podiatrist: 0, 'Other healthcare ads': 2 });   // the nurse and the radiologist (a doctor) are other positions
+  });
   it('the role table has the website & organic leads next to the Meta numbers', () => {
     const block = report.layout.blocks.find(x => x.title === 'Leads Performance by Role');
     expect(block.head).toEqual(['Role', 'Leads (Meta)', 'ATS leads from Meta', 'Website & organic leads']);

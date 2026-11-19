@@ -1,5 +1,5 @@
 import { CHANNEL_HEAD, channelCells, groupChannels } from './websiteChannels.js';
-import { metaAtsInRange, recruitmentRoleOfPosition, toAtsRecords, toMetaRecords } from './atsInsights.js';
+import { healthcareRoleOfPosition, metaAtsInRange, recruitmentRoleOfPosition, toAtsRecords, toMetaRecords } from './atsInsights.js';
 
 // The Marketing performance and Migration performance reports for one date range (IST days, both ends included).
 // Pure: give it the loaded data, get the numbers plus a `layout` (tiles, tables, lead lists) that the page and the Excel file both draw.
@@ -57,7 +57,7 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
     role,
     metaLeads: sum(both.filter(r => (r.role || OTHER_ROLE) === role), r => r.leads),
     atsLeads: atsMeta.filter(r => roleOfAts(r) === role).length,
-    organic: organic.filter(r => roleOfAts(r) === role).length
+    organic: organic.filter(r => (healthcareRoleOfPosition(r.position) || OTHER_ROLE) === role).length   // a looser reading: website and organic Positions are typed by hand
   }));
   // The role table shows the Meta numbers and the website & organic numbers side by side; "Other" holds every position that is not one of the five.
   const roleRows = roles.map(r => [r.role === OTHER_ROLE ? 'Other positions' : r.role, r.metaLeads, r.atsLeads, r.organic]);
