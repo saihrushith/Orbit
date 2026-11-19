@@ -160,6 +160,21 @@ describe('TasksBoard', () => {
     expect(byText('button', 'Save comment').disabled).toBe(false);
   });
 
+  it("a Positive lead of Deeksha goes to Harry, and every option has a followup date", async () => {
+    mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', people: ['Deeksha'], tasks: tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })) });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); });
+    await act(async () => {});
+    await click(byText('tr', 'Lead 7').querySelector('button.primary'));
+    await click(byText('label', 'Positive').querySelector('input'));
+    expect(host.textContent).toContain('The lead goes to Harry to call');
+    expect(host.textContent).toContain("goes to Harry's Positive tab to call: today");
+    expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
+    await click(byText('label', 'Dead lead').querySelector('input'));
+    expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
+    await click(byText('label', 'Not responding').querySelector('input'));
+    expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
+  });
+
   it('hides the Nurses list when the admin switches it off, and keeps it out of the day numbers', async () => {
     const nurse = { lead_id: 30, owner: 'Deeksha', pool: 'nurses', state: 'active', due_date: null, step: 0, closed_reason: null };
     const leads = { ...tasks.leads, 30: { id: 30, 'Full Name': 'Nurse Nora', PhoneNumber: '+61400000030', References: 'Sales team', Position: 'Nurse', 'Latest Comments': '' } };

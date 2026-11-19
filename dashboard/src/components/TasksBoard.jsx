@@ -13,7 +13,7 @@ import { personInsights } from '../lib/personInsights';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
-import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, PEOPLE, bucketOf, commentTextFor, daysOverdue, decide, personOfMember, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
+import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, PEOPLE, POSITIVE_TO, bucketOf, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
@@ -53,7 +53,7 @@ const EMPTY = {
   existing: ['No older leads due', 'A few older leads are added every working day'],
   nurses: ['No nurse leads', 'Nurse leads assigned to you appear here'],
   upcoming: ['No followups coming up', 'A lead marked as not responding is listed here until its next followup'],
-  positive: ['No positive leads yet', 'Leads marked as positive are kept here'],
+  positive: ['No positive leads yet', 'Positive leads to call (the ones Deeksha passes to Harry) and finished positive leads are kept here'],
   closed: ['Nothing closed', 'Dead leads and leads that finished their followups are kept here']
 };
 const QUEUES = [['priority', 'Top priority', Flame], ['new', 'New leads', Inbox], ['due', 'Due leads', AlarmClock], ['assigned', 'Assigned', UserCheck], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
@@ -123,7 +123,9 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
   if (kind) {
     try {
       const d = decide(task, { kind, date: date || undefined }, { today, holidays: holidaySet });
-      preview = d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here' : `The lead moves to ${d.closed_reason === 'positive' ? 'Positive' : 'Closed'}`)
+      const h = isPositiveHandover(task, kind) ? positiveHandover(d, { today, holidays: holidaySet }) : null;
+      if (h) preview = `The lead goes to ${POSITIVE_TO}'s Positive tab to call: ${h.due_date === today ? 'today' : dayLabel(h.due_date)}`;
+      else preview = d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here' : `The lead moves to ${d.closed_reason === 'positive' ? 'Positive' : 'Closed'}`)
         : d.due_date ? `Next followup: ${dayLabel(d.due_date)}` : 'No followup date.';
     } catch (e) { preview = ''; }
   }
@@ -246,13 +248,14 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
                   <label key={k} className="st-opt" data-kind={k}>
                     <input type="radio" name="kind" checked={kind === k} onChange={() => pickKind(k)} />
                     <span className="st-opt-ico"><Icon size={16} /></span>
-                    <span><b>{label}</b><span className="h">{hint}</span></span>
+                    <span><b>{label}</b><span className="h">{k === 'positive' && isPositiveHandover(task, 'positive') ? `The lead goes to ${POSITIVE_TO} to call` : hint}</span></span>
                   </label>
                 ))}
                 {(kind === 'other' || hasNote) && (
                   <div className="st-other">
                     <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder={hasNote ? `${KINDS[kind]} - add the note` : 'Write the comment'} aria-label={hasNote ? 'Note' : 'Comment'} />
-                    {kind === 'other' && <label className="st-row st-label">Followup date (optional) <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>}
+                    <label className="st-row st-label">Followup date (optional) <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>
+                    {kind !== 'other' && <p className="st-hint">{kind === 'not_responding' ? 'Leave the date empty for the automatic followup (2 working days later).' : isPositiveHandover(task, kind) ? `Pick a date to have ${POSITIVE_TO} call on that day instead of today.` : 'Pick a date to keep the lead open for a followup on that day; leave it empty to finish the lead.'}</p>}
                   </div>
                 )}
                 {preview && <p className="st-preview"><CalendarCheck size={16} />{preview}</p>}
@@ -1217,7 +1220,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const queues = QUEUES.filter(([key]) => key !== 'nurses' || nursesOn);
   const needle = q.trim().toLowerCase();
   const searched = useMemo(() => {
-    const base = [...(inTab[tab] || [])].sort(byDue);
+    const base = [...(inTab[tab] || [])].sort(tab === 'positive' ? (a, b) => Number(b.task.state === 'active') - Number(a.task.state === 'active') || byDue(a, b) : byDue); // the Positive leads still to call come first
     if (!needle) return base;
     return base.filter(r => `${r.lead?.['Full Name'] || ''} ${r.lead?.['Latest Comments'] || ''} ${r.lead?.References || ''} ${r.lead?.Position || ''}`.toLowerCase().includes(needle));
   }, [inTab, tab, needle]);
@@ -1229,7 +1232,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
 
   // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
   // The day's numbers: New, Due (Existing leads are Due leads) and Assigned. Top priority leads are not counted; they are worked first from their own tab.
-  const work = useMemo(() => [...inTab.new, ...inTab.due, ...inTab.assigned, ...inTab.existing].sort(byDue), [inTab]);
+  const work = useMemo(() => [...inTab.new, ...inTab.due, ...inTab.assigned, ...inTab.existing, ...inTab.positive.filter(r => r.task.state === 'active')].sort(byDue), [inTab]);
   const startList = useMemo(() => [...[...inTab.priority].sort(byDue), ...work], [inTab, work]);
   const overdueNow = work.filter(r => r.bucket === 'overdue').length;
   const needMore = Boolean(data) && (tab === 'new' || tab === 'existing') && inTab.existing.length === 0 && data.queued > 0 && !skipMore;

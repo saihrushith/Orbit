@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, assignValues, withoutPriority, istIso, assignNewLead, bucketOf, decide, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, assignValues, withoutPriority, istIso, assignNewLead, bucketOf, decide, isPositiveHandover, positiveHandover, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
 
@@ -64,6 +64,32 @@ describe('who gets a lead', () => {
   });
 });
 
+describe('a Positive lead of Deeksha goes to Harry', () => {
+  const ctx = { today: '2026-11-13', holidays: new Set() };
+  it('only her own Positive saves are handed over', () => {
+    expect(isPositiveHandover({ owner: 'Deeksha', pool: 'new' }, 'positive')).toBe(true);
+    expect(isPositiveHandover({ owner: 'Deeksha', pool: 'existing' }, 'positive')).toBe(true);
+    expect(isPositiveHandover({ owner: 'Harry', pool: 'new' }, 'positive')).toBe(false);
+    expect(isPositiveHandover({ owner: 'Deeksha', pool: 'nurses' }, 'positive')).toBe(false);
+    expect(isPositiveHandover({ owner: 'Deeksha', pool: 'new' }, 'dead')).toBe(false);
+  });
+  it('the lead stays open for Harry, due today or on the day Deeksha picked, and shows in his Positive tab', () => {
+    const task = { owner: 'Deeksha', pool: 'new', step: 1 };
+    const today = positiveHandover(decide(task, { kind: 'positive' }, ctx), ctx);
+    expect(today).toMatchObject({ owner: 'Harry', pool: 'positive', state: 'active', due_date: '2026-11-13', closed_reason: null, assigned_by: null, step: 1 });
+    const later = positiveHandover(decide(task, { kind: 'positive', date: '2026-11-18' }, ctx), ctx);
+    expect(later).toMatchObject({ owner: 'Harry', state: 'active', due_date: '2026-11-18' });
+    expect(queueOf({ lead_id: 1, ...today }, '2026-11-13')).toBe('positive');
+    expect(queueOf({ lead_id: 1, ...later }, '2026-11-13')).toBe('upcoming');
+    expect(stepLabel({ ...today, step: 0 })).toBe('Positive lead');
+  });
+  it('Harry finishing it (Positive again) closes it as his own Positive lead', () => {
+    const open = { owner: 'Harry', pool: 'positive', state: 'active', step: 0 };
+    expect(decide(open, { kind: 'positive' }, ctx)).toMatchObject({ state: 'closed', closed_reason: 'positive' });
+    expect(isPositiveHandover(open, 'positive')).toBe(false);
+  });
+});
+
 describe('what a save does', () => {
   const ctx = { today: '2026-11-13', holidays: new Set() };
   it('dead and positive close the lead', () => {
@@ -92,6 +118,14 @@ describe('what a save does', () => {
     expect(() => decide({ pool: 'new', step: 0 }, { kind: 'other', date: '2026-11-12' }, ctx)).toThrow('past');
     expect(decide({ pool: 'new', step: 1 }, { kind: 'other', date: '2026-11-15' }, ctx)).toMatchObject({ due_date: '2026-11-16', step: 1 });
     expect(decide({ pool: 'nurses', step: 0 }, { kind: 'other' }, ctx)).toMatchObject({ due_date: null });
+  });
+  it('every option can carry a followup date: the lead stays open and comes back that day', () => {
+    expect(decide({ pool: 'new', step: 1 }, { kind: 'dead', date: '2026-11-17' }, ctx)).toMatchObject({ state: 'active', due_date: '2026-11-17', step: 1, closed_reason: null });
+    expect(decide({ pool: 'new', step: 1 }, { kind: 'positive', date: '2026-11-15' }, ctx)).toMatchObject({ state: 'active', due_date: '2026-11-16', closed_reason: null });   // Sunday -> Monday
+    expect(decide({ pool: 'new', step: 1 }, { kind: 'not_responding', date: '2026-11-14' }, ctx)).toMatchObject({ state: 'active', due_date: '2026-11-14', step: 2 });   // the chosen day, not the automatic one
+    expect(decide({ pool: 'new', step: 4 }, { kind: 'not_responding', date: '2026-11-20' }, ctx)).toMatchObject({ state: 'active', due_date: '2026-11-20', step: 4 });   // a chosen day keeps the lead open after the 4th followup
+    expect(() => decide({ pool: 'new', step: 0 }, { kind: 'positive', date: '2026-11-12' }, ctx)).toThrow('past');
+    expect(decide({ pool: 'new', step: 0 }, { kind: 'positive' }, ctx)).toMatchObject({ state: 'closed', closed_reason: 'positive' });   // without a date nothing changes
   });
   it('a new, due or older lead can be closed by hand', () => {
     expect(decide({ pool: 'existing', step: 1 }, { kind: 'closed' }, ctx)).toMatchObject({ state: 'closed', closed_reason: 'closed', due_date: null });

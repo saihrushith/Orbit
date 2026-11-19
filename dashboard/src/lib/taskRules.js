@@ -116,31 +116,46 @@ export const commentTextFor = (kind, text) => {
 export const STEP_COLUMNS = ['first_contact', 'followup1', 'followup2', 'followup3', 'followup4'];
 export const stepColumn = (step) => STEP_COLUMNS[Math.min(Math.max(Number(step) || 0, 0), STEP_COLUMNS.length - 1)];
 
-// What a save does to a task. task = { pool, step }, input = { kind: 'dead'|'not_responding'|'positive'|'other', date? ('YYYY-MM-DD', for other) }.
+// What a save does to a task. task = { pool, step }, input = { kind: 'dead'|'not_responding'|'positive'|'other'|'closed', date? ('YYYY-MM-DD') }.
+// Every option can carry a followup date the person picks: the lead then stays open and comes back on that day (moved to the next working day).
+// Without a date: Dead lead and Positive finish the lead, Not responding schedules the automatic followup, Other keeps it open with no date.
 // Returns { state, due_date, step, closed_reason } or throws an Error with a message for the person.
 export function decide(task, input, { today, holidays = new Set() }) {
   const step = Number(task?.step) || 0;
   const nurses = task?.pool === 'nurses';
+  const date = input?.date;
+  let later = null;
+  if (date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('Pick a valid followup date.');
+    if (date < today) throw new Error('The followup date cannot be in the past.');
+    later = nextWorkingDay(date, holidays);
+  }
+  const open = (due, s = step) => ({ state: 'active', due_date: due, step: s, closed_reason: null });
   switch (input?.kind) {
-    case 'dead': return { state: 'closed', due_date: null, step, closed_reason: 'dead' };
-    case 'positive': return { state: 'closed', due_date: null, step, closed_reason: 'positive' };
+    case 'dead': return later ? open(later) : { state: 'closed', due_date: null, step, closed_reason: 'dead' };
+    case 'positive': return later ? open(later) : { state: 'closed', due_date: null, step, closed_reason: 'positive' };
     case 'closed':
       return { state: 'closed', due_date: null, step, closed_reason: 'closed' };
     case 'not_responding': {
-      if (nurses) return { state: 'active', due_date: null, step: step + 1, closed_reason: null }; // the Nurses list has no automatic followups
+      if (nurses) return open(later, step + 1); // the Nurses list has no automatic followups
       const count = step + 1;
+      if (later) return open(later, Math.min(count, MAX_FOLLOWUPS)); // the person chose the followup day
       if (count > MAX_FOLLOWUPS) return { state: 'closed', due_date: null, step: count, closed_reason: 'finished' }; // the 4th followup got no answer either
-      return { state: 'active', due_date: followupDate(today, holidays), step: count, closed_reason: null };
+      return open(followupDate(today, holidays), count);
     }
-    case 'other': {
-      const date = input.date;
-      if (!date) return { state: 'active', due_date: null, step, closed_reason: null }; // the followup date is optional: the lead stays open with no date
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('Pick a valid followup date.');
-      if (date < today) throw new Error('The followup date cannot be in the past.');
-      return { state: 'active', due_date: nextWorkingDay(date, holidays), step, closed_reason: null };
-    }
+    case 'other': return open(later); // the followup date is optional: without one the lead stays open with no date
     default: throw new Error('Pick a comment.');
   }
+}
+
+// Deeksha's Positive leads go to Harry, who calls them: the task changes hands and stays open in his Positive tab (due today, or the followup date Deeksha picked).
+// Harry's own Positive leads, and every other person's, are not handed over.
+export const POSITIVE_FROM = 'Deeksha';
+export const POSITIVE_TO = 'Harry';
+export const isPositiveHandover = (task, kind) => kind === 'positive' && task?.owner === POSITIVE_FROM && task?.pool !== 'nurses';
+export function positiveHandover(next, { today, holidays = new Set() }) {
+  const due = next.state === 'active' && next.due_date ? next.due_date : nextWorkingDay(today, holidays);
+  return { ...next, owner: POSITIVE_TO, pool: 'positive', state: 'active', closed_reason: null, assigned_by: null, due_date: due };
 }
 
 // Where a task shows: 'queued' (waiting to be fed in), 'closed', 'upcoming' (due later), 'today' (due today or no date), 'overdue'.
@@ -170,6 +185,7 @@ export function queueOf(task, today, touched = new Set(), holidays = new Set(), 
   if (task.state !== 'active') return null;
   if (task.pool === 'nurses') return 'nurses';
   if (priority.has(task.lead_id)) return 'priority'; // the ATS Top Priority mark: the lead wrote to us again and goes first, whatever its followup date
+  if (task.pool === 'positive') return bucketOf(task, today, holidays) === 'upcoming' ? 'upcoming' : 'positive'; // a Positive lead handed to Harry to call
   if (bucketOf(task, today, holidays) === 'upcoming') return 'upcoming';
   if (task.assigned_by) return 'assigned';
   if (task.pool === 'existing') return 'existing';
@@ -179,7 +195,7 @@ export function queueOf(task, today, touched = new Set(), holidays = new Set(), 
 }
 
 // "Followup 2 of 4" for the step a task is on; step 0 is the first contact.
-export const stepLabel = (task) => (task.pool === 'nurses' ? 'Nurses list' : !task.step ? 'First contact' : `Followup ${Math.min(task.step, MAX_FOLLOWUPS)} of ${MAX_FOLLOWUPS}`);
+export const stepLabel = (task) => (task.pool === 'nurses' ? 'Nurses list' : !task.step ? (task.pool === 'positive' ? 'Positive lead' : 'First contact') : `Followup ${Math.min(task.step, MAX_FOLLOWUPS)} of ${MAX_FOLLOWUPS}`);
 
 // ---- Admin analytics ---------------------------------------------------------------------------------------------------------------
 // tasks = [{ lead_id, owner, pool, state, due_date, step, closed_reason, created_at }], events = [{ at, lead_id, person, kind, detail, opened_at }].

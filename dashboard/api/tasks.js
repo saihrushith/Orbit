@@ -4,7 +4,7 @@ import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnaly
 import { trackingVisits } from '../src/lib/tracking.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -694,6 +694,8 @@ export default async function handler(req, res) {
       const holidays = await loadHolidays();
       let next;
       try { next = decide(task, { kind: request.kind, date: request.date }, { today, holidays }); } catch (e) { throw new HttpError(400, e.message); }
+      const handover = isPositiveHandover(task, request.kind); // Deeksha's Positive lead goes to Harry to call
+      if (handover) next = positiveHandover(next, { today, holidays });
       const wasHot = filled((await select('ats', 'Top Priority', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0]?.['Top Priority']);
       await writeComment(member, request.leadId, commentTextFor(request.kind, request.text), request.current);
       const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
@@ -702,7 +704,7 @@ export default async function handler(req, res) {
       const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
       await appendFollowup(request.leadId, task, commentTextFor(request.kind, request.text)).catch(e => console.error('comment log failed', e?.message)); // the log must never stop a save
       // A save on a Top priority lead is not counted in the numbers, so it is marked right next to the save.
-      await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }, ...(wasHot ? [{ lead_id: request.leadId, person: actor, kind: 'priority', detail: 'saved' }] : [])]);
+      await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }, ...(wasHot ? [{ lead_id: request.leadId, person: actor, kind: 'priority', detail: 'saved' }] : []), ...(handover ? [{ lead_id: request.leadId, person: actor, kind: 'assigned', detail: `positive to ${POSITIVE_TO}` }] : [])]);
       // The lead has been worked: its Top Priority mark ends now, even when the comment text did not change (the database clears the mark only when it does).
       await run({ op: 'update', table: 'ats', values: { 'Top Priority': '' }, filters: [{ col: 'id', op: 'eq', value: request.leadId }, { col: 'Top Priority', op: 'neq', value: '' }], returning: false }).catch(() => {});
       return res.status(200).json({ success: true, task: saved[0] });
