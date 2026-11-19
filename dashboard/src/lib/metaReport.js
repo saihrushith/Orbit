@@ -59,6 +59,8 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
     atsLeads: atsMeta.filter(r => roleOfAts(r) === role).length,
     organic: organic.filter(r => roleOfAts(r) === role).length
   }));
+  // The role table shows the Meta numbers and the website & organic numbers side by side; "Other" holds every position that is not one of the five.
+  const roleRows = roles.map(r => [r.role === OTHER_ROLE ? 'Other positions' : r.role, r.metaLeads, r.atsLeads, r.organic]);
   const qualifiedAts = (channel) => atsMeta.filter(r => r.channel === channel && relevant(r)).length;
   const cost = [
     { side: 'Form', spend: fmSpend, ats: qualifiedAts('form') },
@@ -95,10 +97,10 @@ export function buildMetaReport({ insights, ats, adContacts, from, to, columns =
         ['Whatsapp Leads (AHC AD SETS, AHPRA Registered Radiographer)', money(spend.whatsapp)], ['Cost per lead (₹)', money(spend.whatsappCostPerLead)],
         ['Form Leads (Candidate AL)', money(spend.form)], ['Cost per lead (₹)', money(spend.formCostPerLead)],
         ['Impressions', spend.impressions], ['Reach (sum of ads)', spend.reach], ['Clicks', spend.clicks], ['Healthcare ad spend (₹)', money(spend.healthcare)]] },
-      { title: 'Leads Performance by Role', head: ['Role', 'Leads (Meta)', 'ATS leads from Meta'], rows: roles.map(r => [r.role, r.metaLeads, r.atsLeads]),
-        total: ['Total', ...totalsOfCols(roles.map(r => [r.role, r.metaLeads, r.atsLeads]), 1)] },
+      { title: 'Leads Performance by Role', head: ['Role', 'Leads (Meta)', 'ATS leads from Meta', 'Website & organic leads'], rows: roleRows,
+        total: ['Total', ...totalsOfCols(roleRows, 1)],
+        note: 'Website & organic leads are the ATS rows with the Reference Orbit AU Website or Marketing Organic Leads. Their positions are often not one of the five roles, so they fall under Other positions.' },
       { title: 'Cost per ATS lead', head: ['Side', 'Ad spend (₹)', 'ATS leads', 'Cost per ATS lead (₹)'], rows: cost.map(c => [c.side, money(c.spend), c.ats, money(c.costPerAts)]) },
-      { title: 'Website & Organic Leads by role', head: ['Role', 'Leads'], rows: roles.map(r => [r.role === OTHER_ROLE ? 'Other positions' : r.role, r.organic]) },
       { title: 'Sales Analytics', head: ['Person', 'Total Leads added', 'Leads worked'], rows: [[sales.person, sales.added, sales.worked]],
         note: 'Leads added in the period in these positions. A lead is worked when its Latest Comments is filled in.' }
     ],

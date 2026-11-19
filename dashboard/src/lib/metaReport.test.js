@@ -57,6 +57,14 @@ describe('buildMetaReport', () => {
     expect(by['Other healthcare ads'].atsLeads).toBe(1);           // the Dermatologist form lead
     expect(by.Radiographer.organic).toBe(1);
   });
+  it('the role table has the website & organic leads next to the Meta numbers', () => {
+    const block = report.layout.blocks.find(x => x.title === 'Leads Performance by Role');
+    expect(block.head).toEqual(['Role', 'Leads (Meta)', 'ATS leads from Meta', 'Website & organic leads']);
+    expect(block.rows).toContainEqual(['Radiographer', 2, 0, 1]);                          // Ed: Marketing Organic Leads, Radiographer
+    expect(block.rows).toContainEqual(['Podiatrist', 0, 0, 1]);                            // Di: Orbit AU Website, Podiatrist
+    expect(block.total[3]).toBe(report.top.organic);
+    expect(report.layout.blocks.map(x => x.title)).not.toContain('Website & Organic Leads by role');
+  });
   it('cost per ATS lead uses only the five positions', () => {
     const wa = report.cost.find(c => c.side === 'Whatsapp');
     const fm = report.cost.find(c => c.side === 'Form');
