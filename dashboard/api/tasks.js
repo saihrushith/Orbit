@@ -283,13 +283,15 @@ export async function pruneGhostTasks(nowMs = Date.now()) {
 }
 
 // Two marks in the ATS decide where a lead goes, whenever it is set:
-//  - Qualified Lead (any text): the lead goes to Harry and is kept in his Positive tab.
+//  - Qualified Lead (any text of 3 or more characters, or QL): the lead goes to Harry and is kept in his Positive tab. A single letter such as "d" or "h"
+//    is the team's own note of who is working the lead, not a qualification, so it never moves a lead.
 //  - Top Priority (any text): the lead goes first, on its owner's Top priority tab. A lead with no task yet is given to the owner of its reference
 //    (Marketing -> Vivek, Migration Leads alternate Deeksha / Harry, the rest Harry); a lead that already has an owner keeps them, and a closed or waiting one is opened again.
 // Top Priority wins while it is set. When the comment changes the mark clears, and a Qualified Lead then goes to Positive.
 let lastSpecialSync = 0; // per server instance: the marks are looked at most every 30 seconds
 const SPECIAL_SYNC_MS = 30_000;
 const filled = (v) => String(v ?? '').trim() !== '';
+export const isQualifiedMark = (v) => { const s = String(v ?? '').trim(); return s.length > 2 || /^ql$/i.test(s); };
 export async function syncSpecialLeads(today) {
   const [qualified, priority] = await Promise.all([
     selectAll('ats', 'id,References,Qualified Lead', [{ col: 'Qualified Lead', op: 'neq', value: '' }], [{ col: 'id', ascending: true }]),
@@ -297,7 +299,7 @@ export async function syncSpecialLeads(today) {
   ]);
   const hot = priority.filter(r => filled(r['Top Priority']));
   const hotIds = new Set(hot.map(r => r.id));
-  const qual = qualified.filter(r => filled(r['Qualified Lead']) && !hotIds.has(r.id));
+  const qual = qualified.filter(r => isQualifiedMark(r['Qualified Lead']) && !hotIds.has(r.id));
   const ids = [...new Set([...hot, ...qual].map(r => r.id))];
   if (!ids.length) return;
   const have = {};

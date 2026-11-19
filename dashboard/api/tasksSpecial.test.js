@@ -30,6 +30,11 @@ describe('syncSpecialLeads', () => {
     expect(writesTo('update')[0].filters[0].value).toEqual([11]);
     expect(writesTo('upsert')[0].values).toEqual([expect.objectContaining({ lead_id: 12, owner: 'Harry', state: 'closed', closed_reason: 'positive' })]);
   });
+  it('ignores a single letter in Qualified Lead (the team writes d or h there for who works the lead)', async () => {
+    db.ats = [{ id: 41, References: 'Migration Leads', 'Qualified Lead': 'd' }, { id: 42, References: 'Migration Leads', 'Qualified Lead': 'H' }, { id: 43, References: 'Migration Leads', 'Qualified Lead': ' ql ' }];
+    await syncSpecialLeads('2026-11-14');
+    expect(writesTo('upsert')[0].values).toEqual([expect.objectContaining({ lead_id: 43, owner: 'Harry', closed_reason: 'positive' })]);
+  });
   it('leaves a lead that is already a Positive lead of Harry, and a Nurses lead, alone', async () => {
     db.ats = [{ id: 11, References: 'Migration Leads', 'Qualified Lead': 'QL' }, { id: 12, References: 'Sales team', 'Qualified Lead': 'QL' }];
     db.tasks = [{ lead_id: 11, owner: 'Harry', pool: 'existing', state: 'closed', closed_reason: 'positive' }, { lead_id: 12, owner: 'Deeksha', pool: 'nurses', state: 'active' }];
