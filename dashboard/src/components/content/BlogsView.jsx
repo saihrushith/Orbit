@@ -98,7 +98,7 @@ function BlogPane({ item, onBack, reload }) {
 
       <div className="cx-sec"><h3>Details</h3>
         {(item.Excerpt || item.Slug) && <p className="st-muted" style={{ margin: 0, fontSize: 13 }}>{item.Excerpt}{item.Slug ? <span className="st-nav-count" style={{ display: 'block', marginLeft: 0, marginTop: 4 }}>/{item.Slug}</span> : null}</p>}
-        <label className="st-label">Banner image (Google Drive link)<input className="st-input" value={imageLink} onChange={(e) => setImageLink(e.target.value)} placeholder="https://drive.google.com/file/d/…/view" /></label>
+        <label className="st-label">Banner image: leave empty to have one drawn, or paste a Google Drive link<input className="st-input" value={imageLink} onChange={(e) => setImageLink(e.target.value)} placeholder="https://drive.google.com/file/d/…/view" /></label>
         <label className="st-label">Notes for the writer (optional)<textarea className="st-input cx-area" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} /></label>
         <div><button type="button" className="st-btn" disabled={saver.busy || !changed} onClick={() => saver.run({ 'Image link (Google Drive)': imageLink.trim(), 'Notes for the writer (optional)': brief }, () => {})}>Save details</button></div>
       </div>
@@ -117,7 +117,7 @@ function NewBlogDialog({ onClose, reload }) {
       <div className="cx-form">
         <label className="st-label">Title<input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
         <label className="st-label">Notes for the writer (optional)<textarea className="st-input cx-area" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} /></label>
-        <label className="st-label">Banner image, Google Drive link (optional)<input className="st-input" value={image} onChange={(e) => setImage(e.target.value)} /></label>
+        <label className="st-label">Banner image (optional: otherwise one is drawn when it is published)<input className="st-input" value={image} onChange={(e) => setImage(e.target.value)} /></label>
         {saver.error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{saver.error}</p>}
       </div>
     </Dialog>

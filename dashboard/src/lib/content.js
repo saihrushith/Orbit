@@ -125,7 +125,7 @@ export function blogChecklist(item) {
     { ok: links >= 3, label: 'Internal links', note: `${links} links to orbitmigrationadvisory.com pages` },
     { ok: /Frequently Asked Questions/i.test(html), label: 'FAQs', note: 'A Frequently Asked Questions section' },
     { ok: /<h2[^>]*>\s*Conclusion/i.test(html), label: 'Conclusion', note: 'A Conclusion section' },
-    { ok: Boolean(driveFileIdOf(item['Image link (Google Drive)'])), label: 'Banner image', note: 'A Google Drive link for the top image' },
+    { ok: true, label: 'Banner image', note: driveFileIdOf(item['Image link (Google Drive)']) ? 'Your own image from Google Drive' : 'Drawn by the image model when it is published' },
     { ok: String(item.Excerpt || '').length >= 80 && String(item.Excerpt || '').length <= 160, label: 'Excerpt', note: `${String(item.Excerpt || '').length} characters (80 to 160)` }
   ];
 }
