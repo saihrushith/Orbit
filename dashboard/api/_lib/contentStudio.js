@@ -70,7 +70,7 @@ export function validateContentRequest(body) {
   throw new HttpError(400, 'Unknown action');
 }
 
-async function post(url, request, what) {
+async function post(url, request, what, startOnly = false) {
   const key = webhookKey();
   if (!key) throw new HttpError(503, 'The content connection is not configured');
   let res;
@@ -78,6 +78,11 @@ async function post(url, request, what) {
     res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key }, body: JSON.stringify(request), signal: AbortSignal.timeout(25_000) });
   } catch {
     throw new HttpError(502, `Could not reach ${what}. Please try again.`);
+  }
+  // The idea generator answers "Workflow got started." at once, so for it any good HTTP answer means it began.
+  if (startOnly) {
+    if (!res.ok) throw new HttpError(502, `${what} did not start. Please try again.`);
+    return { success: true };
   }
   const payload = await res.json().catch(() => null);
   if (!payload) throw new HttpError(502, `${what} sent an unreadable answer`);
@@ -93,7 +98,7 @@ export async function handleContent(body) {
   if (action === 'image' || action === 'caption') { const { write, route, ...answer } = await callContent(request); return { success: true, ...answer }; }
   if (action === 'ideas') {
     // Ask the idea generator to make a fresh batch now (it answers at once and works in the background).
-    await post(IDEAS_URL, { action: 'generate', kind: request.kind }, 'the idea generator');
+    await post(IDEAS_URL, { action: 'generate', kind: request.kind }, 'the idea generator', true);
     return { success: true };
   }
   if (action === 'approve') { await callDb(request); return { success: true }; }
