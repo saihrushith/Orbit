@@ -35,7 +35,7 @@ export function toRow(r) {
     Title: r.title, Status: r.status, Version: String(r.version ?? 1),
     Content: post ? r.body || '' : '', 'Image link': r.image_link || (post && r.status === 'Error' ? err : ''),
     Changes: r.changes || '', 'Changes applied so far': r.changes_applied || '', Platforms: r.platforms || '', Caption: r.caption || '',
-    'Post at (IST)': istMinute(r.post_at), 'Post results': r.results || '', 'Posted at': istSecond(r.posted_at), 'Last updated': istSecond(r.updated_at),
+    'Post at (IST)': istMinute(r.post_at), 'Post results': r.results || (post && r.error && r.image_link ? err : ''), 'Posted at': istSecond(r.posted_at), 'Last updated': istSecond(r.updated_at),
     'Blog (HTML)': post ? '' : r.body || '', Excerpt: r.excerpt || '', Slug: r.slug || '', 'WordPress link': r.wp_link || '',
     'Image link (Google Drive)': r.banner_link || '', 'Notes for the writer (optional)': r.writer_notes || '', 'Review note (used for Rewrite)': r.review_note || '',
     Error: post ? '' : r.error || '', 'Updated at (IST)': istBlog(r.updated_at), 'WordPress post ID': r.wp_post_id || ''
