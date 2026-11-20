@@ -112,10 +112,10 @@ function PostDialog({ item, onClose, reload }) {
             {saver.error && <p className="cs-err" role="alert" style={{ marginBottom: 8 }}>{saver.error}</p>}
             {step === 'approve' ? (
               <div className="cs-callout attention">
-                <b>{mode === 'preview' ? 'Make the caption, post nothing' : 'Post to the live pages'}</b>
-                <p className="cs-note" style={{ margin: '4px 0 12px' }}>{mode === 'preview' ? 'The captions are written and kept in the sheet. Nothing goes to Facebook, Instagram or LinkedIn.' : 'Within 5 minutes this is posted publicly to Facebook, Instagram and LinkedIn, with the caption above.'}</p>
+                <b>Approve this post</b>
+                <p className="cs-note" style={{ margin: '4px 0 12px' }}>It is marked approved in the sheet. The posting automation is not switched on yet, so nothing is posted to Facebook, Instagram or LinkedIn until it is.</p>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button type="button" className="cs-btn main" disabled={saver.busy} onClick={() => send({ ...(settingsChanged ? settings() : {}), Status: 'Approved' })}>{saver.busy ? 'Saving' : mode === 'preview' ? 'Yes, make the preview' : 'Yes, approve and post'}</button>
+                  <button type="button" className="cs-btn main" disabled={saver.busy} onClick={() => send({ ...(settingsChanged ? settings() : {}), Status: 'Approved' })}>{saver.busy ? 'Saving' : 'Yes, approve'}</button>
                   <button type="button" className="cs-btn quiet" onClick={() => setStep('')}>Not yet</button>
                 </div>
               </div>
@@ -129,10 +129,11 @@ function PostDialog({ item, onClose, reload }) {
               </div>
             ) : (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {canApprove && <button type="button" className="cs-btn main" onClick={() => setStep('approve')}>Approve and post</button>}
+                {canApprove && <button type="button" className="cs-btn main" onClick={() => setStep('approve')}>Approve</button>}
                 {canApprove && <button type="button" className="cs-btn" onClick={() => setStep('changes')}>Ask for changes</button>}
                 {group === 'draft' && <button type="button" className="cs-btn main" disabled={saver.busy || !title.trim() || !content.trim()} onClick={() => send({ Title: title.trim(), Content: content, Status: 'Generate' })}>{saver.busy ? 'Saving' : 'Make the image'}</button>}
-                {item.Status === 'Error' && <button type="button" className="cs-btn main" disabled={saver.busy} onClick={() => send({ Title: title.trim() || item.Title, Content: content, Status: 'Generate' })}>Try again</button>}
+                {item.Status === 'Error' && <button type="button" className="cs-btn main" disabled={saver.busy} onClick={() => send({ Title: title.trim() || item.Title, Content: content, Status: 'Generate' })}>Make the image again</button>}
+                {(group === 'draft' || item.Status === 'Error') && <span className="cs-note" style={{ flexBasis: '100%' }}>Each image costs money. It is made once and never retried by itself.</span>}
                 {['Post error', 'Posted with issues'].includes(item.Status) && <button type="button" className="cs-btn main" disabled={saver.busy} onClick={() => send({ Status: 'Approved' })}>Post again</button>}
                 {item.Status === 'Approved' && <button type="button" className="cs-btn" disabled={saver.busy} onClick={() => send({ Status: 'Review' })}>Pull back to review</button>}
                 {group === 'making' && <span className="cs-note">The automation is working on this. Nothing to do yet.</span>}
@@ -157,7 +158,7 @@ function NewPostDialog({ onClose, reload }) {
       <div className="cs-field-row">
         <div><label className="cs-label" htmlFor="np-title">Title</label><input id="np-title" className="cs-input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></div>
         <div><label className="cs-label" htmlFor="np-content">What the image should say</label><textarea id="np-content" className="cs-area" rows={8} value={content} onChange={(e) => setContent(e.target.value)} /></div>
-        <p className="cs-note">Every image gets the same Orbit look, the logo, the phone number and the website. Do not type those here.</p>
+        <p className="cs-note">Every image gets the same Orbit look, the logo, the phone number and the website. Do not type those here. Each image costs money: it is made once, and if anything fails it stops and shows the reason.</p>
         {saver.error && <p className="cs-err" role="alert">{saver.error}</p>}
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="cs-btn main" disabled={saver.busy || !title.trim() || !content.trim()} onClick={() => add('Generate')}>Make the image</button>

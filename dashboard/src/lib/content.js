@@ -4,16 +4,16 @@ export { driveFileId } from './contentSpec.js';
 
 const SOCIAL = {
   '': { label: 'Draft', group: 'draft', tone: 'muted', hint: 'Saved in the sheet. Generate the image when it is ready.' },
-  Generate: { label: 'Waiting to make the image', group: 'making', tone: 'info', hint: 'The image automation picks this up within a minute.' },
-  Revise: { label: 'Waiting to revise', group: 'making', tone: 'info', hint: 'A new image is made with your changes applied.' },
-  Working: { label: 'Making the image', group: 'making', tone: 'info', hint: 'The image is being made now.' },
+  Generate: { label: 'Waiting to make the image', group: 'making', tone: 'info', hint: 'The image automation picks this up within a minute. It tries once: if anything fails it stops and shows the reason.' },
+  Revise: { label: 'Waiting to revise', group: 'making', tone: 'info', hint: 'A new image is made with your changes applied. It tries once: if anything fails it stops and shows the reason.' },
+  Working: { label: 'Making the image', group: 'making', tone: 'info', hint: 'The image is being made now. This takes up to 3 minutes.' },
   Review: { label: 'Needs your review', group: 'review', tone: 'attention', hint: 'Look at the image and the caption, then approve it or ask for changes.' },
   'Preview done': { label: 'Preview ready', group: 'review', tone: 'attention', hint: 'The caption and branded image are ready. Nothing was posted.' },
-  Approved: { label: 'Approved, waiting to post', group: 'posting', tone: 'info', hint: 'The posting automation checks every 5 minutes.' },
+  Approved: { label: 'Approved', group: 'posting', tone: 'info', hint: 'Approved. The posting automation is not switched on yet, so nothing is posted until it is.' },
   Posting: { label: 'Posting now', group: 'posting', tone: 'info', hint: 'Being prepared and posted.' },
   Posted: { label: 'Posted', group: 'posted', tone: 'good', hint: '' },
   'Posted with issues': { label: 'Posted with issues', group: 'problem', tone: 'bad', hint: 'At least one platform failed. The reason is in the results.' },
-  Error: { label: 'Error', group: 'problem', tone: 'bad', hint: 'The image could not be made. Generate it again to retry.' },
+  Error: { label: 'Error', group: 'problem', tone: 'bad', hint: 'Nothing was retried. The reason is shown below. Making the image again costs money, so fix the cause first.' },
   'Post error': { label: 'Post error', group: 'problem', tone: 'bad', hint: 'Posting failed. Approve it again to retry.' }
 };
 
