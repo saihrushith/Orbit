@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, BarChart3, FileSpreadsheet, ListChecks, Mail, MailCheck, ShieldCheck } from 'lucide-react';
+import { ArrowRight, BarChart3, FileSpreadsheet, ListChecks, Mail, MailCheck, PenSquare, ShieldCheck } from 'lucide-react';
 
 // The front door: one short card per workspace. "Signed in" comes from the one Orbit DB session.
 // The ATS is shown in two dashboards with the same features and logins: leads whose Reference has "marketing" in it
@@ -11,6 +11,7 @@ export default function PortalGateway({
   mailSession,
   emailSession,
   analyticsSession,
+  contentSession,
   atsSession,
   atsMarketingSession,
   hiddenPortals = []
@@ -22,6 +23,7 @@ export default function PortalGateway({
     { id: 'sales', title: 'Sales team', text: 'Daily tasks and followups for Vivek, Deeksha and Harry.', Icon: ListChecks, color: '#3b82f6', session: salesSession },
     { id: 'mail', title: 'Email • Deeksha', text: 'Drafts, contacts and replies for Deeksha\'s mailbox.', Icon: MailCheck, color: '#b7791f', session: mailSession },
     { id: 'analytics', title: 'Analytics', text: 'Meta ads and Google Analytics: marketing, migration and combined reports.', Icon: BarChart3, color: '#e8590c', session: analyticsSession },
+    { id: 'content', title: 'Content studio', text: 'Social posts and blogs: preview, approve and send back.', Icon: PenSquare, color: '#7c3aed', session: contentSession },
     { id: 'email', title: 'Email', text: 'Outlook-style inbox and campaigns.', Icon: Mail, color: '#0078d4', session: emailSession }
   ];
 

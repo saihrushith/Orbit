@@ -70,6 +70,11 @@ async function callSales(body) {
 }
 export const getSalesDay = (day, to = day, scope) => callSales({ action: 'day', day, to, scope });
 export const getSalesDaily = (days = 30, scope) => callSales({ action: 'daily', days, scope });
+// Content studio (admins only): the social post and blog sheets. `expect*` make a save fail when the row changed since it was loaded.
+export const contentList = (which) => callSales({ action: 'content', op: 'list', which });
+export const contentUpdate = (which, item, changes) => callSales({ action: 'content', op: 'update', which, row: item.row, expectTitle: item.Title, expectStatus: item.Status ?? '', changes });
+export const contentCreate = (which, values) => callSales({ action: 'content', op: 'create', which, values });
+export const contentImage = (fileId) => callSales({ action: 'content', op: 'image', fileId });
 // Sales tasks (api/tasks.js): Vivek, Deeksha and Harry work their leads; admins see everyone's and the numbers.
 async function callTasks(body) {
   const token = await getAccessToken();

@@ -19,6 +19,7 @@ const PORTAL_ROLES = {
   sales: ['admin', 'sales'],
   email: ['admin', 'email_lead'],
   analytics: ['admin'], // Meta ad spend and website traffic: admins only
+  content: ['admin'], // the social posts and blogs the automations make: admins only
   ats: ATS_ROLES, // the Migration ATS dashboard
   'ats-marketing': ATS_ROLES // the Marketing ATS dashboard: the same people, the same logins
 };

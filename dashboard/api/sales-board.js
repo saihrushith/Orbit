@@ -1,5 +1,6 @@
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
+import { handleContent } from './_lib/contentStudio.js';
 import { COUNTED_REFERENCES } from '../src/lib/salesReferences.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
 
@@ -84,6 +85,8 @@ export default async function handler(req, res) {
     const { member } = await requireTeamMember(req);
     if (member.role !== 'admin') throw new HttpError(403, 'Only an admin can see this');
     rateLimit(`sales:${member.id}`, 120, 60_000);
+    // The Content studio (social posts and blogs) shares this admin-only endpoint: the API folder is at the host's limit of 12 functions.
+    if (req.body?.action === 'content') return res.status(200).json(await handleContent(req.body));
     const request = validateSalesRequest(req.body);
 
     const counted = await countedLeads(request.scope);

@@ -25,6 +25,7 @@ const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
 const EmailDashboard = lazy(() => import('./components/EmailDashboard'));
 const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
 const AnalyticsPortal = lazy(() => import('./components/AnalyticsPortal'));
+const ContentPortal = lazy(() => import('./components/ContentPortal'));
 const MailBoard = lazy(() => import('./components/MailBoard'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
@@ -104,7 +105,7 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'analytics' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'analytics' || p === 'content' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -117,6 +118,7 @@ export default function App() {
   const mailSession = useMemo(() => (canAccessPortal(member, 'mail') ? { user: member, portal: 'mail' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
   const analyticsSession = useMemo(() => (canAccessPortal(member, 'analytics') ? { user: member, portal: 'analytics' } : null), [member]);
+  const contentSession = useMemo(() => (canAccessPortal(member, 'content') ? { user: member, portal: 'content' } : null), [member]);
   const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
   const atsMarketingSession = useMemo(() => (canAccessPortal(member, 'ats-marketing') ? { user: member, portal: 'ats-marketing' } : null), [member]);
 
@@ -642,9 +644,10 @@ export default function App() {
           mailSession={mailSession}
           emailSession={emailSession}
           analyticsSession={analyticsSession}
+          contentSession={contentSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
-          hiddenPortals={[...blockedPortals(member), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : [])]}
+          hiddenPortals={[...blockedPortals(member), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -682,6 +685,26 @@ export default function App() {
         {analyticsSession ? (
           <Suspense fallback={null}>
             <AnalyticsPortal member={analyticsSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
+          </Suspense>
+        ) : (
+          <TeamAuthModal portal="admin" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
+        )}
+        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+      </>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 3d: CONTENT STUDIO (the social posts and blogs the automations make; admins only, signed in with the admin login)
+  // ============================================================================
+  if (portalMode === 'content') {
+    return (
+      <>
+        {contentSession ? (
+          <Suspense fallback={null}>
+            <ContentPortal member={contentSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
           </Suspense>
         ) : (
           <TeamAuthModal portal="admin" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
