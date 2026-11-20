@@ -7,10 +7,11 @@ const SOCIAL = {
   Generate: { label: 'Waiting to make the image', group: 'making', tone: 'info', hint: 'The image automation picks this up within a minute. It tries once: if anything fails it stops and shows the reason.' },
   Revise: { label: 'Waiting to revise', group: 'making', tone: 'info', hint: 'A new image is made with your changes applied. It tries once: if anything fails it stops and shows the reason.' },
   Working: { label: 'Making the image', group: 'making', tone: 'info', hint: 'The image is being made now. This takes up to 3 minutes.' },
-  Review: { label: 'Needs your review', group: 'review', tone: 'attention', hint: 'Look at the image and the caption, then approve it or ask for changes.' },
+  Review: { label: 'Needs your review', group: 'review', tone: 'attention', hint: 'Look at the image, write the caption, then post it or ask for changes.' },
   'Preview done': { label: 'Preview ready', group: 'review', tone: 'attention', hint: 'The caption and branded image are ready. Nothing was posted.' },
-  Approved: { label: 'Approved', group: 'posting', tone: 'info', hint: 'Approved. The posting automation is not switched on yet, so nothing is posted until it is.' },
-  Posting: { label: 'Posting now', group: 'posting', tone: 'info', hint: 'Being prepared and posted.' },
+  Approved: { label: 'Approved', group: 'review', tone: 'attention', hint: 'Approved earlier. Write the caption, choose where it goes and post it.' },
+  Post: { label: 'Queued to post', group: 'posting', tone: 'info', hint: 'It goes out on the next check (every minute), or at the time you set. It stops at the first problem and shows it.' },
+  Posting: { label: 'Posting now', group: 'posting', tone: 'info', hint: 'Being posted right now.' },
   Posted: { label: 'Posted', group: 'posted', tone: 'good', hint: '' },
   'Posted with issues': { label: 'Posted with issues', group: 'problem', tone: 'bad', hint: 'At least one platform failed. The reason is in the results.' },
   Error: { label: 'Error', group: 'problem', tone: 'bad', hint: 'Nothing was retried. The reason is shown below. Making the image again costs money, so fix the cause first.' },
@@ -67,8 +68,65 @@ export function resultLines(text) {
   });
 }
 
-// What the Platforms cell means: blank = every platform, "none" = a preview only (nothing is posted).
+// What the Platforms cell means: blank = every platform, "none" = a preview only (nothing is posted), otherwise the platforms named.
 export const platformsMode = (cell) => (String(cell ?? '').trim().toLowerCase() === 'none' ? 'preview' : 'all');
+export const PLATFORM_NAMES = ['Facebook', 'Instagram', 'LinkedIn'];
+export const CAPTION_LIMITS = { Facebook: 63206, Instagram: 2200, LinkedIn: 3000 };
+export function platformList(cell) {
+  const s = String(cell ?? '').trim();
+  if (!s) return [...PLATFORM_NAMES];
+  if (s.toLowerCase() === 'none') return [];
+  return PLATFORM_NAMES.filter(p => new RegExp(p, 'i').test(s));
+}
+export const platformsCell = (list) => (!list.length ? 'none' : list.length === PLATFORM_NAMES.length ? '' : PLATFORM_NAMES.filter(p => list.includes(p)).join(', '));
+
+// Dates written by the automations: "20/11/2026, 09:22:06 IST" (images) and "20 Nov 2026 07:41" (blogs), both India time.
+const MONTH = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const p2 = (n) => String(n).padStart(2, '0');
+export function sheetDateTime(text) {
+  const s = String(text ?? '').trim();
+  let m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/.exec(s);
+  if (m) return { day: `${m[3]}-${p2(m[2])}-${p2(m[1])}`, time: m[4] ? `${p2(m[4])}:${m[5]}` : '' };
+  m = /^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/.exec(s);
+  if (m && MONTH[m[2].toLowerCase()]) return { day: `${m[3]}-${p2(MONTH[m[2].toLowerCase()])}-${p2(m[1])}`, time: m[4] ? `${p2(m[4])}:${m[5]}` : '' };
+  return null;
+}
+export const sheetDay = (text) => sheetDateTime(text)?.day || '';
+const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+export const istToday = (ms = Date.now()) => IST_DAY.format(new Date(ms));
+export const addDays = (day, n) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+// Things that happened per day: an image or blog changed, a post went out. Counted from the sheets, so it is what the automations really did.
+export function activityByDay(social, blogs, today, days = 14) {
+  const counts = new Map();
+  const bump = (day) => { if (day) counts.set(day, (counts.get(day) || 0) + 1); };
+  for (const r of social) { bump(sheetDay(r['Last updated'])); if (socialStage(r.Status).group === 'posted') bump(sheetDay(r['Posted at'])); }
+  for (const r of blogs) bump(sheetDay(r['Updated at (IST)']));
+  return Array.from({ length: days }, (_, i) => { const day = addDays(today, i - days + 1); return { day, n: counts.get(day) || 0 }; });
+}
+
+// What the post will do next: the day and time it is set to go out, if one is set.
+export function scheduleOf(item) {
+  const at = sheetDateTime(item['Post at (IST)']);
+  return at && at.day ? at : null;
+}
+
+// A quick read of a blog draft against what the Orbit blogs should have, before it is approved.
+export function blogChecklist(item) {
+  const html = String(item['Blog (HTML)'] || '');
+  const words = wordCount(html);
+  const links = (html.match(/<a\s[^>]*href="https:\/\/orbitmigrationadvisory\.com[^"]*"/gi) || []).filter(a => !/book-discovery-call/.test(a)).length;
+  return [
+    { ok: words >= 1500 && words <= 2200, label: 'Length', note: `${words} words (1,500 to 2,200)` },
+    { ok: /book-discovery-call/.test(html), label: 'Discovery call button', note: 'The gold button after the introduction' },
+    { ok: links >= 3, label: 'Internal links', note: `${links} links to orbitmigrationadvisory.com pages` },
+    { ok: /Frequently Asked Questions/i.test(html), label: 'FAQs', note: 'A Frequently Asked Questions section' },
+    { ok: /<h2[^>]*>\s*Conclusion/i.test(html), label: 'Conclusion', note: 'A Conclusion section' },
+    { ok: Boolean(driveFileIdOf(item['Image link (Google Drive)'])), label: 'Banner image', note: 'A Google Drive link for the top image' },
+    { ok: String(item.Excerpt || '').length >= 80 && String(item.Excerpt || '').length <= 160, label: 'Excerpt', note: `${String(item.Excerpt || '').length} characters (80 to 160)` }
+  ];
+}
+import { driveFileId as driveFileIdOf } from './contentSpec.js';
 
 export const stripHtml = (html) => String(html ?? '').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 export const wordCount = (html) => { const t = stripHtml(html); return t ? t.split(' ').length : 0; };

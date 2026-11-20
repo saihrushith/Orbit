@@ -75,6 +75,7 @@ export const contentList = (which) => callSales({ action: 'content', op: 'list',
 export const contentUpdate = (which, item, changes) => callSales({ action: 'content', op: 'update', which, row: item.row, expectTitle: item.Title, expectStatus: item.Status ?? '', changes });
 export const contentCreate = (which, values) => callSales({ action: 'content', op: 'create', which, values });
 export const contentImage = (fileId) => callSales({ action: 'content', op: 'image', fileId });
+export const contentCaption = (title, content) => callSales({ action: 'content', op: 'caption', title, content });
 // Sales tasks (api/tasks.js): Vivek, Deeksha and Harry work their leads; admins see everyone's and the numbers.
 async function callTasks(body) {
   const token = await getAccessToken();

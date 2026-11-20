@@ -28,6 +28,12 @@ export function validateContentRequest(body) {
     if (typeof body.fileId !== 'string' || !/^[A-Za-z0-9_-]{10,80}$/.test(body.fileId)) throw new HttpError(400, 'That is not a Google Drive file');
     return { action: 'image', fileId: body.fileId };
   }
+  if (op === 'caption') {
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const content = typeof body.content === 'string' ? body.content.trim() : '';
+    if (!title || title.length > 300 || content.length < 10 || content.length > 5000) throw new HttpError(400, 'Write the title and the text of the post first');
+    return { action: 'caption', title, content };
+  }
   const spec = CONTENT_SHEETS[body?.which];
   if (!spec) throw new HttpError(400, 'Unknown sheet');
   if (op === 'list') return { action: 'list', which: body.which };

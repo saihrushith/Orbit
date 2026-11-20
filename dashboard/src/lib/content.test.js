@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blogStage, countGroups, driveFileId, inputToPostAt, isItem, newestFirst, platformsMode, postAtToInput, readMinutes, resultLines, socialStage, wordCount } from './content.js';
+import { activityByDay, addDays, blogChecklist, blogStage, countGroups, driveFileId, inputToPostAt, isItem, newestFirst, platformList, platformsCell, platformsMode, postAtToInput, readMinutes, resultLines, scheduleOf, sheetDateTime, sheetDay, socialStage, wordCount } from './content.js';
 
 describe('driveFileId', () => {
   it('reads the id of the usual Drive links', () => {
@@ -56,6 +56,37 @@ describe('rows', () => {
     expect(postAtToInput('soon')).toBe('');
     expect(inputToPostAt('2026-11-12T18:30')).toBe('12/11/2026 18:30');
     expect(inputToPostAt('')).toBe('');
+  });
+  it('reads the platforms cell', () => {
+    expect(platformList('')).toEqual(['Facebook', 'Instagram', 'LinkedIn']);
+    expect(platformList('none')).toEqual([]);
+    expect(platformList('facebook, linkedin')).toEqual(['Facebook', 'LinkedIn']);
+    expect(platformsCell(['Facebook', 'Instagram', 'LinkedIn'])).toBe('');
+    expect(platformsCell([])).toBe('none');
+    expect(platformsCell(['LinkedIn', 'Facebook'])).toBe('Facebook, LinkedIn');
+  });
+  it('reads the dates the automations write', () => {
+    expect(sheetDateTime('20/11/2026, 09:22:06 IST')).toEqual({ day: '2026-11-20', time: '09:22' });
+    expect(sheetDateTime('20 Nov 2026 07:41')).toEqual({ day: '2026-11-20', time: '07:41' });
+    expect(sheetDateTime('5/3/2026')).toEqual({ day: '2026-03-05', time: '' });
+    expect(sheetDay('later')).toBe('');
+    expect(addDays('2026-11-01', -1)).toBe('2026-10-31');
+  });
+  it('counts what happened per day', () => {
+    const social = [{ Status: 'Review', 'Last updated': '20/11/2026, 09:22:06 IST' }, { Status: 'Posted', 'Last updated': '19/11/2026, 10:00:00 IST', 'Posted at': '19/11/2026, 10:00:00 IST' }];
+    const blogs = [{ 'Updated at (IST)': '20 Nov 2026 07:41' }];
+    const days = activityByDay(social, blogs, '2026-11-20', 3);
+    expect(days).toEqual([{ day: '2026-11-18', n: 0 }, { day: '2026-11-19', n: 2 }, { day: '2026-11-20', n: 2 }]);
+  });
+  it('finds the time a post is set to go out', () => {
+    expect(scheduleOf({ 'Post at (IST)': '21/11/2026 18:30' })).toEqual({ day: '2026-11-21', time: '18:30' });
+    expect(scheduleOf({ 'Post at (IST)': '' })).toBeNull();
+  });
+  it('checks a blog draft against the Orbit blogs', () => {
+    const html = '<p>x</p><a href="https://orbitmigrationadvisory.com/book-discovery-call">Book</a>' + '<a href="https://orbitmigrationadvisory.com/189-visa">a</a><a href="https://orbitmigrationadvisory.com/190-visa">b</a><a href="https://orbitmigrationadvisory.com/491-visa">c</a><h2>Conclusion</h2><h2>Frequently Asked Questions (FAQs)</h2>' + 'word '.repeat(1600);
+    const list = blogChecklist({ 'Blog (HTML)': html, 'Image link (Google Drive)': 'https://drive.google.com/file/d/1aUwh_Nc9_6Yr-HPHqnorGQSRR25r9w1A/view', Excerpt: 'e'.repeat(120) });
+    expect(list.every(c => c.ok)).toBe(true);
+    expect(blogChecklist({ 'Blog (HTML)': '<p>short</p>' }).filter(c => !c.ok).length).toBeGreaterThan(4);
   });
   it('counts words and reading time of a blog', () => {
     const html = '<h2>Title</h2><p>' + 'word '.repeat(440) + '</p><style>p{}</style>';

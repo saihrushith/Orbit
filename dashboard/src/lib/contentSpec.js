@@ -5,7 +5,7 @@
 export const CONTENT_SHEETS = {
   social: {
     editable: ['Title', 'Content', 'Changes', 'Status', 'Platforms', 'Caption', 'Post at (IST)'],
-    statuses: ['Generate', 'Revise', 'Approved', 'Review'],
+    statuses: ['Generate', 'Revise', 'Approved', 'Review', 'Post'],   // Post = publish it now (or at "Post at") to the chosen platforms
     createStatuses: ['', 'Generate']
   },
   blogs: {
