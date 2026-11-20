@@ -144,7 +144,7 @@ export function PostDialog({ item, onClose, reload }) {
             </div>
           )}
 
-          {item.Status === 'Post' && <div className="cx-sec"><div className="st-row"><button type="button" className="st-btn" disabled={saver.busy} onClick={() => send({ Status: 'Review' })}>Cancel posting</button></div></div>}
+          {(item.Status === 'Post' || item.Status === 'Scheduled') && <div className="cx-sec"><div className="st-row">{item.Status === 'Scheduled' && <button type="button" className="st-btn primary" disabled={saver.busy} onClick={() => send({ Status: 'Post', 'Post at (IST)': '' })}><Send size={14} />Post now</button>}<button type="button" className="st-btn" disabled={saver.busy} onClick={() => send({ Status: 'Review' })}>Cancel {item.Status === 'Scheduled' ? 'scheduling' : 'posting'}</button></div></div>}
         </div>
       </div>
     </Dialog>

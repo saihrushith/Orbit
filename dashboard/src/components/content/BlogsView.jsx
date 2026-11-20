@@ -7,7 +7,7 @@ import { Dialog, StageTag, ago, useDriveImage, useSaver } from './contentUi';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // The article as a reader sees it, in its own sandboxed page: no scripts run, links open in a new tab. The look follows the Orbit blog.
-const articleDoc = (title, html) => `<!doctype html><meta charset="utf-8"><base target="_blank"><style>
+export const articleDoc = (title, html) => `<!doctype html><meta charset="utf-8"><base target="_blank"><style>
 body{margin:0;padding:24px 28px 48px;font:16px/1.65 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;color:#374151;background:#fff}
 h1{font:600 30px/1.3 'Varela Round','DM Sans',system-ui,sans-serif;color:#0b2a4a;margin:0 0 16px}
 h2,h3,h4{color:#0b2a4a;line-height:1.35;margin:28px 0 8px}h2{font-size:22px}h3{font-size:18px}

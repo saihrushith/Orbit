@@ -1,25 +1,28 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, CalendarDays, FileText, Image as ImageIcon, LayoutDashboard, LogOut, PenLine } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, FileText, Image as ImageIcon, LayoutDashboard, Lightbulb, LogOut, PenLine } from 'lucide-react';
 import { TASKS_CSS } from './tasksStyles';
 import { CX_CSS, useContentSheet } from './content/contentUi';
 import { blogStage, socialStage } from '../lib/content';
 import OverviewView from './content/OverviewView';
+import IdeasView from './content/IdeasView';
 import SocialView from './content/SocialView';
 import BlogsView from './content/BlogsView';
 import CalendarView from './content/CalendarView';
 import GuideView from './content/GuideView';
 
-// The Content studio (admins only): the social posts and blogs the automations make, to read, preview, caption, post and approve.
-// Same look as the other team portals (tasksStyles.js). The Google Sheets stay the source of truth for now, so the automations keep working on them.
-const VIEWS = [['overview', 'Overview', LayoutDashboard], ['social', 'Social posts', ImageIcon], ['blogs', 'Blogs', FileText], ['calendar', 'Calendar', CalendarDays], ['guide', 'How it works', BookOpen]];
+// The Content studio (admins only). Content: ideas the automation made, to approve and schedule. Social posts and Blogs: what was approved,
+// with its image, caption and status until it goes out. Everything is kept in the database (content_items), so the screens are instant.
+const VIEWS = [['overview', 'Overview', LayoutDashboard], ['ideas', 'Content', Lightbulb], ['social', 'Social posts', ImageIcon], ['blogs', 'Blogs', FileText], ['calendar', 'Calendar', CalendarDays], ['guide', 'How it works', BookOpen]];
 const SUB = {
   overview: 'What needs you, what is coming up and what the automations did · India time',
-  social: 'Images the automation made, with the caption and where they are posted',
-  blogs: 'Drafts to read, approve or send back, and the blogs that are live',
-  calendar: 'Posts queued to go out and what went live · India time',
-  guide: 'How posts and blogs are made, and the safety rules'
+  ideas: 'Ideas and drafts the automation made. Approve one and pick when it goes out',
+  social: 'Approved posts with their image, caption and the time they go out',
+  blogs: 'Approved blogs, the drafts you are reading and the ones that are live',
+  calendar: 'Posts and blogs scheduled to go out, and what went live · India time',
+  guide: 'How content is made and the safety rules'
 };
 const initials = (v) => (String(v || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+const active = (sheet) => ({ ...sheet, rows: sheet.rows.filter(r => r.stage === 'active') });
 
 export default function ContentPortal({ member, onSwitchPortal, onLogout }) {
   const [view, setView] = useState('overview');
@@ -30,14 +33,18 @@ export default function ContentPortal({ member, onSwitchPortal, onLogout }) {
   const [addingSocial, setAddingSocial] = useState(false);
   const [addingBlog, setAddingBlog] = useState(false);
 
+  const socialActive = useMemo(() => active(social), [social]);
+  const blogsActive = useMemo(() => active(blogs), [blogs]);
   const openSocial = useCallback((row) => { setView('social'); setSocialOpen(row); }, []);
   const openBlog = useCallback((row) => { setView('blogs'); setBlogOpen(row); }, []);
   const go = (v, flag) => { setView(v); if (flag === 'new') (v === 'social' ? setAddingSocial : setAddingBlog)(true); };
   const counts = useMemo(() => ({
-    social: social.rows.filter(r => socialStage(r.Status).group === 'review').length,
-    blogs: blogs.rows.filter(r => blogStage(r.Status).group === 'review').length
-  }), [social.rows, blogs.rows]);
+    ideas: social.rows.filter(r => r.stage === 'idea').length + blogs.rows.filter(r => r.stage === 'idea').length,
+    social: socialActive.rows.filter(r => socialStage(r.Status).group === 'review').length,
+    blogs: blogsActive.rows.filter(r => blogStage(r.Status).group === 'review').length
+  }), [social.rows, blogs.rows, socialActive, blogsActive]);
   const loading = (social.loading && !social.rows.length) || (blogs.loading && !blogs.rows.length);
+  const reloadBoth = () => { social.reload(); blogs.reload(); };
 
   return (
     <div className="st cx">
@@ -61,10 +68,11 @@ export default function ContentPortal({ member, onSwitchPortal, onLogout }) {
       <main className="st-main">
         <header className="st-head"><div><h1>{VIEWS.find(v => v[0] === view)?.[1]}</h1><p>{SUB[view]}</p></div></header>
         {(social.error || blogs.error) && view === 'overview' && <p role="alert" className="st-alert">{social.error || blogs.error}</p>}
-        {view === 'overview' && (loading ? <div className="st-empty">Loading</div> : <OverviewView social={social} blogs={blogs} go={go} onOpenSocial={openSocial} onOpenBlog={openBlog} />)}
-        {view === 'social' && <SocialView sheet={social} open={socialOpen} setOpen={setSocialOpen} adding={addingSocial} setAdding={setAddingSocial} />}
-        {view === 'blogs' && <BlogsView sheet={blogs} open={blogOpen} setOpen={setBlogOpen} adding={addingBlog} setAdding={setAddingBlog} />}
-        {view === 'calendar' && <CalendarView social={social} blogs={blogs} onOpenSocial={openSocial} onOpenBlog={openBlog} />}
+        {view === 'overview' && (loading ? <div className="st-empty">Loading</div> : <OverviewView social={socialActive} blogs={blogsActive} go={go} onOpenSocial={openSocial} onOpenBlog={openBlog} />)}
+        {view === 'ideas' && <IdeasView social={social} blogs={blogs} onMoved={reloadBoth} />}
+        {view === 'social' && <SocialView sheet={socialActive} open={socialOpen} setOpen={setSocialOpen} adding={addingSocial} setAdding={setAddingSocial} />}
+        {view === 'blogs' && <BlogsView sheet={blogsActive} open={blogOpen} setOpen={setBlogOpen} adding={addingBlog} setAdding={setAddingBlog} />}
+        {view === 'calendar' && <CalendarView social={socialActive} blogs={blogsActive} onOpenSocial={openSocial} onOpenBlog={openBlog} />}
         {view === 'guide' && <GuideView />}
       </main>
     </div>

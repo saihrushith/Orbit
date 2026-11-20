@@ -5,12 +5,12 @@
 export const CONTENT_SHEETS = {
   social: {
     editable: ['Title', 'Content', 'Changes', 'Status', 'Platforms', 'Caption', 'Post at (IST)'],
-    statuses: ['Generate', 'Revise', 'Approved', 'Review', 'Post'],   // Post = publish it now (or at "Post at") to the chosen platforms
+    statuses: ['Generate', 'Revise', 'Approved', 'Review', 'Post', 'Scheduled'],   // Post = publish it now (or at "Post at") to the chosen platforms
     createStatuses: ['', 'Generate']
   },
   blogs: {
     editable: ['Title', 'Status', 'Image link (Google Drive)', 'Notes for the writer (optional)', 'Review note (used for Rewrite)'],
-    statuses: ['New', 'Approved', 'Rewrite', 'Rejected'],
+    statuses: ['New', 'Approved', 'Rewrite', 'Rejected', 'Scheduled'],
     createStatuses: ['New']
   }
 };

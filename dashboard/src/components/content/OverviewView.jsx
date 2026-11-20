@@ -21,7 +21,7 @@ export default function OverviewView({ social, blogs, go, onOpenSocial, onOpenBl
       ...s.filter(r => ['review', 'problem'].includes(sg(r))).map(item => ({ kind: 'social', item, stage: socialStage(item.Status), at: item['Last updated'] })),
       ...b.filter(r => ['review', 'problem'].includes(bg(r))).map(item => ({ kind: 'blog', item, stage: blogStage(item.Status), at: item['Updated at (IST)'] }))
     ];
-    const queued = s.filter(r => r.Status === 'Post');
+    const queued = [...s, ...b].filter(r => r.Status === 'Post' || r.Status === 'Scheduled');
     const comingUp = queued.map(item => ({ item, at: scheduleOf(item) })).sort((x, y) => `${x.at?.day || ''}${x.at?.time || ''}`.localeCompare(`${y.at?.day || ''}${y.at?.time || ''}`));
     const latest = [
       ...s.map(item => ({ kind: 'social', item, stage: socialStage(item.Status), at: item['Last updated'] })),

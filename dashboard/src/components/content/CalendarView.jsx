@@ -14,10 +14,10 @@ export default function CalendarView({ social, blogs, onOpenSocial, onOpenBlog }
     const by = new Map();
     const add = (day, ev) => { if (day) by.set(day, [...(by.get(day) || []), ev]); };
     for (const r of social.rows) {
-      if (r.Status === 'Post') { const at = scheduleOf(r); add(at?.day || today, { label: `${at?.time || 'Next'} ${r.Title}`, kind: '', open: () => onOpenSocial(r.row) }); }
+      if (r.Status === 'Post' || r.Status === 'Scheduled') { const at = scheduleOf(r); add(at?.day || today, { label: `${at?.time || 'Next'} ${r.Title}`, kind: '', open: () => onOpenSocial(r.row) }); }
       else if (socialStage(r.Status).group === 'posted') { const d = sheetDateTime(r['Posted at']); add(d?.day, { label: `${d?.time || ''} ${r.Title}`.trim(), kind: 'good', open: () => onOpenSocial(r.row) }); }
     }
-    for (const r of blogs.rows) if (r.Status === 'Published') { const d = sheetDateTime(r['Updated at (IST)']); add(d?.day, { label: r.Title, kind: 'blog', open: () => onOpenBlog(r.row) }); }
+    for (const r of blogs.rows) if (r.Status === 'Scheduled') { const at = scheduleOf(r); add(at?.day, { label: `${at?.time || ''} ${r.Title}`.trim(), kind: '', open: () => onOpenBlog(r.row) }); } else if (r.Status === 'Published') { const d = sheetDateTime(r['Updated at (IST)']); add(d?.day, { label: r.Title, kind: 'blog', open: () => onOpenBlog(r.row) }); }
     return by;
   }, [social.rows, blogs.rows, today, onOpenSocial, onOpenBlog]);
 
