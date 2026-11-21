@@ -179,7 +179,8 @@ export async function recordInbound(m) {
   try {
     await run({ op: 'insert', table: 'dk_email_messages', values: [{ thread_id: leadId ? `${threadKind}-${leadId}` : messageId.slice(0, 150), direction: 'inbound', folder, sender_email: from || String(m.from ?? '').slice(0, 250) || 'unknown', sender_name: String(m.fromName ?? '').slice(0, 250) || null, recipient_email: addressOf(m.to) || smtp.user, subject: String(m.subject || '(no subject)').slice(0, 480), body_html: m.html ? String(m.html).slice(0, 200_000) : null, body_text: String(m.text ?? '').slice(0, 200_000), lead_class: cls, lead_reason: reason, contact_name: lead?.['Full Name'] || null, is_read: false, message_id: messageId, in_reply_to: String(m.inReplyTo ?? '').slice(0, 250) || null, date: istIso(at) }], returning: false });
   } catch (e) {
-    if (/duplicate|unique/i.test(e?.message || '')) return { status: 'duplicate' };
+    // Two copies of the same mail can arrive together; the database says "Key (message_id)=(...) already exists" for the second one.
+    if (/duplicate|unique|already exists/i.test(e?.message || '')) return { status: 'duplicate' };
     throw e;
   }
   if (folder === 'bounced' && leadId) await finish(leadId, { error: 'Bounced' });
