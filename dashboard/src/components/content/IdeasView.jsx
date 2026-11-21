@@ -39,6 +39,7 @@ function IdeaDialog({ item, kind, onClose, reload, onMoved }) {
         {saver.error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{saver.error}</p>}
         {kind === 'post' ? (
           <>
+            <p className="st-hint" style={{ margin: 0 }}>The points are written by AI. Check each one is true and current before you approve it.</p>
             <label className="st-label">Title<input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
             <label className="st-label">What the image will say<textarea className="st-input cx-area" rows={9} value={text} onChange={(e) => setText(e.target.value)} /></label>
             {edited && <div><button type="button" className="st-btn" disabled={saver.busy} onClick={() => run(() => contentUpdate(which, item, { Title: title.trim(), Content: text }))}>Save my edits</button></div>}
