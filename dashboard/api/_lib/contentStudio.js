@@ -7,6 +7,7 @@ import { HttpError } from './errors.js';
 const DB_URL = (process.env.ORBIT_CONTENT_DB_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-content-db';
 const STUDIO_URL = (process.env.ORBIT_CONTENT_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-content';
 const IDEAS_URL = (process.env.ORBIT_CONTENT_IDEAS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-content-ideas';
+const TITLES_URL = (process.env.ORBIT_CONTENT_TITLES_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-content-titles';
 const webhookKey = () => (process.env.ORBIT_DATA_WEBHOOK_KEY || process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
 const KIND = { social: 'post', blogs: 'blog' };
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -47,6 +48,16 @@ export function validateContentRequest(body) {
   if (op === 'reject') {
     if (!isId(body.row)) throw new HttpError(400, 'Invalid item');
     return { action: 'reject', id: body.row };
+  }
+  if (op === 'fromTitles') {
+    const titles = Array.isArray(body.titles) ? body.titles.map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean) : [];
+    if (!titles.length || titles.length > 10) throw new HttpError(400, 'Give between 1 and 10 titles');
+    if (titles.some(t => t.length < 3 || t.length > 200)) throw new HttpError(400, 'Each title needs 3 to 200 characters');
+    const kinds = Array.isArray(body.kinds) ? [...new Set(body.kinds)] : [];
+    if (!kinds.length || kinds.some(k => !['post', 'blog'].includes(k))) throw new HttpError(400, 'Choose post, blog or both');
+    const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+    if (notes.length > 1000) throw new HttpError(400, 'The notes are too long');
+    return { action: 'fromTitles', titles, kinds, notes };
   }
   if (op === 'ideas') {
     if (body.kind !== undefined && !['post', 'blog'].includes(body.kind)) throw new HttpError(400, 'Unknown kind');
@@ -99,6 +110,11 @@ export async function handleContent(body) {
   if (action === 'ideas') {
     // Ask the idea generator to make a fresh batch now (it answers at once and works in the background).
     await post(IDEAS_URL, { action: 'generate', kind: request.kind }, 'the idea generator', true);
+    return { success: true };
+  }
+  if (action === 'fromTitles') {
+    // The writer answers at once and works in the background: posts appear in about a minute, blogs when the blog writer has finished them.
+    await post(TITLES_URL, { titles: request.titles, kinds: request.kinds, notes: request.notes }, 'the content writer', true);
     return { success: true };
   }
   if (action === 'approve') { await callDb(request); return { success: true }; }

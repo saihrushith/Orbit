@@ -35,6 +35,14 @@ describe('validateContentRequest', () => {
     expect(validateContentRequest({ op: 'reject', row: 5 })).toEqual({ action: 'reject', id: 5 });
     expect(() => validateContentRequest({ op: 'reject' })).toThrow(/Invalid item/);
   });
+  it('writing from titles takes 1 to 10 clean titles and a post and/or blog', () => {
+    expect(validateContentRequest({ op: 'fromTitles', titles: [' A good title ', ''], kinds: ['post', 'blog', 'post'], notes: ' for nurses ' })).toEqual({ action: 'fromTitles', titles: ['A good title'], kinds: ['post', 'blog'], notes: 'for nurses' });
+    expect(() => validateContentRequest({ op: 'fromTitles', titles: [], kinds: ['post'] })).toThrow(/between 1 and 10/);
+    expect(() => validateContentRequest({ op: 'fromTitles', titles: Array(11).fill('A title'), kinds: ['post'] })).toThrow(/between 1 and 10/);
+    expect(() => validateContentRequest({ op: 'fromTitles', titles: ['ab'], kinds: ['post'] })).toThrow(/3 to 200/);
+    expect(() => validateContentRequest({ op: 'fromTitles', titles: ['A title'], kinds: [] })).toThrow(/post, blog or both/);
+    expect(() => validateContentRequest({ op: 'fromTitles', titles: ['A title'], kinds: ['video'] })).toThrow(/post, blog or both/);
+  });
   it('image previews take a Drive file id only', () => {
     expect(validateContentRequest({ op: 'image', fileId: '1aUwh_Nc9_6Yr-HPHqnorGQSRR25r9w1A' })).toEqual({ action: 'image', fileId: '1aUwh_Nc9_6Yr-HPHqnorGQSRR25r9w1A' });
     expect(() => validateContentRequest({ op: 'image', fileId: '../../etc/passwd' })).toThrow(/Google Drive/);

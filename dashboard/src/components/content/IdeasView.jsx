@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
-import { contentApprove, contentIdeas, contentReject, contentUpdate } from '../../lib/atsClient';
+import { Check, PenLine, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { contentApprove, contentFromTitles, contentIdeas, contentReject, contentUpdate } from '../../lib/atsClient';
 import { addDays, blogChecklist, istToday, readMinutes, wordCount } from '../../lib/content';
 import { istToIso } from '../../lib/contentRows';
 import { articleDoc } from './BlogsView';
@@ -75,10 +75,43 @@ function IdeaDialog({ item, kind, onClose, reload, onMoved }) {
   );
 }
 
+// Type a title (or up to ten, one per line) and the writers make the post text and the blog from it.
+function TitlesDialog({ onClose, onStarted }) {
+  const [text, setText] = useState('');
+  const [post, setPost] = useState(true);
+  const [blog, setBlog] = useState(true);
+  const [notes, setNotes] = useState('');
+  const saver = useSaver(async (c) => c(), () => {});
+  const titles = text.split('\n').map(t => t.trim()).filter(Boolean);
+  const kinds = [post && 'post', blog && 'blog'].filter(Boolean);
+  const bad = titles.length < 1 || titles.length > 10 || titles.some(t => t.length < 3 || t.length > 200) || !kinds.length;
+  return (
+    <Dialog title="Write from a title" onClose={onClose} narrow
+      foot={<>
+        <span className="st-muted" style={{ fontSize: 12 }}>{titles.length} {titles.length === 1 ? 'title' : 'titles'}{titles.length > 10 ? ' (at most 10)' : ''}</span>
+        <span className="st-row">
+          <button type="button" className="st-btn ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="st-btn primary" disabled={saver.busy || bad} onClick={() => saver.run(() => contentFromTitles(titles, kinds, notes.trim()), () => { onStarted(kinds); onClose(); })}><PenLine size={14} />{saver.busy ? 'Starting' : 'Write it'}</button>
+        </span></>}>
+      <div className="cx-form">
+        {saver.error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{saver.error}</p>}
+        <label className="st-label">Title, one per line<textarea className="st-input cx-area" rows={4} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={'491 Visa: What Counts as Regional Living and Working'} /></label>
+        <div className="st-row" style={{ gap: 16 }}>
+          <label className="st-row" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={post} onChange={(e) => setPost(e.target.checked)} />Post text</label>
+          <label className="st-row" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={blog} onChange={(e) => setBlog(e.target.checked)} />Blog</label>
+        </div>
+        <label className="st-label">Extra guidance (optional)<textarea className="st-input cx-area" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="For example: aimed at nurses, mention the regional postcode list" /></label>
+        <p className="st-hint" style={{ margin: 0 }}>The post text is ready in about a minute. Each blog takes a few minutes and is checked and improved before you see it. Nothing goes out until you approve it.</p>
+      </div>
+    </Dialog>
+  );
+}
+
 export default function IdeasView({ social, blogs, onMoved }) {
   const [tab, setTab] = useState('post');
   const [open, setOpen] = useState(null);
   const [making, setMaking] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [flash, setFlash] = useState('');
   const [error, setError] = useState('');
   const sheet = tab === 'post' ? social : blogs;
@@ -112,6 +145,11 @@ export default function IdeasView({ social, blogs, onMoved }) {
     try { await contentIdeas(tab); setFlash('New ideas are being written. They appear here within a few minutes.'); } catch (e) { setError(e.message); }
     setMaking(false);
   };
+  const started = (kinds) => {
+    setFlash(`Writing now. ${kinds.includes('post') ? 'The post text appears here in about a minute. ' : ''}${kinds.includes('blog') ? 'Each blog appears in the Blogs tab when it is written and checked.' : ''}`.trim());
+    if (kinds.includes('post') && !kinds.includes('blog')) setTab('post'); else if (kinds.includes('blog') && !kinds.includes('post')) setTab('blog');
+    for (const s of [20, 45, 90, 180]) setTimeout(() => { social.reload(); blogs.reload(); }, s * 1000);
+  };
   const moved = (kind) => { setFlash(kind === 'post' ? 'Approved. The image is being made and the post is now in Social posts.' : 'Approved and scheduled. It is now in Blogs.'); onMoved(kind); };
 
   return (
@@ -124,7 +162,8 @@ export default function IdeasView({ social, blogs, onMoved }) {
         <span className="grow" />
         {sheet.loadedAt > 0 && <span className="st-muted" style={{ fontSize: 12 }}>Updated {ago(sheet.loadedAt)}</span>}
         <button type="button" className="st-btn ghost" onClick={() => { social.reload(); blogs.reload(); }}><RefreshCw size={14} />Refresh</button>
-        <button type="button" className="st-btn primary" disabled={making} onClick={generate}><Sparkles size={14} />{making ? 'Asking' : tab === 'post' ? 'Make post ideas now' : 'Write a blog now'}</button>
+        <button type="button" className="st-btn" disabled={making} onClick={generate}><Sparkles size={14} />{making ? 'Asking' : tab === 'post' ? 'Make post ideas now' : 'Write a blog now'}</button>
+        <button type="button" className="st-btn primary" onClick={() => setWriting(true)}><PenLine size={14} />Write from a title</button>
       </div>
       {flash && <div className="cx-callout good" role="status" style={{ marginBottom: 16 }}>{flash}</div>}
       {error && <p role="alert" className="st-alert">{error}</p>}
@@ -161,6 +200,7 @@ export default function IdeasView({ social, blogs, onMoved }) {
           );
         })}
       </div>
+      {writing && <TitlesDialog onClose={() => setWriting(false)} onStarted={started} />}
       {current && <IdeaDialog key={current.row} item={current} kind={tab} onClose={() => setOpen(null)} reload={() => { social.reload(); blogs.reload(); }} onMoved={moved} />}
     </>
   );
