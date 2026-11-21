@@ -32,6 +32,16 @@ function Thumb({ link, label }) {
   return <div className="cx-thumb">{image.url ? <img src={image.url} alt="" loading="lazy" /> : image.loading ? 'Loading' : image.error ? 'Preview unavailable' : label || 'No image yet'}</div>;
 }
 
+// One-click starting points for a redesign. They fill the "What should change?" box, which can still be edited.
+const REDESIGNS = [
+  ['Different person and scene', 'Redesign with a different person and a different Australian backdrop. Keep every word.'],
+  ['Cleaner and simpler', 'Make the layout cleaner and simpler, with more space around the text.'],
+  ['Bolder and brighter', 'Make the colours bolder and brighter and the headline bigger.'],
+  ['Bigger text, fewer words', 'Make the text in the pills larger and shorter so it reads at a glance.'],
+  ['Graphic, no photo of people', 'Use a flat graphic design with big icons instead of photos of people.'],
+  ['Start a new design', 'Ignore the earlier look and start a completely new design: new concept, new scene, new layout. Keep every word.']
+];
+
 // ---- One post ---------------------------------------------------------------------------------------------------------------------------
 export function PostDialog({ item, onClose, reload }) {
   const stage = socialStage(item.Status);
@@ -130,15 +140,26 @@ export function PostDialog({ item, onClose, reload }) {
               {blocker && <p className="st-hint st-muted" style={{ margin: 0 }}>{blocker}</p>}
               {step === 'changes' ? (
                 <div className="cx-form">
-                  <label className="st-label">What should change?<textarea className="st-input cx-area" rows={3} autoFocus value={changes} onChange={(e) => setChanges(e.target.value)} placeholder="For example: make the headline bigger, use a different background" /></label>
-                  <p className="st-hint st-muted" style={{ margin: 0 }}>A new image is made with this change and all the earlier ones. That costs money.</p>
+                  <h3>Redesign</h3>
+                  <div className="st-row" style={{ flexWrap: 'wrap', gap: 6 }}>{REDESIGNS.map(([label, text]) => <button key={label} type="button" className="st-btn sm" onClick={() => setChanges(text)}>{label}</button>)}</div>
+                  <label className="st-label">What should change?<textarea className="st-input cx-area" rows={3} autoFocus value={changes} onChange={(e) => setChanges(e.target.value)} placeholder="Pick one above or write your own, for example: make the headline bigger" /></label>
+                  <p className="st-hint st-muted" style={{ margin: 0 }}>A new image is made with this change and the earlier ones. That costs money. The current image stays in Drive.</p>
                   <div className="st-row"><button type="button" className="st-btn primary" disabled={saver.busy || !changes.trim()} onClick={() => send({ Changes: changes.trim(), Status: 'Revise' })}>{saver.busy ? 'Saving' : 'Make a new version'}</button><button type="button" className="st-btn ghost" onClick={() => setStep('')}>Cancel</button></div>
+                </div>
+              ) : step === 'words' ? (
+                <div className="cx-form">
+                  <h3>Change the words</h3>
+                  <label className="st-label">Title<input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+                  <label className="st-label">What the image should say<textarea className="st-input cx-area" rows={9} autoFocus value={content} onChange={(e) => setContent(e.target.value)} /></label>
+                  <p className="st-hint st-muted" style={{ margin: 0 }}>The image is drawn again with these words. That costs money.</p>
+                  <div className="st-row"><button type="button" className="st-btn primary" disabled={saver.busy || !title.trim() || content.trim().length < 10} onClick={() => send({ Title: title.trim(), Content: content, Changes: 'Use the updated words on the image.', Status: 'Revise' })}>{saver.busy ? 'Saving' : 'Redraw with these words'}</button><button type="button" className="st-btn ghost" onClick={() => setStep('')}>Cancel</button></div>
                 </div>
               ) : (
                 <div className="st-row">
-                  <button type="button" className="st-btn primary" disabled={saver.busy || Boolean(blocker)} onClick={() => send({ ...settings, 'Post at (IST)': future ? settings['Post at (IST)'] : '', Status: 'Post' })}><Send size={14} />{future ? 'Schedule' : 'Post now'}</button>
-                  <button type="button" className="st-btn" disabled={saver.busy} onClick={() => saver.run({ ...settings, Status: 'Review' }, () => {})}>Save, do not post</button>
-                  <button type="button" className="st-btn ghost" onClick={() => setStep('changes')}>Ask for changes</button>
+                  <button type="button" className="st-btn primary" disabled={saver.busy || Boolean(blocker)} onClick={() => send({ ...settings, 'Post at (IST)': future ? settings['Post at (IST)'] : '', Status: future ? 'Scheduled' : 'Post' })}><Send size={14} />{future ? 'Approve design and schedule' : 'Approve and post now'}</button>
+                  <button type="button" className="st-btn" disabled={saver.busy} onClick={() => setStep('changes')}>Redesign</button>
+                  <button type="button" className="st-btn" disabled={saver.busy} onClick={() => setStep('words')}>Change the words</button>
+                  <button type="button" className="st-btn ghost" disabled={saver.busy} onClick={() => saver.run({ ...settings, Status: 'Review' }, () => {})}>Save, do not post</button>
                 </div>
               )}
             </div>

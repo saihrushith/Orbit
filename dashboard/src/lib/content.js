@@ -7,7 +7,7 @@ const SOCIAL = {
   Generate: { label: 'Waiting to make the image', group: 'making', tone: 'info', hint: 'The image automation picks this up within a minute. It tries once: if anything fails it stops and shows the reason.' },
   Revise: { label: 'Waiting to revise', group: 'making', tone: 'info', hint: 'A new image is made with your changes applied. It tries once: if anything fails it stops and shows the reason.' },
   Working: { label: 'Making the image', group: 'making', tone: 'info', hint: 'The image is being made now. This takes up to 3 minutes.' },
-  Review: { label: 'Needs your review', group: 'review', tone: 'attention', hint: 'Look at the image, write the caption, then post it or ask for changes.' },
+  Review: { label: 'Needs your review', group: 'review', tone: 'attention', hint: 'Look at the design and the caption. Approve it to schedule or post, redesign it, or change the words. Nothing goes out until you approve.' },
   'Preview done': { label: 'Preview ready', group: 'review', tone: 'attention', hint: 'The caption and branded image are ready. Nothing was posted.' },
   Idea: { label: 'Idea', group: 'draft', tone: 'muted', hint: 'An idea waiting for your approval.' },
   Scheduled: { label: 'Scheduled', group: 'posting', tone: 'info', hint: 'It posts by itself at the time you set. You can still change the caption or post it now.' },

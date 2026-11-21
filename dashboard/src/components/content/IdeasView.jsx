@@ -56,7 +56,7 @@ function IdeaDialog({ item, kind, onClose, reload, onMoved }) {
         {step === 'approve' && (
           <div className="cx-callout warn">
             <b>When should it go out?</b>
-            <span className="st-muted">{kind === 'post' ? 'The image is made now, shows up in Social posts, and is posted at this time.' : 'It moves to Blogs and is published on orbitmigrationadvisory.com at this time.'} India time.</span>
+            <span className="st-muted">{kind === 'post' ? 'The image is made now and waits in Social posts for you to approve the design. Only then is it scheduled for this time.' : 'It moves to Blogs and is published on orbitmigrationadvisory.com at this time.'} India time.</span>
             <label className="st-label" style={{ maxWidth: 280, marginTop: 8 }}>Date and time<input type="datetime-local" className="st-input" value={at} onChange={(e) => setAt(e.target.value)} /></label>
             <div className="st-row" style={{ marginTop: 8 }}>
               <button type="button" className="st-btn primary" disabled={saver.busy || !iso} onClick={() => run(() => contentApprove(item.row, iso), () => { onMoved(kind); onClose(); })}>{saver.busy ? 'Saving' : 'Approve and schedule'}</button>
@@ -150,7 +150,7 @@ export default function IdeasView({ social, blogs, onMoved }) {
     if (kinds.includes('post') && !kinds.includes('blog')) setTab('post'); else if (kinds.includes('blog') && !kinds.includes('post')) setTab('blog');
     for (const s of [20, 45, 90, 180]) setTimeout(() => { social.reload(); blogs.reload(); }, s * 1000);
   };
-  const moved = (kind) => { setFlash(kind === 'post' ? 'Approved. The image is being made and the post is now in Social posts.' : 'Approved and scheduled. It is now in Blogs.'); onMoved(kind); };
+  const moved = (kind) => { setFlash(kind === 'post' ? 'Approved. The image is being made. Review the design in Social posts, where you can approve, redesign or change the words.' : 'Approved and scheduled. It is now in Blogs.'); onMoved(kind); };
 
   return (
     <>
