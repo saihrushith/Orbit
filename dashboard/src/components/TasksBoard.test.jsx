@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T10:30:00+05:30', by: 'Vivek', text: 'called, no answer' }], lead: { Email: 'rosa@example.com', Region: 'VIC', Status: 'Sourced', 'Qualified Lead': 'Yes', Date: '12/11/2026' } })),
   moreTasks: vi.fn(async () => ({ success: true, added: 10 })),
   saveTask: vi.fn(async () => ({ success: true })),
-  getLeaves: vi.fn(async () => ({ success: true, leaves: [{ id: 'abc12345', person: 'Harry', from: '2026-11-13', to: '2026-11-20', by: 'Harry' }] })),
+  getLeaves: vi.fn(async () => ({ success: true, leaves: [{ id: 'abc12345', person: 'Harry', from: new Date(Date.now() + 19_800_000 - 3 * 86_400_000).toISOString().slice(0, 10), to: new Date(Date.now() + 19_800_000 + 3 * 86_400_000).toISOString().slice(0, 10), by: 'Harry' }] })),
   addLeave: vi.fn(async (person, from, to) => ({ success: true, leaves: [{ id: 'new11111', person, from, to, by: person }] })),
   removeLeave: vi.fn(async () => ({ success: true, leaves: [] })),
   reopenTask: vi.fn(async () => ({ success: true, task: {} })),
