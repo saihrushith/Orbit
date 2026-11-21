@@ -47,6 +47,7 @@ function IdeaDialog({ item, kind, onClose, reload, onMoved }) {
           <>
             {item.Status !== 'Waiting for approval' && <p className="st-hint" style={{ margin: 0 }}>This blog is still being written. It will be ready to read in a few minutes.</p>}
             {item['Blog (HTML)'] && <iframe title="Blog preview" className="cx-frame" style={{ height: 460 }} sandbox="allow-popups" srcDoc={doc} />}
+            {item.summary && /^Quality|^Quality check/.test(item.summary) && <p className="st-hint" style={{ margin: '8px 0' }}>{item.summary}</p>}
             {checks.length > 0 && <ul className="cx-checklist">{checks.map(c => <li key={c.label} className={c.ok ? '' : 'no'}><i /><span><b style={{ fontWeight: 500 }}>{c.label}</b> <small>{c.note}</small></span></li>)}</ul>}
           </>
         )}
