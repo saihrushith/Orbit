@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Check, RefreshCw, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { contentApprove, contentIdeas, contentReject, contentUpdate } from '../../lib/atsClient';
 import { addDays, blogChecklist, istToday, readMinutes, wordCount } from '../../lib/content';
 import { istToIso } from '../../lib/contentRows';
@@ -31,7 +31,7 @@ function IdeaDialog({ item, kind, onClose, reload, onMoved }) {
       foot={step === 'approve' ? null : <>
         <span className="st-muted" style={{ fontSize: 12 }}>{kind === 'post' ? 'The image is made after you approve.' : `${wordCount(item['Blog (HTML)'])} words · ${readMinutes(item['Blog (HTML)'])} min read`}</span>
         <span className="st-row">
-          <button type="button" className="st-btn ghost" style={{ color: 'var(--st-red)' }} disabled={saver.busy} onClick={() => run(() => contentReject(item.row), onClose)}><X size={14} />Reject</button>
+          <button type="button" className="st-btn ghost" style={{ color: 'var(--st-red)' }} disabled={saver.busy} onClick={() => run(() => contentReject(item.row), onClose)}><Trash2 size={14} />Delete</button>
           {kind === 'blog' && ready && <button type="button" className="st-btn" onClick={() => setStep('rewrite')}>Ask for a rewrite</button>}
           <button type="button" className="st-btn primary" disabled={saver.busy || !ready} onClick={() => setStep('approve')}><Check size={14} />Approve</button>
         </span></>}>
@@ -85,6 +85,27 @@ export default function IdeasView({ social, blogs, onMoved }) {
   const current = open ? items.find(r => r.row === open) : null;
   const counts = { post: social.rows.filter(r => r.stage === 'idea').length, blog: blogs.rows.filter(r => r.stage === 'idea').length };
 
+  // Picking several ideas to delete. A deleted idea leaves the list for good, and its title is still remembered so the writer does not suggest it again.
+  const [picked, setPicked] = useState(() => new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => { setPicked(new Set()); setConfirming(false); }, [tab]);
+  const chosen = items.filter(r => picked.has(r.row));
+  const allChosen = items.length > 0 && chosen.length === items.length;
+  const toggle = (row) => { setConfirming(false); setPicked(prev => { const next = new Set(prev); if (next.has(row)) next.delete(row); else next.add(row); return next; }); };
+  const toggleAll = () => { setConfirming(false); setPicked(allChosen ? new Set() : new Set(items.map(r => r.row))); };
+  const removeChosen = async () => {
+    setDeleting(true); setError(''); setFlash('');
+    const queue = chosen.map(r => r.row);
+    const total = queue.length;
+    let failed = 0;
+    const worker = async () => { while (queue.length) { const id = queue.shift(); try { await contentReject(id); } catch { failed += 1; } } };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    setDeleting(false); setConfirming(false); setPicked(new Set());
+    social.reload(); blogs.reload();
+    if (failed) setError(`${failed} of ${total} could not be deleted. Try again.`); else setFlash(`${total} ${total === 1 ? 'idea' : 'ideas'} deleted.`);
+  };
+
   const generate = async () => {
     setMaking(true); setError('');
     try { await contentIdeas(tab); setFlash('New ideas are being written. They appear here within a few minutes.'); } catch (e) { setError(e.message); }
@@ -107,14 +128,37 @@ export default function IdeasView({ social, blogs, onMoved }) {
       {flash && <div className="cx-callout good" role="status" style={{ marginBottom: 16 }}>{flash}</div>}
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!items.length && !sheet.loading && <div className="st-empty"><b>No ideas waiting</b><p>New ideas are made every morning at 7. You can also make some now.</p></div>}
+      {items.length > 0 && (
+        <div className="cx-tools" style={{ marginBottom: 12 }}>
+          <label className="st-row" style={{ gap: 8, cursor: 'pointer', fontSize: 13 }}>
+            <input type="checkbox" checked={allChosen} onChange={toggleAll} disabled={deleting} />Select all
+          </label>
+          {chosen.length > 0 && <span className="st-muted" style={{ fontSize: 13 }}>{chosen.length} selected</span>}
+          <span className="grow" />
+          {chosen.length > 0 && !confirming && <button type="button" className="st-btn ghost" style={{ color: 'var(--st-red)' }} onClick={() => setConfirming(true)}><Trash2 size={14} />Delete selected</button>}
+          {confirming && (
+            <span className="st-row" role="alert" style={{ gap: 8 }}>
+              <span style={{ fontSize: 13 }}>Delete {chosen.length} {chosen.length === 1 ? 'idea' : 'ideas'}? This cannot be undone.</span>
+              <button type="button" className="st-btn" style={{ color: 'var(--st-red)' }} disabled={deleting} onClick={removeChosen}>{deleting ? 'Deleting' : 'Delete'}</button>
+              <button type="button" className="st-btn ghost" disabled={deleting} onClick={() => setConfirming(false)}>Keep</button>
+            </span>
+          )}
+        </div>
+      )}
       <div className="cx-grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))' }}>
-        {items.map(item => (
-          <button key={item.row} type="button" className="cx-card" style={{ padding: 16, gap: 8 }} onClick={() => setOpen(item.row)}>
-            <h4 style={{ padding: 0, fontSize: 15 }}>{item.Title}</h4>
-            <span className="st-muted" style={{ fontSize: 13, lineHeight: '19px' }}>{snippet(tab === 'post' ? (item.summary || item.Content) : (item.Excerpt || item.summary || 'Being written'))}</span>
-            <span className="st-muted" style={{ fontSize: 12 }}>{tab === 'post' ? 'Social post' : item['Blog (HTML)'] ? `Blog · ${wordCount(item['Blog (HTML)'])} words` : 'Blog · writing'}</span>
-          </button>
-        ))}
+        {items.map(item => {
+          const on = picked.has(item.row);
+          return (
+            <div key={item.row} style={{ position: 'relative' }}>
+              <input type="checkbox" aria-label={`Select ${item.Title}`} checked={on} disabled={deleting} onChange={() => toggle(item.row)} style={{ position: 'absolute', top: 14, right: 14, zIndex: 1, cursor: 'pointer' }} />
+              <button type="button" className="cx-card" style={{ padding: 16, gap: 8, width: '100%', boxShadow: on ? '0 0 0 2px var(--st-accent)' : undefined }} onClick={() => setOpen(item.row)}>
+                <h4 style={{ padding: 0, paddingRight: 28, fontSize: 15 }}>{item.Title}</h4>
+                <span className="st-muted" style={{ fontSize: 13, lineHeight: '19px' }}>{snippet(tab === 'post' ? (item.summary || item.Content) : (item.Excerpt || item.summary || 'Being written'))}</span>
+                <span className="st-muted" style={{ fontSize: 12 }}>{tab === 'post' ? 'Social post' : item['Blog (HTML)'] ? `Blog · ${wordCount(item['Blog (HTML)'])} words` : 'Blog · writing'}</span>
+              </button>
+            </div>
+          );
+        })}
       </div>
       {current && <IdeaDialog key={current.row} item={current} kind={tab} onClose={() => setOpen(null)} reload={() => { social.reload(); blogs.reload(); }} onMoved={moved} />}
     </>
