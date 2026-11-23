@@ -9,8 +9,8 @@ describe('Excel sheets of the Sales team screens', () => {
   it('overview: comments saved, the daily chart and the activity table, one row per person and one for everyone', () => {
     const sheets = overviewSheets(summary, '2026-11-07', '2026-11-13');
     expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'Activity']);
-    expect(sheets[2].rows[0].slice(0, 7)).toEqual(['Vivek', 30, 6, 17, 5, 2, 1]);
-    expect(sheets[2].rows[0].slice(9)).toEqual(['1m 55s', '1m 20s', 2.4]); // the same time wording as the screen
+    expect(sheets[2].rows[0].slice(0, 8)).toEqual(['Vivek', 30, 6, 17, 5, 0, 2, 1]);   // Converted sits after Positive
+    expect(sheets[2].rows[0].slice(10)).toEqual(['1m 55s', '1m 20s', 2.4]); // the same time wording as the screen
     expect(sheets[1].rows).toEqual([['2026-11-12', 3, 5, 2], ['2026-11-13', 4, 1, 0]]);
     expect(sheets[0].title).toContain('India time');
   });
@@ -19,7 +19,7 @@ describe('Excel sheets of the Sales team screens', () => {
     const sheets = numbersSheets(summary.Vivek, summary.daily, 'Vivek', '2026-11-07', '2026-11-13');
     expect(sheets.map(s => s.name)).toEqual(['Summary', 'Comments each day', 'What was chosen', 'By weekday', 'When comments get saved']);
     expect(sheets[0].rows[2]).toEqual(['Positive rate', '17%', '5 positive']);
-    expect(sheets[2].rows[1]).toEqual(['Not responding', 17, '55%']);
+    expect(sheets[2].rows[1]).toEqual(['Followup - Not Responding', 17, '55%']);
     expect(sheets[4].rows[11]).toEqual(['11:00-12:00', 5]);
   });
 

@@ -36,7 +36,7 @@ const COLUMNS = {
   saved_filters: ['id', 'user_id', 'scope', 'name', 'value', 'created_at', 'updated_at'],
   // Only the columns the sales analytics needs to know which leads count (admin API, see dashboard/api/sales-board.js).
   // The Sales team Tasks screen reads the lead details it shows (name, phone, latest comment) from here.
-  ats: ['id', 'References', 'Position', 'Full Name', 'PhoneNumber', 'Latest Comments', 'New Comments', 'Date', 'Email', 'AlternateEmail', 'Region', 'Status', 'Screening Date', 'Candidate Follow-up Date', 'Qualified Lead', 'Sales Qualified Lead', 'Lead Relevancy', 'Top Priority', 'Category'],
+  ats: ['id', 'References', 'Position', 'Full Name', 'PhoneNumber', 'Latest Comments', 'New Comments', 'Date', 'Email', 'AlternateEmail', 'Region', 'Status', 'Screening Date', 'Candidate Follow-up Date', 'Qualified Lead', 'Sales Qualified Lead', 'Lead Relevancy', 'Top Priority', 'Category', 'Assigned To'],
   // Raw WhatsApp ad-click contacts: the Campaign says the lead came from a Meta ad (Analytics > Meta ads).
   raw_data: ['id', 'Phone', 'Campaign', 'Lead_Source', 'First_Contact', 'Line'],
   // Meta instant-form leads: a lead in the ATS with one of these phones came from a Meta form.
@@ -62,7 +62,7 @@ const COLUMNS = {
   track_events: ['id', 'received_at', 'device_id', 'person_name', 'kind', 'direction', 'phone', 'phone9', 'started_at', 'duration_sec', 'missed', 'body'],
   ats_edit_log: ['id', 'at', 'user_email', 'user_name', 'action', 'row_id', 'column_name', 'old_value', 'new_value', 'table_name'],
   // Sales tasks (dashboard/api/tasks.js): who works which lead, the tracker events, the days off and the days the older leads were fed in.
-  lead_tasks: ['lead_id', 'owner', 'pool', 'state', 'due_date', 'step', 'closed_reason', 'assigned_by', 'created_at', 'updated_at'],
+  lead_tasks: ['lead_id', 'owner', 'pool', 'state', 'due_date', 'step', 'closed_reason', 'assigned_by', 'created_at', 'updated_at', 'converted_at', 'converted_by', 'converted_note'],
   task_events: ['id', 'at', 'lead_id', 'person', 'kind', 'detail', 'opened_at'],
   lead_followups: ['lead_id', 'owner', 'first_contact', 'followup1', 'followup2', 'followup3', 'followup4', 'updated_at'],
   // The automatic first-contact emails (queue and result, one row per lead; see dashboard/api/_lib/autoMail.js and auto-mail.sql).

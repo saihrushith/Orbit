@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, AlarmClock, Archive, ArrowLeft, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
-  Mail, PencilLine, PhoneOff, Play, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, X
+  Activity, AlarmClock, Archive, ArrowLeft, BadgeCheck, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  Mail, PencilLine, PhoneOff, Play, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, UsersRound, X
 } from 'lucide-react';
 import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
@@ -13,8 +13,9 @@ import { personInsights } from '../lib/personInsights';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
-import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, PEOPLE, POSITIVE_TO, bucketOf, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
+import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, bucketOf, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
+import CustomersView from './CustomersView';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
 // Queues: New leads (arrived today, not contacted yet), Due leads (untouched leads from earlier days and every followup due), Assigned (leads someone handed over), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
@@ -37,13 +38,14 @@ const LINE_OF = { Vivek: 'Marketing leads', Deeksha: 'Migration leads and nurses
 
 const OPTIONS = [
   { kind: 'dead', label: 'Dead lead', hint: 'No more followups', Icon: Ban },
-  { kind: 'not_responding', label: 'Not responding', hint: 'The next followup is scheduled for you', Icon: PhoneOff },
+  { kind: 'not_responding', label: 'Followup - Not Responding', hint: 'The next followup is scheduled for you', Icon: PhoneOff },
   { kind: 'positive', label: 'Positive', hint: 'No more followups; the lead moves to Positive', Icon: ThumbsUp },
+  { kind: 'converted', label: 'Converted', hint: 'The lead became a customer; it moves to the Customers tab', Icon: BadgeCheck },
   { kind: 'other', label: 'Other (write your own)', hint: 'Write the comment and pick the followup date', Icon: PencilLine },
   { kind: 'closed', label: 'Close this lead', hint: 'Do not contact this lead again', Icon: Archive }
 ];
 // Every field of the ATS row, in the order of the sheet.
-const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', 'Email'], ['AlternateEmail', 'Alternate email'], ['Date', 'Date'], ['Region', 'Region'], ['Position', 'Position'], ['References', 'Reference'], ['Status', 'Status'], ['Qualified Lead', 'Qualified lead'], ['Sales Qualified Lead', 'Sales qualified lead'], ['Lead Relevancy', 'Lead relevancy'], ['Top Priority', 'Top priority'], ['Category', 'Category'], ['Screening Date', 'Screening date'], ['Candidate Follow-up Date', 'Candidate follow-up date']];
+const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', 'Email'], ['AlternateEmail', 'Alternate email'], ['Date', 'Date'], ['Region', 'Region'], ['Position', 'Position'], ['References', 'Reference'], ['Status', 'Status'], ['Qualified Lead', 'Qualified lead'], ['Sales Qualified Lead', 'Sales qualified lead'], ['Lead Relevancy', 'Lead relevancy'], ['Top Priority', 'Top priority'], ['Category', 'Category'], ['Screening Date', 'Screening date'], ['Candidate Follow-up Date', 'Candidate follow-up date'], ['Assigned To', 'Assigned to (initiator)']];
 
 const EMPTY = {
   priority: ['No top priority leads', 'A lead that wrote to us again after your comment appears here first'],
@@ -64,7 +66,7 @@ function commentPill(text) {
   const t = String(text || '').trim();
   if (!t) return <span className="st-tag st-muted"><i /><span>No comment yet</span></span>;
   const g = commentGroupOf(t);
-  const tone = /^Not responding|Waiting/.test(g) ? 'amber' : /^Dead|Not interested|Not eligible/.test(g) ? 'red' : /^Interested/.test(g) ? 'green' : 'blue';
+  const tone = /^Not responding|Waiting/.test(g) ? 'amber' : /^Dead|Not interested|Not eligible/.test(g) ? 'red' : /^Interested|^Converted/.test(g) ? 'green' : 'blue';
   return <span className={`st-tag ${tone}`} title={t}><i /><span>{t}</span></span>;
 }
 
@@ -125,7 +127,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
       const d = decide(task, { kind, date: date || undefined }, { today, holidays: holidaySet });
       const h = isPositiveHandover(task, kind) ? positiveHandover(d, { today, holidays: holidaySet }) : null;
       if (h) preview = `The lead goes to ${POSITIVE_TO}'s Positive tab to call: ${h.due_date === today ? 'today' : dayLabel(h.due_date)}`;
-      else preview = d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here' : `The lead moves to ${d.closed_reason === 'positive' ? 'Positive' : 'Closed'}`)
+      else preview = d.closed_reason === 'converted' ? 'The lead becomes a customer and moves to the Customers tab' : d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here' : `The lead moves to ${d.closed_reason === 'positive' ? 'Positive' : 'Closed'}`)
         : d.due_date ? `Next followup: ${dayLabel(d.due_date)}` : 'No followup date.';
     } catch (e) { preview = ''; }
   }
@@ -159,7 +161,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
   const hasNote = NOTE_KINDS.includes(kind);
   const reason = hasNote ? stripKindPrefix(kind, text) : '';
   const sent = hasNote ? reason : text;
-  const canSave = canEdit && kind && (kind === 'other' ? Boolean(text.trim()) : hasNote ? Boolean(reason) : true);
+  const canSave = canEdit && kind && (kind === 'other' ? Boolean(text.trim()) : hasNote && !OPTIONAL_NOTE_KINDS.includes(kind) ? Boolean(reason) : true);
   const pickKind = (k) => {
     setKind(k);
     if (NOTE_KINDS.includes(k)) setText(t => `${KINDS[k]} - ${NOTE_KINDS.includes(kind) ? stripKindPrefix(kind, t) : ''}`);   // a note already typed stays when you switch between the three
@@ -253,9 +255,9 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
                 ))}
                 {(kind === 'other' || hasNote) && (
                   <div className="st-other">
-                    <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder={hasNote ? `${KINDS[kind]} - add the note` : 'Write the comment'} aria-label={hasNote ? 'Note' : 'Comment'} />
-                    <label className="st-row st-label">Followup date (optional) <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>
-                    {kind !== 'other' && <p className="st-hint">{kind === 'not_responding' ? 'Leave the date empty for the automatic followup (2 working days later).' : isPositiveHandover(task, kind) ? `Pick a date to have ${POSITIVE_TO} call on that day instead of today.` : 'Pick a date to keep the lead open for a followup on that day; leave it empty to finish the lead.'}</p>}
+                    <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder={hasNote ? `${KINDS[kind]} - add the note${OPTIONAL_NOTE_KINDS.includes(kind) ? ' (optional)' : ''}` : 'Write the comment'} aria-label={hasNote ? 'Note' : 'Comment'} />
+                    {kind !== 'converted' && <label className="st-row st-label">Followup date (optional) <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>}
+                    {kind !== 'other' && kind !== 'converted' && <p className="st-hint">{kind === 'not_responding' ? 'Leave the date empty for the automatic followup (2 working days later).' : isPositiveHandover(task, kind) ? `Pick a date to have ${POSITIVE_TO} call on that day instead of today.` : 'Pick a date to keep the lead open for a followup on that day; leave it empty to finish the lead.'}</p>}
                   </div>
                 )}
                 {preview && <p className="st-preview"><CalendarCheck size={16} />{preview}</p>}
@@ -396,7 +398,7 @@ function PeopleTable({ summary, from, to, onPick }) {
             return (
               <tr key={o.person} style={{ cursor: o.person === 'All' ? 'default' : 'pointer' }} onClick={o.person === 'All' ? undefined : () => onPick(o.person)}>
                 <td>{personCell(o)}</td><td className="r">{nf.format(o.saves)}</td>
-                <td><div className="st-bar" title={`Dead ${o.outcomes.dead} · Not responding ${o.outcomes.not_responding} · Positive ${o.outcomes.positive} · Other ${o.outcomes.other} · Closed ${o.outcomes.closed || 0}`}><i className="c1" style={{ width: pct(o.outcomes.dead) }} /><i className="c2" style={{ width: pct(o.outcomes.not_responding) }} /><i className="c3" style={{ width: pct(o.outcomes.positive) }} /><i className="c4" style={{ width: pct(o.outcomes.other) }} /><i className="c5" style={{ width: pct(o.outcomes.closed || 0) }} /></div></td>
+                <td><div className="st-bar" title={`Dead ${o.outcomes.dead} · Followup - Not Responding ${o.outcomes.not_responding} · Positive ${o.outcomes.positive} · Converted ${o.outcomes.converted || 0} · Other ${o.outcomes.other} · Closed ${o.outcomes.closed || 0}`}><i className="c1" style={{ width: pct(o.outcomes.dead) }} /><i className="c2" style={{ width: pct(o.outcomes.not_responding) }} /><i className="c3" style={{ width: pct(o.outcomes.positive) }} /><i className="c6" style={{ width: pct(o.outcomes.converted || 0) }} /><i className="c4" style={{ width: pct(o.outcomes.other) }} /><i className="c5" style={{ width: pct(o.outcomes.closed || 0) }} /></div></td>
                 <td className="r">{nf.format(o.opened)}</td><td className="r">{nf.format(o.openedNoSave)}</td>
                 <td className="r">{secs(o.avgSecondsToSave)}</td><td className="r">{secs(o.medianSecondsToSave)}</td><td className="r">{o.avgFirstTouchHours === null ? '–' : o.avgFirstTouchHours.toFixed(1)}</td>
               </tr>
@@ -405,7 +407,7 @@ function PeopleTable({ summary, from, to, onPick }) {
         </table>
       </div>
       <div className="st-body" style={{ padding: '10px 16px 14px', display: 'grid', gap: 6 }}>
-        <div className="st-legend"><span><i style={{ background: '#6f6957' }} />Dead lead</span><span><i style={{ background: '#d29a2e' }} />Not responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#5b8fc2' }} />Other</span><span><i style={{ background: '#b8ad94' }} />Closed lead</span></div>
+        <div className="st-legend"><span><i style={{ background: '#6f6957' }} />Dead lead</span><span><i style={{ background: '#d29a2e' }} />Followup - Not Responding</span><span><i style={{ background: '#1f6b52' }} />Positive</span><span><i style={{ background: '#0f7a4f' }} />Converted</span><span><i style={{ background: '#5b8fc2' }} />Other</span><span><i style={{ background: '#b8ad94' }} />Closed lead</span></div>
         <p className="st-hint">Click a person to open their detailed report. Time to save runs from the moment the person opened the lead to the moment the comment was saved. First touch runs from the lead becoming a task to its first saved comment. All times are India time.</p>
       </div>
     </section>
@@ -575,7 +577,7 @@ function PersonInsights({ o, ins, from, to }) {
 }
 
 // ---- One person's numbers: what they did, how fast, when they work best and what is waiting ------------------------------------------
-const OUTCOME_ROWS = [['dead', 'Dead lead', '#6f6957'], ['not_responding', 'Not responding', '#d29a2e'], ['positive', 'Positive', '#1f6b52'], ['other', 'Other', '#5b8fc2'], ['closed', 'Closed lead', '#b8ad94']];
+const OUTCOME_ROWS = [['dead', 'Dead lead', '#6f6957'], ['not_responding', 'Followup - Not Responding', '#d29a2e'], ['positive', 'Positive', '#1f6b52'], ['converted', 'Converted', '#0f7a4f'], ['other', 'Other', '#5b8fc2'], ['closed', 'Closed lead', '#b8ad94']];
 // The period buttons and the two dates, shared by the numbers and the tracker.
 function PeriodTools({ today, from, to, setFrom, setTo }) {
   const preset = (a, b) => from === a && to === b;
@@ -684,7 +686,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
 }
 
 // ---- Admin only: the tracker. Per visit to a lead: opened, number previewed, number copied, comment saved ---------------------------------
-const CHOICE_LABELS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', other: 'Other', closed: 'Closed lead' };
+const CHOICE_LABELS = { dead: 'Dead lead', not_responding: 'Followup - Not Responding', positive: 'Positive', converted: 'Converted', other: 'Other', closed: 'Closed lead' };
 // When the Top Priority mark was set, and where it came from (WhatsApp, a form, another sheet). A mark whose time was never recorded shows a dash.
 const markedCell = (m, source) => (m?.at
   ? <div className="st-two"><b>{exactText(m.at)}{m.estimated ? ' (est.)' : ''}</b><span>{m.source || source || ''}</span></div>
@@ -1122,14 +1124,14 @@ const AUTO_NEXT_KEY = 'orbit_tasks_auto_next';
 const cache = { tasks: {} };
 export const resetTasksCache = () => { cache.tasks = {}; }; // for the tests
 const weekdayInitial = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(new Date(`${day}T12:00:00+05:30`)).slice(0, 2);
-const CHIPS = [['all', 'All'], ['none', 'No comment'], ['nr', 'Not responding'], ['dead', 'Dead'], ['pos', 'Interested'], ['other', 'Other']];
+const CHIPS = [['all', 'All'], ['none', 'No comment'], ['nr', 'Followup - Not Responding'], ['dead', 'Dead'], ['pos', 'Interested'], ['other', 'Other']];
 function chipOf(lead) {
   const text = String(lead?.['Latest Comments'] || '').trim();
   if (!text) return 'none';
   const g = commentGroupOf(text);
   if (/^Not responding|Waiting/.test(g)) return 'nr';
   if (/^Dead|Not interested|Not eligible/.test(g)) return 'dead';
-  if (/^Interested/.test(g)) return 'pos';
+  if (/^Interested|^Converted/.test(g)) return 'pos';
   return 'other';
 }
 
@@ -1273,6 +1275,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     return tasks;
   };
   const afterSave = (leadId, task, commentText) => {
+    const becameCustomer = task?.closed_reason === 'converted';
     const i = list.findIndex(r => r.task.lead_id === leadId);
     const next = autoNext && i >= 0 ? list[i + 1] : null;
     const nurse = openTaskRow?.task.pool === 'nurses';
@@ -1283,8 +1286,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       cache.tasks[key] = updated;
       setData(updated);
     }
-    setOpenId(next ? next.task.lead_id : null);
+    setOpenId(!becameCustomer && next ? next.task.lead_id : null);
     setRev(n => n + 1);
+    if (becameCustomer) setView('customers'); // Converted: straight to the Customers tab
   };
   const afterReopen = (leadId, task) => {
     if (!data || !task) return;
@@ -1300,9 +1304,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     setData(updated);
     setRev(n => n + 1);
   };
-  const noun = { numbers: 'reports', leads: 'leads', emails: 'emails', leave: 'leave', tasks: 'tasks' }[view] || 'tasks';
-  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
-  const subtitle = view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
+  const noun = { numbers: 'reports', leads: 'leads', emails: 'emails', leave: 'leave', customers: 'customers', tasks: 'tasks' }[view] || 'tasks';
+  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'customers' ? 'Customers' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
+  const subtitle = view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
 
   return (
     <div className="st">
@@ -1314,6 +1318,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             <div className="st-group-title">Team</div>
             <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
             {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={['tasks', 'numbers', 'leads', 'emails'].includes(view) && person === p} onClick={() => { setPerson(p); setView(['numbers', 'leads', 'emails'].includes(view) ? view : 'tasks'); }}><UserRound size={16} />{p}</button>)}
+            <button type="button" className="st-nav" aria-current={view === 'customers'} onClick={() => setView('customers')}><UsersRound size={16} />Customers</button>
             <button type="button" className="st-nav" aria-current={view === 'tracking'} onClick={() => setView('tracking')}><Activity size={16} />Tracking</button>
             <button type="button" className="st-nav" aria-current={view === 'settings'} onClick={() => setView('settings')}><SlidersHorizontal size={16} />Holidays &amp; settings</button>
           </div>
@@ -1338,13 +1343,14 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       <main className="st-main">
         <header className="st-head">
           <div><h1>{title}</h1><p>{subtitle}</p></div>
-          {['tasks', 'leads', 'emails', 'numbers', 'leave'].includes(view) && (
+          {['tasks', 'leads', 'emails', 'numbers', 'leave', 'customers'].includes(view) && (
             <div className="st-seg" role="group" aria-label="View">
               <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
               <button type="button" aria-pressed={view === 'leads'} onClick={() => setView('leads')}><Table2 size={16} />Leads</button>
               <button type="button" aria-pressed={view === 'emails'} onClick={() => setView('emails')}><Mail size={16} />Emails</button>
               <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={16} />Reports</button>
               <button type="button" aria-pressed={view === 'leave'} onClick={() => setView('leave')}><CalendarOff size={16} />Leave</button>
+              <button type="button" aria-pressed={view === 'customers'} onClick={() => setView('customers')}><UsersRound size={16} />Customers</button>
             </div>
           )}
           {view === 'tasks' && (
@@ -1363,6 +1369,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} />}
         {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={todayInIst()} person={shownPerson} isAdmin={isAdmin} />}
         {view === 'leave' && <LeavePage isAdmin={isAdmin} me={me} today={todayInIst()} />}
+        {view === 'customers' && <CustomersView rev={rev} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
           <>

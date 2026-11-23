@@ -52,8 +52,13 @@ describe('a dead lead needs its reason', () => {
     expect(commentTextFor('dead', 'wrong number')).toBe('Dead lead - wrong number');
     expect(commentTextFor('dead', '')).toBe('Dead lead');
     expect(commentTextFor('positive', 'wants a call')).toBe('Positive - wants a call');
-    expect(commentTextFor('not_responding', 'phone off')).toBe('Not responding - phone off');
-    expect(commentTextFor('not_responding', '')).toBe('Not responding');
+    expect(commentTextFor('not_responding', 'phone off')).toBe('Followup - Not Responding - phone off');
+    expect(commentTextFor('not_responding', '')).toBe('Followup - Not Responding');
+    expect(commentTextFor('converted', 'paid the fee')).toBe('Converted - paid the fee');
+    expect(commentTextFor('converted', '')).toBe('Converted');
+    expect(commentGroupOf('Followup - Not Responding - phone off')).toBe('Not responding');
+    expect(commentGroupOf('Not responding - old style')).toBe('Not responding');
+    expect(commentGroupOf('Converted - paid the fee')).toBe('Converted');
     expect(commentGroupOf('Dead lead - not interested in Australia')).toBe('Dead lead - not responded');
     expect(commentGroupOf('Dead lead - no WhatsApp')).toBe('Dead lead - no WhatsApp');
     expect(commentGroupOf('dead lead - wants a call back')).toBe('Dead lead - not responded');

@@ -4,6 +4,9 @@ import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnaly
 import { trackingVisits } from '../src/lib/tracking.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
+import { restrictedScope } from '../src/lib/portalAccess.js';
+import { scopeOfReference } from '../src/lib/atsScope.js';
+import { parseLeadDate } from '../src/lib/leadAnalytics.js';
 import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
@@ -11,8 +14,9 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLea
 // the edit log and the comment history (ats_lead_events) all see it, and every screen shows the same comment.
 //   load      the person's tasks (admins pick a person); also feeds in new leads and the day's older leads
 //   open      the person opened a lead (tracker) -> the comment history of the lead
-//   save      a comment: Dead lead / Not responding / Positive / Other (+ date)
+//   save      a comment: Dead lead / Followup - Not Responding / Positive / Converted / Other (+ date)
 //   assign    hand the lead to Vivek, Deeksha or Harry
+//   customers the leads that were converted into customers (Converted comment): who, when, the note, and how many leads each person has
 //   holiday   admin: add or remove a day off (Sunday is always off)
 //   settings  admin: how many older leads are fed in per person per working day
 //   summary   admin: numbers per person for a period
@@ -57,12 +61,13 @@ export function validateTasksRequest(body) {
       return { action, leadId: body.leadId };
     case 'save': {
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
-      if (!['dead', 'not_responding', 'positive', 'closed', 'other'].includes(body.kind)) throw new HttpError(400, 'Pick a comment');
+      if (!['dead', 'not_responding', 'positive', 'converted', 'closed', 'other'].includes(body.kind)) throw new HttpError(400, 'Pick a comment');
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (body.kind === 'other' && (!text || text.length > 2000)) throw new HttpError(400, 'Write the comment (up to 2000 characters)');
       if (body.kind === 'dead' && (!text || text.length > 2000)) throw new HttpError(400, 'Write why it is a dead lead (up to 2000 characters)');
-      if (body.kind === 'not_responding' && (!text || text.length > 2000)) throw new HttpError(400, 'Write a note for Not responding, for example what you tried (up to 2000 characters)');
+      if (body.kind === 'not_responding' && (!text || text.length > 2000)) throw new HttpError(400, 'Write a note for Followup - Not Responding, for example what you tried (up to 2000 characters)');
       if (body.kind === 'positive' && (!text || text.length > 2000)) throw new HttpError(400, 'Write a note for Positive, for example what the lead said (up to 2000 characters)');
+      if (body.kind === 'converted' && text.length > 2000) throw new HttpError(400, 'The note can be up to 2000 characters');
       if (body.date !== undefined && body.date !== null && body.date !== '' && !isDay(body.date)) throw new HttpError(400, 'Invalid followup date');
       const current = typeof body.current === 'string' ? body.current : '';
       if (current.length > 50_000) throw new HttpError(400, 'Invalid current comment');
@@ -143,6 +148,8 @@ export function validateTasksRequest(body) {
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
       return { action, leadIds: ids, to: body.to };
     }
+    case 'customers':
+      return { action };
     case 'reopen':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       return { action, leadId: body.leadId };
@@ -312,14 +319,14 @@ export async function syncSpecialLeads(today) {
   const make = []; const reopen = []; const toPositive = [];
   for (const r of hot) {
     const t = have[r.id];
-    if (t) { if (t.pool !== 'nurses' && t.state !== 'active') reopen.push(r.id); continue; }
+    if (t) { if (t.pool !== 'nurses' && t.state !== 'active' && t.closed_reason !== 'converted') reopen.push(r.id); continue; } // a customer is never reopened by a mark
     const a = assignExistingLead({ reference: r.References, comment: '' }, r.id);
     if (a && a.pool !== 'nurses') make.push({ lead_id: r.id, owner: a.owner, pool: 'existing', state: 'active', due_date: today, step: 0 });
   }
   for (const r of qual) {
     if (moved.has(r.id)) continue;
     const t = have[r.id];
-    if (t) { if (t.pool !== 'nurses' && !(t.owner === 'Harry' && t.state === 'closed' && t.closed_reason === 'positive')) toPositive.push(r.id); continue; }
+    if (t) { if (t.pool !== 'nurses' && t.closed_reason !== 'converted' && !(t.owner === 'Harry' && t.state === 'closed' && t.closed_reason === 'positive')) toPositive.push(r.id); continue; }
     if (!isSalesTeamReference(r.References)) make.push({ lead_id: r.id, owner: 'Harry', pool: 'existing', state: 'closed', due_date: null, step: 0, closed_reason: 'positive' });
   }
   for (const part of chunks(make)) {
@@ -373,9 +380,9 @@ async function writeCell(member, leadId, column, value, expected) {
 }
 
 // The lead details the lists show, straight from the database (no need to load the whole ATS sheet): { [id]: { 'Full Name', PhoneNumber, References, Position, 'Latest Comments' } }.
-const LEAD_COLUMNS = 'id,Full Name,PhoneNumber,References,Position,Latest Comments,Top Priority';
+const LEAD_COLUMNS = 'id,Full Name,PhoneNumber,References,Position,Latest Comments,Top Priority,Date';
 // Every field of the ATS row, shown when a lead is opened.
-const ATS_ROW_COLUMNS = 'id,Date,Full Name,Email,AlternateEmail,PhoneNumber,Region,Position,References,Status,New Comments,Latest Comments,Screening Date,Candidate Follow-up Date,Qualified Lead,Sales Qualified Lead,Lead Relevancy,Top Priority,Category';
+const ATS_ROW_COLUMNS = 'id,Date,Full Name,Email,AlternateEmail,PhoneNumber,Region,Position,References,Status,New Comments,Latest Comments,Screening Date,Candidate Follow-up Date,Qualified Lead,Sales Qualified Lead,Lead Relevancy,Top Priority,Category,Assigned To';
 async function leadsOf(ids) {
   const out = {};
   const parts = await Promise.all(chunks(ids, 1000).map(part => select('ats', LEAD_COLUMNS, [{ col: 'id', op: 'in', value: part }], undefined, PAGE)));
@@ -389,7 +396,7 @@ const COUNT_FIELDS = ['person', 'saves', 'leadsWorked', 'outcomes', 'assigned'];
 const countsOnly = (o) => (o ? Object.fromEntries(COUNT_FIELDS.map(k => [k, o[k]])) : o);
 const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
 // ---- Emails: the template for a lead, who already got one, the mailbox -------------------------------------------------------------
-const ROWS_COLUMNS = 'id,Date,Full Name,Email,AlternateEmail,Region,Position,References,Status,Latest Comments,Screening Date,Candidate Follow-up Date,Qualified Lead,Sales Qualified Lead,Lead Relevancy,Top Priority,Category';
+const ROWS_COLUMNS = 'id,Date,Full Name,Email,AlternateEmail,Region,Position,References,Status,Latest Comments,Screening Date,Candidate Follow-up Date,Qualified Lead,Sales Qualified Lead,Lead Relevancy,Top Priority,Category,Assigned To';
 const parseJson = (text) => { try { return JSON.parse(text); } catch { return {}; } };
 async function getTemplates() {
   const text = await getSetting(KEY_TEMPLATES);
@@ -698,7 +705,8 @@ export default async function handler(req, res) {
       if (handover) next = positiveHandover(next, { today, holidays });
       const wasHot = filled((await select('ats', 'Top Priority', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0]?.['Top Priority']);
       await writeComment(member, request.leadId, commentTextFor(request.kind, request.text), request.current);
-      const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
+      const converted = request.kind === 'converted' ? { converted_at: istIso(), converted_by: actorOf(me, task) === 'Admin' ? (member.name || member.email) : actorOf(me, task), converted_note: request.text || null } : {};
+      const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, ...converted, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
       if (!saved.length) return res.status(200).json({ success: true, task: await taskOf(request.leadId), already: true });
       const actor = actorOf(me, task);
       const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
@@ -708,6 +716,23 @@ export default async function handler(req, res) {
       // The lead has been worked: its Top Priority mark ends now, even when the comment text did not change (the database clears the mark only when it does).
       await run({ op: 'update', table: 'ats', values: { 'Top Priority': '' }, filters: [{ col: 'id', op: 'eq', value: request.leadId }, { col: 'Top Priority', op: 'neq', value: '' }], returning: false }).catch(() => {});
       return res.status(200).json({ success: true, task: saved[0] });
+    }
+
+    // The customers: leads whose task ended with Converted. A sales person sees the customers of their own side (Marketing for Vivek, Migration for Deeksha and Harry), an admin sees all.
+    if (request.action === 'customers') {
+      const scope = restrictedScope(member);
+      const people = scope === 'marketing' ? ['Vivek'] : scope === 'migration' ? ['Deeksha', 'Harry'] : PEOPLE;
+      const tasks = await selectAll('lead_tasks', 'lead_id,owner,pool,created_at,converted_at,converted_by,converted_note,updated_at', [{ col: 'closed_reason', op: 'eq', value: 'converted' }], [{ col: 'converted_at', ascending: false }]);
+      const leads = await leadsOf(tasks.map(t => t.lead_id));
+      const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
+      const totals = await Promise.all(people.map(p => count([{ col: 'owner', op: 'eq', value: p }, { col: 'state', op: 'neq', value: 'queued' }, { col: 'pool', op: 'neq', value: 'nurses' }])));
+      const rows = tasks.filter(t => leads[t.lead_id] && (!scope || scopeOfReference(leads[t.lead_id].References) === scope)).map(t => {
+        const lead = leads[t.lead_id];
+        // The day the lead came: a new lead's task starts at its arrival; for older leads the Date column is the best there is.
+        const came = (t.pool === 'new' ? istDayOf(Date.parse(t.created_at)) : parseLeadDate(lead.Date)) || null;
+        return { lead_id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', owner: t.owner, converted_by: t.converted_by || t.owner, converted_at: t.converted_at || t.updated_at, note: t.converted_note || '', came };
+      });
+      return res.status(200).json({ success: true, today, scope: scope || 'all', people, leadsByPerson: Object.fromEntries(people.map((p, i) => [p, totals[i]])), rows });
     }
 
     // "Add more": the person finished today's older leads and asks for another batch (the same size as the daily feed).

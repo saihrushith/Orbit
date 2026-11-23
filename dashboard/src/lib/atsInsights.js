@@ -9,13 +9,14 @@ export const BLANK = '(Blanks)';
 // ---- Latest Comments, grouped into the outcomes the team uses ---------------------------------------------------
 export const COMMENT_GROUPS = [
   'Wants work visa / PR (not relevant)', 'Dead lead - not responded', 'Not responding', 'Not interested', 'Not eligible',
-  'Dead lead - no WhatsApp', 'Interested - call arranged / to arrange', 'Waiting for reply', 'Repeated lead', 'No comment', 'Other'
+  'Dead lead - no WhatsApp', 'Interested - call arranged / to arrange', 'Converted', 'Waiting for reply', 'Repeated lead', 'No comment', 'Other'
 ];
 export function commentGroupOf(text) {
   const s = clean(text).toLowerCase();
   if (!s) return 'No comment';
   if (/^dead lead\b/.test(s)) return /no whats/.test(s) ? 'Dead lead - no WhatsApp' : 'Dead lead - not responded'; // "Dead lead - <reason>" is a dead lead whatever the reason says
-  if (/^not responding\b/.test(s)) return 'Not responding';                      // "Not responding - <note>" is Not responding whatever the note says
+  if (/^converted\b/.test(s)) return 'Converted';                                 // "Converted - <note>": the lead became a customer
+  if (/^(followup\s*-\s*)?not responding\b/.test(s)) return 'Not responding';    // "Followup - Not Responding - <note>" (and the older "Not responding - <note>") is Not responding whatever the note says
   if (/^positive\b/.test(s)) return 'Interested - call arranged / to arrange';   // "Positive - <note>" counts as positive whatever the note says
   if (/repeated/.test(s)) return 'Repeated lead';
   if (/work visa|permanent visa|not relevent|not relevant/.test(s)) return 'Wants work visa / PR (not relevant)';

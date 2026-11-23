@@ -295,3 +295,25 @@ describe('the numbers leave Top priority leads out', () => {
     expect(summarizeTasks(tasks, [], opts).Harry.assigned).toBe(1);
   });
 });
+
+describe('Converted: the lead became a customer', () => {
+  const ctx = { today: '2026-11-13', holidays: new Set() };
+  it('ends the task as converted, with or without a followup date', () => {
+    expect(decide({ pool: 'new', step: 2 }, { kind: 'converted' }, ctx)).toEqual({ state: 'closed', due_date: null, step: 2, closed_reason: 'converted' });
+    expect(decide({ pool: 'new', step: 0 }, { kind: 'converted', date: '2026-11-20' }, ctx).state).toBe('closed');
+  });
+  it('is not listed in any queue (the Customers tab shows it) and is not reopened by a handover', () => {
+    const task = { lead_id: 7, owner: 'Harry', pool: 'new', state: 'closed', closed_reason: 'converted' };
+    expect(queueOf(task, '2026-11-13')).toBeNull();
+    expect(assignValues(task, { to: 'Deeksha', by: 'Admin', today: '2026-11-13' })).toMatchObject({ owner: 'Deeksha', assigned_by: 'Admin' });
+    expect(assignValues(task, { to: 'Deeksha', by: 'Admin', today: '2026-11-13' }).state).toBeUndefined();
+  });
+  it('is counted per person in the numbers', () => {
+    const tasks = [{ lead_id: 1, owner: 'Harry', pool: 'new', state: 'closed', closed_reason: 'converted', created_at: '2026-11-10T10:00:00+05:30' }];
+    const events = [{ at: '2026-11-12T10:00:00+05:30', lead_id: 1, person: 'Harry', kind: 'saved', detail: 'converted' }];
+    const s = summarizeTasks(tasks, events, { today: '2026-11-13', from: '2026-11-07', to: '2026-11-13' });
+    expect(s.Harry.converted).toBe(1);
+    expect(s.Harry.outcomes.converted).toBe(1);
+    expect(s.All.finished).toBe(0);
+  });
+});

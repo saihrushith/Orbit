@@ -1,7 +1,7 @@
 -- ATS column "Assigned To": type Vivek, Deeksha or Harry (not case sensitive, the first name is enough) and the lead is handed to that person.
 -- It follows the same rules as the Assign button in the Tasks screen (taskRules.js assignValues):
 --   - a lead with no task gets one for that person; an open lead moves and is due the next working day (Sunday and work_holidays are off, IST)
---   - a closed lead is opened again as a new lead, except a Positive one, which only changes owner
+--   - a closed lead is opened again as a new lead, except a Positive or Converted one, which only changes owner
 --   - a Nurses-list lead joins the normal list
 --   - the lead shows in the person's Assigned tab (assigned_by = 'ATS sheet') and the tracker logs an 'assigned' event
 -- It runs whenever the cell changes, from the sheet or from the ATS dashboard. A blank cell or a name that is not one of the three does nothing.
@@ -25,7 +25,7 @@ BEGIN
         VALUES (NEW.id, who, 'new', 'active', d, 0, 'ATS sheet', now()) ON CONFLICT (lead_id) DO NOTHING;
       INSERT INTO public.task_events (lead_id, person, kind, detail) VALUES (NEW.id, who, 'assigned', 'new task by ATS sheet');
     ELSIF t.owner <> who THEN
-      IF t.state = 'closed' AND t.closed_reason = 'positive' THEN
+      IF t.state = 'closed' AND t.closed_reason IN ('positive', 'converted') THEN
         UPDATE public.lead_tasks SET owner = who, assigned_by = 'ATS sheet', updated_at = now() WHERE lead_id = NEW.id;
       ELSIF t.state = 'closed' THEN
         UPDATE public.lead_tasks SET owner = who, assigned_by = 'ATS sheet', updated_at = now(), state = 'active', due_date = d, pool = 'new', closed_reason = NULL WHERE lead_id = NEW.id;

@@ -6,7 +6,8 @@ import {
   sendError
 } from './_lib/server.js';
 import { restrictedScope } from '../src/lib/portalAccess.js';
-import { scopeRows } from '../src/lib/atsScope.js';
+import { prepareScopedRows, scopeRows } from '../src/lib/atsScope.js';
+import { personOfMember } from '../src/lib/taskRules.js';
 
 // The ATS sheet: every approved team member can read it, edit cells and add rows.
 // Requests are checked here, then forwarded to the private n8n "Orbit ATS API" workflow, which
@@ -121,6 +122,24 @@ export async function trafficReport({ from, to, kind }, member) {
   return payload;
 }
 
+// Rows a person adds to the ATS: every approved team member may add rows to the ATS sheet, an admin to any sheet.
+// Vivek (Marketing) and Deeksha and Harry (Migration) can only add rows of their own side: a blank Reference gets their side's default and a Reference of the other side is refused.
+// A row they add is theirs: "Assigned To" is filled with their name (a different name typed by them is kept), which gives the lead to them.
+export function scopeAppend(request, member) {
+  if (request.action !== 'append' || member.role === 'admin') return request;
+  if (request.table !== 'ats') throw new HttpError(403, 'Only an admin can add rows to this sheet');
+  const scope = restrictedScope(member);
+  let rows = request.rows;
+  if (scope) {
+    const prepared = prepareScopedRows(rows, scope);
+    if (prepared.problem) throw new HttpError(400, prepared.problem);
+    rows = prepared.rows;
+  }
+  const person = personOfMember(member);
+  if (person) rows = rows.map(r => (String(r['Assigned To'] ?? '').trim() ? r : { ...r, 'Assigned To': person }));
+  return { ...request, rows };
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -131,8 +150,7 @@ export default async function handler(req, res) {
     assertSameOrigin(req);
     const { member } = await requireTeamMember(req);
     rateLimit(`ats:${member.id}`, 120, 60_000);
-    const request = validateAtsRequest(req.body);
-    if (request.action === 'append' && member.role !== 'admin') throw new HttpError(403, 'Only an admin can add rows');
+    const request = scopeAppend(validateAtsRequest(req.body), member);
     if (!WEBHOOK_KEY) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
     if (request.action === 'analytics') return res.status(200).json(await trafficReport(request, member));
 

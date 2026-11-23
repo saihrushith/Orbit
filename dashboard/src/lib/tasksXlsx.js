@@ -23,8 +23,8 @@ export function overviewSheets(summary, from, to) {
       ['Leads worked', all.leadsWorked, '']
     ] },
     { name: 'Comments each day', title, header: ['Day', ...PEOPLE], rows: summary.daily.map(d => [d.day, ...PEOPLE.map(p => d[p] || 0)]) },
-    { name: 'Activity', title: `${title} · from ${from} to ${to}`, header: ['Person', 'Comments saved', 'Dead lead', 'Not responding', 'Positive', 'Other', 'Closed lead', 'Opened', 'Not saved', 'Avg time to save', 'Median', 'First touch (h)'],
-      rows: people.map(o => [name(o), o.saves, o.outcomes.dead, o.outcomes.not_responding, o.outcomes.positive, o.outcomes.other, o.outcomes.closed || 0, o.opened, o.openedNoSave, secs(o.avgSecondsToSave), secs(o.medianSecondsToSave), o.avgFirstTouchHours === null ? '–' : Number(o.avgFirstTouchHours.toFixed(1))]) }
+    { name: 'Activity', title: `${title} · from ${from} to ${to}`, header: ['Person', 'Comments saved', 'Dead lead', 'Followup - Not Responding', 'Positive', 'Converted', 'Other', 'Closed lead', 'Opened', 'Not saved', 'Avg time to save', 'Median', 'First touch (h)'],
+      rows: people.map(o => [name(o), o.saves, o.outcomes.dead, o.outcomes.not_responding, o.outcomes.positive, o.outcomes.converted || 0, o.outcomes.other, o.outcomes.closed || 0, o.opened, o.openedNoSave, secs(o.avgSecondsToSave), secs(o.medianSecondsToSave), o.avgFirstTouchHours === null ? '–' : Number(o.avgFirstTouchHours.toFixed(1))]) }
   ];
 }
 
@@ -33,10 +33,10 @@ export function overviewSheets(summary, from, to) {
 export function numbersSheets(o, daily, person, from, to, countsOnly = false) {
   const everyone = person === 'All';
   const title = `${everyone ? 'Everyone' : person} · report · ${from} to ${to} · ${TITLE_NOTE}`;
-  const chosen = o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + o.outcomes.other + (o.outcomes.closed || 0);
+  const chosen = o.outcomes.dead + o.outcomes.not_responding + o.outcomes.positive + (o.outcomes.converted || 0) + o.outcomes.other + (o.outcomes.closed || 0);
   const share = (n) => (chosen ? `${Math.round((n / chosen) * 100)}%` : '–');
   const rate = o.saves ? `${Math.round((o.outcomes.positive / o.saves) * 100)}%` : '–';
-  const choices = [['Dead lead', o.outcomes.dead], ['Not responding', o.outcomes.not_responding], ['Positive', o.outcomes.positive], ['Other', o.outcomes.other], ['Closed lead', o.outcomes.closed || 0]];
+  const choices = [['Dead lead', o.outcomes.dead], ['Followup - Not Responding', o.outcomes.not_responding], ['Positive', o.outcomes.positive], ['Converted', o.outcomes.converted || 0], ['Other', o.outcomes.other], ['Closed lead', o.outcomes.closed || 0]];
   const sheets = [
     { name: 'Summary', title, header: ['Measure', 'Value', 'Note'], rows: [
       ['Comments saved', o.saves, `${from} to ${to}`],

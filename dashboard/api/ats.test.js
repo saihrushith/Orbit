@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import atsHandler, { trafficReport, validateAtsRequest } from './ats.js';
+import atsHandler, { scopeAppend, trafficReport, validateAtsRequest } from './ats.js';
 
 const fakeRes = () => {
   const res = { statusCode: 200, headers: {}, body: null };
@@ -91,5 +91,27 @@ describe('website traffic (Google Analytics)', () => {
   it('says plainly when the property is not set up', async () => {
     delete process.env.GA4_PROPERTY_ID;
     await expect(trafficReport({ from: '2026-11-01', to: '2026-11-14' }, { role: 'ats', email: 'x@y.com' })).rejects.toThrow('not connected yet');
+  });
+});
+
+describe('adding rows by the team (scopeAppend)', () => {
+  const rows = [{ 'Full Name': 'Asha' }];
+  const append = (table = 'ats', r = rows) => ({ action: 'append', table, rows: r });
+  it('an admin adds anything, untouched', () => {
+    const req = append('visa_485');
+    expect(scopeAppend(req, { role: 'admin', name: 'Sai' })).toBe(req);
+  });
+  it('a team member can only add to the ATS sheet', () => {
+    expect(() => scopeAppend(append('visa_485'), { role: 'team', name: 'Ravi' })).toThrow(/Only an admin/);
+    expect(scopeAppend(append(), { role: 'team', name: 'Ravi' }).rows).toEqual(rows);   // not one of the three: no scope, no owner
+  });
+  it("Vivek's rows are Marketing rows and his own; Deeksha's and Harry's are Migration rows and their own", () => {
+    expect(scopeAppend(append(), { role: 'team', name: 'Vivek Singh' }).rows).toEqual([{ 'Full Name': 'Asha', References: 'Marketing Leads', 'Assigned To': 'Vivek' }]);
+    expect(scopeAppend(append(), { role: 'team', name: 'Harry' }).rows).toEqual([{ 'Full Name': 'Asha', 'Assigned To': 'Harry' }]);
+    expect(scopeAppend(append('ats', [{ 'Full Name': 'B', 'Assigned To': 'Deeksha' }]), { role: 'team', name: 'Harry' }).rows[0]['Assigned To']).toBe('Deeksha'); // a name they typed stays
+  });
+  it('a row of the other side is refused', () => {
+    expect(() => scopeAppend(append('ats', [{ 'Full Name': 'B', References: 'Marketing Leads' }]), { role: 'team', name: 'Harry' })).toThrow(/Marketing/);
+    expect(() => scopeAppend(append('ats', [{ 'Full Name': 'B', References: 'Migration Leads' }]), { role: 'team', name: 'Vivek' })).toThrow(/Migration|Marketing/);
   });
 });

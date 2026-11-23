@@ -125,7 +125,7 @@ export const getLocalConversations = () => {
             lastMsg === 'Candidate synced from Google Sheets' ||
             lastMsg === 'Screening scheduled' ||
             lastMsg === 'visa query message sent' ||
-            String(lastMsg).toLowerCase() === 'not responding' ||
+            /^(followup - )?not responding$/.test(String(lastMsg).toLowerCase()) ||
             String(lastMsg).toLowerCase() === 'not interested'
           ) && (!c.candidate_msg_count || c.candidate_msg_count <= 1)) {
             lastMsg = null;
@@ -394,7 +394,7 @@ export const fetchConversations = async (onFirstScreen) => {
             cleanLastMsg === 'Candidate synced from Google Sheets' ||
             cleanLastMsg === 'Screening scheduled' ||
             cleanLastMsg === 'visa query message sent' ||
-            String(cleanLastMsg).toLowerCase() === 'not responding' ||
+            /^(followup - )?not responding$/.test(String(cleanLastMsg).toLowerCase()) ||
             String(cleanLastMsg).toLowerCase() === 'not interested'
           ) && msgCountFromDB === 0 && convMsgs.length === 0) {
             cleanLastMsg = null;

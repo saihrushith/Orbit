@@ -15,11 +15,13 @@ export const FOLLOWUP_GAP_DAYS = 2;
 export const DEFAULT_DRIP_PER_DAY = 10;
 export const NIGHT_START_MINUTE = 18 * 60 + 30; // 6:30 PM IST
 export const NIGHT_END_MINUTE = 9 * 60 + 30;    // 9:30 AM IST
-export const KINDS = { dead: 'Dead lead', not_responding: 'Not responding', positive: 'Positive', closed: 'Closed - not contacting' };
-// Dead lead, Not responding and Positive all ask for a note, and the comment is written "<Kind> - <note>" (the start decides how it is counted).
-export const NOTE_KINDS = ['dead', 'not_responding', 'positive'];
+export const KINDS = { dead: 'Dead lead', not_responding: 'Followup - Not Responding', positive: 'Positive', converted: 'Converted', closed: 'Closed - not contacting' };
+// Dead lead, Followup - Not Responding, Positive and Converted all take a note, and the comment is written "<Kind> - <note>" (the start decides how it is counted).
+export const NOTE_KINDS = ['dead', 'not_responding', 'positive', 'converted'];
+// Converted is the only one where the note is optional, and it takes no followup date: the lead became a customer and the task ends.
+export const OPTIONAL_NOTE_KINDS = ['converted'];
 export const stripKindPrefix = (kind, text) => String(text ?? '').replace(new RegExp('^\\s*' + KINDS[kind].replace(/\s+/g, '\\s+') + '\\s*-?\\s*', 'i'), '').trim();
-export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', closed: 'Closed, not contacting', finished: 'Finished (4 followups, no response)' };
+export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', converted: 'Converted (customer)', closed: 'Closed, not contacting', finished: 'Finished (4 followups, no response)' };
 const IST_MS = 19_800_000;
 
 // "Vivek Singh" -> 'Vivek'; anyone who is not one of the three has no tasks.
@@ -97,7 +99,7 @@ export const leaveMark = (person) => `${person} (on leave)`;
 // any other closed lead is opened again for the new owner, and an open one is due the next working day.
 export function assignValues(task, { to, by, today, holidays = new Set() }) {
   const base = { owner: to, assigned_by: by, updated_at: istIso() };
-  if (task.state === 'closed' && task.closed_reason === 'positive') return base;
+  if (task.state === 'closed' && (task.closed_reason === 'positive' || task.closed_reason === 'converted')) return base;
   const values = { ...base, state: 'active', due_date: nextWorkingDay(today, holidays) };
   if (task.state === 'closed') { values.pool = 'new'; values.closed_reason = null; }
   else if (task.pool === 'nurses') values.pool = 'new';
@@ -134,6 +136,7 @@ export function decide(task, input, { today, holidays = new Set() }) {
   switch (input?.kind) {
     case 'dead': return later ? open(later) : { state: 'closed', due_date: null, step, closed_reason: 'dead' };
     case 'positive': return later ? open(later) : { state: 'closed', due_date: null, step, closed_reason: 'positive' };
+    case 'converted': return { state: 'closed', due_date: null, step, closed_reason: 'converted' }; // a customer: no followup, whatever date was picked
     case 'closed':
       return { state: 'closed', due_date: null, step, closed_reason: 'closed' };
     case 'not_responding': {
@@ -181,7 +184,7 @@ export const arrivalDay = (task, holidays = new Set()) => (task.created_at ? nex
 // 'due' = every other new lead or followup that is due: untouched leads from earlier days and all followups due today or late.
 // A lead someone handed over ('assigned', from assigned_by) has its own tab while it is open; older leads keep theirs, the Nurses list is separate, later followups are 'upcoming'. `touched` = ids of leads that already have a saved comment.
 export function queueOf(task, today, touched = new Set(), holidays = new Set(), priority = new Set()) {
-  if (task.state === 'closed') return task.closed_reason === 'positive' ? 'positive' : 'closed';
+  if (task.state === 'closed') return task.closed_reason === 'converted' ? null : task.closed_reason === 'positive' ? 'positive' : 'closed'; // converted leads live in the Customers tab
   if (task.state !== 'active') return null;
   if (task.pool === 'nurses') return 'nurses';
   if (priority.has(task.lead_id)) return 'priority'; // the ATS Top Priority mark: the lead wrote to us again and goes first, whatever its followup date
@@ -221,7 +224,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
   const people = [...PEOPLE, 'All'];
   const out = {};
   for (const p of people) {
-    out[p] = { person: p, total: 0, assigned: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0, weekdays: Array(7).fill(0), activeDays: 0, avgPerActiveDay: null, medianFirstTouchHours: null, fastestSeconds: null, slowestSeconds: null };
+    out[p] = { person: p, total: 0, assigned: 0, queued: 0, today: 0, overdue: 0, upcoming: 0, positive: 0, converted: 0, dead: 0, closed: 0, finished: 0, byPool: {}, saves: 0, opened: 0, openedNoSave: 0, leadsWorked: 0, workedSet: new Set(), hours: Array(24).fill(0), aging: { d1: 0, d3: 0, d7: 0 }, outcomes: { dead: 0, not_responding: 0, positive: 0, converted: 0, other: 0, closed: 0 }, secondsToSave: [], avgSecondsToSave: null, medianSecondsToSave: null, firstTouchHours: [], avgFirstTouchHours: null, assignedIn: 0, weekdays: Array(7).fill(0), activeDays: 0, avgPerActiveDay: null, medianFirstTouchHours: null, fastestSeconds: null, slowestSeconds: null };
   }
   const bump = (p, f) => { f(out[p]); f(out.All); };
   for (const t of tasks) {
@@ -237,7 +240,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
         const late = daysOverdue(t, today, holidays);
         if (late >= 7) o.aging.d7 += 1; else if (late >= 3) o.aging.d3 += 1; else o.aging.d1 += 1;
       }
-      if (t.state === 'closed') { if (t.closed_reason === 'positive') o.positive += 1; else if (t.closed_reason === 'dead') o.dead += 1; else if (t.closed_reason === 'closed') o.closed += 1; else o.finished += 1; }
+      if (t.state === 'closed') { if (t.closed_reason === 'positive') o.positive += 1; else if (t.closed_reason === 'converted') o.converted += 1; else if (t.closed_reason === 'dead') o.dead += 1; else if (t.closed_reason === 'closed') o.closed += 1; else o.finished += 1; }
     });
   }
   const created = new Map(tasks.map(t => [String(t.lead_id), t.created_at]));

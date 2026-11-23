@@ -93,6 +93,7 @@ export const loadTasks = (person, nurses) => callTasks({ action: 'load', person,
 export const openTask = (leadId) => callTasks({ action: 'open', leadId });
 export const saveTask = (leadId, kind, text, date, current) => callTasks({ action: 'save', leadId, kind, text, date, current });
 export const assignTask = (leadId, to) => callTasks({ action: 'assign', leadId, to });
+export const getCustomers = () => callTasks({ action: 'customers' }); // { rows, leadsByPerson, people, today }: the leads converted into customers
 export const reopenTask = (leadId) => callTasks({ action: 'reopen', leadId }); // a closed lead (Positive, dead, closed, finished) becomes an open task again, due today
 export const getLeaves = () => callTasks({ action: 'leaves', op: 'list' }); // { leaves: [{ id, person, from, to, by }] }
 export const addLeave = (person, from, to) => callTasks({ action: 'leaves', op: 'add', person, from, to });

@@ -89,18 +89,18 @@ describe('TasksBoard', () => {
     expect(byText('[role=tab]', 'Due leads').textContent).toMatch(/Due leads\s*2/);
   });
 
-  it('opens a lead (tracker) and saves "Not responding" with a preview of the next followup', async () => {
+  it('opens a lead (tracker) and saves "Followup - Not Responding" with a preview of the next followup', async () => {
     await render();
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     expect(mocks.openTask).toHaveBeenCalledWith(7);
     expect(host.textContent).toContain('called, no answer');
     const typeIn = async (el, value) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
-    await click(byText('label', 'Not responding').querySelector('input'));
+    await click(byText('label', 'Followup - Not Responding').querySelector('input'));
     expect(host.textContent).toMatch(/Next followup: Mon,? 16 Nov/);
     const box = host.querySelector('.st-other textarea');
-    expect(box.value).toBe('Not responding - ');                               // like a dead lead, the box opens with the start of the comment
+    expect(box.value).toBe('Followup - Not Responding - ');                               // like a dead lead, the box opens with the start of the comment
     expect(byText('button', 'Save comment').disabled).toBe(true);              // and a note is asked for
-    await typeIn(box, 'Not responding - phone switched off');
+    await typeIn(box, 'Followup - Not Responding - phone switched off');
     await click(byText('button', 'Save comment'));
     expect(mocks.saveTask).toHaveBeenCalledWith(7, 'not_responding', 'phone switched off', undefined, '');
   });
@@ -122,7 +122,7 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain('3 done today');
     expect(host.textContent).toContain('2 leads to work today, 1 of them overdue');
     await click(byText('[role=tab]', 'Due leads'));
-    await click(byText('button.st-chip', 'Not responding'));
+    await click(byText('button.st-chip', 'Followup - Not Responding'));
     expect(host.textContent).toContain('Lead 8');
     expect(host.textContent).not.toContain('Lead 7');
   });
@@ -171,8 +171,11 @@ describe('TasksBoard', () => {
     expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
     await click(byText('label', 'Dead lead').querySelector('input'));
     expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
-    await click(byText('label', 'Not responding').querySelector('input'));
+    await click(byText('label', 'Followup - Not Responding').querySelector('input'));
     expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
+    await click(byText('label', 'Converted').querySelector('input'));
+    expect(host.querySelector('.st-other input[type="date"]')).toBeFalsy();   // a customer has no followup
+    expect(byText('button', 'Save comment').disabled).toBe(false);            // and the note is optional
   });
 
   it('hides the Nurses list when the admin switches it off, and keeps it out of the day numbers', async () => {
