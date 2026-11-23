@@ -101,9 +101,9 @@ describe('adding rows by the team (scopeAppend)', () => {
     const req = append('visa_485');
     expect(scopeAppend(req, { role: 'admin', name: 'Sai' })).toBe(req);
   });
-  it('a team member can only add to the ATS sheet', () => {
+  it('only the three salespeople add rows, and only to the ATS sheet', () => {
     expect(() => scopeAppend(append('visa_485'), { role: 'team', name: 'Ravi' })).toThrow(/Only an admin/);
-    expect(scopeAppend(append(), { role: 'team', name: 'Ravi' }).rows).toEqual(rows);   // not one of the three: no scope, no owner
+    expect(() => scopeAppend(append(), { role: 'team', name: 'Ravi' })).toThrow(/Sales team portal/);   // only the sales team adds leads
   });
   it("Vivek's rows are Marketing rows and his own; Deeksha's and Harry's are Migration rows and their own", () => {
     expect(scopeAppend(append(), { role: 'team', name: 'Vivek Singh' }).rows).toEqual([{ 'Full Name': 'Asha', References: 'Marketing Leads', 'Assigned To': 'Vivek' }]);

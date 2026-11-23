@@ -122,12 +122,14 @@ export async function trafficReport({ from, to, kind }, member) {
   return payload;
 }
 
-// Rows a person adds to the ATS: every approved team member may add rows to the ATS sheet, an admin to any sheet.
+// Rows a person adds to the ATS: only the sales team (Vivek, Deeksha, Harry) and admins add leads, the team from the Sales team portal. An admin may add to any sheet.
 // Vivek (Marketing) and Deeksha and Harry (Migration) can only add rows of their own side: a blank Reference gets their side's default and a Reference of the other side is refused.
 // A row they add is theirs: "Assigned To" is filled with their name (a different name typed by them is kept), which gives the lead to them.
 export function scopeAppend(request, member) {
   if (request.action !== 'append' || member.role === 'admin') return request;
   if (request.table !== 'ats') throw new HttpError(403, 'Only an admin can add rows to this sheet');
+  const person = personOfMember(member);
+  if (!person) throw new HttpError(403, 'Leads are added from the Sales team portal by the sales team');
   const scope = restrictedScope(member);
   let rows = request.rows;
   if (scope) {
@@ -135,8 +137,7 @@ export function scopeAppend(request, member) {
     if (prepared.problem) throw new HttpError(400, prepared.problem);
     rows = prepared.rows;
   }
-  const person = personOfMember(member);
-  if (person) rows = rows.map(r => (String(r['Assigned To'] ?? '').trim() ? r : { ...r, 'Assigned To': person }));
+  rows = rows.map(r => (String(r['Assigned To'] ?? '').trim() ? r : { ...r, 'Assigned To': person }));
   return { ...request, rows };
 }
 

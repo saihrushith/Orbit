@@ -3,6 +3,7 @@ import { RefreshCw, Search } from 'lucide-react';
 import { getCustomers } from '../lib/atsClient';
 import { rateText, summarizeCustomers } from '../lib/customers';
 import { todayInIst } from '../lib/leadAnalytics';
+import { scopeOfReference } from '../lib/atsScope';
 import { formatIstTime } from '../lib/phoneCopy';
 
 // The Customers tab of the Sales team portal: the leads that were converted (the Converted comment), who converted them and when,
@@ -29,7 +30,12 @@ function Bars({ items, color = GREEN }) {
   );
 }
 
-export default function CustomersView({ rev = 0 }) {
+const SIDES = [['all', 'All'], ['marketing', 'Marketing'], ['migration', 'Migration']];
+const SIDE_PEOPLE = { marketing: ['Vivek'], migration: ['Deeksha', 'Harry'] };
+
+// split: the admin's view, with the customers divided into Marketing and Migration (by the reference of the lead).
+export default function CustomersView({ rev = 0, split = false }) {
+  const [side, setSide] = useState('all');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,14 +48,21 @@ export default function CustomersView({ rev = 0 }) {
   useEffect(() => { load(); }, [rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const today = data?.today || todayInIst();
-  const s = useMemo(() => summarizeCustomers(data?.rows || [], data?.leadsByPerson || {}, today), [data, today]);
+  const sideRows = useMemo(() => (data?.rows || []).filter(r => side === 'all' || scopeOfReference(r.reference) === side), [data, side]);
+  const sideLeads = useMemo(() => Object.fromEntries(Object.entries(data?.leadsByPerson || {}).filter(([p]) => side === 'all' || SIDE_PEOPLE[side].includes(p))), [data, side]);
+  const s = useMemo(() => summarizeCustomers(sideRows, sideLeads, today), [sideRows, sideLeads, today]);
   const needle = q.trim().toLowerCase();
-  const shown = useMemo(() => (data?.rows || []).filter(r => !needle || `${r.name} ${r.reference} ${r.position} ${r.converted_by} ${r.note}`.toLowerCase().includes(needle)), [data, needle]);
+  const shown = useMemo(() => sideRows.filter(r => !needle || `${r.name} ${r.reference} ${r.position} ${r.converted_by} ${r.note}`.toLowerCase().includes(needle)), [sideRows, needle]);
   const isAll = data?.scope === 'all';
 
   return (
     <>
       <div className="st-head-tools" style={{ marginBottom: 14 }}>
+        {split && (
+          <div className="st-seg" role="group" aria-label="Side">
+            {SIDES.map(([key, label]) => <button key={key} type="button" aria-pressed={side === key} onClick={() => setSide(key)}>{label}{data ? <small style={{ marginLeft: 6 }}>{nf.format(key === 'all' ? data.rows.length : data.rows.filter(r => scopeOfReference(r.reference) === key).length)}</small> : null}</button>)}
+          </div>
+        )}
         <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, position, note" aria-label="Search customers" /></label>
         <button type="button" className="st-btn" onClick={load} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
       </div>
@@ -97,7 +110,7 @@ export default function CustomersView({ rev = 0 }) {
           </section>
 
           <section className="st-panel">
-            <header><h3>All customers</h3><p>{nf.format(shown.length)} of {nf.format(data.rows.length)}{isAll ? '' : ' on your side'}</p></header>
+            <header><h3>All customers</h3><p>{nf.format(shown.length)} of {nf.format(sideRows.length)}{isAll ? '' : ' on your side'}</p></header>
             <div className="st-scroll">
               <table className="st-table">
                 <thead><tr><th>Customer</th><th>Reference</th><th>Position</th><th>Converted by</th><th>Converted on</th><th className="r">Days to convert</th><th>Note</th></tr></thead>

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, AlarmClock, Archive, ArrowLeft, BadgeCheck, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
-  Mail, PencilLine, PhoneOff, Play, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, UsersRound, X
+  Mail, PencilLine, PhoneOff, Play, Plus, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, UsersRound, X
 } from 'lucide-react';
 import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
@@ -16,6 +16,7 @@ import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy'
 import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, bucketOf, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
+import AddLeadModal, { LEAD_SIDE } from './AddLeadModal';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
 // Queues: New leads (arrived today, not contacted yet), Due leads (untouched leads from earlier days and every followup due), Assigned (leads someone handed over), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
@@ -878,12 +879,14 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState({});
   const [shown, setShown] = useState(SHOWN);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(0); // bumps when a lead was added, so the list loads again
   useEffect(() => {
     let live = true;
     setRows(null); setError('');
     getLeadRows(isAdmin ? person : undefined).then(r => { if (live) setRows(r.rows); }).catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [person, isAdmin, rev]);
+  }, [person, isAdmin, rev, added]);
   const columns = useMemo(() => leadsColumns(isAdmin), [isAdmin]);
   // One array of cell texts per lead: the column filters and the search work on these, the same way as on the sheets.
   const table = useMemo(() => (rows || []).map((r, i) => Object.assign(columns.map(c => c.get(r)), { i })), [rows, columns]);
@@ -899,7 +902,9 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
   return (
     <div style={LEADS_VARS}>
       <style>{RF_STYLE}</style>
+      {adding && <AddLeadModal person={person} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); setAdded(n => n + 1); }} />}
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
+        {LEAD_SIDE[person] && <button type="button" className="st-btn primary sm" onClick={() => setAdding(true)}><Plus size={16} />Add lead</button>}
         <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search any column" aria-label="Search leads" /></label>
         {(active > 0 || q) && <button type="button" className="st-btn sm" onClick={() => { setSel({}); setQ(''); }}><X size={16} />Clear filters{active ? ` (${active})` : ''}</button>}
         {rows && rows.length > 0 && <button type="button" className="st-btn sm" onClick={() => downloadCsv(`leads${isAdmin && person ? `-${person}` : ''}`, columns.map(c => c.label), list.map(r => columns.map(c => c.get(r))))}><Download size={16} />Download CSV</button>}
@@ -1323,6 +1328,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             <button type="button" className="st-nav" aria-current={view === 'settings'} onClick={() => setView('settings')}><SlidersHorizontal size={16} />Holidays &amp; settings</button>
           </div>
         )}
+        {!isAdmin && (
+          <div className="st-group">
+            <div className="st-group-title">Sales</div>
+            <button type="button" className="st-nav" aria-current={view !== 'customers'} onClick={() => setView('tasks')}><ListChecks size={16} />My work</button>
+            <button type="button" className="st-nav" aria-current={view === 'customers'} onClick={() => setView('customers')}><UsersRound size={16} />Customers</button>
+          </div>
+        )}
         {view === 'tasks' && (
           <div className="st-group" role="tablist" aria-label="Queues">
             <div className="st-group-title">Queues</div>
@@ -1343,14 +1355,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
       <main className="st-main">
         <header className="st-head">
           <div><h1>{title}</h1><p>{subtitle}</p></div>
-          {['tasks', 'leads', 'emails', 'numbers', 'leave', 'customers'].includes(view) && (
+          {['tasks', 'leads', 'emails', 'numbers', 'leave'].includes(view) && (
             <div className="st-seg" role="group" aria-label="View">
               <button type="button" aria-pressed={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
               <button type="button" aria-pressed={view === 'leads'} onClick={() => setView('leads')}><Table2 size={16} />Leads</button>
               <button type="button" aria-pressed={view === 'emails'} onClick={() => setView('emails')}><Mail size={16} />Emails</button>
               <button type="button" aria-pressed={view === 'numbers'} onClick={() => setView('numbers')}><BarChart3 size={16} />Reports</button>
               <button type="button" aria-pressed={view === 'leave'} onClick={() => setView('leave')}><CalendarOff size={16} />Leave</button>
-              <button type="button" aria-pressed={view === 'customers'} onClick={() => setView('customers')}><UsersRound size={16} />Customers</button>
             </div>
           )}
           {view === 'tasks' && (
@@ -1369,7 +1380,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} />}
         {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={todayInIst()} person={shownPerson} isAdmin={isAdmin} />}
         {view === 'leave' && <LeavePage isAdmin={isAdmin} me={me} today={todayInIst()} />}
-        {view === 'customers' && <CustomersView rev={rev} />}
+        {view === 'customers' && <CustomersView rev={rev} split={isAdmin} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
           <>

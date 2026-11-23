@@ -752,7 +752,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
           <RefreshCw size={14} style={isRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />Refresh
         </button>
-        {(isAdmin || sheet === 'ats') && (
+        {isAdmin && (
           <button style={{ ...toolbarButton, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#ffffff' }} onClick={() => setAddPanel({ paste: '' })}>
             <Plus size={14} />Add rows
           </button>
@@ -945,7 +945,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         />
       )}
 
-      {addPanel && (isAdmin || sheet === 'ats') && (
+      {addPanel && isAdmin && (
         <AddRowsPanel
           sheet={sheet}
           scope={sheet === PINNED_SHEET ? scope : undefined}
