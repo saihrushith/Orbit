@@ -16,7 +16,7 @@ import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy'
 import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, bucketOf, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
-import AddLeadModal, { LEAD_SIDE } from './AddLeadModal';
+import { AddRowsPanel, addedMessage } from './AtsSheetWorkspace';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
 // Queues: New leads (arrived today, not contacted yet), Due leads (untouched leads from earlier days and every followup due), Assigned (leads someone handed over), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
@@ -881,6 +881,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
   const [shown, setShown] = useState(SHOWN);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(0); // bumps when a lead was added, so the list loads again
+  const [addedNote, setAddedNote] = useState('');
   useEffect(() => {
     let live = true;
     setRows(null); setError('');
@@ -902,9 +903,9 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
   return (
     <div style={LEADS_VARS}>
       <style>{RF_STYLE}</style>
-      {adding && <AddLeadModal person={person} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); setAdded(n => n + 1); }} />}
+      {adding && <AddRowsPanel sheet="ats" scope={person === 'Vivek' ? 'marketing' : 'migration'} sheetLabel="ATS" columns={ADD_COLUMNS} initialPaste="" onClose={() => setAdding(false)} onAdded={(result) => { setAdding(false); setAddedNote(addedMessage(result, 'ATS')); setAdded(n => n + 1); }} />}
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
-        {LEAD_SIDE[person] && <button type="button" className="st-btn primary sm" onClick={() => setAdding(true)}><Plus size={16} />Add lead</button>}
+        {PEOPLE.includes(person) && <button type="button" className="st-btn primary sm" onClick={() => { setAddedNote(''); setAdding(true); }}><Plus size={16} />Add leads</button>}
         <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search any column" aria-label="Search leads" /></label>
         {(active > 0 || q) && <button type="button" className="st-btn sm" onClick={() => { setSel({}); setQ(''); }}><X size={16} />Clear filters{active ? ` (${active})` : ''}</button>}
         {rows && rows.length > 0 && <button type="button" className="st-btn sm" onClick={() => downloadCsv(`leads${isAdmin && person ? `-${person}` : ''}`, columns.map(c => c.label), list.map(r => columns.map(c => c.get(r))))}><Download size={16} />Download CSV</button>}
@@ -912,6 +913,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!rows && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>}
+      {addedNote && <p className="st-note" role="status" style={{ marginBottom: 10 }}>{addedNote}</p>}
       {rows && !rows.length && <div className="st-listwrap"><div className="st-empty"><Table2 size={26} /><b>No leads yet</b><p>Every lead that becomes your task is listed here with all its ATS columns.</p></div></div>}
       {rows && rows.length > 0 && (
         <section className="st-panel">
@@ -1129,6 +1131,8 @@ const AUTO_NEXT_KEY = 'orbit_tasks_auto_next';
 const cache = { tasks: {} };
 export const resetTasksCache = () => { cache.tasks = {}; }; // for the tests
 const weekdayInitial = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(new Date(`${day}T12:00:00+05:30`)).slice(0, 2);
+// The ATS columns, in the order of the sheet: what a pasted row is matched to.
+const ADD_COLUMNS = ['Date', 'Full Name', 'Email', 'AlternateEmail', 'PhoneNumber', 'Region', 'Position', 'References', 'Status', 'New Comments', 'Latest Comments', 'Screening Date', 'Candidate Follow-up Date', 'Qualified Lead', 'Sales Qualified Lead', 'Lead Relevancy', 'Top Priority', 'Category', 'Assigned To'];
 const CHIPS = [['all', 'All'], ['none', 'No comment'], ['nr', 'Followup - Not Responding'], ['dead', 'Dead'], ['pos', 'Interested'], ['other', 'Other']];
 function chipOf(lead) {
   const text = String(lead?.['Latest Comments'] || '').trim();

@@ -52,7 +52,7 @@ function readSheetSync(payload) {
 }
 
 // e.g. "Added 248 rows to ATS (2 matched existing candidates and filled them in). They appear in the Google Sheet within a minute."
-function addedMessage({ added, merged = 0, firstRow, lastRow }, sheetLabel) {
+export function addedMessage({ added, merged = 0, firstRow, lastRow }, sheetLabel) {
   const rows = (n) => (n === 1 ? '1 row' : `${n} rows`);
   if (firstRow) {
     return added === 1 ? `Added to the ${sheetLabel} Google Sheet as row ${firstRow}.` : `Added ${added} rows to the ${sheetLabel} Google Sheet (rows ${firstRow}–${lastRow}).`;
@@ -1164,7 +1164,8 @@ const tabStyle = (active) => ({ flex: 1, padding: '7px 12px', borderRadius: '8px
 
 // Adds rows to the bottom of the open sheet's Google Sheet tab: paste many rows copied from Excel / Google Sheets,
 // or fill in one row. Pasted columns are matched to sheet columns, and the person can adjust the match.
-function AddRowsPanel({ sheet, scope, sheetLabel, columns, initialPaste, onClose, onAdded }) {
+// Also used by the Sales team portal (Leads page), so the team adds leads exactly like in the ATS dashboard: paste rows copied from a sheet, or fill in one.
+export function AddRowsPanel({ sheet, scope, sheetLabel, columns, initialPaste, onClose, onAdded }) {
   const [mode, setMode] = useState('paste');
   const [pasteText, setPasteText] = useState(initialPaste || '');
   const [headerChoice, setHeaderChoice] = useState(null); // null = detected automatically
