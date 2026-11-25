@@ -67,9 +67,9 @@ export async function saveConfig(input) {
 export async function sendTest(to) {
   if (!isEmail(to)) throw new HttpError(400, 'Enter a valid email address for the test');
   const config = await readConfig();
-  const mail = renderWebinarEmail(config, 'Test');
+  const mail = renderWebinarEmail(config, ''); // exactly what a registration gets (subject, text, card); with no name the greeting is "Hi there,"
   const smtp = await loadSmtp();
-  const out = await sendSalesMail(smtp, { to, ...mail, subject: `[Test] ${mail.subject}`, icalEvent: { method: 'PUBLISH', filename: 'invite.ics', content: buildIcs(config, to, smtp.user, smtp.fromName) } });
+  const out = await sendSalesMail(smtp, { to, ...mail, icalEvent: { method: 'PUBLISH', filename: 'invite.ics', content: buildIcs(config, to, smtp.user, smtp.fromName) } });
   return { sentTo: to, via: out.via };
 }
 
