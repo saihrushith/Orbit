@@ -69,7 +69,7 @@ export async function sendTest(to) {
   const config = await readConfig();
   const mail = renderWebinarEmail(config, 'Test');
   const smtp = await loadSmtp();
-  const out = await sendSalesMail(smtp, { to, ...mail, subject: `[Test] ${mail.subject}`, icalEvent: { method: 'REQUEST', filename: 'invite.ics', content: buildIcs(config, to, smtp.user, smtp.fromName) } });
+  const out = await sendSalesMail(smtp, { to, ...mail, subject: `[Test] ${mail.subject}`, icalEvent: { method: 'PUBLISH', filename: 'invite.ics', content: buildIcs(config, to, smtp.user, smtp.fromName) } });
   return { sentTo: to, via: out.via };
 }
 
@@ -116,7 +116,7 @@ export async function sendOne() {
   if (claimed.length) {
     try {
       const smtp = await loadSmtp();
-      const out = await sendSalesMail(smtp, { to: next.email, ...renderWebinarEmail(config, next.name), icalEvent: { method: 'REQUEST', filename: 'invite.ics', content: buildIcs(config, next.email, smtp.user, smtp.fromName, next.name) } });
+      const out = await sendSalesMail(smtp, { to: next.email, ...renderWebinarEmail(config, next.name), icalEvent: { method: 'PUBLISH', filename: 'invite.ics', content: buildIcs(config, next.email, smtp.user, smtp.fromName, next.name) } });
       await run({ op: 'update', table: 'webinar_emails', values: { status: 'sent', sent_at: istIso(), message_id: out.messageId || '', error: '' }, filters: [{ col: 'id', op: 'eq', value: next.id }], returning: false });
       result = 'sent';
     } catch (e) {

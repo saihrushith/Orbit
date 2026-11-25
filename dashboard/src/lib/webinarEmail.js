@@ -156,7 +156,7 @@ export function webinarNumbers(rows, sent = {}) {
   };
 }
 
-// The calendar event sent with the email (text/calendar, METHOD:REQUEST): Gmail and Outlook show it as an event card with
+// The calendar event sent with the email (text/calendar, METHOD:PUBLISH = an announcement, not a meeting request): Gmail and Outlook show it as an event card with
 // "Add to calendar", like the Zoom confirmation emails. The person is NOT listed as an attendee, so no Yes / No / Maybe buttons appear:
 // only the card (When, Where, Who = the organiser). One stable UID per campaign and address, so a resend updates the same event.
 const icsText = (s) => clean(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -165,10 +165,10 @@ export function buildIcs(config, to, organizer, organizerName = 'Orbit Migration
   const c = normalizeConfig(config);
   const start = Date.parse(c.startUtc);
   const end = start + (c.minutes || 60) * 60_000;
-  const uid = `${c.campaign}-${clean(to).toLowerCase().replace(/[^a-z0-9]/g, '')}@orbitmigrationadvisory.com`;
+  const uid = `${c.campaign}-card-${clean(to).toLowerCase().replace(/[^a-z0-9]/g, '')}@orbitmigrationadvisory.com`;
   const details = `${c.description}\n\nJoin on Zoom: ${c.zoomUrl}\nMeeting ID: ${c.meetingId}\nPasscode: ${c.passcode}\n\nHost: ${c.host}`;
   const lines = [
-    'BEGIN:VCALENDAR', 'PRODID:-//Orbit Migration Advisory//Webinar//EN', 'VERSION:2.0', 'CALSCALE:GREGORIAN', 'METHOD:REQUEST',
+    'BEGIN:VCALENDAR', 'PRODID:-//Orbit Migration Advisory//Webinar//EN', 'VERSION:2.0', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp(Date.now())}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
     `SUMMARY:${icsText(c.title)}`, `DESCRIPTION:${icsText(details)}`, `LOCATION:${icsText(c.zoomUrl)}`, `URL:${icsText(c.zoomUrl)}`,
     `ORGANIZER;CN=${icsText(organizerName)}:mailto:${clean(organizer)}`,

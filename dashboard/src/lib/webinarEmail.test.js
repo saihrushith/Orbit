@@ -37,7 +37,7 @@ describe('calendar invitation', () => {
   it('is an invitation for the webinar time, to the person, with the Zoom link', async () => {
     const { buildIcs } = await import('./webinarEmail.js');
     const ics = buildIcs(DEFAULT_WEBINAR, 'a@example.com', 'sales@orbitsi.com');
-    expect(ics).toContain('METHOD:REQUEST');
+    expect(ics).toContain('METHOD:PUBLISH');
     expect(ics).toContain('DTSTART:20261126T063000Z');
     expect(ics).toContain('DTEND:20261126T073000Z');
     expect(ics).not.toContain('ATTENDEE');   // only the card, no Yes / No / Maybe
