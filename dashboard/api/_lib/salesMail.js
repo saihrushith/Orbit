@@ -52,11 +52,12 @@ export async function loadSmtp() {
 
 // Sends one mail. Returns { messageId, via }. Throws an HttpError with a message the person can read.
 // cc, inReplyTo and attachments ([{ filename, contentType, content }]) are optional; attachments need the saved mailbox password (the n8n fallback cannot carry files).
-export async function sendSalesMail(smtp, { to, subject, html, text, cc, inReplyTo, attachments }) {
+// icalEvent ({ method, content }) adds a calendar invitation, so Gmail and Outlook show the event card with Add to calendar (SMTP path only).
+export async function sendSalesMail(smtp, { to, subject, html, text, cc, inReplyTo, attachments, icalEvent }) {
   if (smtp.passEnc) {
     const transport = nodemailer.createTransport({ host: smtp.host, port: Number(smtp.port) || 465, secure: Number(smtp.port) === 465 || !smtp.port, auth: { user: smtp.user, pass: decryptSecret(smtp.passEnc) }, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 25_000 });
     try {
-      const info = await transport.sendMail({ from: `"${String(smtp.fromName || DEFAULT_SMTP.fromName).replace(/["\r\n]/g, '')}" <${smtp.user}>`, to, cc: cc && cc.length ? cc : undefined, subject, html, text, inReplyTo: inReplyTo || undefined, references: inReplyTo || undefined, attachments: attachments && attachments.length ? attachments : undefined });
+      const info = await transport.sendMail({ from: `"${String(smtp.fromName || DEFAULT_SMTP.fromName).replace(/["\r\n]/g, '')}" <${smtp.user}>`, to, cc: cc && cc.length ? cc : undefined, subject, html, text, inReplyTo: inReplyTo || undefined, references: inReplyTo || undefined, attachments: attachments && attachments.length ? attachments : undefined, icalEvent: icalEvent || undefined });
       return { messageId: info.messageId || '', via: 'dashboard' };
     } catch (err) {
       console.error('Sales mail SMTP error:', err?.code || err?.message);

@@ -155,3 +155,26 @@ export function webinarNumbers(rows, sent = {}) {
     byInterest: tally('Visa Pathway Interest')
   };
 }
+
+// The calendar invitation sent with the email (text/calendar, METHOD:REQUEST): Gmail and Outlook show it as an event card with
+// "Add to calendar", like the Zoom confirmation emails. One stable UID per campaign and address, so a resend updates the same event.
+const icsText = (s) => clean(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const fold = (line) => { const out = []; let rest = line; while (rest.length > 74) { out.push(rest.slice(0, 74)); rest = ` ${rest.slice(74)}`; } out.push(rest); return out.join('\r\n'); };
+export function buildIcs(config, to, organizer, organizerName = 'Orbit Migration Advisory', name = '') {
+  const c = normalizeConfig(config);
+  const start = Date.parse(c.startUtc);
+  const end = start + (c.minutes || 60) * 60_000;
+  const uid = `${c.campaign}-${clean(to).toLowerCase().replace(/[^a-z0-9]/g, '')}@orbitmigrationadvisory.com`;
+  const details = `${c.description}\n\nJoin on Zoom: ${c.zoomUrl}\nMeeting ID: ${c.meetingId}\nPasscode: ${c.passcode}\n\nHost: ${c.host}`;
+  const lines = [
+    'BEGIN:VCALENDAR', 'PRODID:-//Orbit Migration Advisory//Webinar//EN', 'VERSION:2.0', 'CALSCALE:GREGORIAN', 'METHOD:REQUEST',
+    'BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp(Date.now())}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
+    `SUMMARY:${icsText(c.title)}`, `DESCRIPTION:${icsText(details)}`, `LOCATION:${icsText(c.zoomUrl)}`, `URL:${icsText(c.zoomUrl)}`,
+    `ORGANIZER;CN=${icsText(organizerName)}:mailto:${clean(organizer)}`,
+    `ATTENDEE;CN=${icsText(name || clean(to))};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${clean(to)}`,
+    'STATUS:CONFIRMED', 'SEQUENCE:0', 'TRANSP:OPAQUE',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Webinar starts in 30 minutes', 'TRIGGER:-PT30M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'
+  ];
+  return lines.map(fold).join('\r\n') + '\r\n';
+}

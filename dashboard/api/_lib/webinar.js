@@ -6,7 +6,7 @@
 import { callData } from './orbitData.js';
 import { HttpError } from './errors.js';
 import { loadSmtp, sendSalesMail } from './salesMail.js';
-import { configProblem, eligibleRows, isEmail, normalizeConfig, renderWebinarEmail, webinarNumbers } from '../../src/lib/webinarEmail.js';
+import { buildIcs, configProblem, eligibleRows, isEmail, normalizeConfig, renderWebinarEmail, webinarNumbers } from '../../src/lib/webinarEmail.js';
 import { istIso } from '../../src/lib/taskRules.js';
 
 const N8N = 'https://n8n.srv2003019.hstgr.cloud/webhook';
@@ -68,7 +68,8 @@ export async function sendTest(to) {
   if (!isEmail(to)) throw new HttpError(400, 'Enter a valid email address for the test');
   const config = await readConfig();
   const mail = renderWebinarEmail(config, 'Test');
-  const out = await sendSalesMail(await loadSmtp(), { to, ...mail, subject: `[Test] ${mail.subject}` });
+  const smtp = await loadSmtp();
+  const out = await sendSalesMail(smtp, { to, ...mail, subject: `[Test] ${mail.subject}`, icalEvent: { method: 'REQUEST', filename: 'invite.ics', content: buildIcs(config, to, smtp.user, smtp.fromName) } });
   return { sentTo: to, via: out.via };
 }
 
@@ -114,7 +115,8 @@ export async function sendOne() {
   let result = 'skipped';
   if (claimed.length) {
     try {
-      const out = await sendSalesMail(await loadSmtp(), { to: next.email, ...renderWebinarEmail(config, next.name) });
+      const smtp = await loadSmtp();
+      const out = await sendSalesMail(smtp, { to: next.email, ...renderWebinarEmail(config, next.name), icalEvent: { method: 'REQUEST', filename: 'invite.ics', content: buildIcs(config, next.email, smtp.user, smtp.fromName, next.name) } });
       await run({ op: 'update', table: 'webinar_emails', values: { status: 'sent', sent_at: istIso(), message_id: out.messageId || '', error: '' }, filters: [{ col: 'id', op: 'eq', value: next.id }], returning: false });
       result = 'sent';
     } catch (e) {
