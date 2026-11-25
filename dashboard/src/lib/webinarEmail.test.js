@@ -40,7 +40,7 @@ describe('calendar invitation', () => {
     expect(ics).toContain('METHOD:REQUEST');
     expect(ics).toContain('DTSTART:20261126T063000Z');
     expect(ics).toContain('DTEND:20261126T073000Z');
-    expect(ics).toContain('mailto:a@example.com');
+    expect(ics).not.toContain('ATTENDEE');   // only the card, no Yes / No / Maybe
     expect(ics).toContain('ORGANIZER;CN=Orbit Migration Advisory:mailto:sales@orbitsi.com');
     expect(ics.split('\r\n').every(l => l.length <= 75)).toBe(true);
   });

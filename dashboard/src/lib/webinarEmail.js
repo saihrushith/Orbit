@@ -99,7 +99,7 @@ ${c.posterUrl ? `<tr><td style="padding:0 32px 16px"><a href="${esc(c.zoomUrl)}"
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f6f8;border-radius:8px"><tr><td style="padding:18px 20px">
 <div style="font-size:16px;font-weight:bold;margin:0 0 10px;color:${NAVY}">${esc(c.title)}</div>
 <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
-${row('Date &amp; Time', esc(c.dateText))}
+${row('Date & Time', esc(c.dateText))}
 ${row('Host', esc(c.host))}
 ${row('Meeting ID', esc(c.meetingId))}
 ${row('Passcode', esc(c.passcode))}
@@ -156,8 +156,9 @@ export function webinarNumbers(rows, sent = {}) {
   };
 }
 
-// The calendar invitation sent with the email (text/calendar, METHOD:REQUEST): Gmail and Outlook show it as an event card with
-// "Add to calendar", like the Zoom confirmation emails. One stable UID per campaign and address, so a resend updates the same event.
+// The calendar event sent with the email (text/calendar, METHOD:REQUEST): Gmail and Outlook show it as an event card with
+// "Add to calendar", like the Zoom confirmation emails. The person is NOT listed as an attendee, so no Yes / No / Maybe buttons appear:
+// only the card (When, Where, Who = the organiser). One stable UID per campaign and address, so a resend updates the same event.
 const icsText = (s) => clean(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const fold = (line) => { const out = []; let rest = line; while (rest.length > 74) { out.push(rest.slice(0, 74)); rest = ` ${rest.slice(74)}`; } out.push(rest); return out.join('\r\n'); };
 export function buildIcs(config, to, organizer, organizerName = 'Orbit Migration Advisory', name = '') {
@@ -171,7 +172,6 @@ export function buildIcs(config, to, organizer, organizerName = 'Orbit Migration
     'BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp(Date.now())}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
     `SUMMARY:${icsText(c.title)}`, `DESCRIPTION:${icsText(details)}`, `LOCATION:${icsText(c.zoomUrl)}`, `URL:${icsText(c.zoomUrl)}`,
     `ORGANIZER;CN=${icsText(organizerName)}:mailto:${clean(organizer)}`,
-    `ATTENDEE;CN=${icsText(name || clean(to))};ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${clean(to)}`,
     'STATUS:CONFIRMED', 'SEQUENCE:0', 'TRANSP:OPAQUE',
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Webinar starts in 30 minutes', 'TRIGGER:-PT30M', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR'
