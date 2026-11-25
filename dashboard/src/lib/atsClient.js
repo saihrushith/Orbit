@@ -43,10 +43,13 @@ export const autoMailContacts = (status, q, limit) => callMail({ action: 'autoCo
 export const autoMailTemplates = () => callMail({ action: 'autoTemplates' });
 export const autoMailSaveTemplates = (templates) => callMail({ action: 'autoSaveTemplates', templates });
 export const autoMailSettings = (settings) => callMail({ action: 'autoSettings', ...settings });
-export const webinarOverview = () => callMail({ action: 'webinar' }); // registrations, numbers, send log and the email
+export const webinarOverview = (key) => callMail({ action: 'webinar', key }); // registrations, numbers, send log and the emails (key = the email the numbers are about)
 export const webinarSave = (config) => callMail({ action: 'webinarSave', config });
-export const webinarTest = (to) => callMail({ action: 'webinarTest', to });
-export const webinarSend = () => callMail({ action: 'webinarSend' }); // queue every In Australia = Yes registration not emailed yet
+export const webinarTest = (to, key) => callMail({ action: 'webinarTest', to, key });
+export const webinarNew = (from) => callMail({ action: 'webinarNew', from }); // a reminder copied from an email
+export const webinarRemove = (key) => callMail({ action: 'webinarRemove', key }); // an email nobody was sent
+export const webinarMail = (id) => callMail({ action: 'webinarMail', id }); // one sent email, exactly as it went out
+export const webinarSend = (key) => callMail({ action: 'webinarSend', key }); // queue this email for every In Australia = Yes registration that has not had it
 export const webinarPause = (paused) => callMail({ action: 'webinarPause', paused });
 export const webinarRetry = () => callMail({ action: 'webinarRetry' });
 export const getWebsiteTraffic = (from, to) => callAts({ action: 'analytics', from, to });

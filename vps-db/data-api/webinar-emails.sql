@@ -13,3 +13,5 @@ CREATE TABLE IF NOT EXISTS public.webinar_emails (
   UNIQUE (campaign, email)
 );
 CREATE INDEX IF NOT EXISTS idx_webinar_emails_status ON public.webinar_emails (campaign, status, id);
+ALTER TABLE public.webinar_emails ADD COLUMN IF NOT EXISTS subject text;  -- the subject and the email exactly as sent (Send log > View)
+ALTER TABLE public.webinar_emails ADD COLUMN IF NOT EXISTS html text;

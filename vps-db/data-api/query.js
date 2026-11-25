@@ -68,7 +68,7 @@ const COLUMNS = {
   // The automatic first-contact emails (queue and result, one row per lead; see dashboard/api/_lib/autoMail.js and auto-mail.sql).
   auto_emails: ['lead_id', 'email', 'status', 'is_new', 'queued_at', 'at', 'template_id', 'subject', 'position', 'reference', 'message_id', 'error', 'attempts'],
   // Webinar emails (dashboard/api/_lib/webinar.js, webinar-emails.sql).
-  webinar_emails: ['id', 'campaign', 'email', 'name', 'status', 'queued_at', 'sent_at', 'error', 'message_id'],
+  webinar_emails: ['id', 'campaign', 'email', 'name', 'status', 'queued_at', 'sent_at', 'error', 'message_id', 'subject', 'html'],
   work_holidays: ['day', 'name'],
   task_drip: ['person', 'day', 'count'],
   // Email automation for one mailbox at a time (api/mail.js and the n8n workflow "Email automation - Deeksha").

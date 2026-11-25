@@ -4,6 +4,7 @@
 
 export const DEFAULT_WEBINAR = {
   campaign: 'graduates-2026-11-26',
+  name: 'Confirmation',
   subject: '2 days to go: International Graduates in Australia - Live on Zoom',
   greeting: 'Hi {{first_name}},',
   intro: 'Thank you for registering for our free webinar for International Graduates in Australia. You can find everything you need to join below.',
@@ -23,7 +24,7 @@ export const DEFAULT_WEBINAR = {
   questionsTo: '',
   signature: 'Orbit Migration Advisory'
 };
-export const WEBINAR_TEXT_FIELDS = ['campaign', 'subject', 'greeting', 'intro', 'headline', 'title', 'posterUrl', 'startUtc', 'dateText', 'host', 'zoomUrl', 'meetingId', 'passcode', 'description', 'closing', 'questionsTo', 'signature'];
+export const WEBINAR_TEXT_FIELDS = ['campaign', 'name', 'subject', 'greeting', 'intro', 'headline', 'title', 'posterUrl', 'startUtc', 'dateText', 'host', 'zoomUrl', 'meetingId', 'passcode', 'description', 'closing', 'questionsTo', 'signature'];
 
 const clean = (v) => String(v ?? '').trim();
 export const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean(v));
@@ -177,4 +178,26 @@ export function buildIcs(config, to, organizer, organizerName = 'Orbit Migration
     'END:VEVENT', 'END:VCALENDAR'
   ];
   return lines.map(fold).join('\r\n') + '\r\n';
+}
+
+// A webinar has several emails (the confirmation, then reminders), each with its own text and its own send log: each email is one campaign key.
+// The saved settings are { emails: [config, ...] }; an older single saved email is read as the first one.
+export function normalizeSettings(saved) {
+  const s = saved && typeof saved === 'object' ? saved : {};
+  const list = Array.isArray(s.emails) ? s.emails : [s];
+  const out = [];
+  for (const e of list) {
+    const c = normalizeConfig(e);
+    if (!out.some(o => o.campaign === c.campaign)) out.push(c);
+  }
+  return { emails: out.length ? out : [normalizeConfig({})] };
+}
+// A new reminder, copied from an existing email: same Zoom details, a new key and name, so it is sent to everyone again.
+export function newReminder(emails, fromKey) {
+  const base = emails.find(e => e.campaign === fromKey) || emails[emails.length - 1] || normalizeConfig({});
+  const root = base.campaign.replace(/-reminder-\d+$/, '');
+  const keyOf = (n) => `${root}-reminder-${n}`;
+  let n = 1;
+  while (emails.some(e => e.campaign === keyOf(n))) n += 1;
+  return { ...base, campaign: keyOf(n), name: `Reminder ${n}`, subject: `Reminder: ${base.subject.replace(/^Reminder: /, '')}`, headline: '' };
 }

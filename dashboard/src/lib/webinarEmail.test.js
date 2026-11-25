@@ -45,3 +45,20 @@ describe('calendar invitation', () => {
     expect(ics.split('\r\n').every(l => l.length <= 75)).toBe(true);
   });
 });
+
+describe('several emails per webinar', () => {
+  it('reads an older single saved email as the first email, and keeps keys unique', async () => {
+    const { normalizeSettings } = await import('./webinarEmail.js');
+    expect(normalizeSettings({ subject: 'Old', campaign: 'graduates-2026-11-26' }).emails.map(e => [e.campaign, e.subject, e.name])).toEqual([['graduates-2026-11-26', 'Old', 'Confirmation']]);
+    expect(normalizeSettings({ emails: [{ campaign: 'a-1' }, { campaign: 'a-1' }, { campaign: 'a-2', name: 'R' }] }).emails.map(e => e.campaign)).toEqual(['a-1', 'a-2']);
+    expect(normalizeSettings(null).emails).toHaveLength(1);
+  });
+  it('a reminder copies an email with a new key and name, so it goes to everyone again', async () => {
+    const { newReminder, normalizeSettings } = await import('./webinarEmail.js');
+    const emails = normalizeSettings({ subject: 'Confirmation of the webinar' }).emails;
+    const r1 = newReminder(emails, emails[0].campaign);
+    expect(r1).toMatchObject({ campaign: 'graduates-2026-11-26-reminder-1', name: 'Reminder 1', subject: 'Reminder: Confirmation of the webinar', zoomUrl: emails[0].zoomUrl });
+    const r2 = newReminder([...emails, r1], r1.campaign);
+    expect(r2).toMatchObject({ campaign: 'graduates-2026-11-26-reminder-2', name: 'Reminder 2', subject: 'Reminder: Confirmation of the webinar' });
+  });
+});

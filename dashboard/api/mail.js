@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { contacts, readTemplates, recordInbound, retryFailed, saveSettings, saveTemplates, setOn, stats, tick } from './_lib/autoMail.js';
 import { callData } from './_lib/orbitData.js';
-import { overview as webinarOverview, queueAll as webinarQueue, retryFailed as webinarRetry, saveConfig as webinarSave, sendOne as webinarSendOne, sendTest as webinarTest, setPaused as webinarPause } from './_lib/webinar.js';
+import { addReminder as webinarNew, overview as webinarOverview, queueAll as webinarQueue, removeEmail as webinarRemove, retryFailed as webinarRetry, saveConfig as webinarSave, sendOne as webinarSendOne, sendTest as webinarTest, sentEmail as webinarMail, setPaused as webinarPause } from './_lib/webinar.js';
 import { addDays, todayInIst } from '../src/lib/leadAnalytics.js';
 import { canUseMail } from '../src/lib/portalAccess.js';
 import { istIso } from '../src/lib/taskRules.js';
@@ -18,8 +18,9 @@ import { MAX_EMAILS, STATUS_LABELS, STEPS, effectiveCap, isEmail, parseContacts,
 //   autoTick   one step of the automation, called every minute by the n8n workflow with the shared key (no login)
 //   autoInbound  one incoming message of Deeksha's mailbox, posted by the n8n inbox workflow with the shared key (no login)
 //   autoStats  status, queue and the emails sent in the picked days      autoOn  switch it on or off      autoRetry  queue the failed ones again
-// The webinar emails (api/_lib/webinar.js): webinar (registrations, numbers, log, the email), webinarSave, webinarTest (one test email), webinarSend (queue every
-//   In Australia = Yes registration not emailed yet and start the sender), webinarPause, webinarRetry; webinarSendOne is the n8n sender loop (shared key).
+// The webinar emails (api/_lib/webinar.js): webinar (registrations, numbers, log, the emails), webinarSave, webinarNew (a reminder), webinarRemove,
+//   webinarTest (one test email), webinarSend (queue one email for every In Australia = Yes registration that has not had it), webinarPause, webinarRetry,
+//   webinarMail (one sent email, exactly as it went out); webinarSendOne is the n8n sender loop (shared key).
 //   autoContacts  the leads that were or will be emailed      autoTemplates / autoSaveTemplates  the drafts by Position      autoSettings  per day and sending hours
 export const config = { maxDuration: 30 };
 
@@ -37,17 +38,29 @@ const isStep = (n) => Number.isInteger(n) && n >= 0 && n < MAX_EMAILS;
 export function validateMailRequest(body) {
   const { action } = body || {};
   switch (action) {
-    case 'webinar':
-    case 'webinarSend':
     case 'webinarRetry':
     case 'webinarSendOne':
       return { action };
+    case 'webinar':
+    case 'webinarSend':
+    case 'webinarRemove': {
+      const key = typeof body.key === 'string' ? body.key.trim() : '';
+      if (key && !/^[a-z0-9-]{3,60}$/.test(key)) throw new HttpError(400, 'Unknown email');
+      if (!key && action !== 'webinar') throw new HttpError(400, 'Pick an email');
+      return { action, key };
+    }
+    case 'webinarNew':
+      return { action, from: typeof body.from === 'string' ? body.from.trim().slice(0, 60) : '' };
+    case 'webinarMail':
+      if (!Number.isInteger(body.id) || body.id < 1) throw new HttpError(400, 'Unknown email');
+      return { action, id: body.id };
     case 'webinarSave':
       if (!body.config || typeof body.config !== 'object' || Array.isArray(body.config) || JSON.stringify(body.config).length > 60_000) throw new HttpError(400, 'Invalid email');
       return { action, config: body.config };
     case 'webinarTest':
       if (typeof body.to !== 'string' || body.to.length > 254) throw new HttpError(400, 'Enter an email address');
-      return { action, to: body.to.trim() };
+      if (typeof body.key !== 'string' || !/^[a-z0-9-]{3,60}$/.test(body.key)) throw new HttpError(400, 'Pick an email');
+      return { action, to: body.to.trim(), key: body.key };
     case 'webinarPause':
       if (typeof body.paused !== 'boolean') throw new HttpError(400, 'Invalid setting');
       return { action, paused: body.paused };
@@ -160,10 +173,13 @@ export default async function handler(req, res) {
     rateLimit(`mail:${member.id}`, 180, 60_000);
     if (!canUseMail(member)) throw new HttpError(403, 'The email automation is for Deeksha and admins');
     const request = validateMailRequest(req.body);
-    if (request.action === 'webinar') return res.status(200).json({ success: true, ...(await webinarOverview()) });
+    if (request.action === 'webinar') return res.status(200).json({ success: true, ...(await webinarOverview(request.key)) });
+    if (request.action === 'webinarNew') return res.status(200).json({ success: true, ...(await webinarNew(request.from)) });
+    if (request.action === 'webinarRemove') return res.status(200).json({ success: true, ...(await webinarRemove(request.key)) });
+    if (request.action === 'webinarMail') return res.status(200).json({ success: true, ...(await webinarMail(request.id)) });
     if (request.action === 'webinarSave') return res.status(200).json({ success: true, ...(await webinarSave(request.config)) });
-    if (request.action === 'webinarTest') return res.status(200).json({ success: true, ...(await webinarTest(request.to)) });
-    if (request.action === 'webinarSend') return res.status(200).json({ success: true, ...(await webinarQueue()) });
+    if (request.action === 'webinarTest') return res.status(200).json({ success: true, ...(await webinarTest(request.to, request.key)) });
+    if (request.action === 'webinarSend') return res.status(200).json({ success: true, ...(await webinarQueue(request.key)) });
     if (request.action === 'webinarPause') return res.status(200).json({ success: true, ...(await webinarPause(request.paused)) });
     if (request.action === 'webinarRetry') return res.status(200).json({ success: true, ...(await webinarRetry()) });
     if (request.action === 'autoStats') return res.status(200).json({ success: true, ...(await stats(request)) });
