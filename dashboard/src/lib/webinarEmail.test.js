@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_WEBINAR, calendarLinks, configProblem, eligibleRows, normalizeConfig, renderWebinarEmail, webinarNumbers } from './webinarEmail.js';
+
+const row = (o) => ({ 'Submitted At (Melbourne)': '2026-11-17 09:32', 'Full Name': 'Vishnu Raj', Email: 'vishnu@example.com', 'In Australia': 'Yes', 'Visa Status': 'Temporary Graduate Visa (485)', Course: 'Masters', ...o });
+
+describe('webinar email', () => {
+  it('goes only to In Australia = Yes with a valid email, each address once', () => {
+    const rows = [row(), row({ Email: 'VISHNU@example.com ' }), row({ Email: 'out@example.com', 'In Australia': 'No' }), row({ Email: 'bad' }), row({ Email: 'b@example.com', 'In Australia': 'yes', 'Full Name': 'B' })];
+    expect(eligibleRows(rows)).toEqual([{ email: 'vishnu@example.com', name: 'Vishnu Raj' }, { email: 'b@example.com', name: 'B' }]);
+  });
+  it('greets by first name and carries the Zoom details, the poster and the calendar links', () => {
+    const m = renderWebinarEmail(DEFAULT_WEBINAR, 'VISHNU raj');
+    expect(m.html).toContain('Hi Vishnu,');
+    expect(m.html).toContain(DEFAULT_WEBINAR.meetingId);
+    expect(m.html).toContain(DEFAULT_WEBINAR.posterUrl);
+    expect(m.html).toContain('calendar.google.com');
+    expect(m.text).toContain(DEFAULT_WEBINAR.zoomUrl);
+    expect(renderWebinarEmail(DEFAULT_WEBINAR, '').html).toContain('Hi there,');
+  });
+  it('puts 5:30 PM AEDT in the calendars as 06:30 UTC for an hour', () => {
+    expect(calendarLinks(DEFAULT_WEBINAR).google).toContain('dates=20261126T063000Z/20261126T073000Z');
+  });
+  it('checks the email before it can be saved or sent', () => {
+    expect(configProblem(normalizeConfig({}))).toBe('');
+    expect(configProblem(normalizeConfig({ zoomUrl: 'zoom.us' }))).toMatch(/Zoom/);
+    expect(configProblem(normalizeConfig({ campaign: 'Bad Name' }))).toMatch(/campaign/);
+  });
+  it('counts registrations, who is in Australia and what was sent', () => {
+    const rows = [row(), row({ Email: 'out@example.com', 'In Australia': 'No' }), row({ Email: 'c@example.com' })];
+    const n = webinarNumbers(rows, { 'vishnu@example.com': { status: 'sent' } });
+    expect(n).toMatchObject({ total: 3, inAustralia: 2, outside: 1, eligible: 2, sent: 1, notSent: 1 });
+    expect(n.perDay).toEqual([{ day: '2026-11-17', n: 3 }]);
+  });
+});

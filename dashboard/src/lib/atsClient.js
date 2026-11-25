@@ -43,6 +43,12 @@ export const autoMailContacts = (status, q, limit) => callMail({ action: 'autoCo
 export const autoMailTemplates = () => callMail({ action: 'autoTemplates' });
 export const autoMailSaveTemplates = (templates) => callMail({ action: 'autoSaveTemplates', templates });
 export const autoMailSettings = (settings) => callMail({ action: 'autoSettings', ...settings });
+export const webinarOverview = () => callMail({ action: 'webinar' }); // registrations, numbers, send log and the email
+export const webinarSave = (config) => callMail({ action: 'webinarSave', config });
+export const webinarTest = (to) => callMail({ action: 'webinarTest', to });
+export const webinarSend = () => callMail({ action: 'webinarSend' }); // queue every In Australia = Yes registration not emailed yet
+export const webinarPause = (paused) => callMail({ action: 'webinarPause', paused });
+export const webinarRetry = () => callMail({ action: 'webinarRetry' });
 export const getWebsiteTraffic = (from, to) => callAts({ action: 'analytics', from, to });
 // The same by channel (Session primary channel group): { totals, channels: [{ name, sessions, engagedSessions, engagementRate, userEngagementDuration, eventsPerSession, eventCount, keyEvents, sessionKeyEventRate }] }.
 export const getWebsiteChannels = (from, to) => callAts({ action: 'analytics', kind: 'channels', from, to });

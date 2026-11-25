@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FileText, Send, SlidersHorizontal, Users } from 'lucide-react';
+import { FileText, Send, SlidersHorizontal, Users, Video } from 'lucide-react';
 import { autoMailContacts, autoMailOn, autoMailRetry, autoMailSaveTemplates, autoMailSettings, autoMailStats, autoMailTemplates, mailOverview } from '../lib/atsClient';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { formatIstTime } from '../lib/phoneCopy';
 import { downloadTasksWorkbook } from '../lib/tasksXlsx';
 import EmailDashboard from './EmailDashboard';
 import AutoEmails from './AutoEmails';
+import WebinarBoard from './WebinarBoard';
 
 // Deeksha's email dashboard: the same screen as Maria's (EmailDashboard.jsx), pointed at her mailbox (dk_ tables) and shaped for what it really does:
 // one automatic first email per Migration lead, written from the drafts of the sales team by Position (api/_lib/autoMail.js). So there are no follow-ups,
@@ -165,6 +166,7 @@ export default function MailBoard({ member, onSwitchPortal, onLogout }) {
     { key: 'first', label: 'First emails', icon: Send, title: 'First emails', sub: 'The automatic email to every Migration lead with an email address', node: <AutoEmails canControl /> },
     { key: 'people', label: 'People emailed', icon: Users, title: 'People emailed', sub: 'Every lead that was, or will be, sent the first email', node: <People /> },
     { key: 'drafts', label: 'Drafts', icon: FileText, title: 'Drafts', sub: 'One email for each kind of lead, chosen by Position', node: <Drafts /> },
+    { key: 'webinar', label: 'Webinar', icon: Video, title: 'Webinar emails', sub: 'Registrations from the webinar sheet; the email goes only to In Australia = Yes, one every 60 to 64 seconds', node: <WebinarBoard /> },
     { key: 'settings', label: 'Settings', icon: SlidersHorizontal, title: 'Email settings', sub: 'The switch, the leads already in the ATS and failed emails', node: <Settings /> }
   ], []);
   if (error) return <p role="alert" className="st-alert" style={{ margin: 24 }}>{error}</p>;
