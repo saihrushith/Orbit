@@ -96,6 +96,25 @@ const SOURCES = [
     ]
   },
   {
+    // Working Holiday Visa 417 - Europe Meta form (Sheet1 of the Meta Automated Lead Delivery spreadsheet). Position = Working Holiday visa, Reference = Migration Leads.
+    // The phone comes as p:+32484735065 (only the digits are kept); the WhatsApp number is used when the phone is missing.
+    trigger: 'WHV 417 Europe: row added or updated',
+    ...META,
+    marker: 'Source: Working Holiday Visa 417 - Europe (Meta form)',
+    phoneFn: (row) => digits(pick(row, 'phone_number')) || digits(pick(row, 'whatsapp_number')),
+    position: () => 'Working Holiday visa',
+    fields: [
+      ['what_is_your_primary_purpose_for_travelling_to_australia?', 'Purpose of Travel'],
+      ['what_is_your_age_group?', 'Age Group'],
+      ['do_you_hold_a_valid_passport?', 'Valid Passport'],
+      ['have_you_previously_travelled_or_worked_overseas?', 'Travelled or Worked Overseas'],
+      ['when_are_you_planning_to_travel_to_australia?', 'Travel Timeline'],
+      ['whatsapp_number', 'WhatsApp'],
+      ['country', 'Country'], ['campaign_name', 'Campaign'], ['form_name', 'Form'], ['platform', 'Platform'],
+      ['lead_status', 'Lead Status'], ['Priority', 'Priority']
+    ]
+  },
+  {
     trigger: 'Skilled Migration: row added or updated',
     ...META,
     marker: 'Source: Skilled Migration (Meta form)',
