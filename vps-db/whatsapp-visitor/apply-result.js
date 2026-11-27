@@ -38,8 +38,11 @@ const QUESTION = {
   travel_date: 'When are you planning to visit Australia?',
   nationality: 'What is your nationality?',
   passport_status: 'Do you have a valid passport?',
-  trip_funding: 'Who will be paying for your trip?'
+  trip_funding: 'Who will sponsor your trip?'
 };
+// choices sent on their own lines under the question (kept as written, not run through the texting style)
+const OPTIONS = { trip_funding: ['Self', 'Family', 'Sponsor in Australia'] };
+const withOptions = (f, text) => [text].concat(OPTIONS[f] || []).join('\n');
 const GREETING = 'Hi, welcome to Orbit Migration Advisory.';
 const CLOSING = 'Thank you for the information our migration agent will call you shortly';
 const STOPPED = 'No problem thank you for your time';
@@ -139,7 +142,7 @@ if (stopped) {
   const ask = ['full_name', 'travel_date'].filter(f => !a[f]);
   if (ask.length === 2) parts.push(GREETING + ' What is your name and when are you planning to visit Australia?');
   else if (ask.length === 1) parts.push(GREETING + ' ' + QUESTION[ask[0]]);
-  else if (next) { parts.push(GREETING + ' ' + QUESTION[next]); lead.asked[next] = (lead.asked[next] || 0) + 1; }
+  else if (next) { parts.push(withOptions(next, GREETING + ' ' + QUESTION[next])); lead.asked[next] = (lead.asked[next] || 0) + 1; }
   else parts.push(GREETING + ' ' + CLOSING + '.');
   for (const f of ask) lead.asked[f] = (lead.asked[f] || 0) + 1;   // a part left unanswered is asked again at the end
   lead.pending = ask.length ? ask : (next ? [next] : []);
@@ -147,7 +150,7 @@ if (stopped) {
 } else {
   if (answer) parts.push(answer);
   if (status === 'Completed' || status === 'Ended') { parts.push('Our migration agent will call you shortly'); lead.pending = []; }
-  else if (next) { parts.push(texting((!hadName && a.full_name ? 'Nice meeting you ' + a.full_name + ' ' : '') + QUESTION[next])); lead.asked[next] = (lead.asked[next] || 0) + 1; lead.pending = [next]; }
+  else if (next) { parts.push(withOptions(next, texting((!hadName && a.full_name ? 'Nice meeting you ' + a.full_name + ' ' : '') + QUESTION[next]))); lead.asked[next] = (lead.asked[next] || 0) + 1; lead.pending = [next]; }
   else { parts.push(CLOSING); status = 'Completed'; lead.pending = []; }
 }
 lead.status = status;
