@@ -5,17 +5,19 @@
 // Whatever the person replies to a question is that question's answer, so nothing is ever asked twice.
 // /reset starts the chat again from the greeting. No follow-ups are ever sent.
 const p = $('One Message at a Time (B2)').item.json;
-const store = $getWorkflowStaticData('global');
-store.visitorV2 = store.visitorV2 || {};
+// Each person's chat state is one row of public.visitor_chat_state (read just before this node, written by the save
+// node). It used to live in n8n static data, which all chats share and which is saved whole at the end of every
+// execution, so two people chatting at the same time overwrote each other's answers.
 const now = new Date().toISOString();
 const isReset = /^\s*\/reset\s*$/i.test(String(p.userMessage || ''));
-if (isReset) delete store.visitorV2[p.senderPhone];
-let lead = store.visitorV2[p.senderPhone];
+let saved = null;
+try { saved = $('Read Chat State').first().json.state; } catch (e) { saved = null; }
+if (typeof saved === 'string') { try { saved = JSON.parse(saved); } catch (e) { saved = null; } }
+let lead = (!isReset && saved && typeof saved === 'object' && saved.answers) ? saved : null;
 const isNew = !lead;
 if (!lead) {
   lead = { phone: p.senderPhone, created_at: now, status: 'In Progress', answers: {}, asked: {}, pending: [], chat_history: [], processedIds: [],
     leadSource: p.leadSource || 'Organic/Direct', campaign: p.campaign || '' };
-  store.visitorV2[p.senderPhone] = lead;
 }
 lead.processedIds = lead.processedIds || [];
 if (lead.processedIds.includes(p.messageId)) return [{ json: { ...p, action: 'ignore' } }];
@@ -51,4 +53,4 @@ const input = JSON.stringify({
   recent_chat: hist.slice(-8).map(x => x.role + ': ' + String(x.content).slice(0, 300)),
   today_date: now.slice(0, 10)
 });
-return [{ json: { ...p, action: 'ai', isFirst: isNew || hist.length === 0, isReset, agentSystem: system, agentInput: input } }];
+return [{ json: { ...p, action: 'ai', isFirst: isNew || hist.length === 0, isReset, chatState: lead, agentSystem: system, agentInput: input } }];

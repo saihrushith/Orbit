@@ -6,10 +6,8 @@
 // greeting: one capital letter at the start, no punctuation except "?", no emojis. Builds the Visitor Visa row.
 const inp = $('Load Candidate (Visitor)').item.json;
 const now = new Date().toISOString();
-const store = $getWorkflowStaticData('global');
-store.visitorV2 = store.visitorV2 || {};
-const lead = store.visitorV2[inp.senderPhone];
-const base = { ...inp }; delete base.agentSystem; delete base.agentInput; delete base.action;
+const lead = inp.chatState;   // written back to public.visitor_chat_state by the save node
+const base = { ...inp }; delete base.agentSystem; delete base.agentInput; delete base.action; delete base.chatState;
 
 const str = (v, max = 200) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s ? s.slice(0, max) : ''; };
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/i;
@@ -155,4 +153,4 @@ const reply = parts.filter(Boolean).join('\n').slice(0, 1000);
 
 lead.chat_history = [...(lead.chat_history || []), { role: 'user', content: inp.userMessage, at: now }, { role: 'assistant', content: reply, at: now }].slice(-24);
 lead.last_active = now;
-return [{ json: { ...base, replyMessage: reply, ...buildRow(lead, a, status) } }];
+return [{ json: { ...base, replyMessage: reply, chatState: lead, ...buildRow(lead, a, status) } }];

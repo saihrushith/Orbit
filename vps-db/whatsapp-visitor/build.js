@@ -20,7 +20,8 @@ const COLUMNS = ['Timestamp', 'Phone', 'Name', 'Email', 'Location', 'Visa_Intere
   'Previous_Application', 'Australia_Contacts', 'Lead_Source', 'Campaign', 'Outcome', 'Human_Handover_Required', 'Recruiter_Notes',
   'Last_Updated', 'Last_Message', 'Record_Action', 'Nationality', 'Trip_Funding', 'Sponsor_Details', 'Financial_Capacity', 'Travel_History',
   'Visa_Refusal_History', 'Lead_Classification', 'Agent_Review_Required', 'Conversation_Summary'];
-const saveQuery = "{{ \"SELECT public.orbit_lead_save('visitor_visa', \" + " + Q + "(JSON.stringify({" +
+// one statement saves this person's chat state (public.visitor_chat_state), the next one the Visitor Visa row
+const saveQuery = "{{ \"INSERT INTO public.visitor_chat_state (phone, state, updated_at) VALUES ('\" + String($json.Phone).replace(/\D/g, '') + \"', \" + " + Q + "(JSON.stringify($json.chatState || {})) + \"::jsonb, now()) ON CONFLICT (phone) DO UPDATE SET state = EXCLUDED.state, updated_at = now(); SELECT public.orbit_lead_save('visitor_visa', \" + " + Q + "(JSON.stringify({" +
   COLUMNS.map(c => `"${c}": ($json.${c}) ?? ''`).join(', ') + "})) + \"::jsonb)\" }}";
 
 const merge = oldNode('Debounce Merge (B2)').parameters.jsCode
