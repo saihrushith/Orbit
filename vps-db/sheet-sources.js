@@ -45,6 +45,8 @@ const SOURCES = {
   marketing_organic_leads: [MKT_ORGANIC, 'Orbit AU Organic Leads'],
   // Meta form 'Working Holiday Visa 417 - Europe' (tab Sheet1 of the Meta Automated Lead Delivery spreadsheet); read by Leads -> ATS as Working Holiday visa / Migration Leads.
   whv_417_europe: [WHV_417, 'Sheet1'],
+  // Meta form 'Working Holiday Visa 417 - Europe (v2)' (same spreadsheet, adds job_title); read by Leads -> ATS as Working Holiday visa / Migration Leads.
+  whv_417_europe_v2: [WHV_417, 'Working Holiday Visa 417 - Europe (v2)'],
 };
 
 // Postgres column names max out at 63 bytes. Meta's question headers are longer, so they need a shorter name.
@@ -83,7 +85,7 @@ const SYNC_TABLES = Object.keys(SOURCES);
 // (matching on Phone), so merging could be switched on for them; it is left off because merging deletes rows.
 // The email run now marks Sheet6 rows in the database too (by id), so merging could be switched on there as well.
 // (Leads -> ATS still keeps duplicates out of ATS.)
-const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'au_university', 'nurses', 'rn_eoi', 'family_visa', 'marketing_organic_leads', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed', 'whv_417_europe'];
+const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'au_university', 'nurses', 'rn_eoi', 'family_visa', 'marketing_organic_leads', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed', 'whv_417_europe', 'whv_417_europe_v2'];
 
 const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) => ({
   table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror',
