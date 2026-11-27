@@ -40,9 +40,11 @@ const QUESTION = {
   passport_status: 'Do you have a valid passport?',
   trip_funding: 'Who will sponsor your trip?'
 };
-// choices sent on their own lines under the question (kept as written, not run through the texting style)
+// numbered choices sent on their own lines under the question (kept as written, not run through the texting style);
+// a reply that is just the number ("1", "2.", "3)") picks that choice
 const OPTIONS = { trip_funding: ['Self', 'Family', 'Sponsor in Australia'] };
-const withOptions = (f, text) => [text].concat(OPTIONS[f] || []).join('\n');
+const withOptions = (f, text) => [text].concat((OPTIONS[f] || []).map((o, i) => `${i + 1}. ${o}`)).join('\n');
+const optionByNumber = (f, text) => { const m = String(text || '').match(/^\s*(\d)\s*[.)]?\s*$/); return m && OPTIONS[f] ? (OPTIONS[f][Number(m[1]) - 1] || '') : ''; };
 const GREETING = 'Hi, welcome to Orbit Migration Advisory.';
 const CLOSING = 'Thank you for the information our migration agent will call you shortly';
 const STOPPED = 'No problem thank you for your time';
@@ -90,7 +92,10 @@ const isQuestion = !!msg && (ai.is_question === true || /\?\s*$/.test(msg));
 const a = lead.answers = lead.answers || {};
 lead.asked = lead.asked || {};
 const pending = Array.isArray(lead.pending) ? lead.pending : [];
-const u = (ai.updates && typeof ai.updates === 'object') ? ai.updates : {};
+// a number answering a question with choices is that choice ("1" to who will sponsor = Self); the AI's reading of a bare
+// number is ignored then (it could take "3" for a travel time)
+const pick = msg && pending.length === 1 ? optionByNumber(pending[0], msg) : '';
+const u = pick ? {} : ((ai.updates && typeof ai.updates === 'object') ? ai.updates : {});
 const hadName = !!a.full_name;
 const setText = (k, v, max = 200) => { const s = str(v, max); if (s) a[k] = s; };
 const nm = cleanName(u.full_name); if (nm.length >= 2) a.full_name = titleCase(nm);
@@ -109,6 +114,7 @@ setText('travel_history', u.travel_history, 250);
 setText('visa_refusal', u.visa_refusal, 250);
 const em = cleanEmail(u.email); if (em) a.email = em;
 if (!a.trip_funding && (u.sponsor_relationship || a.sponsored === 'no')) a.trip_funding = a.sponsored === 'no' ? 'Self' : str(u.sponsor_relationship, 150);   // "my son" answers who pays
+if (pick) a[pending[0]] = pick;
 // whatever they replied to our question is its answer, so it is never asked again
 if (msg && !isQuestion && !stopped) {
   const open = pending.filter(f => !a[f]);

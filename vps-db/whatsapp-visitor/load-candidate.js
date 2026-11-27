@@ -39,7 +39,7 @@ if (p.leadSource === 'Meta/WhatsApp Ads' && lead.leadSource !== 'Meta/WhatsApp A
 lead.businessPhoneNumberId = p.businessPhoneNumberId || lead.businessPhoneNumberId || '';
 const hist = lead.chat_history || [];
 const LABEL = { full_name: 'their name', travel_date: 'when they plan to visit Australia', nationality: 'their nationality',
-  passport_status: 'whether they have a valid passport', trip_funding: 'who will sponsor the trip (Self, Family or Sponsor in Australia)' };
+  passport_status: 'whether they have a valid passport', trip_funding: 'who will sponsor the trip, as a numbered choice: 1 Self, 2 Family, 3 Sponsor in Australia (a reply of just a number means that choice)' };
 
 const system = [
   'You read WhatsApp messages from people interested in an Australian Visitor Visa, for Orbit Migration Advisory. You do NOT choose the next question; the system does. Your job:',
