@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
+import { defaultDrafts, normalizeDrafts, outreachBodyOfFull, outreachCodeBlock, outreachFullHtml, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
 
 const row = { 'First Name': 'Priya', 'Full name ': 'Priya Shah', 'Company Name': 'St  Mary <Hospital>', Email: 'priya@stmary.org' };
 
@@ -85,6 +85,33 @@ describe('adding and deleting follow-ups', () => {
 
   it('names the emails First email, Follow-up 1, 2, ...', () => {
     expect([0, 1, 5].map(outreachStepName)).toEqual(['First email', 'Follow-up 1', 'Follow-up 5']);
+  });
+});
+
+describe('whole-email HTML (footer included)', () => {
+  it('sends the HTML exactly, adding no footer, and quotes it as it is under a follow-up', () => {
+    const d = normalizeDrafts('maria', { lists: { universities: { steps: [
+      { subject: 'A', body: '', html: '<p>Hi {First Name}</p><p>Cheers, Rahul</p>', htmlFull: true },
+      { subject: 'B', body: 'Again' }] } } });
+    const first = renderOutreach(d, 'universities', 0, row, []);
+    expect(first.html).toBe('<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;"><p>Hi Priya</p><p>Cheers, Rahul</p></div>');
+    const second = renderOutreach(d, 'universities', 1, row, []);
+    expect(second.html).toContain('<p>Hi Priya</p><p>Cheers, Rahul</p>');
+    expect(second.html.match(/Kind regards,/g)).toHaveLength(1);   // only the text follow-up gets the mailbox footer
+  });
+
+  it('turns an HTML email saved without its footer into the whole email, so it looks the same', () => {
+    const old = { lists: { universities: { steps: [{ subject: 'A', body: '', html: '<p>Hi {First Name}</p>' }] } } };
+    const d = normalizeDrafts('maria', old);
+    expect(d.lists.universities.steps[0].htmlFull).toBe(true);
+    expect(d.lists.universities.steps[0].html).toContain('Kind regards,');
+    expect(renderOutreach(d, 'universities', 0, row, []).html).toBe(renderOutreach({ ...d, lists: { universities: { steps: old.lists.universities.steps } } }, 'universities', 0, row, []).html);
+  });
+
+  it('keeps only the email\'s own words for the plain text', () => {
+    const d = normalizeDrafts('maria', null);
+    const full = outreachFullHtml(d, 0, '<p>Hello {First Name}</p>');
+    expect(outreachBodyOfFull(d, 0, full).trim()).toBe('<p>Hello {First Name}</p>');
   });
 });
 

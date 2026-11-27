@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getDb } from '../lib/dbClient';
-import { OUTREACH_MAILBOXES, normalizeDrafts, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
+import { OUTREACH_MAILBOXES, normalizeDrafts, outreachBodyOfFull, outreachFullHtml, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
 import { sendOutreachTest } from '../lib/emailClient';
 
 // The Drafts page of a cold-email dashboard (Maria: Healthcare + Universities; sales@: IT companies, Construction,
@@ -59,7 +59,11 @@ export default function OutreachDrafts({ mailbox }) {
     return outreachPlaceholders([...steps.flatMap(st => [st.subject, String(st.html || '').trim() ? st.html : st.body]), drafts.footer.signature]);
   }, [drafts, list, step]);
   const htmlMode = Boolean(current && String(current.html || '').trim());
-  const setHtmlMode = (on) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step ? { ...s, html: on ? (outreachTextToHtml(s.body) || '<p>Hi {First Name},</p>') : '' } : s)) } } }));
+  // HTML mode holds the whole email: the text as HTML followed by the footer (signature, and on the first email the
+  // logo and disclaimer). What is in the box is exactly what is sent; nothing is added to it.
+  const setHtmlMode = (on) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step
+    ? (on ? { ...s, html: outreachFullHtml(d, i, outreachTextToHtml(s.body) || '<p>Hi {First Name},</p>'), htmlFull: true } : { ...s, html: '', htmlFull: false })
+    : s)) } } }));
   // the test is the email exactly as the automation sends it: same sender, subject (with its invisible suffix) and HTML
   const sendTest = async () => {
     setBusy(true); setError(''); setNote('');
@@ -86,8 +90,10 @@ export default function OutreachDrafts({ mailbox }) {
   // editing the HTML also rewrites the plain text from it, so the text never falls behind the HTML
   const setStepField = (k) => (e) => {
     const value = e.target.value;
-    const patch = k === 'html' ? { html: value, body: outreachHtmlToText(value) } : { [k]: value };
-    setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step ? { ...s, ...patch } : s)) } } }));
+    // the plain text keeps only the email's own words (the footer part is left out, the footer is added to text emails anyway)
+    setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step
+      ? { ...s, ...(k === 'html' ? { html: value, htmlFull: true, body: outreachHtmlToText(outreachBodyOfFull(d, i, value)) } : { [k]: value }) }
+      : s)) } } }));
   };
   const setFooter = (k) => (e) => setDrafts(d => ({ ...d, footer: { ...d.footer, [k]: e.target.value } }));
   const setPerDay = (e) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], perDay: Math.max(0, Math.min(1000, Number(e.target.value) || 0)) } } }));
@@ -134,7 +140,7 @@ export default function OutreachDrafts({ mailbox }) {
                 {htmlMode
                   ? <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email (HTML)<textarea className="st-input" rows={16} spellCheck={false} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} value={current.html} onChange={setStepField('html')} /></label>
                   : <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email<textarea className="st-input" rows={16} value={current.body} onChange={setStepField('body')} /></label>}
-                <p className="st-hint" style={{ margin: 0 }}>Any column of the list in curly brackets, like {'{First Name}'}, {'{Company Name}'} or {'{Industry}'}, is filled in with that contact's value from that column. {htmlMode ? 'Your HTML is sent as it is; untick to go back to plain text.' : 'A blank line starts a new paragraph; lines starting with "- " or "* " become bullet points.'} The footer is added below.</p>
+                <p className="st-hint" style={{ margin: 0 }}>Any column of the list in curly brackets, like {'{First Name}'}, {'{Company Name}'} or {'{Industry}'}, is filled in with that contact's value from that column. {htmlMode ? 'This is the whole email, footer included, and it is sent exactly as it is here. Changes to the mailbox footer later do not change it. Untick to go back to plain text with the mailbox footer.' : 'A blank line starts a new paragraph; lines starting with "- " or "* " become bullet points. The footer is added below.'}</p>
                 {step >= ready && step > 0 && <p className="st-hint" style={{ margin: 0 }}>A list sends its emails in order and stops at the first empty one, so fill in {outreachStepName(ready)} first.</p>}
                 <label className="st-label" style={{ display: 'grid', gap: 4, maxWidth: 220 }}>First emails a day ({meta.label})<input className="st-input" type="number" min={0} max={1000} value={drafts.lists[list].perDay} onChange={setPerDay} /></label>
                 <div className="st-row" style={{ gap: 8 }}>

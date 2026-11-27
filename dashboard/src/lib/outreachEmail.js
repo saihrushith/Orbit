@@ -94,21 +94,29 @@ function outreachSteps(drafts, list) {
 
 // One email of the sequence. step 0 = the first email, 1.. = follow-ups. sent = the dates the earlier emails went out
 // (index = step), used in the quoted history under a follow-up. Returns null when that step has no draft.
+// The footer under email k: the signature on every email, plus the logo and the disclaimer on the first one.
+function outreachFooterHtml(drafts, k, values) {
+  const footer = (drafts && drafts.footer) || {};
+  const logo = String(footer.logo || '').trim()
+    ? `<p style="margin-top:0;"><img src="${outreachEsc(footer.logo)}" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>` : '';
+  const disclaimer = String(footer.disclaimer || '').trim() ? `<p style="font-size:11px;color:#777;">${outreachEsc(footer.disclaimer)}</p>` : '';
+  return k === 0
+    ? outreachParagraphs(footer.signature || '', values, 'margin-bottom:2px;') + '\n' + logo + disclaimer
+    : outreachParagraphs(footer.signature || '', values);
+}
+
 function renderOutreach(drafts, list, step, row, sent) {
   const steps = outreachSteps(drafts, list);
   if (!(step >= 0 && step < steps.length)) return null;
   const values = outreachValues(row);
-  const footer = (drafts && drafts.footer) || {};
   const sender = String((drafts && drafts.sender) || '').trim() || 'Orbit Migration Advisory';
-  const signature = outreachParagraphs(footer.signature || '', values);
-  const tightSignature = outreachParagraphs(footer.signature || '', values, 'margin-bottom:2px;');
-  const logo = String(footer.logo || '').trim()
-    ? `<p style="margin-top:0;"><img src="${outreachEsc(footer.logo)}" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>` : '';
-  const disclaimer = String(footer.disclaimer || '').trim() ? `<p style="font-size:11px;color:#777;">${outreachEsc(footer.disclaimer)}</p>` : '';
-  // the logo and disclaimer go on the first email only (and its quoted copy under each follow-up)
-  // a step written in HTML is used as it is (placeholders filled in); otherwise its text becomes paragraphs
-  const own = (k) => (String(steps[k].html || '').trim() ? outreachFill(steps[k].html, values, true) : outreachParagraphs(steps[k].body, values));
-  const bodyOf = (k) => own(k) + '\n' + (k === 0 ? tightSignature + '\n' + logo + disclaimer : signature);
+  // A step written in HTML is used as it is (placeholders filled in). With htmlFull the HTML is the whole email,
+  // footer included, and nothing is added; older HTML steps (body only) still get the footer added below them.
+  const bodyOf = (k) => {
+    const s = steps[k];
+    if (String(s.html || '').trim()) return outreachFill(s.html, values, true) + (s.htmlFull ? '' : '\n' + outreachFooterHtml(drafts, k, values));
+    return outreachParagraphs(s.body, values) + '\n' + outreachFooterHtml(drafts, k, values);
+  };
   const subjectOf = (k) => outreachFill(steps[k].subject, values, false).replace(/\s+/g, ' ').trim();
   const to = outreachEsc(String((row && (row.Email || row['Email ID'])) || '').trim());
   const rule = '<div style="border-top:1px solid #999;margin:18px 0 10px 0;"></div>';
@@ -165,7 +173,19 @@ export function outreachPlaceholders(texts) {
 // The name of email number i of a sequence: the first email, then Follow-up 1, 2, ...
 export const outreachStepName = (i) => (i === 0 ? 'First email' : `Follow-up ${i}`);
 
-export { OUTREACH_STEP_NAMES, OUTREACH_FIELDS, outreachSteps, outreachValues, renderOutreach };
+// Placeholders stay as they are when HTML is shown in the editor.
+const keepPlaceholders = (name) => `{${String(name).replace(/\s+/g, ' ').trim()}}`;
+// The whole email k as HTML for the editor: the given body HTML followed by the footer (placeholders kept).
+export const outreachFullHtml = (drafts, k, bodyHtml) => String(bodyHtml || '').replace(/\s+$/, '') + '\n' + outreachFooterHtml(drafts, k, keepPlaceholders);
+// The body part of a whole-email HTML (the footer cut off when it is still exactly the mailbox footer), for the plain text.
+export function outreachBodyOfFull(drafts, k, html) {
+  const foot = outreachFooterHtml(drafts, k, keepPlaceholders);
+  const s = String(html || '');
+  const at = foot.trim() ? s.lastIndexOf(foot.trim()) : -1;
+  return at >= 0 ? s.slice(0, at) : s;
+}
+
+export { OUTREACH_STEP_NAMES, OUTREACH_FIELDS, outreachFooterHtml, outreachSteps, outreachValues, renderOutreach };
 
 // The two mailboxes: their lists (same keys as the email_lists table), how many emails each list's sequence has,
 // and the sheet tables the team pastes contacts into.
@@ -308,7 +328,11 @@ export function normalizeDrafts(mailbox, saved) {
     const count = Array.isArray(s.steps) ? Math.min(Math.max(s.steps.length, 1), l.steps) : base.lists[l.key].steps.length;
     const steps = Array.from({ length: count }, (_, i) => {
       const d = base.lists[l.key].steps[i] || { subject: '', body: '' };
-      return { subject: text(s.steps?.[i]?.subject, d.subject), body: text(s.steps?.[i]?.body, d.body), html: text(s.steps?.[i]?.html, '') };
+      const step = { subject: text(s.steps?.[i]?.subject, d.subject), body: text(s.steps?.[i]?.body, d.body), html: text(s.steps?.[i]?.html, ''), htmlFull: s.steps?.[i]?.htmlFull === true };
+      // an HTML email saved before the footer was part of it: add the footer to its HTML (the email stays the same)
+      if (step.html.trim() && !step.htmlFull) { step.html = outreachFullHtml(out, i, step.html); step.htmlFull = true; }
+      if (!step.html.trim()) step.htmlFull = false;
+      return step;
     });
     const perDay = Number(s.perDay);
     out.lists[l.key] = { perDay: Number.isInteger(perDay) && perDay >= 0 && perDay <= 1000 ? perDay : DEFAULT_PER_DAY, steps };

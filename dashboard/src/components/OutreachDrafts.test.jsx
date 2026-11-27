@@ -102,7 +102,12 @@ describe('OutreachDrafts', () => {
     // switching to HTML starts from the text as HTML, and the preview follows the HTML
     await act(async () => { el.querySelector('input[type="checkbox"]').click(); });
     const html = el.querySelector('textarea');
-    expect(html.value).toBe('<p>Hi {First Name},</p>\n<p>Hello.</p>');
+    // the HTML box is the whole email: the text, then the signature, logo and disclaimer
+    expect(html.value.startsWith('<p>Hi {First Name},</p>\n<p>Hello.</p>\n<p style="margin-bottom:2px;">Kind regards,')).toBe(true);
+    expect(html.value).toContain('<img src="https://lh3.googleusercontent.com/');
+    expect(html.value).toContain('Disclaimer:');
+    // and the preview shows it once (nothing is added under it)
+    expect(frame().getAttribute('srcdoc').match(/Kind regards,/g)).toHaveLength(1);
     await act(async () => { type(html, '<h2>Hello {First Name}</h2>'); });
     expect(frame().getAttribute('srcdoc')).toContain('<h2>Hello Priya</h2>');
 
