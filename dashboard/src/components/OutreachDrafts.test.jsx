@@ -77,6 +77,13 @@ describe('OutreachDrafts', () => {
     expect(html.value).toBe('<p>Hi {First Name},</p>\n<p>Hello.</p>');
     await act(async () => { type(html, '<h2>Hello {First Name}</h2>'); });
     expect(frame().getAttribute('srcdoc')).toContain('<h2>Hello Priya</h2>');
+
+    // any {Column} typed in the draft gets a sample box, and the preview uses it
+    await act(async () => { type(el.querySelector('textarea'), '<p>We help Australian {Industry}</p>'); });
+    const industry = el.querySelector('input[aria-label="Sample value for Industry"]');
+    expect(industry).not.toBeNull();
+    await act(async () => { type(industry, 'universities'); });
+    expect(frame().getAttribute('srcdoc')).toContain('<p>We help Australian universities</p>');
     act(() => root.unmount());
   });
 });

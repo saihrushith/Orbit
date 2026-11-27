@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
+import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachPlaceholders, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
 
 const row = { 'First Name': 'Priya', 'Full name ': 'Priya Shah', 'Company Name': 'St  Mary <Hospital>', Email: 'priya@stmary.org' };
 
@@ -48,6 +48,27 @@ describe('renderOutreach', () => {
     expect(outreachSteps(d, 'construction')).toHaveLength(1);
     expect(renderOutreach(d, 'construction', 1, row, [])).toBeNull();
     expect(renderOutreach(d, 'hospitality', 0, row, [])).toBeNull();
+  });
+});
+
+describe('placeholders are column names', () => {
+  const draft = (body, subject = 'Hi {{First Name}}') => normalizeDrafts('sales', { lists: { construction: { steps: [{ subject, body }] } } });
+  it('fills any column, with {X} or {{X}}, and leaves an empty column blank', () => {
+    const contact = { 'First Name': 'Ravi', Industry: 'construction companies', State: '', Email: 'r@b.com' };
+    const m = renderOutreach(draft('We work with Australian {Industry} in {State}. Does {{Company Name}} agree?'), 'construction', 0, contact, []);
+    expect(m.subject).toBe('Hi Ravi');
+    expect(m.html).toContain('We work with Australian construction companies in . Does your organisation agree?');
+  });
+
+  it('reads the new lists by their own headers too, and never touches CSS braces in HTML', () => {
+    const d = normalizeDrafts('sales', { lists: { construction: { steps: [{ subject: 'x', body: '', html: '<style>p { margin:0 }</style><p>{Email ID}</p>' }] } } });
+    const m = renderOutreach(d, 'construction', 0, { Email: 'a@b.com' }, []);
+    expect(m.html).toContain('<style>p { margin:0 }</style><p>a@b.com</p>');
+  });
+
+  it('lists the placeholders of a draft once each, and "* " lines are bullets', () => {
+    expect(outreachPlaceholders(['Hi {{First Name}}, {Industry}', 'Does {Company Name} / {first name}?'])).toEqual(['First Name', 'Industry', 'Company Name']);
+    expect(renderOutreach(draft('Help with:\n* Visas\n* PR'), 'construction', 0, {}, []).html).toContain('<ul><li>Visas</li><li>PR</li></ul>');
   });
 });
 

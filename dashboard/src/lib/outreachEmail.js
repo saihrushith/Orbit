@@ -4,41 +4,57 @@
 // the block between the two COPY markers is pasted there unchanged, so the preview is exactly the email that goes out.
 // Drafts are stored in app_settings 'email_drafts_maria' / 'email_drafts_sales' as
 //   { sender, footer: { signature, logo, disclaimer }, lists: { <list>: { perDay, steps: [{ subject, body }, ...] } } }
-// Body text: a blank line starts a new paragraph, lines starting with "- " are bullet points, and {First Name},
-// {Full Name} and {Company Name} are filled in per contact. A step may instead be written in HTML (step.html, used when
+// Body text: a blank line starts a new paragraph, lines starting with "- " or "* " are bullet points, and any
+// {Column Name} (or {{Column Name}}) of the contact's sheet is filled in per contact: {First Name}, {Industry}, {State}... A step may instead be written in HTML (step.html, used when
 // filled in): the placeholders work there too and the footer is still added under it.
 
 // ---- COPY START (n8n) ----
 const OUTREACH_STEP_NAMES = ['First email', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Follow-up 4', 'Follow-up cold'];
-const OUTREACH_FIELDS = ['First Name', 'Full Name', 'Company Name'];
+const OUTREACH_FIELDS = ['First Name', 'Full Name', 'Company Name'];   // the usual ones; any column name works
 
 function outreachEsc(v) {
   return String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
-// The contact's values for the {placeholders} (plain text, not yet escaped).
+// A {placeholder} (or {{placeholder}}) is a column name of the contact's sheet: {First Name}, {Industry}, {State}...
+// Names are letters, digits, spaces and _ - / . only, so CSS braces in an HTML draft are never touched.
+const OUTREACH_PLACEHOLDER = /\{\{\s*([A-Za-z0-9 _\-/.]{1,40}?)\s*\}\}|\{\s*([A-Za-z0-9 _\-/.]{1,40}?)\s*\}/g;
+const outreachKey = (k) => String(k).replace(/\s+/g, ' ').trim().toLowerCase();
+// What a contact without a value for these gets instead of a blank.
+const OUTREACH_DEFAULTS = { 'first name': 'there', 'full name': 'there', 'company name': 'your organisation' };
+// The workflow reads the new lists under the old column names: their own headers still work in a draft.
+const OUTREACH_ALIASES = { 'email id': 'email', 'mailing date': 'main sent date', response: 'lead class' };
+
+// The contact's value for a placeholder name (plain text, not yet escaped); '' when the column is empty or unknown.
 function outreachValues(row) {
-  const pick = (names) => { for (const k of Object.keys(row || {})) if (names.includes(k.trim().toLowerCase())) return String(row[k] == null ? '' : row[k]).trim(); return ''; };
-  const first = pick(['first name']);
-  const full = pick(['full name']);
-  return {
-    'First Name': first || full.split(/\s+/)[0] || 'there',
-    'Full Name': full || first || 'there',
-    'Company Name': pick(['company name']).replace(/\s+/g, ' ') || 'your organisation'
+  const map = {};
+  for (const k of Object.keys(row || {})) {
+    const v = String(row[k] == null ? '' : row[k]).trim();
+    const key = outreachKey(k);
+    if (v || !(key in map)) map[key] = v;
+  }
+  const first = map['first name'] || String(map['full name'] || '').split(/\s+/)[0] || '';
+  return (name) => {
+    const key = outreachKey(name);
+    let v = map[key] != null && map[key] !== '' ? map[key] : (map[OUTREACH_ALIASES[key]] || '');
+    if (key === 'first name') v = first;
+    if (key === 'full name') v = map['full name'] || first;
+    if (key === 'company name') v = String(map['company name'] || '').replace(/\s+/g, ' ');
+    return v || OUTREACH_DEFAULTS[key] || '';
   };
 }
 
-function outreachFill(text, values, escape) {
-  return String(text || '').replace(/\{\s*(first name|full name|company name)\s*\}/gi, (m, name) => {
-    const key = OUTREACH_FIELDS.find(f => f.toLowerCase() === name.toLowerCase());
-    return escape ? outreachEsc(values[key]) : values[key];
+function outreachFill(text, value, escape) {
+  return String(text || '').replace(OUTREACH_PLACEHOLDER, (m, a, b) => {
+    const v = value(a || b);
+    return escape ? outreachEsc(v) : v;
   });
 }
 
 // Plain text -> email HTML: paragraphs, line breaks and "- " bullet lists. lastStyle styles the last paragraph
 // (the signature before the logo sits closer to it).
 function outreachParagraphs(source, values, lastStyle) {
-  const bullet = /^\s*[-•]\s+/;
+  const bullet = /^\s*[-•*]\s+/;
   const cell = (l) => outreachFill(outreachEsc(l), values, true);
   const blocks = String(source || '').replace(/\r\n?/g, '\n').split(/\n\s*\n/).filter(b => b.trim());
   return blocks.map((block, i) => {
@@ -113,7 +129,19 @@ export const outreachUniq = () => { let n = Math.floor(Date.now() / 1000) % 1048
 
 // A step's text turned into the HTML the email uses, with the {placeholders} kept: the starting point when someone
 // switches that email to HTML.
-export const outreachTextToHtml = (text) => outreachParagraphs(text, Object.fromEntries(OUTREACH_FIELDS.map(f => [f, `{${f}}`])));
+export const outreachTextToHtml = (text) => outreachParagraphs(text, (name) => `{${String(name).replace(/\s+/g, ' ').trim()}}`);
+
+// The placeholder names used in these texts, in order of first use ({{X}} and {X} count once).
+export function outreachPlaceholders(texts) {
+  const out = [];
+  for (const t of texts) {
+    for (const m of String(t || '').matchAll(OUTREACH_PLACEHOLDER)) {
+      const name = (m[1] || m[2]).replace(/\s+/g, ' ').trim();
+      if (!out.some(n => outreachKey(n) === outreachKey(name))) out.push(name);
+    }
+  }
+  return out;
+}
 
 export { OUTREACH_STEP_NAMES, OUTREACH_FIELDS, outreachSteps, outreachValues, renderOutreach };
 

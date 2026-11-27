@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getDb } from '../lib/dbClient';
-import { OUTREACH_MAILBOXES, OUTREACH_STEP_NAMES, normalizeDrafts, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
+import { OUTREACH_MAILBOXES, OUTREACH_STEP_NAMES, normalizeDrafts, outreachPlaceholders, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
 import { sendOutreachTest } from '../lib/emailClient';
 
 // The Drafts page of a cold-email dashboard (Maria: Healthcare + Universities; sales@: IT companies, Construction,
@@ -8,7 +8,8 @@ import { sendOutreachTest } from '../lib/emailClient';
 // the mailbox has one footer, and the preview is built by the same code the n8n workflow sends with
 // (src/lib/outreachEmail.js), so what is shown here is what goes out. Saved in app_settings 'email_drafts_<mailbox>'.
 // The contact the preview and the test email are written for (the name and company can be changed on the page).
-const SAMPLE = { 'First Name': 'Priya', 'Full name': 'Priya Sharma', 'Company Name': 'Sample Organisation', Email: 'priya@example.com' };
+// Every {Column Name} in the drafts gets a box on the page; these are the starting values of the usual ones.
+const SAMPLE = { 'First Name': 'Priya', 'Full Name': 'Priya Sharma', 'Company Name': 'Sample Organisation' };
 const DAY = 86_400_000;
 
 export default function OutreachDrafts({ mailbox }) {
@@ -21,7 +22,8 @@ export default function OutreachDrafts({ mailbox }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
-  const [test, setTest] = useState({ to: '', first: SAMPLE['First Name'], company: SAMPLE['Company Name'] });
+  const [test, setTest] = useState({ to: '' });
+  const [sample, setSample] = useState(SAMPLE);   // placeholder name -> value used in the preview and the test
 
   useEffect(() => {
     let off = false;
@@ -47,9 +49,15 @@ export default function OutreachDrafts({ mailbox }) {
   const preview = useMemo(() => {
     if (!drafts) return null;
     const sent = Array.from({ length: 6 }, (_, i) => new Date(Date.now() - (step - i) * 3 * DAY).toISOString());
-    const contact = { ...SAMPLE, 'First Name': test.first, 'Full name': test.first, 'Company Name': test.company, Email: test.to || SAMPLE.Email };
+    const contact = { ...sample, Email: test.to || 'contact@example.com' };
     return renderOutreach(drafts, list, step, contact, sent);
-  }, [drafts, list, step, test]);
+  }, [drafts, list, step, test, sample]);
+  // the placeholders this email shows: its own, the earlier emails quoted under it, and the footer
+  const fields = useMemo(() => {
+    if (!drafts) return [];
+    const steps = drafts.lists[list].steps.slice(0, step + 1);
+    return outreachPlaceholders([...steps.flatMap(st => [st.subject, String(st.html || '').trim() ? st.html : st.body]), drafts.footer.signature]);
+  }, [drafts, list, step]);
   const htmlMode = Boolean(current && String(current.html || '').trim());
   const setHtmlMode = (on) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step ? { ...s, html: on ? (outreachTextToHtml(s.body) || '<p>Hi {First Name},</p>') : '' } : s)) } } }));
   // the test is the email exactly as the automation sends it: same sender, subject (with its invisible suffix) and HTML
@@ -108,7 +116,7 @@ export default function OutreachDrafts({ mailbox }) {
                 {htmlMode
                   ? <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email (HTML)<textarea className="st-input" rows={16} spellCheck={false} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} value={current.html} onChange={setStepField('html')} /></label>
                   : <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email<textarea className="st-input" rows={16} value={current.body} onChange={setStepField('body')} /></label>}
-                <p className="st-hint" style={{ margin: 0 }}>{'{First Name}'}, {'{Full Name}'} and {'{Company Name}'} are filled in for each contact. {htmlMode ? 'Your HTML is sent as it is; untick to go back to plain text.' : 'A blank line starts a new paragraph; lines starting with "- " become bullet points.'} The footer is added below.</p>
+                <p className="st-hint" style={{ margin: 0 }}>Any column of the list in curly brackets, like {'{First Name}'}, {'{Company Name}'} or {'{Industry}'}, is filled in with that contact's value from that column. {htmlMode ? 'Your HTML is sent as it is; untick to go back to plain text.' : 'A blank line starts a new paragraph; lines starting with "- " or "* " become bullet points.'} The footer is added below.</p>
                 {step >= ready && step > 0 && <p className="st-hint" style={{ margin: 0 }}>A list sends its emails in order and stops at the first empty one, so fill in {OUTREACH_STEP_NAMES[ready] || 'the earlier ones'} first.</p>}
                 <label className="st-label" style={{ display: 'grid', gap: 4, maxWidth: 220 }}>First emails a day ({meta.label})<input className="st-input" type="number" min={0} max={1000} value={drafts.lists[list].perDay} onChange={setPerDay} /></label>
                 <div className="st-row" style={{ gap: 8 }}>
@@ -122,10 +130,17 @@ export default function OutreachDrafts({ mailbox }) {
               {preview && (
                 <div className="st-row" style={{ gap: 8, flexWrap: 'wrap', padding: '12px 16px', borderBottom: '1px solid var(--st-line)' }}>
                   <input className="st-input" style={{ width: 220 }} type="email" value={test.to} onChange={(e) => setTest(t => ({ ...t, to: e.target.value }))} placeholder="Test email address" aria-label="Test email address" />
-                  <input className="st-input" style={{ width: 110 }} value={test.first} onChange={(e) => setTest(t => ({ ...t, first: e.target.value }))} aria-label="First name in the test" title="First name in the test" />
-                  <input className="st-input" style={{ width: 170 }} value={test.company} onChange={(e) => setTest(t => ({ ...t, company: e.target.value }))} aria-label="Company in the test" title="Company in the test" />
                   <button type="button" className="st-btn" disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(test.to.trim())} onClick={sendTest}>Send test</button>
-                  <span className="st-hint" style={{ flexBasis: '100%' }}>Sends this email exactly as it goes out, from {mailbox === 'sales' ? 'sales@orbitmigrationadvisory.com' : 'maria@orbitmigrationadvisory.com'}. Unsaved changes are included.</span>
+                  {fields.length > 0 && (
+                    <div style={{ flexBasis: '100%', display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(160px,1fr))', gap: 8 }}>
+                      {fields.map(name => (
+                        <label key={name} className="st-label" style={{ display: 'grid', gap: 2, fontSize: 12 }}>{'{' + name + '}'}
+                          <input className="st-input" value={sample[name] ?? ''} onChange={(e) => setSample(v => ({ ...v, [name]: e.target.value }))} placeholder="this contact's value" aria-label={`Sample value for ${name}`} />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <span className="st-hint" style={{ flexBasis: '100%' }}>The boxes are a sample contact for the preview and the test; real emails use each contact's own columns. Sends this email exactly as it goes out, from {mailbox === 'sales' ? 'sales@orbitmigrationadvisory.com' : 'maria@orbitmigrationadvisory.com'}. Unsaved changes are included.</span>
                 </div>
               )}
               {preview
