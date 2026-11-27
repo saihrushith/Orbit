@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachPlaceholders, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
+import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachHtmlToText, outreachPlaceholders, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
 
 const row = { 'First Name': 'Priya', 'Full name ': 'Priya Shah', 'Company Name': 'St  Mary <Hospital>', Email: 'priya@stmary.org' };
 
@@ -69,6 +69,18 @@ describe('placeholders are column names', () => {
   it('lists the placeholders of a draft once each, and "* " lines are bullets', () => {
     expect(outreachPlaceholders(['Hi {{First Name}}, {Industry}', 'Does {Company Name} / {first name}?'])).toEqual(['First Name', 'Industry', 'Company Name']);
     expect(renderOutreach(draft('Help with:\n* Visas\n* PR'), 'construction', 0, {}, []).html).toContain('<ul><li>Visas</li><li>PR</li></ul>');
+  });
+});
+
+describe('outreachHtmlToText', () => {
+  it('turns HTML back into the editor text: paragraphs, line breaks, bullets, entities, placeholders', () => {
+    const html = '<p>Hi {{First Name}},<br>We help {Industry} &amp; more.</p>\n<ul><li>Visas</li><li>PR</li></ul>\n<p><b>Thanks</b></p>';
+    expect(outreachHtmlToText(html)).toBe('Hi {{First Name}},\nWe help {Industry} & more.\n- Visas\n- PR\n\nThanks');
+  });
+
+  it('gives back the same text a text draft was made from', () => {
+    const text = 'Hi {First Name},\n\nWe can help with:\n- Sponsorship\n- PR\n\nThanks';
+    expect(outreachHtmlToText(outreachTextToHtml(text))).toBe(text);
   });
 });
 

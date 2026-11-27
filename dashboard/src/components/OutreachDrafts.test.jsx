@@ -84,6 +84,13 @@ describe('OutreachDrafts', () => {
     expect(industry).not.toBeNull();
     await act(async () => { type(industry, 'universities'); });
     expect(frame().getAttribute('srcdoc')).toContain('<p>We help Australian universities</p>');
+
+    // the plain text follows the HTML: switching HTML off shows the latest wording, and saving keeps both
+    await act(async () => { button(el, /^Save drafts$/).click(); });
+    await flush();
+    expect(JSON.parse(store.value).lists.universities.steps[0].body).toBe('We help Australian {Industry}');
+    await act(async () => { el.querySelector('input[type="checkbox"]').click(); });
+    expect(el.querySelector('textarea').value).toBe('We help Australian {Industry}');
     act(() => root.unmount());
   });
 });

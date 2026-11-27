@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getDb } from '../lib/dbClient';
-import { OUTREACH_MAILBOXES, OUTREACH_STEP_NAMES, normalizeDrafts, outreachPlaceholders, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
+import { OUTREACH_MAILBOXES, OUTREACH_STEP_NAMES, normalizeDrafts, outreachHtmlToText, outreachPlaceholders, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
 import { sendOutreachTest } from '../lib/emailClient';
 
 // The Drafts page of a cold-email dashboard (Maria: Healthcare + Universities; sales@: IT companies, Construction,
@@ -71,7 +71,12 @@ export default function OutreachDrafts({ mailbox }) {
     } finally { setBusy(false); }
   };
 
-  const setStepField = (k) => (e) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step ? { ...s, [k]: e.target.value } : s)) } } }));
+  // editing the HTML also rewrites the plain text from it, so the text never falls behind the HTML
+  const setStepField = (k) => (e) => {
+    const value = e.target.value;
+    const patch = k === 'html' ? { html: value, body: outreachHtmlToText(value) } : { [k]: value };
+    setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step ? { ...s, ...patch } : s)) } } }));
+  };
   const setFooter = (k) => (e) => setDrafts(d => ({ ...d, footer: { ...d.footer, [k]: e.target.value } }));
   const setPerDay = (e) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], perDay: Math.max(0, Math.min(1000, Number(e.target.value) || 0)) } } }));
 

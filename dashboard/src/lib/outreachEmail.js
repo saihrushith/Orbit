@@ -131,6 +131,25 @@ export const outreachUniq = () => { let n = Math.floor(Date.now() / 1000) % 1048
 // switches that email to HTML.
 export const outreachTextToHtml = (text) => outreachParagraphs(text, (name) => `{${String(name).replace(/\s+/g, ' ').trim()}}`);
 
+// The other way round: an HTML email as the plain text of the editor (paragraphs separated by a blank line, line breaks
+// kept, list items as "- " lines, tags dropped, entities decoded, {placeholders} kept). Keeps the text in step with the
+// HTML, so switching HTML off shows the latest wording.
+export function outreachHtmlToText(html) {
+  const decode = (s) => s.replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&amp;/gi, '&');
+  return decode(String(html || '')
+    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6])>\s*(?=<(ul|ol)\b)/gi, '')   // a list straight after a paragraph stays in its block
+    .replace(/<li[^>]*>/gi, '\n- ')
+    .replace(/<\/(p|div|h[1-6]|ul|ol|table|tr|blockquote)>/gi, '\n\n')
+    .replace(/<[^>]+>/g, ''))
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n(- [^\n]*)\n\n(?=- )/g, '\n$1\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 // The placeholder names used in these texts, in order of first use ({{X}} and {X} count once).
 export function outreachPlaceholders(texts) {
   const out = [];
