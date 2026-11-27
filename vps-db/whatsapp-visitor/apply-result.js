@@ -1,6 +1,8 @@
-// Visitor visa chat (081 line): applies the AI's answer. Saves every fact as soon as it is given, keeps track of which
-// questions were asked, makes the reply look like a person texting (after the first message: one capital letter at the
-// start, no punctuation except "?", no emojis) and builds the Visitor Visa row (saved to Orbit DB, then the ATS).
+// Visitor visa chat (081 line): saves what the person said and picks the next question. The questions and their wording
+// are fixed here, so the chat never repeats itself and never says "thanks": whatever the person replies to a question is
+// its answer (stored as they said it if the AI could not read it), and the next missing question is asked.
+// Only a question that was answered with a question of their own is asked once more, at the end. Replies after the
+// greeting: one capital letter at the start, no punctuation except "?", no emojis. Builds the Visitor Visa row.
 const inp = $('Load Candidate (Visitor)').item.json;
 const now = new Date().toISOString();
 const store = $getWorkflowStaticData('global');
@@ -25,26 +27,28 @@ function texting(s) {
   t = t.toLowerCase().replace(/\u0000(\d+)\u0000/g, (m, i) => keep[Number(i)]);
   return t.replace(/\?\s*$/, '?').replace(/^(\p{L})/u, (c) => c.toUpperCase());
 }
-// the first message: proper capitals and punctuation, only emojis removed
-const firstStyle = (s) => String(s || '').replace(/\p{Extended_Pictographic}|️|‍/gu, '').replace(/[ \t]+/g, ' ').trim();
-
 function parseAi(text) {
   let s = String(text || '').replace(/```json|```/gi, '').trim();
   const m = s.match(/\{[\s\S]*\}/); if (m) s = m[0];
   return JSON.parse(s);
 }
-const HICCUP = 'Sorry something went wrong on my side could you send that again?';
-const CLOSING = 'Thanks for sharing the details our migration agent will call you shortly';
-const CORE = (x) => ['full_name', 'travel_date', 'nationality', 'visit_purpose', 'trip_funding']
-  .concat(x.sponsored === 'yes' ? ['sponsor_relationship', 'sponsor_in_australia'] : []);
-const missing = (x) => CORE(x).filter(f => !String(x[f] || '').trim());
+
+const ORDER = ['full_name', 'travel_date', 'nationality', 'visit_purpose', 'trip_funding'];
+const QUESTION = {
+  full_name: 'What is your name?',
+  travel_date: 'When are you planning to visit Australia?',
+  nationality: 'What is your nationality?',
+  visit_purpose: 'What is the purpose of your visit?',
+  trip_funding: 'Who will be paying for your trip?'
+};
+const GREETING = 'Hi, welcome to Orbit Migration Advisory.';
+const CLOSING = 'Our migration agent will call you shortly';
+const STOPPED = 'No problem thank you for your time';
 
 function buildRow(lead, a, status) {
-  const sponsor = a.sponsored === 'yes'
-    ? [a.sponsor_relationship ? 'Relationship: ' + a.sponsor_relationship : '', a.sponsor_in_australia ? 'Lives in Australia: ' + a.sponsor_in_australia : ''].filter(Boolean).join(' | ')
-    : '';
+  const sponsor = [a.sponsor_relationship ? 'Relationship: ' + a.sponsor_relationship : '', a.sponsor_in_australia ? 'Lives in Australia: ' + a.sponsor_in_australia : ''].filter(Boolean).join(' | ');
   return {
-    Timestamp: lead.created_at, Phone: inp.senderPhone, Name: a.full_name || lead.profileName || '', Email: a.email || '',
+    Timestamp: lead.created_at, Phone: inp.senderPhone, Name: a.full_name || '', Email: a.email || '',
     Location: a.residence_country || '', Visa_Interested: 'Australian Visitor Visa', Visit_Purpose: a.visit_purpose || '',
     Employment_Status: a.employment_status || '', Travel_Timeline: a.travel_date || '',
     Previous_Application: a.visa_refusal ? 'Refused - ' + a.visa_refusal : '', Australia_Contacts: a.sponsor_in_australia === 'Yes' ? (a.sponsor_relationship || 'Sponsor') + ' in Australia' : '',
@@ -67,26 +71,26 @@ function buildRow(lead, a, status) {
   };
 }
 
-let ai = null, err = '';
+// ---- read the AI (if it failed, the chat still goes on: the reply is stored as said) ----
+let ai = {};
 try {
   const out = $('Visitor Agent').item.json;
   const raw = out && out.output != null ? (typeof out.output === 'object' ? JSON.stringify(out.output) : String(out.output)) : '';
-  if (!raw) err = String(out?.error?.message || out?.error || 'Empty reply from the AI').slice(0, 300);
-  else ai = parseAi(raw);
-} catch (e) { err = 'Could not read the AI reply: ' + String(e.message || e).slice(0, 200); }
-if (!err && (!ai || typeof ai.reply !== 'string' || !ai.reply.trim())) err = 'AI reply missing';
+  if (raw) ai = parseAi(raw) || {};
+} catch (e) { ai = {}; }
+if (inp.isReset) ai = {};
+const msg = inp.isReset ? '' : str(inp.userMessage, 500);
 const STOP_RE = /^\s*(stop|unsubscribe|opt[\s-]?out|remove me|(do not|don'?t) (contact|message) me)[\s.!]*$/i;
-if (lead && STOP_RE.test(String(inp.userMessage || ''))) { ai = { reply: 'No problem thank you for your time', updates: {}, asked: [], status: 'ended' }; err = ''; }
-if (err || !lead) {
-  const l = lead || { created_at: now, answers: {}, leadSource: inp.leadSource || '', campaign: inp.campaign || '' };
-  return [{ json: { ...base, replyMessage: HICCUP, aiError: err || 'no record', ...buildRow(l, l.answers || {}, l.status || 'In Progress') } }];
-}
+const stopped = !!msg && (STOP_RE.test(msg) || ai.stop === true);
+const isQuestion = !!msg && (ai.is_question === true || /\?\s*$/.test(msg));
 
 // ---- save what this message told us ----
-const a = lead.answers;
+const a = lead.answers = lead.answers || {};
+lead.asked = lead.asked || {};
+const pending = Array.isArray(lead.pending) ? lead.pending : [];
 const u = (ai.updates && typeof ai.updates === 'object') ? ai.updates : {};
 const setText = (k, v, max = 200) => { const s = str(v, max); if (s) a[k] = s; };
-const name = cleanName(u.full_name); if (name.length >= 2) a.full_name = titleCase(name);
+const nm = cleanName(u.full_name); if (nm.length >= 2) a.full_name = titleCase(nm);
 setText('travel_date', u.travel_date, 120);
 setText('nationality', u.nationality, 80);
 setText('visit_purpose', u.visit_purpose, 150);
@@ -100,29 +104,48 @@ setText('financial_capacity', u.financial_capacity, 250);
 setText('travel_history', u.travel_history, 250);
 setText('visa_refusal', u.visa_refusal, 250);
 const em = cleanEmail(u.email); if (em) a.email = em;
-
-// the questions this reply asks count as asked (a "which country is that?" clarification does not)
-const lead2 = lead;
-lead2.asked = lead2.asked || {};
-const askedBefore = { ...lead2.asked };   // the chat is finished only when nothing could still be asked BEFORE this reply
-if (!ai.clarifying) for (const f of (Array.isArray(ai.asked) ? ai.asked : [])) if (CORE(a).includes(f) && !String(a[f] || '').trim()) lead2.asked[f] = (lead2.asked[f] || 0) + 1;
-if (inp.isFirst) { for (const f of ['full_name', 'travel_date']) if (!a[f]) lead2.asked[f] = Math.max(lead2.asked[f] || 0, 1); }
+// whatever they replied to our question is its answer, so it is never asked again
+if (msg && !isQuestion && !stopped) {
+  const open = pending.filter(f => !a[f]);
+  if (pending.length === 1 && open.length === 1 && !Object.keys(u).length) {   // they told us something else instead: ask it again at the end
+    const f = open[0];
+    if (f === 'full_name') { const n = cleanName(msg); if (n) a.full_name = titleCase(n); } else a[f] = str(msg, 150);
+  } else if (open.length === 2 && !Object.keys(u).length && msg.split(/\s+/).length <= 4) {
+    const n = cleanName(msg); if (n) a.full_name = titleCase(n);   // greeting answered with just a name
+  }
+}
 
 if (['Hot', 'Warm'].includes(String(ai.lead_classification || '').trim())) lead.leadClass = String(ai.lead_classification).trim();
 if (ai.agent_review === true || a.visa_refusal) { lead.agentReview = true; const r = str(ai.agent_review_reason, 150) || (a.visa_refusal ? 'Previous visa refusal' : ''); if (r) lead.agentReviewReason = r; }
 const sm = str(ai.summary, 600); if (sm) lead.summary = sm;
 
-// ---- status and reply ----
+// ---- next question (each once; one answered with a question is asked once more at the end) ----
+const missing = ORDER.filter(f => !String(a[f] || '').trim());
+const firstRound = missing.filter(f => (lead.asked[f] || 0) < 1);
+const next = firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2);
+const answer = isQuestion ? texting(str(ai.answer, 400)) : '';
+const parts = [];
 let status = lead.status || 'In Progress';
-const stillOpen = missing(a).filter(f => (askedBefore[f] || 0) < 2);
-let reply = String(ai.reply || '').trim();
-if (ai.status === 'ended') { status = 'Ended'; lead.endReason = 'Applicant stopped the chat'; }
-else if (status !== 'Ended') {
-  if (!stillOpen.length && status !== 'Completed') { status = 'Completed'; if (/\?\s*$/.test(reply) || !/agent/i.test(reply)) reply = CLOSING; }
-  else if (stillOpen.length) status = 'In Progress';
+
+if (stopped) {
+  status = 'Ended'; lead.endReason = 'Applicant stopped the chat'; lead.pending = []; parts.push(STOPPED);
+} else if (inp.isFirst) {
+  // the greeting asks the name and the travel time together (only the ones not already given)
+  const ask = ['full_name', 'travel_date'].filter(f => !a[f]);
+  if (ask.length === 2) parts.push(GREETING + ' What is your name and when are you planning to visit Australia?');
+  else if (ask.length === 1) parts.push(GREETING + ' ' + QUESTION[ask[0]]);
+  else if (next) { parts.push(GREETING + ' ' + QUESTION[next]); lead.asked[next] = (lead.asked[next] || 0) + 1; }
+  else parts.push(GREETING + ' ' + CLOSING + '.');
+  lead.pending = ask.length ? ask : (next ? [next] : []);   // the greeting does not use up the travel question
+  if (!ask.length && !next) status = 'Completed';
+} else {
+  if (answer) parts.push(answer);
+  if (status === 'Completed' || status === 'Ended') { parts.push(CLOSING); lead.pending = []; }
+  else if (next) { parts.push(texting(QUESTION[next])); lead.asked[next] = (lead.asked[next] || 0) + 1; lead.pending = [next]; }
+  else { parts.push(CLOSING); status = 'Completed'; lead.pending = []; }
 }
 lead.status = status;
-reply = (inp.isFirst ? firstStyle(reply) : texting(reply)).slice(0, 1000) || HICCUP;
+const reply = parts.filter(Boolean).join('\n').slice(0, 1000);
 
 lead.chat_history = [...(lead.chat_history || []), { role: 'user', content: inp.userMessage, at: now }, { role: 'assistant', content: reply, at: now }].slice(-24);
 lead.last_active = now;
