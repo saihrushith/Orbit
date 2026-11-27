@@ -15,9 +15,8 @@ try { saved = $('Read Chat State').first().json.state; } catch (e) { saved = nul
 if (typeof saved === 'string') { try { saved = JSON.parse(saved); } catch (e) { saved = null; } }
 if (!(saved && typeof saved === 'object' && saved.answers)) saved = null;
 // A returning lead (their chat had finished, and they write again at least 2 hours later) starts over as a NEW lead:
-// the save node removes their old Visitor Visa row and their old Visitor Visa ATS row (with its task), and the fresh
-// row is added at the bottom, so the ATS gives it a new task. A quick "ok thanks" right after the closing message
-// does not count.
+// their old Visitor Visa and ATS rows stay, and the save node adds a new Visitor Visa row and a new ATS row at the
+// bottom (the ATS insert trigger gives it a new task). A quick "ok thanks" right after the closing message does not count.
 const finished = !!saved && (saved.status === 'Completed' || saved.status === 'Ended');
 const idleMs = saved && saved.last_active ? Date.now() - Date.parse(saved.last_active) : 0;
 const returningLead = !isReset && finished && idleMs >= 2 * 60 * 60 * 1000;

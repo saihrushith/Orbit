@@ -21,15 +21,17 @@ const COLUMNS = ['Timestamp', 'Phone', 'Name', 'Email', 'Location', 'Visa_Intere
   'Last_Updated', 'Last_Message', 'Record_Action', 'Nationality', 'Trip_Funding', 'Sponsor_Details', 'Financial_Capacity', 'Travel_History',
   'Visa_Refusal_History', 'Lead_Classification', 'Agent_Review_Required', 'Conversation_Summary', 'Passport_Status'];
 // One query, run as one transaction:
-//  1. only for a returning lead: remove their old Visitor Visa ATS row (and its task) and their old Visitor Visa row,
-//     so the fresh row lands at the bottom of the sheet and Leads -> ATS adds a new ATS row, which gets a new task;
-//  2. save this person's chat state (public.visitor_chat_state);
-//  3. save the Visitor Visa row.
+//  1. save this person's chat state (public.visitor_chat_state);
+//  2. a returning lead keeps their old rows and gets NEW ones at the bottom: a new Visitor Visa row and a new ATS row
+//     (same defaults Leads -> ATS uses; the ATS insert trigger gives it a new task). Leads -> ATS then fills that newest
+//     ATS row's comments (it reads the ATS newest first, and its "Merge duplicate ATS rows" step is switched off).
+//     Every other save updates only the newest Visitor Visa row of the phone (lead-insert.sql).
 const PH = "String($json.Phone).replace(/[^0-9]/g, '')";
-const moveOld = "($json.returningLead ? \"WITH gone AS (DELETE FROM public.ats WHERE right(regexp_replace(coalesce(\\\"PhoneNumber\\\",''),'[^0-9]','','g'),9) = right('\" + " + PH +
-  " + \"',9) AND lower(coalesce(\\\"Position\\\",'')) = 'visitor visa' AND lower(coalesce(\\\"References\\\",'')) = 'migration leads' RETURNING id) DELETE FROM public.lead_tasks WHERE lead_id IN (SELECT id FROM gone); DELETE FROM public.visitor_visa WHERE regexp_replace(coalesce(\\\"Phone\\\",''),'[^0-9]','','g') = '\" + " + PH + " + \"'; \" : \"\")";
-const saveQuery = "{{ " + moveOld + " + \"INSERT INTO public.visitor_chat_state (phone, state, updated_at) VALUES ('\" + " + PH + " + \"', \" + " + Q + "(JSON.stringify($json.chatState || {})) + \"::jsonb, now()) ON CONFLICT (phone) DO UPDATE SET state = EXCLUDED.state, updated_at = now(); SELECT public.orbit_lead_save('visitor_visa', \" + " + Q + "(JSON.stringify({" +
-  COLUMNS.map(c => `"${c}": ($json.${c}) ?? ''`).join(', ') + "})) + \"::jsonb)\" }}";
+const ROW = Q + "(JSON.stringify({" + COLUMNS.map(c => `"${c}": ($json.${c}) ?? ''`).join(', ') + "}))";
+const newAts = "\"INSERT INTO public.ats (\\\"Date\\\", \\\"Full Name\\\", \\\"Email\\\", \\\"AlternateEmail\\\", \\\"PhoneNumber\\\", \\\"Region\\\", \\\"Position\\\", \\\"References\\\", \\\"Status\\\", \\\"New Comments\\\") VALUES ('\" + new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date()) + \"', \" + " +
+  Q + "($json.Name || '') + \", \" + " + Q + "($json.Email || '') + \", 'mkleads@gmail.com', '+\" + " + PH + " + \"', 'Australia', 'Visitor Visa', 'Migration Leads', 'Sourced', ''); \"";
+const saveQuery = "{{ \"INSERT INTO public.visitor_chat_state (phone, state, updated_at) VALUES ('\" + " + PH + " + \"', \" + " + Q + "(JSON.stringify($json.chatState || {})) + \"::jsonb, now()) ON CONFLICT (phone) DO UPDATE SET state = EXCLUDED.state, updated_at = now(); \" + " +
+  "($json.returningLead ? " + newAts + " + \"SELECT public.orbit_lead_insert('visitor_visa', \" : \"SELECT public.orbit_lead_save_latest('visitor_visa', \") + " + ROW + " + \"::jsonb)\" }}";
 if (require.main === module && process.argv.includes('--save-query')) { console.log(JSON.stringify(saveQuery)); process.exit(0); }
 
 const merge = oldNode('Debounce Merge (B2)').parameters.jsCode
