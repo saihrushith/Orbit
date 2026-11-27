@@ -90,6 +90,7 @@ const a = lead.answers = lead.answers || {};
 lead.asked = lead.asked || {};
 const pending = Array.isArray(lead.pending) ? lead.pending : [];
 const u = (ai.updates && typeof ai.updates === 'object') ? ai.updates : {};
+const hadName = !!a.full_name;
 const setText = (k, v, max = 200) => { const s = str(v, max); if (s) a[k] = s; };
 const nm = cleanName(u.full_name); if (nm.length >= 2) a.full_name = titleCase(nm);
 setText('travel_date', u.travel_date, 120);
@@ -105,10 +106,12 @@ setText('financial_capacity', u.financial_capacity, 250);
 setText('travel_history', u.travel_history, 250);
 setText('visa_refusal', u.visa_refusal, 250);
 const em = cleanEmail(u.email); if (em) a.email = em;
+if (!a.trip_funding && (u.sponsor_relationship || a.sponsored === 'no')) a.trip_funding = a.sponsored === 'no' ? 'Self' : str(u.sponsor_relationship, 150);   // "my son" answers who pays
 // whatever they replied to our question is its answer, so it is never asked again
 if (msg && !isQuestion && !stopped) {
   const open = pending.filter(f => !a[f]);
-  if (pending.length === 1 && open.length === 1 && !Object.keys(u).length) {   // they told us something else instead: ask it again at the end
+  // unless the AI says the reply was about something else (then it is asked again at the end)
+  if (pending.length === 1 && open.length === 1 && ai.answers_just_asked !== false) {
     const f = open[0];
     if (f === 'full_name') { const n = cleanName(msg); if (n) a.full_name = titleCase(n); } else a[f] = str(msg, 150);
   } else if (open.length === 2 && !Object.keys(u).length && msg.split(/\s+/).length <= 4) {
@@ -123,7 +126,8 @@ const sm = str(ai.summary, 600); if (sm) lead.summary = sm;
 // ---- next question (each once; one answered with a question is asked once more at the end) ----
 const missing = ORDER.filter(f => !String(a[f] || '').trim());
 const firstRound = missing.filter(f => (lead.asked[f] || 0) < 1);
-const next = firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2);
+// never the question just asked: an unanswered one waits for the end
+const next = firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2 && !pending.includes(f));
 const answer = isQuestion ? texting(str(ai.answer, 400)) : '';
 const parts = [];
 let status = lead.status || 'In Progress';
@@ -143,7 +147,7 @@ if (stopped) {
 } else {
   if (answer) parts.push(answer);
   if (status === 'Completed' || status === 'Ended') { parts.push('Our migration agent will call you shortly'); lead.pending = []; }
-  else if (next) { parts.push(texting(QUESTION[next])); lead.asked[next] = (lead.asked[next] || 0) + 1; lead.pending = [next]; }
+  else if (next) { parts.push(texting((!hadName && a.full_name ? 'Nice meeting you ' + a.full_name + ' ' : '') + QUESTION[next])); lead.asked[next] = (lead.asked[next] || 0) + 1; lead.pending = [next]; }
   else { parts.push(CLOSING); status = 'Completed'; lead.pending = []; }
 }
 lead.status = status;
