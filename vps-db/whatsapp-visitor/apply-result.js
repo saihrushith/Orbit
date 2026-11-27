@@ -109,8 +109,9 @@ if (!a.trip_funding && (u.sponsor_relationship || a.sponsored === 'no')) a.trip_
 // whatever they replied to our question is its answer, so it is never asked again
 if (msg && !isQuestion && !stopped) {
   const open = pending.filter(f => !a[f]);
-  // unless the AI says the reply was about something else (then it is asked again at the end)
-  if (pending.length === 1 && open.length === 1 && ai.answers_just_asked !== false) {
+  // only when the AI found nothing in the reply and did not say it was about something else (then it is asked again
+  // at the end): "next month" to the nationality question becomes the travel date, never the nationality
+  if (pending.length === 1 && open.length === 1 && ai.answers_just_asked !== false && !Object.keys(u).length) {
     const f = open[0];
     if (f === 'full_name') { const n = cleanName(msg); if (n) a.full_name = titleCase(n); } else a[f] = str(msg, 150);
   } else if (open.length === 2 && !Object.keys(u).length && msg.split(/\s+/).length <= 4) {
