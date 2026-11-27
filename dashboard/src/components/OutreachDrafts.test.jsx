@@ -8,6 +8,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const store = vi.hoisted(() => ({ value: '' }));
 const upsert = vi.hoisted(() => vi.fn());
+const sendOutreachTest = vi.hoisted(() => vi.fn(async () => ({ success: true })));
+vi.mock('../lib/emailClient', () => ({ sendOutreachTest }));
 vi.mock('../lib/dbClient', () => ({
   getDb: () => ({
     from: () => ({
@@ -56,6 +58,25 @@ describe('OutreachDrafts', () => {
     await flush();
     expect(upsert).toHaveBeenCalled();
     expect(JSON.parse(store.value).lists.universities.steps[0].subject).toBe('Partnering with {Company Name}');
+
+    // a test goes out exactly like the real email: same subject (plus the invisible suffix) and HTML, no "test" anywhere
+    const testTo = el.querySelector('input[aria-label="Test email address"]');
+    await act(async () => { type(testTo, 'me@orbit.com'); });
+    await act(async () => { button(el, /^Send test$/).click(); });
+    await flush();
+    const sent = sendOutreachTest.mock.calls[0][0];
+    expect(sent.mailbox).toBe('maria');
+    expect(sent.to).toBe('me@orbit.com');
+    expect(sent.subject).toMatch(/^Partnering with Sample Organisation[​‌]{20}$/);
+    expect(sent.html).toBe(frame().getAttribute('srcdoc'));
+    expect(`${sent.subject} ${sent.html}`).not.toMatch(/test/i);
+
+    // switching to HTML starts from the text as HTML, and the preview follows the HTML
+    await act(async () => { el.querySelector('input[type="checkbox"]').click(); });
+    const html = el.querySelector('textarea');
+    expect(html.value).toBe('<p>Hi {First Name},</p>\n<p>Hello.</p>');
+    await act(async () => { type(html, '<h2>Hello {First Name}</h2>'); });
+    expect(frame().getAttribute('srcdoc')).toContain('<h2>Hello Priya</h2>');
     act(() => root.unmount());
   });
 });

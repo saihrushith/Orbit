@@ -5,7 +5,8 @@
 // Drafts are stored in app_settings 'email_drafts_maria' / 'email_drafts_sales' as
 //   { sender, footer: { signature, logo, disclaimer }, lists: { <list>: { perDay, steps: [{ subject, body }, ...] } } }
 // Body text: a blank line starts a new paragraph, lines starting with "- " are bullet points, and {First Name},
-// {Full Name} and {Company Name} are filled in per contact.
+// {Full Name} and {Company Name} are filled in per contact. A step may instead be written in HTML (step.html, used when
+// filled in): the placeholders work there too and the footer is still added under it.
 
 // ---- COPY START (n8n) ----
 const OUTREACH_STEP_NAMES = ['First email', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Follow-up 4', 'Follow-up cold'];
@@ -71,7 +72,7 @@ function outreachDate(v) {
 function outreachSteps(drafts, list) {
   const steps = (drafts && drafts.lists && drafts.lists[list] && drafts.lists[list].steps) || [];
   const out = [];
-  for (const s of steps) { if (!s || !String(s.subject || '').trim() || !String(s.body || '').trim()) break; out.push(s); }
+  for (const s of steps) { if (!s || !String(s.subject || '').trim() || !(String(s.body || '').trim() || String(s.html || '').trim())) break; out.push(s); }
   return out;
 }
 
@@ -89,7 +90,9 @@ function renderOutreach(drafts, list, step, row, sent) {
     ? `<p style="margin-top:0;"><img src="${outreachEsc(footer.logo)}" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>` : '';
   const disclaimer = String(footer.disclaimer || '').trim() ? `<p style="font-size:11px;color:#777;">${outreachEsc(footer.disclaimer)}</p>` : '';
   // the logo and disclaimer go on the first email only (and its quoted copy under each follow-up)
-  const bodyOf = (k) => outreachParagraphs(steps[k].body, values) + '\n' + (k === 0 ? tightSignature + '\n' + logo + disclaimer : signature);
+  // a step written in HTML is used as it is (placeholders filled in); otherwise its text becomes paragraphs
+  const own = (k) => (String(steps[k].html || '').trim() ? outreachFill(steps[k].html, values, true) : outreachParagraphs(steps[k].body, values));
+  const bodyOf = (k) => own(k) + '\n' + (k === 0 ? tightSignature + '\n' + logo + disclaimer : signature);
   const subjectOf = (k) => outreachFill(steps[k].subject, values, false).replace(/\s+/g, ' ').trim();
   const to = outreachEsc(String((row && (row.Email || row['Email ID'])) || '').trim());
   const rule = '<div style="border-top:1px solid #999;margin:18px 0 10px 0;"></div>';
@@ -103,6 +106,14 @@ function renderOutreach(drafts, list, step, row, sent) {
   };
 }
 // ---- COPY END (n8n) ----
+
+// The invisible per-send suffix the workflow adds to every subject (20 zero-width characters, changing every second) so a
+// mail client never groups it with an earlier email to the same address. The dashboard's test email adds it too.
+export const outreachUniq = () => { let n = Math.floor(Date.now() / 1000) % 1048576, s = ''; for (let i = 19; i >= 0; i--) s += ((n >> i) & 1) ? '‌' : '​'; return s; };
+
+// A step's text turned into the HTML the email uses, with the {placeholders} kept: the starting point when someone
+// switches that email to HTML.
+export const outreachTextToHtml = (text) => outreachParagraphs(text, Object.fromEntries(OUTREACH_FIELDS.map(f => [f, `{${f}}`])));
 
 export { OUTREACH_STEP_NAMES, OUTREACH_FIELDS, outreachSteps, outreachValues, renderOutreach };
 
@@ -242,7 +253,7 @@ export function normalizeDrafts(mailbox, saved) {
   };
   for (const l of OUTREACH_MAILBOXES[mailbox].lists) {
     const s = saved.lists?.[l.key] || {};
-    const steps = base.lists[l.key].steps.map((d, i) => ({ subject: text(s.steps?.[i]?.subject, d.subject), body: text(s.steps?.[i]?.body, d.body) }));
+    const steps = base.lists[l.key].steps.map((d, i) => ({ subject: text(s.steps?.[i]?.subject, d.subject), body: text(s.steps?.[i]?.body, d.body), html: text(s.steps?.[i]?.html, '') }));
     const perDay = Number(s.perDay);
     out.lists[l.key] = { perDay: Number.isInteger(perDay) && perDay >= 0 && perDay <= 1000 ? perDay : DEFAULT_PER_DAY, steps };
   }

@@ -86,6 +86,7 @@ export default async function handler(req, res) {
     if (viaSales) {
       if (attachments.length) throw new HttpError(400, 'Files cannot be attached from the sales@ mailbox yet. Send it without files.');
       const message = { to: toList, cc: ccList, subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef || '' };
+      if (req.body?.exact === true) message.exact = true;   // a Drafts-page test: sent like the automation's own emails
       const out = await sendViaDeeksha(message, SALES_WEBHOOK);
       console.log(`Email sent by ${member.email} from the sales@ mailbox to ${toList[0]}`);
       return res.status(200).json({ success: true, messageId: out.messageId || '' });
@@ -102,7 +103,8 @@ export default async function handler(req, res) {
     const fromName = (process.env.HOSTINGER_SMTP_FROM_NAME || 'Maria • Orbit Migration Advisory').replace(/["\r\n]/g, '');
 
     const info = await getTransporter().sendMail({
-      from: `"${fromName}" <${SMTP_USER}>`,
+      // exact: a cold-email test from the Drafts page goes out like the automation's own emails (bare sender address)
+      from: req.body?.exact === true ? SMTP_USER : `"${fromName}" <${SMTP_USER}>`,
       to: toList,
       cc: ccList.length ? ccList : undefined,
       subject: subject.replace(/[\r\n]+/g, ' '),

@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getDb } from '../lib/dbClient';
-import { OUTREACH_MAILBOXES, OUTREACH_STEP_NAMES, normalizeDrafts, outreachSteps, renderOutreach } from '../lib/outreachEmail';
+import { OUTREACH_MAILBOXES, OUTREACH_STEP_NAMES, normalizeDrafts, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
+import { sendOutreachTest } from '../lib/emailClient';
 
 // The Drafts page of a cold-email dashboard (Maria: Healthcare + Universities; sales@: IT companies, Construction,
 // Hospitality). Every list has its own emails (first email, follow-ups 1-4 and, for the new lists, a last "cold" one),
 // the mailbox has one footer, and the preview is built by the same code the n8n workflow sends with
 // (src/lib/outreachEmail.js), so what is shown here is what goes out. Saved in app_settings 'email_drafts_<mailbox>'.
+// The contact the preview and the test email are written for (the name and company can be changed on the page).
 const SAMPLE = { 'First Name': 'Priya', 'Full name': 'Priya Sharma', 'Company Name': 'Sample Organisation', Email: 'priya@example.com' };
 const DAY = 86_400_000;
 
@@ -19,6 +21,7 @@ export default function OutreachDrafts({ mailbox }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [test, setTest] = useState({ to: '', first: SAMPLE['First Name'], company: SAMPLE['Company Name'] });
 
   useEffect(() => {
     let off = false;
@@ -44,8 +47,21 @@ export default function OutreachDrafts({ mailbox }) {
   const preview = useMemo(() => {
     if (!drafts) return null;
     const sent = Array.from({ length: 6 }, (_, i) => new Date(Date.now() - (step - i) * 3 * DAY).toISOString());
-    return renderOutreach(drafts, list, step, SAMPLE, sent);
-  }, [drafts, list, step]);
+    const contact = { ...SAMPLE, 'First Name': test.first, 'Full name': test.first, 'Company Name': test.company, Email: test.to || SAMPLE.Email };
+    return renderOutreach(drafts, list, step, contact, sent);
+  }, [drafts, list, step, test]);
+  const htmlMode = Boolean(current && String(current.html || '').trim());
+  const setHtmlMode = (on) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step ? { ...s, html: on ? (outreachTextToHtml(s.body) || '<p>Hi {First Name},</p>') : '' } : s)) } } }));
+  // the test is the email exactly as the automation sends it: same sender, subject (with its invisible suffix) and HTML
+  const sendTest = async () => {
+    setBusy(true); setError(''); setNote('');
+    try {
+      await sendOutreachTest({ mailbox, to: test.to.trim(), subject: preview.subject + outreachUniq(), html: preview.html });
+      setNote(`Sent ${meta.label} · ${OUTREACH_STEP_NAMES[step]} to ${test.to.trim()}, exactly as it goes out.`);
+    } catch (e) {
+      setError(e.message || 'The test email was not sent');
+    } finally { setBusy(false); }
+  };
 
   const setStepField = (k) => (e) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step ? { ...s, [k]: e.target.value } : s)) } } }));
   const setFooter = (k) => (e) => setDrafts(d => ({ ...d, footer: { ...d.footer, [k]: e.target.value } }));
@@ -88,8 +104,11 @@ export default function OutreachDrafts({ mailbox }) {
               <header><h3>{meta.label} · {OUTREACH_STEP_NAMES[step]}</h3><p>{dirty ? 'Changes not saved yet' : 'Saved'} · {step === 0 ? 'sent when a contact is first picked' : `sent on working day ${[3, 6, 9, 12, 15][step - 1]} after the first email if there is no reply`}</p></header>
               <div className="st-body" style={{ display: 'grid', gap: 10, padding: 16 }}>
                 <label className="st-label" style={{ display: 'grid', gap: 4 }}>Subject<input className="st-input" value={current.subject} onChange={setStepField('subject')} /></label>
-                <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email<textarea className="st-input" rows={16} value={current.body} onChange={setStepField('body')} /></label>
-                <p className="st-hint" style={{ margin: 0 }}>{'{First Name}'}, {'{Full Name}'} and {'{Company Name}'} are filled in for each contact. A blank line starts a new paragraph; lines starting with "- " become bullet points. The footer is added below.</p>
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={htmlMode} onChange={(e) => setHtmlMode(e.target.checked)} />Write this email in HTML</label>
+                {htmlMode
+                  ? <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email (HTML)<textarea className="st-input" rows={16} spellCheck={false} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} value={current.html} onChange={setStepField('html')} /></label>
+                  : <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email<textarea className="st-input" rows={16} value={current.body} onChange={setStepField('body')} /></label>}
+                <p className="st-hint" style={{ margin: 0 }}>{'{First Name}'}, {'{Full Name}'} and {'{Company Name}'} are filled in for each contact. {htmlMode ? 'Your HTML is sent as it is; untick to go back to plain text.' : 'A blank line starts a new paragraph; lines starting with "- " become bullet points.'} The footer is added below.</p>
                 {step >= ready && step > 0 && <p className="st-hint" style={{ margin: 0 }}>A list sends its emails in order and stops at the first empty one, so fill in {OUTREACH_STEP_NAMES[ready] || 'the earlier ones'} first.</p>}
                 <label className="st-label" style={{ display: 'grid', gap: 4, maxWidth: 220 }}>First emails a day ({meta.label})<input className="st-input" type="number" min={0} max={1000} value={drafts.lists[list].perDay} onChange={setPerDay} /></label>
                 <div className="st-row" style={{ gap: 8 }}>
@@ -100,6 +119,15 @@ export default function OutreachDrafts({ mailbox }) {
             </section>
             <section className="st-panel">
               <header><h3>Preview</h3><p>{preview ? `Subject: ${preview.subject}` : 'Write the subject and the email to see it'} · sample contact</p></header>
+              {preview && (
+                <div className="st-row" style={{ gap: 8, flexWrap: 'wrap', padding: '12px 16px', borderBottom: '1px solid var(--st-line)' }}>
+                  <input className="st-input" style={{ width: 220 }} type="email" value={test.to} onChange={(e) => setTest(t => ({ ...t, to: e.target.value }))} placeholder="Test email address" aria-label="Test email address" />
+                  <input className="st-input" style={{ width: 110 }} value={test.first} onChange={(e) => setTest(t => ({ ...t, first: e.target.value }))} aria-label="First name in the test" title="First name in the test" />
+                  <input className="st-input" style={{ width: 170 }} value={test.company} onChange={(e) => setTest(t => ({ ...t, company: e.target.value }))} aria-label="Company in the test" title="Company in the test" />
+                  <button type="button" className="st-btn" disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(test.to.trim())} onClick={sendTest}>Send test</button>
+                  <span className="st-hint" style={{ flexBasis: '100%' }}>Sends this email exactly as it goes out, from {mailbox === 'sales' ? 'sales@orbitmigrationadvisory.com' : 'maria@orbitmigrationadvisory.com'}. Unsaved changes are included.</span>
+                </div>
+              )}
               {preview
                 ? <iframe title="Email preview" srcDoc={preview.html} sandbox="" style={{ width: '100%', height: 900, border: 0, background: '#ffffff' }} />
                 : <p className="st-hint" style={{ padding: 16 }}>Nothing is sent from {meta.label} until this email{step ? ' and the ones before it are' : ' is'} written.</p>}

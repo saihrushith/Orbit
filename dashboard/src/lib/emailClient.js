@@ -711,6 +711,26 @@ const attachmentNames = (attachments) => (attachments || []).map(({ name, size }
  * and checks that the caller is a signed-in admin or email lead.
  * Throws if the message was not accepted by the mail server.
  */
+// A test of a cold-email draft (Drafts page): sent from the mailbox exactly like the automation sends it (bare sender
+// address, same subject and HTML, nothing marked as a test) and not saved in the mailbox's Sent folder.
+export async function sendOutreachTest({ mailbox, to, subject, html }) {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Your session has expired. Please sign in again.');
+  let res;
+  try {
+    res = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ to, subject, html, exact: true, mailbox: mailbox === 'sales' ? 'sales' : undefined })
+    });
+  } catch (netErr) {
+    throw new Error(`Could not reach the server. The email was not sent. (${netErr.message})`);
+  }
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success) throw new Error(payload.error || `Email was not sent (HTTP ${res.status}).`);
+  return payload;
+}
+
 async function dispatchEmail({ to, subject, html, text, inReplyTo, cc, attachments = [] }) {
   const token = await getAccessToken();
   if (!token) throw new Error('Your session has expired. Please sign in again.');

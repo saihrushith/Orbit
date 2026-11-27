@@ -18,7 +18,7 @@ if (!drafts || !drafts.lists) throw new Error('The email drafts of this mailbox 
 const ready = (list) => {
   const steps = (drafts.lists[list] && drafts.lists[list].steps) || [];
   let n = 0;
-  for (const s of steps) { if (!s || !String(s.subject || '').trim() || !String(s.body || '').trim()) break; n++; }
+  for (const s of steps) { if (!s || !String(s.subject || '').trim() || !(String(s.body || '').trim() || String(s.html || '').trim())) break; n++; }
   return Math.min(n, STEPS[list] || 0);
 };
 const perDay = (list) => { const n = Number(drafts.lists[list] && drafts.lists[list].perDay); return Number.isInteger(n) && n >= 0 ? n : 100; };

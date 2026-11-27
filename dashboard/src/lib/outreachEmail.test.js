@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachSteps, renderOutreach } from './outreachEmail';
+import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
 
 const row = { 'First Name': 'Priya', 'Full name ': 'Priya Shah', 'Company Name': 'St  Mary <Hospital>', Email: 'priya@stmary.org' };
 
@@ -48,6 +48,24 @@ describe('renderOutreach', () => {
     expect(outreachSteps(d, 'construction')).toHaveLength(1);
     expect(renderOutreach(d, 'construction', 1, row, [])).toBeNull();
     expect(renderOutreach(d, 'hospitality', 0, row, [])).toBeNull();
+  });
+});
+
+describe('HTML emails', () => {
+  it('uses a step written in HTML as it is, fills the placeholders and still adds the footer', () => {
+    const d = normalizeDrafts('maria', { lists: { universities: { steps: [{ subject: 'Hi', body: '', html: '<table><tr><td>Dear {First Name} at {Company Name}</td></tr></table>' }] } } });
+    const m = renderOutreach(d, 'universities', 0, row, []);
+    expect(m.html).toContain('<table><tr><td>Dear Priya at St Mary &lt;Hospital&gt;</td></tr></table>');
+    expect(m.html).toContain('Kind regards,');
+    expect(outreachSteps(d, 'universities')).toHaveLength(1);
+  });
+
+  it('turns a text draft into HTML with the placeholders kept', () => {
+    expect(outreachTextToHtml('Hi {First Name},\n\n- one\n- two')).toBe('<p>Hi {First Name},</p>\n<ul><li>one</li><li>two</li></ul>');
+  });
+
+  it('adds the invisible 20-character send suffix', () => {
+    expect(outreachUniq()).toMatch(/^[​‌]{20}$/);
   });
 });
 
