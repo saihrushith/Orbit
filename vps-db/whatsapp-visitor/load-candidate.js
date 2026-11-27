@@ -1,7 +1,7 @@
 // Visitor visa chat on the 081 line (+61 424 035 081), rebuilt 2026-11-27.
 // The CODE decides what to ask and the exact wording (Apply AI Result); the AI only reads the person's message:
 // it pulls out the facts, says whether the message is a question, answers it briefly, and classifies the lead.
-// Questions, once each: name + travel time (greeting), nationality, purpose of visit, who pays for the trip.
+// Questions, once each: name + travel time (greeting), nationality, valid passport, who pays for the trip.
 // Whatever the person replies to a question is that question's answer, so nothing is ever asked twice.
 // /reset starts the chat again from the greeting. No follow-ups are ever sent.
 const p = $('One Message at a Time (B2)').item.json;
@@ -13,7 +13,15 @@ const isReset = /^\s*\/reset\s*$/i.test(String(p.userMessage || ''));
 let saved = null;
 try { saved = $('Read Chat State').first().json.state; } catch (e) { saved = null; }
 if (typeof saved === 'string') { try { saved = JSON.parse(saved); } catch (e) { saved = null; } }
-let lead = (!isReset && saved && typeof saved === 'object' && saved.answers) ? saved : null;
+if (!(saved && typeof saved === 'object' && saved.answers)) saved = null;
+// A returning lead (their chat had finished, and they write again at least 2 hours later) starts over as a NEW lead:
+// the save node removes their old Visitor Visa row and their old Visitor Visa ATS row (with its task), and the fresh
+// row is added at the bottom, so the ATS gives it a new task. A quick "ok thanks" right after the closing message
+// does not count.
+const finished = !!saved && (saved.status === 'Completed' || saved.status === 'Ended');
+const idleMs = saved && saved.last_active ? Date.now() - Date.parse(saved.last_active) : 0;
+const returningLead = !isReset && finished && idleMs >= 2 * 60 * 60 * 1000;
+let lead = (!isReset && !returningLead) ? saved : null;
 const isNew = !lead;
 if (!lead) {
   lead = { phone: p.senderPhone, created_at: now, status: 'In Progress', answers: {}, asked: {}, pending: [], chat_history: [], processedIds: [],
@@ -28,11 +36,11 @@ if (p.leadSource === 'Meta/WhatsApp Ads' && lead.leadSource !== 'Meta/WhatsApp A
 lead.businessPhoneNumberId = p.businessPhoneNumberId || lead.businessPhoneNumberId || '';
 const hist = lead.chat_history || [];
 const LABEL = { full_name: 'their name', travel_date: 'when they plan to visit Australia', nationality: 'their nationality',
-  visit_purpose: 'the purpose of their visit', trip_funding: 'who will pay for the trip' };
+  passport_status: 'whether they have a valid passport', trip_funding: 'who will pay for the trip' };
 
 const system = [
   'You read WhatsApp messages from people interested in an Australian Visitor Visa, for Orbit Migration Advisory. You do NOT choose the next question; the system does. Your job:',
-  '1. updates: every fact the message clearly gives. Keys: full_name, travel_date (as they said it, or "Not finalised" if undecided), nationality (a country; if they name a city or region, give its country), visit_purpose (short phrase: Tourism, Visiting family, Business, Event, Medical, or their own words), trip_funding (short phrase: Self, Parents, Son, Spouse, Employer...), sponsored ("yes" if someone else pays, "no" if they pay), sponsor_relationship, sponsor_in_australia ("Yes"/"No"), residence_country, employment_status, financial_capacity, travel_history, visa_refusal (any refusal or cancellation, with details), email. Leave out anything not given.',
+  '1. updates: every fact the message clearly gives. Keys: full_name, travel_date (as they said it, or "Not finalised" if undecided), nationality (a country; if they name a city or region, give its country), passport_status ("Yes" if they have a valid passport, "No" if not, or their own words such as "Expired" or "Applied"), visit_purpose (short phrase: Tourism, Visiting family, Business, Event, Medical, or their own words), trip_funding (short phrase: Self, Parents, Son, Spouse, Employer...), sponsored ("yes" if someone else pays, "no" if they pay), sponsor_relationship, sponsor_in_australia ("Yes"/"No"), residence_country, employment_status, financial_capacity, travel_history, visa_refusal (any refusal or cancellation, with details), email. Leave out anything not given.',
   '   just_asked lists what the person was just asked: read the message as the answer to it. A short reply such as "nothing", "not sure", "later" or "no idea" is still their answer: store it as said.',
   '   answers_just_asked: true if the message is a reply to just_asked (even a vague or odd one), false only if it clearly talks about something else and does not answer it.',
   '2. is_question: true only if the person is asking us something.',
@@ -53,4 +61,4 @@ const input = JSON.stringify({
   recent_chat: hist.slice(-8).map(x => x.role + ': ' + String(x.content).slice(0, 300)),
   today_date: now.slice(0, 10)
 });
-return [{ json: { ...p, action: 'ai', isFirst: isNew || hist.length === 0, isReset, chatState: lead, agentSystem: system, agentInput: input } }];
+return [{ json: { ...p, action: 'ai', isFirst: isNew || hist.length === 0, isReset, returningLead, chatState: lead, agentSystem: system, agentInput: input } }];

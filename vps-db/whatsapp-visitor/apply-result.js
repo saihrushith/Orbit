@@ -32,12 +32,12 @@ function parseAi(text) {
   return JSON.parse(s);
 }
 
-const ORDER = ['full_name', 'travel_date', 'nationality', 'visit_purpose', 'trip_funding'];
+const ORDER = ['full_name', 'travel_date', 'nationality', 'passport_status', 'trip_funding'];
 const QUESTION = {
   full_name: 'What is your name?',
   travel_date: 'When are you planning to visit Australia?',
   nationality: 'What is your nationality?',
-  visit_purpose: 'What is the purpose of your visit?',
+  passport_status: 'Do you have a valid passport?',
   trip_funding: 'Who will be paying for your trip?'
 };
 const GREETING = 'Hi, welcome to Orbit Migration Advisory.';
@@ -49,7 +49,7 @@ function buildRow(lead, a, status) {
   return {
     Timestamp: lead.created_at, Phone: inp.senderPhone, Name: a.full_name || '', Email: a.email || '',
     Location: a.residence_country || '', Visa_Interested: 'Australian Visitor Visa', Visit_Purpose: a.visit_purpose || '',
-    Employment_Status: a.employment_status || '', Travel_Timeline: a.travel_date || '',
+    Employment_Status: a.employment_status || '', Travel_Timeline: a.travel_date || '', Passport_Status: a.passport_status || '',
     Previous_Application: a.visa_refusal ? 'Refused - ' + a.visa_refusal : '', Australia_Contacts: a.sponsor_in_australia === 'Yes' ? (a.sponsor_relationship || 'Sponsor') + ' in Australia' : '',
     Lead_Source: lead.leadSource || '', Campaign: lead.campaign || '',
     Outcome: status === 'Ended' ? 'Ended - ' + (lead.endReason || 'Applicant stopped') : (status === 'Completed' ? 'Completed - Agent to call' : 'In progress'),
@@ -94,6 +94,7 @@ const nm = cleanName(u.full_name); if (nm.length >= 2) a.full_name = titleCase(n
 setText('travel_date', u.travel_date, 120);
 setText('nationality', u.nationality, 80);
 setText('visit_purpose', u.visit_purpose, 150);
+setText('passport_status', u.passport_status, 80);
 setText('trip_funding', u.trip_funding, 150);
 if (/^(yes|no)$/i.test(String(u.sponsored || '').trim())) a.sponsored = String(u.sponsored).trim().toLowerCase();
 setText('sponsor_relationship', u.sponsor_relationship, 120);

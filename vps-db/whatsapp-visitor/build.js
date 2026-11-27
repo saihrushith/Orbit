@@ -19,10 +19,18 @@ const Q = "(s => { const d = String(s).split(\"'\").join(\"''\"); return (String
 const COLUMNS = ['Timestamp', 'Phone', 'Name', 'Email', 'Location', 'Visa_Interested', 'Visit_Purpose', 'Employment_Status', 'Travel_Timeline',
   'Previous_Application', 'Australia_Contacts', 'Lead_Source', 'Campaign', 'Outcome', 'Human_Handover_Required', 'Recruiter_Notes',
   'Last_Updated', 'Last_Message', 'Record_Action', 'Nationality', 'Trip_Funding', 'Sponsor_Details', 'Financial_Capacity', 'Travel_History',
-  'Visa_Refusal_History', 'Lead_Classification', 'Agent_Review_Required', 'Conversation_Summary'];
-// one statement saves this person's chat state (public.visitor_chat_state), the next one the Visitor Visa row
-const saveQuery = "{{ \"INSERT INTO public.visitor_chat_state (phone, state, updated_at) VALUES ('\" + String($json.Phone).replace(/\D/g, '') + \"', \" + " + Q + "(JSON.stringify($json.chatState || {})) + \"::jsonb, now()) ON CONFLICT (phone) DO UPDATE SET state = EXCLUDED.state, updated_at = now(); SELECT public.orbit_lead_save('visitor_visa', \" + " + Q + "(JSON.stringify({" +
+  'Visa_Refusal_History', 'Lead_Classification', 'Agent_Review_Required', 'Conversation_Summary', 'Passport_Status'];
+// One query, run as one transaction:
+//  1. only for a returning lead: remove their old Visitor Visa ATS row (and its task) and their old Visitor Visa row,
+//     so the fresh row lands at the bottom of the sheet and Leads -> ATS adds a new ATS row, which gets a new task;
+//  2. save this person's chat state (public.visitor_chat_state);
+//  3. save the Visitor Visa row.
+const PH = "String($json.Phone).replace(/[^0-9]/g, '')";
+const moveOld = "($json.returningLead ? \"WITH gone AS (DELETE FROM public.ats WHERE right(regexp_replace(coalesce(\\\"PhoneNumber\\\",''),'[^0-9]','','g'),9) = right('\" + " + PH +
+  " + \"',9) AND lower(coalesce(\\\"Position\\\",'')) = 'visitor visa' AND lower(coalesce(\\\"References\\\",'')) = 'migration leads' RETURNING id) DELETE FROM public.lead_tasks WHERE lead_id IN (SELECT id FROM gone); DELETE FROM public.visitor_visa WHERE regexp_replace(coalesce(\\\"Phone\\\",''),'[^0-9]','','g') = '\" + " + PH + " + \"'; \" : \"\")";
+const saveQuery = "{{ " + moveOld + " + \"INSERT INTO public.visitor_chat_state (phone, state, updated_at) VALUES ('\" + " + PH + " + \"', \" + " + Q + "(JSON.stringify($json.chatState || {})) + \"::jsonb, now()) ON CONFLICT (phone) DO UPDATE SET state = EXCLUDED.state, updated_at = now(); SELECT public.orbit_lead_save('visitor_visa', \" + " + Q + "(JSON.stringify({" +
   COLUMNS.map(c => `"${c}": ($json.${c}) ?? ''`).join(', ') + "})) + \"::jsonb)\" }}";
+if (require.main === module && process.argv.includes('--save-query')) { console.log(JSON.stringify(saveQuery)); process.exit(0); }
 
 const merge = oldNode('Debounce Merge (B2)').parameters.jsCode
   .replace('// Flow: Wait 7s', '// Flow: Wait 15s').replace('const GAP_MS=5500;', 'const GAP_MS=15000;   // messages up to 15 s apart are one burst (e.g. the name, then the travel date)');
