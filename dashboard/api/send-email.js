@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { canUseMail } from '../src/lib/portalAccess.js';
+import { canUseMail, emailMailboxOf } from '../src/lib/portalAccess.js';
 import { decodeAttachments } from '../src/lib/attachments.js';
 import { loadSmtp, sendSalesMail } from './_lib/salesMail.js';
 import {
@@ -15,12 +15,14 @@ const MAX_BODY_CHARS = 500_000;
 
 // Deeksha's mailbox sends through the n8n workflow "Email send - Deeksha (dashboard)", which holds her SMTP credential (nothing of hers is kept here).
 const DEEKSHA_WEBHOOK = (process.env.ORBIT_MAIL_SEND_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-mail-send-deeksha';
-async function sendViaDeeksha(message) {
+// The sales@ mailbox (Srikanth) sends the same way through "Email send - sales@ (dashboard)", which holds the sales@ SMTP credential.
+const SALES_WEBHOOK = (process.env.ORBIT_MAIL_SEND_SALES_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-mail-send-sales';
+async function sendViaDeeksha(message, url = DEEKSHA_WEBHOOK) {
   const key = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
   if (!key) throw new HttpError(500, 'The mail service is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
   let upstream;
   try {
-    upstream = await fetch(DEEKSHA_WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key }, body: JSON.stringify(message), signal: AbortSignal.timeout(40_000) });
+    upstream = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key }, body: JSON.stringify(message), signal: AbortSignal.timeout(40_000) });
   } catch {
     throw new HttpError(502, 'Could not reach the mail service. The email was not sent.');
   }
@@ -56,8 +58,12 @@ export default async function handler(req, res) {
   try {
     assertSameOrigin(req);
     const viaDeeksha = req.body?.mailbox === 'deeksha';
+    const viaSales = req.body?.mailbox === 'sales';
     const { member } = viaDeeksha ? await requireTeamMember(req) : await requireTeamMember(req, ['admin', 'email_lead']);
     if (viaDeeksha && !canUseMail(member)) throw new HttpError(403, 'This mailbox is for Deeksha and admins');
+    // an email account sends only from its own mailbox (Srikanth: sales@, Rahul: Maria's)
+    const own = emailMailboxOf(member);
+    if (own && own !== (viaSales ? 'sales' : viaDeeksha ? 'deeksha' : 'maria')) throw new HttpError(403, 'You can only send from your own mailbox');
     rateLimit(`email:${member.id}`, 20, 60_000);
 
     const { to, subject, html, text, inReplyTo, cc } = req.body || {};
@@ -76,6 +82,14 @@ export default async function handler(req, res) {
 
     // Only forward real RFC 5322 Message-IDs; internal row IDs are not valid here.
     const threadRef = typeof inReplyTo === 'string' && /^<[^<>\s]+@[^<>\s]+>$/.test(inReplyTo) ? inReplyTo : undefined;
+
+    if (viaSales) {
+      if (attachments.length) throw new HttpError(400, 'Files cannot be attached from the sales@ mailbox yet. Send it without files.');
+      const message = { to: toList, cc: ccList, subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef || '' };
+      const out = await sendViaDeeksha(message, SALES_WEBHOOK);
+      console.log(`Email sent by ${member.email} from the sales@ mailbox to ${toList[0]}`);
+      return res.status(200).json({ success: true, messageId: out.messageId || '' });
+    }
 
     if (viaDeeksha) {
       const message = { to: toList, cc: ccList, subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef || '' };

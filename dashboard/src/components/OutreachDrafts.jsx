@@ -1,0 +1,128 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { getDb } from '../lib/dbClient';
+import { OUTREACH_MAILBOXES, OUTREACH_STEP_NAMES, normalizeDrafts, outreachSteps, renderOutreach } from '../lib/outreachEmail';
+
+// The Drafts page of a cold-email dashboard (Maria: Healthcare + Universities; sales@: IT companies, Construction,
+// Hospitality). Every list has its own emails (first email, follow-ups 1-4 and, for the new lists, a last "cold" one),
+// the mailbox has one footer, and the preview is built by the same code the n8n workflow sends with
+// (src/lib/outreachEmail.js), so what is shown here is what goes out. Saved in app_settings 'email_drafts_<mailbox>'.
+const SAMPLE = { 'First Name': 'Priya', 'Full name': 'Priya Sharma', 'Company Name': 'Sample Organisation', Email: 'priya@example.com' };
+const DAY = 86_400_000;
+
+export default function OutreachDrafts({ mailbox }) {
+  const box = OUTREACH_MAILBOXES[mailbox];
+  const [drafts, setDrafts] = useState(null);
+  const [saved, setSaved] = useState('');
+  const [list, setList] = useState(box.lists[0].key);
+  const [step, setStep] = useState(0);
+  const [tab, setTab] = useState('email');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let off = false;
+    getDb().from('app_settings').select('value').eq('key', box.key).maybeSingle()
+      .then(({ data, error: e }) => {
+        if (off) return;
+        if (e) throw e;
+        let value = null;
+        try { value = data?.value ? JSON.parse(data.value) : null; } catch { value = null; }
+        const d = normalizeDrafts(mailbox, value);
+        setDrafts(d);
+        setSaved(JSON.stringify(d));
+      })
+      .catch(e => { if (!off) setError(e.message || 'Could not load the drafts'); });
+    return () => { off = true; };
+  }, [mailbox, box.key]);
+
+  const meta = box.lists.find(l => l.key === list);
+  const dirty = drafts && JSON.stringify(drafts) !== saved;
+  const current = drafts?.lists[list]?.steps[step];
+  const ready = drafts ? outreachSteps(drafts, list).length : 0;
+  // the earlier emails of the preview went out 3 working days apart (sample dates)
+  const preview = useMemo(() => {
+    if (!drafts) return null;
+    const sent = Array.from({ length: 6 }, (_, i) => new Date(Date.now() - (step - i) * 3 * DAY).toISOString());
+    return renderOutreach(drafts, list, step, SAMPLE, sent);
+  }, [drafts, list, step]);
+
+  const setStepField = (k) => (e) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: d.lists[list].steps.map((s, i) => (i === step ? { ...s, [k]: e.target.value } : s)) } } }));
+  const setFooter = (k) => (e) => setDrafts(d => ({ ...d, footer: { ...d.footer, [k]: e.target.value } }));
+  const setPerDay = (e) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], perDay: Math.max(0, Math.min(1000, Number(e.target.value) || 0)) } } }));
+
+  const save = async () => {
+    setBusy(true); setError(''); setNote('');
+    try {
+      const value = JSON.stringify(drafts);
+      const { error: e } = await getDb().from('app_settings').upsert([{ key: box.key, value, description: 'Cold-email drafts, footer and emails a day per list (dashboard > Drafts)' }], { onConflict: 'key' });
+      if (e) throw e;
+      setSaved(value);
+      setNote('Saved. The next run sends these emails.');
+    } catch (e) {
+      setError(e.message || 'Could not save the drafts');
+    } finally { setBusy(false); }
+  };
+
+  if (error && !drafts) return <p role="alert" className="st-alert">{error}</p>;
+  if (!drafts) return <p className="st-hint">Loading the drafts…</p>;
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div className="st-chips" role="group" aria-label="List">
+        {box.lists.map(l => <button key={l.key} type="button" className="st-chip" aria-pressed={list === l.key} onClick={() => { setList(l.key); setStep(0); }}>{l.label}<small>{outreachSteps(drafts, l.key).length} of {l.steps}</small></button>)}
+      </div>
+      <div className="st-seg" role="tablist" aria-label="Drafts">
+        {[['email', 'Emails'], ['footer', 'Footer and sender']].map(([k, label]) => <button key={k} type="button" role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{label}</button>)}
+      </div>
+      {note && <p className="st-note" role="status">{note}</p>}
+      {error && <p role="alert" className="st-alert">{error}</p>}
+
+      {tab === 'email' && (
+        <>
+          <div className="st-chips" role="group" aria-label="Email">
+            {Array.from({ length: meta.steps }, (_, i) => <button key={i} type="button" className="st-chip" aria-pressed={step === i} onClick={() => setStep(i)}>{OUTREACH_STEP_NAMES[i]}{i < ready ? null : <small>empty</small>}</button>)}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))', gap: 16, alignItems: 'start' }}>
+            <section className="st-panel">
+              <header><h3>{meta.label} · {OUTREACH_STEP_NAMES[step]}</h3><p>{dirty ? 'Changes not saved yet' : 'Saved'} · {step === 0 ? 'sent when a contact is first picked' : `sent on working day ${[3, 6, 9, 12, 15][step - 1]} after the first email if there is no reply`}</p></header>
+              <div className="st-body" style={{ display: 'grid', gap: 10, padding: 16 }}>
+                <label className="st-label" style={{ display: 'grid', gap: 4 }}>Subject<input className="st-input" value={current.subject} onChange={setStepField('subject')} /></label>
+                <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email<textarea className="st-input" rows={16} value={current.body} onChange={setStepField('body')} /></label>
+                <p className="st-hint" style={{ margin: 0 }}>{'{First Name}'}, {'{Full Name}'} and {'{Company Name}'} are filled in for each contact. A blank line starts a new paragraph; lines starting with "- " become bullet points. The footer is added below.</p>
+                {step >= ready && step > 0 && <p className="st-hint" style={{ margin: 0 }}>A list sends its emails in order and stops at the first empty one, so fill in {OUTREACH_STEP_NAMES[ready] || 'the earlier ones'} first.</p>}
+                <label className="st-label" style={{ display: 'grid', gap: 4, maxWidth: 220 }}>First emails a day ({meta.label})<input className="st-input" type="number" min={0} max={1000} value={drafts.lists[list].perDay} onChange={setPerDay} /></label>
+                <div className="st-row" style={{ gap: 8 }}>
+                  <button type="button" className="st-btn primary" disabled={busy || !dirty} onClick={save}>Save drafts</button>
+                  {dirty && <button type="button" className="st-btn" disabled={busy} onClick={() => setDrafts(JSON.parse(saved))}>Undo changes</button>}
+                </div>
+              </div>
+            </section>
+            <section className="st-panel">
+              <header><h3>Preview</h3><p>{preview ? `Subject: ${preview.subject}` : 'Write the subject and the email to see it'} · sample contact</p></header>
+              {preview
+                ? <iframe title="Email preview" srcDoc={preview.html} sandbox="" style={{ width: '100%', height: 900, border: 0, background: '#ffffff' }} />
+                : <p className="st-hint" style={{ padding: 16 }}>Nothing is sent from {meta.label} until this email{step ? ' and the ones before it are' : ' is'} written.</p>}
+            </section>
+          </div>
+        </>
+      )}
+
+      {tab === 'footer' && (
+        <section className="st-panel" style={{ maxWidth: 760 }}>
+          <header><h3>Footer and sender</h3><p>The same for every list of this mailbox. The signature closes every email; the logo and the disclaimer go under the first email.</p></header>
+          <div className="st-body" style={{ display: 'grid', gap: 10, padding: 16 }}>
+            <label className="st-label" style={{ display: 'grid', gap: 4 }}>Sender name (shown in the earlier emails quoted under a follow-up)<input className="st-input" value={drafts.sender} onChange={(e) => setDrafts(d => ({ ...d, sender: e.target.value }))} /></label>
+            <label className="st-label" style={{ display: 'grid', gap: 4 }}>Signature<textarea className="st-input" rows={4} value={drafts.footer.signature} onChange={setFooter('signature')} /></label>
+            <label className="st-label" style={{ display: 'grid', gap: 4 }}>Logo (image address)<input className="st-input" value={drafts.footer.logo} onChange={setFooter('logo')} /></label>
+            <label className="st-label" style={{ display: 'grid', gap: 4 }}>Disclaimer<textarea className="st-input" rows={4} value={drafts.footer.disclaimer} onChange={setFooter('disclaimer')} /></label>
+            <div className="st-row" style={{ gap: 8 }}>
+              <button type="button" className="st-btn primary" disabled={busy || !dirty} onClick={save}>Save drafts</button>
+              {dirty && <button type="button" className="st-btn" disabled={busy} onClick={() => setDrafts(JSON.parse(saved))}>Undo changes</button>}
+            </div>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -10,6 +10,7 @@ export default function PortalGateway({
   salesSession,
   mailSession,
   emailSession,
+  emailSalesSession,
   analyticsSession,
   contentSession,
   atsSession,
@@ -24,7 +25,8 @@ export default function PortalGateway({
     { id: 'mail', title: 'Email • Deeksha', text: 'Drafts, contacts and replies for Deeksha\'s mailbox.', Icon: MailCheck, color: '#b7791f', session: mailSession },
     { id: 'analytics', title: 'Analytics', text: 'Meta ads and Google Analytics: marketing, migration and combined reports.', Icon: BarChart3, color: '#e8590c', session: analyticsSession },
     { id: 'content', title: 'Content studio', text: 'Social posts and blogs: preview, approve and send back.', Icon: PenSquare, color: '#7c3aed', session: contentSession },
-    { id: 'email', title: 'Email', text: 'Outlook-style inbox and campaigns.', Icon: Mail, color: '#0078d4', session: emailSession }
+    { id: 'email', title: 'Email • Maria', text: 'Healthcare and Universities campaigns, drafts and replies.', Icon: Mail, color: '#0078d4', session: emailSession },
+    { id: 'email-sales', title: 'Email • Sales', text: 'IT companies, Construction and Hospitality campaigns from sales@.', Icon: Mail, color: '#5b4bc4', session: emailSalesSession }
   ];
 
   return (

@@ -9,7 +9,7 @@ import useIsMobile from './hooks/useIsMobile';
 
 // Enterprise Multi-Portal & Production Components
 import PortalGateway from './components/PortalGateway';
-import { blockedPortals } from './lib/portalAccess';
+import { blockedPortals, emailMailboxOf } from './lib/portalAccess';
 import TeamAuthModal from './components/TeamAuthModal';
 import AdminTeamApprovalsModal from './components/AdminTeamApprovalsModal';
 import AutoFollowupModal from './components/AutoFollowupModal';
@@ -99,13 +99,18 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
   return [...prevMessages, newMsg];
 };
 
+// Every card of the gateway (an email account sees only its own email dashboard).
+// The sales@ mailbox as the email screen shows it (name in the side bar and on emails written from the dashboard).
+const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
+const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'email', 'email-sales'];
+
 export default function App() {
   // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
   const [portalMode, setPortalMode] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'analytics' || p === 'content' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -117,6 +122,7 @@ export default function App() {
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const mailSession = useMemo(() => (canAccessPortal(member, 'mail') ? { user: member, portal: 'mail' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
+  const emailSalesSession = useMemo(() => (canAccessPortal(member, 'email-sales') ? { user: member, portal: 'email-sales' } : null), [member]);
   const analyticsSession = useMemo(() => (canAccessPortal(member, 'analytics') ? { user: member, portal: 'analytics' } : null), [member]);
   const contentSession = useMemo(() => (canAccessPortal(member, 'content') ? { user: member, portal: 'content' } : null), [member]);
   const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
@@ -643,11 +649,12 @@ export default function App() {
           salesSession={salesSession}
           mailSession={mailSession}
           emailSession={emailSession}
+          emailSalesSession={emailSalesSession}
           analyticsSession={analyticsSession}
           contentSession={contentSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
-          hiddenPortals={[...blockedPortals(member), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
+          hiddenPortals={emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -808,6 +815,42 @@ export default function App() {
         <Suspense fallback={null}>
           <EmailDashboard
             member={emailSession.user}
+            outreach="maria"
+            onSwitchPortal={() => switchPortalMode('gateway')}
+            onLogout={handleEmailLogout}
+          />
+        </Suspense>
+        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 5b: EMAIL • SALES@ (Srikanth and admins): the same dashboard as Maria's on the sales@ mailbox
+  // (IT companies, Construction, Hospitality lists; sl_* tables; workflow "Email Marketing automation (sales@)").
+  // ============================================================================
+  if (portalMode === 'email-sales') {
+    if (!emailSalesSession) {
+      return (
+        <>
+          <EmailAuthModal portal="email-sales" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
+          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+          <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+        </>
+      );
+    }
+    return (
+      <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: '#f3f2f1' }}>
+        <Suspense fallback={null}>
+          <EmailDashboard
+            key="sales"
+            member={emailSalesSession.user}
+            mailbox="sl_"
+            account={SALES_MAILBOX_ACCOUNT}
+            outreach="sales"
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}
           />

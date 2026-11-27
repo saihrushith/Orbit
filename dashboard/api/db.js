@@ -4,13 +4,30 @@ import { HttpError } from './_lib/errors.js';
 import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
 
+import { OUTREACH_MAILBOX, emailMailboxOf, emailTableAllowed } from '../src/lib/portalAccess.js';
+
 const WHATSAPP_TOKEN_KEY = 'whatsapp_access_token';
+// a read filtered to exactly one settings key
+const onlyKey = (filters, key) => Array.isArray(filters) && filters.length === 1 && filters[0].col === 'key' && filters[0].op === 'eq' && filters[0].value === key;
 const SECRET_SETTINGS = new Set([WHATSAPP_TOKEN_KEY, 'master_password']);
 
 // Returns a message when this member may not run this request.
 export function denied(member, request) {
   const write = request.op !== 'select';
   const admin = member.role === 'admin';
+  // Email accounts (Rahul, Srikanth) reach only their own mailbox's tables and its drafts setting.
+  const mailbox = emailMailboxOf(member);
+  if (mailbox) {
+    if (!emailTableAllowed(member, request.table, 'db')) return 'Not available';
+    if (request.table === 'team_members' && write) return 'Only an admin can change team members';
+    if (request.table === 'app_settings') {
+      const key = OUTREACH_MAILBOX[mailbox].draftsKey;
+      if (!write) return onlyKey(request.filters, key) ? null : 'Not available';
+      const rows = Array.isArray(request.values) ? request.values : [request.values];
+      return request.op === 'upsert' && rows.length && rows.every(r => r && r.key === key) ? null : 'Only an admin can change settings';
+    }
+    return null;
+  }
   switch (request.table) {
     case 'team_members':
       if (request.op === 'insert' || request.op === 'upsert') return 'Accounts are created at sign-up';

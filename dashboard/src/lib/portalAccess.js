@@ -7,6 +7,33 @@ const firstName = (member) => String(member?.name ?? '').trim().split(/\s+/)[0].
 // The email automation (Deeksha's mailbox) is for Deeksha and admins.
 export const canUseMail = (member) => Boolean(member) && (member.role === 'admin' || firstName(member) === 'deeksha');
 
+// The two cold-email mailboxes and what belongs to each: the dashboard portal, the contact sheets the team pastes into
+// (their own tables in Orbit DB), the mailbox's message tables and its drafts setting.
+//   Maria (maria@): Healthcare + Universities, portal 'email'.  sales@: IT companies, Construction, Hospitality, portal 'email-sales'.
+export const OUTREACH_MAILBOX = {
+  maria: { portal: 'email', prefix: '', draftsKey: 'email_drafts_maria',
+    sheets: ['email_contacts', 'email_universities', 'email_contacts_all', 'email_contacts_completed'], addable: ['email_universities', 'email_contacts_all'] },
+  sales: { portal: 'email-sales', prefix: 'sl_', draftsKey: 'email_drafts_sales',
+    sheets: ['sl_it_companies', 'sl_construction', 'sl_hospitality'], addable: ['sl_it_companies', 'sl_construction', 'sl_hospitality'] }
+};
+const MAILBOX_TABLES = ['email_messages', 'email_campaign_leads', 'email_daily_summaries'];
+
+// An email account (role email_lead) works in one mailbox and sees nothing else: Srikanth the sales@ one, everyone
+// else (Rahul) Maria's. null for other roles (admins open every mailbox).
+export function emailMailboxOf(member) {
+  if (!member || member.role !== 'email_lead') return null;
+  return firstName(member) === 'srikanth' ? 'sales' : 'maria';
+}
+
+// May this member read or change this database table (api/db.js) or sheet (api/ats.js)? Only email accounts are limited.
+export function emailTableAllowed(member, table, kind) {
+  const box = emailMailboxOf(member);
+  if (!box) return true;
+  const cfg = OUTREACH_MAILBOX[box];
+  if (kind === 'sheet') return cfg.sheets.includes(table);
+  return MAILBOX_TABLES.map(t => cfg.prefix + t).includes(table) || table === 'app_settings' || table === 'team_members';
+}
+
 // The ATS portals this person may not open.
 export function blockedPortals(member) {
   if (!member || member.role === 'admin') return [];

@@ -8,21 +8,35 @@ import {
   EyeOff, 
   AlertCircle
 } from 'lucide-react';
-import { loginTeamMember } from '../lib/teamAuth';
+import { loginTeamMember, setPasswordWithCode } from '../lib/teamAuth';
 
 export default function EmailAuthModal({
   onLoginSuccess,
-  onBackToGateway
-}) {
+  onBackToGateway, portal = 'email' }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  // First sign-in: an admin gives out a one-time setup code and the person chooses their own password.
+  const [setup, setSetup] = useState(false);
+  const [code, setCode] = useState('');
+  const [note, setNote] = useState('');
 
   const handleLogin = async (e) => {
     if (e) e.preventDefault();
     setError('');
+    setNote('');
+    if (setup) {
+      setIsLoading(true);
+      try {
+        const res = await setPasswordWithCode({ email, code, password });
+        if (!res.success) { setError(res.error || 'That setup code did not work.'); return; }
+        setSetup(false); setCode(''); setPassword('');
+        setNote('Your password is set. Sign in with it now.');
+      } finally { setIsLoading(false); }
+      return;
+    }
 
     if (!email.trim() || !password) {
       setError('Please enter both your email address and password.');
@@ -31,7 +45,7 @@ export default function EmailAuthModal({
 
     setIsLoading(true);
     try {
-      const res = await loginTeamMember({ email: email.trim(), password, portal: 'email' });
+      const res = await loginTeamMember({ email: email.trim(), password, portal });
       if (!res.success) {
         setError(res.error || 'Invalid email address or password.');
         return;
@@ -129,10 +143,10 @@ export default function EmailAuthModal({
                 <Mail size={26} />
               </div>
               <h2 style={{ fontSize: '17px', fontWeight: 800, color: '#201f1e', margin: '0 0 4px 0' }}>
-                Sign In to Email Client
+                {setup ? 'Set your password' : 'Sign In to Email Client'}
               </h2>
               <p style={{ fontSize: '12.5px', color: '#605e5c', margin: 0 }}>
-                Enter your authorized credentials to access your mailbox.
+                {setup ? 'Enter your email, the setup code you were given and a new password.' : 'Enter your authorized credentials to access your mailbox.'}
               </p>
             </div>
 
@@ -186,10 +200,19 @@ export default function EmailAuthModal({
               </div>
             </div>
 
+            {note && <p role="status" style={{ fontSize: '12.5px', color: '#107c10', margin: '0 0 16px' }}>{note}</p>}
+            {setup && (
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#323130', marginBottom: '6px' }}>Setup code
+                  <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" required style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '6px', border: '1.5px solid #d1d5db', borderRadius: '8px', padding: '10px 14px', fontSize: '13.5px' }} />
+                </label>
+              </div>
+            )}
+
             {/* Password Input (Masked) */}
             <div style={{ marginBottom: '24px' }}>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#323130', marginBottom: '6px' }}>
-                Password
+                {setup ? 'New password (at least 8 characters)' : 'Password'}
               </label>
               <div style={{
                 display: 'flex',
@@ -205,7 +228,7 @@ export default function EmailAuthModal({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  autoComplete="current-password"
+                  autoComplete={setup ? 'new-password' : 'current-password'}
                   required
                   style={{
                     width: '100%',
@@ -246,8 +269,11 @@ export default function EmailAuthModal({
                 boxShadow: '0 4px 12px rgba(0, 120, 212, 0.3)'
               }}
             >
-              <span>{isLoading ? 'Verifying...' : 'Sign In to Outlook'}</span>
+              <span>{isLoading ? 'Verifying...' : setup ? 'Set password' : 'Sign In to Outlook'}</span>
               <ArrowRight size={16} />
+            </button>
+            <button type="button" onClick={() => { setSetup(!setup); setError(''); setNote(''); }} style={{ display: 'block', margin: '14px auto 0', background: 'none', border: 'none', color: '#0078d4', fontSize: '12.5px', cursor: 'pointer' }}>
+              {setup ? 'Back to sign in' : 'First time here? Set your password with a setup code'}
             </button>
           </form>
         </div>

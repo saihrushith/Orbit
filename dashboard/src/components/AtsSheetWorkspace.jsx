@@ -86,7 +86,8 @@ const toolbarButton = {
 
 // allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
 // scope: 'marketing' | 'migration' shows only that dashboard's ATS rows (by Reference) and its own analytics; none shows every row.
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope }) {
+// addableTables: sheets where this person may paste new rows even without being an admin (an email dashboard's contact lists).
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [] }) {
   const [sheet, setSheet] = useState(() => { const last = rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
@@ -114,6 +115,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
   // Admin only: who copied each row's phone number and how long the Latest Comments took afterwards ({ [rowId]: { by, at, commentAt } }).
   const isAdmin = member?.role === 'admin';
+  const canAdd = isAdmin || addableTables.includes(sheet);
   const [copyInfo, setCopyInfo] = useState({});
   const [copyLoaded, setCopyLoaded] = useState(false); // until the first answer arrives the hover note must not claim "Not copied"
   const tipPos = useRef({ x: 0, y: 0 });
@@ -752,7 +754,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
           <RefreshCw size={14} style={isRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />Refresh
         </button>
-        {isAdmin && (
+        {canAdd && (
           <button style={{ ...toolbarButton, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#ffffff' }} onClick={() => setAddPanel({ paste: '' })}>
             <Plus size={14} />Add rows
           </button>
@@ -945,7 +947,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         />
       )}
 
-      {addPanel && isAdmin && (
+      {addPanel && canAdd && (
         <AddRowsPanel
           sheet={sheet}
           scope={sheet === PINNED_SHEET ? scope : undefined}

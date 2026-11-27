@@ -5,7 +5,7 @@ import {
   requireTeamMember,
   sendError
 } from './_lib/server.js';
-import { restrictedScope } from '../src/lib/portalAccess.js';
+import { OUTREACH_MAILBOX, emailMailboxOf, emailTableAllowed, restrictedScope } from '../src/lib/portalAccess.js';
 import { prepareScopedRows, scopeRows } from '../src/lib/atsScope.js';
 import { personOfMember } from '../src/lib/taskRules.js';
 
@@ -126,6 +126,16 @@ export async function trafficReport({ from, to, kind }, member) {
 // Vivek (Marketing) and Deeksha and Harry (Migration) can only add rows of their own side: a blank Reference gets their side's default and a Reference of the other side is refused.
 // A row they add is theirs: "Assigned To" is filled with their name (a different name typed by them is kept), which gives the lead to them.
 export function scopeAppend(request, member) {
+  // Email accounts (Rahul, Srikanth) work only in their own mailbox's contact sheets, and paste contacts into them.
+  const mailbox = emailMailboxOf(member);
+  if (mailbox && !['tables', 'analytics'].includes(request.action)) {
+    if (!emailTableAllowed(member, request.table, 'sheet')) throw new HttpError(403, 'This sheet is not part of your email dashboard');
+    if (request.action === 'append' && !OUTREACH_MAILBOX[mailbox].addable.includes(request.table)) throw new HttpError(403, 'Contacts are added to the list sheets');
+    if (request.action === 'delete') throw new HttpError(403, 'Only an admin can delete rows');
+    return request;
+  }
+  if (mailbox && request.action !== 'tables') throw new HttpError(403, 'Not available');
+  if (mailbox) return request;
   if (request.action !== 'append' || member.role === 'admin') return request;
   if (request.table !== 'ats') throw new HttpError(403, 'Only an admin can add rows to this sheet');
   const person = personOfMember(member);

@@ -1,0 +1,257 @@
+// The cold-email drafts of the two email automations (Maria: Healthcare + Universities; sales@: IT companies,
+// Construction, Hospitality) and how one email is built from them. The SAME code runs in the dashboard (preview) and in
+// the n8n workflows "Email Marketing automation" / "... (sales@)" (nodes "Build main email" and "Build follow-up email"):
+// the block between the two COPY markers is pasted there unchanged, so the preview is exactly the email that goes out.
+// Drafts are stored in app_settings 'email_drafts_maria' / 'email_drafts_sales' as
+//   { sender, footer: { signature, logo, disclaimer }, lists: { <list>: { perDay, steps: [{ subject, body }, ...] } } }
+// Body text: a blank line starts a new paragraph, lines starting with "- " are bullet points, and {First Name},
+// {Full Name} and {Company Name} are filled in per contact.
+
+// ---- COPY START (n8n) ----
+const OUTREACH_STEP_NAMES = ['First email', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Follow-up 4', 'Follow-up cold'];
+const OUTREACH_FIELDS = ['First Name', 'Full Name', 'Company Name'];
+
+function outreachEsc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+// The contact's values for the {placeholders} (plain text, not yet escaped).
+function outreachValues(row) {
+  const pick = (names) => { for (const k of Object.keys(row || {})) if (names.includes(k.trim().toLowerCase())) return String(row[k] == null ? '' : row[k]).trim(); return ''; };
+  const first = pick(['first name']);
+  const full = pick(['full name']);
+  return {
+    'First Name': first || full.split(/\s+/)[0] || 'there',
+    'Full Name': full || first || 'there',
+    'Company Name': pick(['company name']).replace(/\s+/g, ' ') || 'your organisation'
+  };
+}
+
+function outreachFill(text, values, escape) {
+  return String(text || '').replace(/\{\s*(first name|full name|company name)\s*\}/gi, (m, name) => {
+    const key = OUTREACH_FIELDS.find(f => f.toLowerCase() === name.toLowerCase());
+    return escape ? outreachEsc(values[key]) : values[key];
+  });
+}
+
+// Plain text -> email HTML: paragraphs, line breaks and "- " bullet lists. lastStyle styles the last paragraph
+// (the signature before the logo sits closer to it).
+function outreachParagraphs(source, values, lastStyle) {
+  const bullet = /^\s*[-•]\s+/;
+  const cell = (l) => outreachFill(outreachEsc(l), values, true);
+  const blocks = String(source || '').replace(/\r\n?/g, '\n').split(/\n\s*\n/).filter(b => b.trim());
+  return blocks.map((block, i) => {
+    const style = i === blocks.length - 1 && lastStyle ? ` style="${lastStyle}"` : '';
+    const html = [];
+    let items = [];
+    let lines = [];
+    const flushItems = () => { if (items.length) html.push('<ul>' + items.map(l => `<li>${l}</li>`).join('') + '</ul>'); items = []; };
+    const flushLines = () => { if (lines.length) html.push(`<p${style}>${lines.join('<br>')}</p>`); lines = []; };
+    for (const l of block.split('\n')) {
+      if (!l.trim()) continue;
+      if (bullet.test(l)) { flushLines(); items.push(cell(l.replace(bullet, ''))); } else { flushItems(); lines.push(cell(l)); }
+    }
+    flushItems();
+    flushLines();
+    return html.join('\n');
+  }).join('\n');
+}
+
+function outreachDate(v) {
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return '';
+  const TZ = 'Asia/Kolkata';
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(d);
+  const time = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/\s/g, ' ');
+  return `${day}, ${time}`;
+}
+
+// The steps of a list that are ready to send (subject and text filled in), in order. A list sends only up to the
+// first step that is still empty.
+function outreachSteps(drafts, list) {
+  const steps = (drafts && drafts.lists && drafts.lists[list] && drafts.lists[list].steps) || [];
+  const out = [];
+  for (const s of steps) { if (!s || !String(s.subject || '').trim() || !String(s.body || '').trim()) break; out.push(s); }
+  return out;
+}
+
+// One email of the sequence. step 0 = the first email, 1.. = follow-ups. sent = the dates the earlier emails went out
+// (index = step), used in the quoted history under a follow-up. Returns null when that step has no draft.
+function renderOutreach(drafts, list, step, row, sent) {
+  const steps = outreachSteps(drafts, list);
+  if (!(step >= 0 && step < steps.length)) return null;
+  const values = outreachValues(row);
+  const footer = (drafts && drafts.footer) || {};
+  const sender = String((drafts && drafts.sender) || '').trim() || 'Orbit Migration Advisory';
+  const signature = outreachParagraphs(footer.signature || '', values);
+  const tightSignature = outreachParagraphs(footer.signature || '', values, 'margin-bottom:2px;');
+  const logo = String(footer.logo || '').trim()
+    ? `<p style="margin-top:0;"><img src="${outreachEsc(footer.logo)}" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>` : '';
+  const disclaimer = String(footer.disclaimer || '').trim() ? `<p style="font-size:11px;color:#777;">${outreachEsc(footer.disclaimer)}</p>` : '';
+  // the logo and disclaimer go on the first email only (and its quoted copy under each follow-up)
+  const bodyOf = (k) => outreachParagraphs(steps[k].body, values) + '\n' + (k === 0 ? tightSignature + '\n' + logo + disclaimer : signature);
+  const subjectOf = (k) => outreachFill(steps[k].subject, values, false).replace(/\s+/g, ' ').trim();
+  const to = outreachEsc(String((row && (row.Email || row['Email ID'])) || '').trim());
+  const rule = '<div style="border-top:1px solid #999;margin:18px 0 10px 0;"></div>';
+  let inner = bodyOf(step);
+  for (let k = step - 1; k >= 0; k--) {
+    inner += rule + `<p style="margin:0 0 10px 0;"><b>From:</b> ${outreachEsc(sender)}<br><b>Sent:</b> ${outreachEsc(outreachDate((sent || [])[k]))}<br><b>To:</b> ${to}<br><b>Subject:</b> ${outreachEsc(subjectOf(k))}</p>` + bodyOf(k);
+  }
+  return {
+    subject: subjectOf(step),
+    html: `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;">${inner}</div>`
+  };
+}
+// ---- COPY END (n8n) ----
+
+export { OUTREACH_STEP_NAMES, OUTREACH_FIELDS, outreachSteps, outreachValues, renderOutreach };
+
+// The two mailboxes: their lists (same keys as the email_lists table), how many emails each list's sequence has,
+// and the sheet tables the team pastes contacts into.
+export const OUTREACH_MAILBOXES = {
+  maria: {
+    key: 'email_drafts_maria',
+    lists: [
+      { key: 'healthcare', label: 'Healthcare', table: 'email_contacts', steps: 5 },
+      { key: 'universities', label: 'Universities', table: 'email_universities', steps: 6 }
+    ]
+  },
+  sales: {
+    key: 'email_drafts_sales',
+    lists: [
+      { key: 'it_companies', label: 'IT companies', table: 'sl_it_companies', steps: 6 },
+      { key: 'construction', label: 'Construction', table: 'sl_construction', steps: 6 },
+      { key: 'hospitality', label: 'Hospitality', table: 'sl_hospitality', steps: 6 }
+    ]
+  }
+};
+
+export const DEFAULT_PER_DAY = 100;
+
+const MARIA_SIGNATURE = 'Kind regards,\nMaria | Business Development Executive,\nOrbit Migration Advisory Pty Ltd - Australia.';
+const LOGO = 'https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7';
+const DISCLAIMER = 'Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory. and unauthorized possession or use may have legal consequences. If you are not the intended recipient of this message, please leave a reply with “REMOVE” in the subject line, and notify the sender. Thank You. conditions apply.';
+
+// The Healthcare emails as they were written into the workflow before the drafts moved to the dashboard.
+const HEALTHCARE_STEPS = [
+  {
+    subject: 'Employer Sponsorship Support | {Company Name}',
+    body: `Hi {First Name},
+
+I’m reaching out from Orbit Migration Advisory to introduce our support for Australian healthcare providers managing international recruitment and employer-sponsored visa pathways.
+
+We help employers navigate the process from overseas candidate selection and recruitment through to sponsorship, visa applications and ongoing migration requirements.
+
+For hospitals and healthcare organisations managing workforce shortages, having the right recruitment and migration support can help reduce administrative pressure on HR teams and make international hiring easier to manage.
+
+Is {Company Name} currently recruiting internationally or considering employer sponsorship to fill hard-to-fill healthcare roles?
+
+If so, I’d welcome a brief conversation to understand your workforce requirements and explore whether we could assist.`
+  },
+  {
+    subject: 'Re: Employer Sponsorship Support | {Company Name}',
+    body: `Hi {First Name},
+
+I wanted to follow up on my earlier email.
+
+When an Australian healthcare employer considers sponsoring an overseas professional, understanding the applicable sponsorship, nomination and visa requirements is an important part of the process.
+
+I was curious whether {Company Name} currently manages these matters internally or works with an external migration specialist when required.
+
+Would you be the right person to speak with about employer-sponsored migration at {Company Name}?`
+  },
+  {
+    subject: 'Re: Visa pathways for your overseas employees',
+    body: `Hi {First Name},
+
+I wanted to touch base on another aspect of employer-sponsored migration.
+
+For healthcare organisations with overseas employees, questions can arise around visa extensions, changing circumstances, sponsorship requirements and potential permanent residency pathways.
+
+Having access to appropriate migration advice can help employers and employees understand their options and the requirements that may apply to their individual circumstances.
+
+Does your HR team currently have an external migration adviser to assist with these matters when needed?`
+  },
+  {
+    subject: 'Re: Managing migration requirements at {Company Name}',
+    body: `Hi {First Name},
+
+I appreciate that employer-sponsored migration involves more than the initial visa application. Keeping track of documentation, sponsorship obligations and relevant changes can also require ongoing attention from HR teams.
+
+I wanted to understand how {Company Name} currently manages these responsibilities.
+
+Does your team handle sponsorship and migration matters entirely in-house, or do you bring in external expertise for specific cases?
+
+A brief reply would be appreciated.`
+  },
+  {
+    subject: 'RE: Should I close the loop, {First Name}?',
+    body: `Hi {First Name},
+
+I haven't been able to connect with you, so I'll make this my final follow-up.
+
+If {Company Name} ever needs support with:
+- Employer sponsorship
+- Nomination applications
+- Australian visa applications
+- Visa lodgement and processing
+- Permanent Residency (PR) applications
+- Visa pathway assessments
+- Migration assistance for overseas employees or candidates
+
+—we'd be happy to assist.
+
+You don't need to have a large number of applications for us to be useful. Even if you have one employee or candidate with a migration question, we're happy to discuss the situation and explain the possible options.
+
+If this could be useful for your team, just reply “Interested” and I'll get back to you.
+
+Otherwise, I'll close the loop for now.
+
+Thanks, {First Name}.`
+  }
+];
+
+const emptySteps = (n) => Array.from({ length: n }, () => ({ subject: '', body: '' }));
+
+// What a mailbox starts with: Healthcare keeps its current emails; the new lists start empty (nothing is sent from a
+// list until its drafts are written).
+export function defaultDrafts(mailbox) {
+  const box = OUTREACH_MAILBOXES[mailbox];
+  const lists = Object.fromEntries(box.lists.map(l => [l.key, {
+    perDay: DEFAULT_PER_DAY,
+    steps: l.key === 'healthcare' ? HEALTHCARE_STEPS.map(s => ({ ...s })) : emptySteps(l.steps)
+  }]));
+  return mailbox === 'maria'
+    ? { sender: 'Maria', footer: { signature: MARIA_SIGNATURE, logo: LOGO, disclaimer: DISCLAIMER }, lists }
+    : { sender: 'Orbit Migration Advisory', footer: { signature: 'Kind regards,\nBusiness Development Team,\nOrbit Migration Advisory Pty Ltd - Australia.', logo: LOGO, disclaimer: DISCLAIMER }, lists };
+}
+
+// Saved drafts merged over the defaults, so a list or step added later still has a place to write in.
+export function normalizeDrafts(mailbox, saved) {
+  const base = defaultDrafts(mailbox);
+  if (!saved || typeof saved !== 'object') return base;
+  const text = (v, d) => (typeof v === 'string' ? v : d);
+  const out = {
+    sender: text(saved.sender, base.sender),
+    footer: {
+      signature: text(saved.footer?.signature, base.footer.signature),
+      logo: text(saved.footer?.logo, base.footer.logo),
+      disclaimer: text(saved.footer?.disclaimer, base.footer.disclaimer)
+    },
+    lists: {}
+  };
+  for (const l of OUTREACH_MAILBOXES[mailbox].lists) {
+    const s = saved.lists?.[l.key] || {};
+    const steps = base.lists[l.key].steps.map((d, i) => ({ subject: text(s.steps?.[i]?.subject, d.subject), body: text(s.steps?.[i]?.body, d.body) }));
+    const perDay = Number(s.perDay);
+    out.lists[l.key] = { perDay: Number.isInteger(perDay) && perDay >= 0 && perDay <= 1000 ? perDay : DEFAULT_PER_DAY, steps };
+  }
+  return out;
+}
+
+// The code pasted into the n8n Code nodes (the block between the COPY markers of this file's source).
+export function outreachCodeBlock(source) {
+  const start = source.indexOf('// ---- COPY START (n8n) ----');
+  const end = source.indexOf('// ---- COPY END (n8n) ----');
+  return source.slice(start, end + '// ---- COPY END (n8n) ----'.length);
+}

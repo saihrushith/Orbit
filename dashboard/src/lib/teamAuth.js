@@ -8,7 +8,7 @@
 
 import { getDb, getAccessToken } from './dbClient.js';
 import { BRANCHES, determineLeadBranch } from './branches.js';
-import { blockedPortals, canUseMail } from './portalAccess.js';
+import { OUTREACH_MAILBOX, blockedPortals, canUseMail, emailMailboxOf } from './portalAccess.js';
 
 export { BRANCHES, determineLeadBranch, getAccessToken };
 
@@ -18,6 +18,7 @@ const PORTAL_ROLES = {
   admin: ['admin'],
   sales: ['admin', 'sales'],
   email: ['admin', 'email_lead'],
+  'email-sales': ['admin'], // and Srikanth (email_lead, see canAccessPortal)
   analytics: ['admin'], // Meta ad spend and website traffic: admins only
   content: ['admin'], // the social posts and blogs the automations make: admins only
   ats: ATS_ROLES, // the Migration ATS dashboard
@@ -29,6 +30,9 @@ const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
+  // Email accounts (Rahul, Srikanth) open their own email dashboard and nothing else.
+  const mailbox = emailMailboxOf(member);
+  if (mailbox) return portal === OUTREACH_MAILBOX[mailbox].portal;
   if (blockedPortals(member).includes(portal)) return false;
   if (portal === 'mail') return canUseMail(member);
   if (portal === 'sales') return member.role === 'admin' || SALES_TEAM_FIRST_NAMES.includes(String(member.name || '').trim().split(/\s+/)[0].toLowerCase());

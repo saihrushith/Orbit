@@ -172,6 +172,10 @@ export function detectHeaderRow(table, columns) {
 // are matched by name; otherwise by position starting at startColumn. The person can change any of these.
 export function defaultMapping(table, columns, hasHeader, startColumn = columns[0]) {
   const width = Math.max(0, ...table.map(r => r.length));
+  // A header row that repeats a name (the email lists use "F1"/"F2" both for the first/last name and for follow-ups)
+  // cannot be matched by name: its columns go in by position, the same order as the sheet's own columns.
+  const names = (table[0] || []).map(normHeader).filter(Boolean);
+  if (hasHeader && new Set(names).size < names.length) return Array.from({ length: width }, (_, i) => columns[i] ?? null);
   if (hasHeader) {
     const byName = new Map(columns.map(c => [normHeader(c), c]));
     const used = new Set();

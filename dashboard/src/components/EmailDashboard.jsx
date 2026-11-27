@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BarChart3, Download, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Table2, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Table2, Trash2, Users, X } from 'lucide-react';
 import {
   composeNewEmail, deleteEmailMessage, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
 } from '../lib/emailClient';
@@ -11,12 +11,13 @@ import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { formatIstTime } from '../lib/phoneCopy';
 import { downloadTasksWorkbook } from '../lib/tasksXlsx';
 import { TASKS_CSS } from './tasksStyles';
+import { OUTREACH_MAILBOX } from '../lib/portalAccess';
 
 // The email dashboard. One screen for both mailboxes: Maria's (the office mailbox, email_* tables) and Deeksha's (dk_email_* tables, her own sender).
 // Which one is open is set by the `mailbox` prop; the data, the sender and the signature follow it.
 // Same look as the other team portals (tasksStyles.js) with a blue accent; the few extra styles are below.
 const AtsSheetWorkspace = lazy(() => import('./AtsSheetWorkspace'));
-const EMAIL_SHEET_TABLES = ['email_contacts', 'email_contacts_all', 'email_contacts_completed'];
+const OutreachDrafts = lazy(() => import('./OutreachDrafts'));
 
 const MARIA_CSS = `
 .st.maria{--st-accent:#2f6aa3;--st-accent-ink:#245482;--st-accent-soft:rgba(47,106,163,.1)}
@@ -431,9 +432,10 @@ function ComposeView({ onSent }) {
 
 // ---- The screen -------------------------------------------------------------------------------------------------------------------------
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['analytics', 'Analytics', BarChart3], ['inbox', 'Inbox', Inbox], ['contacts', 'Contacts', Users], ['compose', 'New email', PenLine], ['sheet', 'Sheet', Table2]];
-const SUB = { overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The email automation sheet' };
+const SUB = { drafts: 'The emails of every list, the footer, and a preview of each one', overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The contact lists: paste rows copied from Excel or Google Sheets with Add rows' };
 
-export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailbox = '', account = null, sheetUrl = '', extras = [], hide = [], single = false }) {
+// outreach: the cold-email mailbox this screen belongs to ('maria' | 'sales'): adds the Drafts page and the list sheets.
+export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailbox = '', account = null, sheetUrl = '', extras = [], hide = [], single = false, outreach = '' }) {
   setMailbox(mailbox, account); // before any load below reads the mailbox's tables
   const [view, setView] = useState('overview');
   const [messages, setMessages] = useState(null);
@@ -453,7 +455,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>{nameOf()}</span></div></div>
         <div className="st-group">
           <div className="st-group-title">Campaign</div>
-          {[...VIEWS.filter(v => !hide.includes(v[0])), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
+          {[...(outreach ? [['drafts', 'Drafts', FileText]] : []), ...VIEWS.filter(v => !hide.includes(v[0])), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
         </div>
         <div className="st-side-foot">
           <div className="st-me"><span className="st-avatar sm">{initials(member?.name || nameOf())}</span><div><b>{member?.name || nameOf()}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
@@ -462,15 +464,19 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         </div>
       </nav>
       <main className="st-main">
-        <header className="st-head"><div><h1>{(extras.find(x => x.key === view)?.title) || VIEWS.find(v => v[0] === view)?.[1]}</h1><p>{extras.find(x => x.key === view)?.sub || SUB[view]}</p></div></header>
+        <header className="st-head"><div><h1>{(extras.find(x => x.key === view)?.title) || (view === 'drafts' ? 'Drafts' : VIEWS.find(v => v[0] === view)?.[1])}</h1><p>{extras.find(x => x.key === view)?.sub || SUB[view]}</p></div></header>
         {error && <p role="alert" className="st-alert">{error}</p>}
-        {extras.find(x => x.key === view) ? extras.find(x => x.key === view).node : view === 'sheet' && mailbox ? (
+        {extras.find(x => x.key === view) ? extras.find(x => x.key === view).node : view === 'drafts' && outreach ? (
+          <Suspense fallback={<Loading />}><OutreachDrafts mailbox={outreach} /></Suspense>
+        ) : view === 'sheet' && outreach ? (
+          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX[outreach].sheets} addableTables={OUTREACH_MAILBOX[outreach].addable} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
+        ) : view === 'sheet' && mailbox ? (
           <div style={{ maxWidth: 640 }}>
             <p style={{ margin: '0 0 16px', color: 'var(--st-ink-2)', lineHeight: '24px' }}>The contacts of this mailbox live in a Google Sheet with the tabs Sheet6 (everyone, with the automation columns), Contact Pool (paste new contacts here), Completed Contact and Summary. New rows are picked up every few minutes, and the automation writes the status back into the same rows.</p>
             {sheetUrl && <a className="st-btn primary" href={sheetUrl} target="_blank" rel="noopener noreferrer"><Table2 size={16} />Open the Google Sheet</a>}
           </div>
         ) : view === 'sheet' ? (
-          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded allowedTables={EMAIL_SHEET_TABLES} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
+          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX.maria.sheets} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
         ) : !messages ? <Loading /> : (
           <>
             {view === 'overview' && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}

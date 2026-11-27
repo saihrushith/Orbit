@@ -31,6 +31,8 @@ export function setMailbox(prefix = '', account = null) { MAILBOX = prefix; MAIL
 export const getMailbox = () => MAILBOX;
 export const getAccountConfig = () => (MAILBOX_ACCOUNT ? { ...HOSTINGER_ACCOUNT_CONFIG, ...MAILBOX_ACCOUNT, incoming: { ...HOSTINGER_ACCOUNT_CONFIG.incoming, ...MAILBOX_ACCOUNT.incoming }, outgoing: { ...HOSTINGER_ACCOUNT_CONFIG.outgoing, ...MAILBOX_ACCOUNT.outgoing } } : HOSTINGER_ACCOUNT_CONFIG);
 const T = (name) => MAILBOX + name;
+// The mailbox the send API uses for each table prefix ('' = Maria's office mailbox).
+const MAILBOX_NAMES = { dk_: 'deeksha', sl_: 'sales' };
 // The built-in letters and signatures are written as Maria; another mailbox signs as itself.
 const asMe = (text) => {
   if (!MAILBOX || typeof text !== 'string') return text;
@@ -718,7 +720,7 @@ async function dispatchEmail({ to, subject, html, text, inReplyTo, cc, attachmen
     res = await fetch('/api/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ to, subject, html, text, inReplyTo, cc: cc || undefined, attachments: attachments.length ? attachments : undefined, mailbox: MAILBOX ? 'deeksha' : undefined })
+      body: JSON.stringify({ to, subject, html, text, inReplyTo, cc: cc || undefined, attachments: attachments.length ? attachments : undefined, mailbox: MAILBOX_NAMES[MAILBOX] })
     });
   } catch (netErr) {
     throw new Error(`Could not reach the server. The email was not sent. (${netErr.message})`);
