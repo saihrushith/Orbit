@@ -1,7 +1,8 @@
 // Visitor visa chat (081 line): saves what the person said and picks the next question. The questions and their wording
 // are fixed here, so the chat never repeats itself and never says "thanks": whatever the person replies to a question is
 // its answer (stored as they said it if the AI could not read it), and the next missing question is asked.
-// Only a question that was answered with a question of their own is asked once more, at the end. Replies after the
+// A question left unanswered (e.g. the travel time when they only gave their name, or one answered with a question
+// or an unrelated detail) is asked once more at the end, just before the closing message. Replies after the
 // greeting: one capital letter at the start, no punctuation except "?", no emojis. Builds the Visitor Visa row.
 const inp = $('Load Candidate (Visitor)').item.json;
 const now = new Date().toISOString();
@@ -42,7 +43,7 @@ const QUESTION = {
   trip_funding: 'Who will be paying for your trip?'
 };
 const GREETING = 'Hi, welcome to Orbit Migration Advisory.';
-const CLOSING = 'Our migration agent will call you shortly';
+const CLOSING = 'Thank you for the information our migration agent will call you shortly';
 const STOPPED = 'No problem thank you for your time';
 
 function buildRow(lead, a, status) {
@@ -136,11 +137,12 @@ if (stopped) {
   else if (ask.length === 1) parts.push(GREETING + ' ' + QUESTION[ask[0]]);
   else if (next) { parts.push(GREETING + ' ' + QUESTION[next]); lead.asked[next] = (lead.asked[next] || 0) + 1; }
   else parts.push(GREETING + ' ' + CLOSING + '.');
-  lead.pending = ask.length ? ask : (next ? [next] : []);   // the greeting does not use up the travel question
+  for (const f of ask) lead.asked[f] = (lead.asked[f] || 0) + 1;   // a part left unanswered is asked again at the end
+  lead.pending = ask.length ? ask : (next ? [next] : []);
   if (!ask.length && !next) status = 'Completed';
 } else {
   if (answer) parts.push(answer);
-  if (status === 'Completed' || status === 'Ended') { parts.push(CLOSING); lead.pending = []; }
+  if (status === 'Completed' || status === 'Ended') { parts.push('Our migration agent will call you shortly'); lead.pending = []; }
   else if (next) { parts.push(texting(QUESTION[next])); lead.asked[next] = (lead.asked[next] || 0) + 1; lead.pending = [next]; }
   else { parts.push(CLOSING); status = 'Completed'; lead.pending = []; }
 }
