@@ -94,6 +94,8 @@ export const LEAVE_COVER = { Harry: 'Deeksha', Deeksha: 'Harry' };
 export const onLeave = (leaves, person, day) => (leaves || []).some(l => l.person === person && l.from <= day && day <= l.to);
 // How a lead handed over for a leave is marked, so it can go back when the leave ends.
 export const leaveMark = (person) => `${person} (on leave)`;
+// A lead someone handed over by hand (Assign button, ATS Assigned To). A lead only covering for a leave is not one: it keeps its normal tab.
+export const isHandedOver = (task) => !!task.assigned_by && !String(task.assigned_by).endsWith(' (on leave)');
 
 // What a handover changes. A Positive lead keeps its Positive state and only changes hands (it shows in the new owner's Positive tab);
 // any other closed lead is opened again for the new owner, and an open one is due the next working day.
@@ -190,7 +192,7 @@ export function queueOf(task, today, touched = new Set(), holidays = new Set(), 
   if (priority.has(task.lead_id)) return 'priority'; // the ATS Top Priority mark: the lead wrote to us again and goes first, whatever its followup date
   if (task.pool === 'positive') return bucketOf(task, today, holidays) === 'upcoming' ? 'upcoming' : 'positive'; // a Positive lead handed to Harry to call
   if (bucketOf(task, today, holidays) === 'upcoming') return 'upcoming';
-  if (task.assigned_by) return 'assigned';
+  if (isHandedOver(task)) return 'assigned';
   if (task.pool === 'existing') return 'existing';
   const arrivedToday = arrivalDay(task, holidays) === workDay(today, holidays);
   const untouched = !task.step && !touched.has(task.lead_id);
@@ -232,7 +234,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
     const b = bucketOf(t, today, holidays);
     bump(t.owner, (o) => {
       o.total += 1;
-      if (t.state === 'active' && t.assigned_by) o.assigned += 1;
+      if (t.state === 'active' && isHandedOver(t)) o.assigned += 1;
       o.byPool[t.pool] = (o.byPool[t.pool] || 0) + 1;
       if (b === 'queued') o.queued += 1; else if (b === 'today') o.today += 1; else if (b === 'upcoming') o.upcoming += 1;
       else if (b === 'overdue') {

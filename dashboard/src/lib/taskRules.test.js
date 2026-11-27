@@ -210,6 +210,10 @@ describe('which tab a task shows in', () => {
     expect(queueOf({ ...base, assigned_by: 'Deeksha Divakar' }, today)).toBe('assigned');
     expect(queueOf({ ...base, assigned_by: 'Deeksha Divakar', step: 1, due_date: '2026-11-20' }, today)).toBe('upcoming');
     expect(queueOf({ ...base, assigned_by: 'Deeksha Divakar', state: 'closed', closed_reason: 'dead' }, today)).toBe('closed');
+    // a lead only covering for someone on leave is not a handover: it stays in New / Due / Existing like any other lead
+    expect(queueOf({ ...base, assigned_by: 'Harry (on leave)' }, today)).toBe('new');
+    expect(queueOf({ ...base, assigned_by: 'Harry (on leave)', created_at: '2026-11-12T22:00:00+05:30', due_date: '2026-11-12' }, today)).toBe('due');
+    expect(queueOf({ ...base, assigned_by: 'Harry (on leave)', pool: 'existing' }, today)).toBe('existing');
   });
   it('it moves to Due leads when the India day ends, or once it has a comment', () => {
     expect(queueOf({ ...base, created_at: '2026-11-12T22:00:00+05:30', due_date: '2026-11-12' }, today)).toBe('due');
