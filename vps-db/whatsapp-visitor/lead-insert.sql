@@ -10,6 +10,8 @@ BEGIN
     (SELECT string_agg(quote_ident(c), ', ') FROM unnest(every) c),
     (SELECT string_agg(format('%L', coalesce(input ->> c, '')), ', ') FROM unnest(every) c));
   RETURN 1;
+EXCEPTION WHEN OTHERS THEN   -- a failed lead row must never roll back the chat state saved in the same query
+  RAISE WARNING 'orbit_lead_insert %: %', tbl, SQLERRM; RETURN -1;
 END $f$;
 
 CREATE OR REPLACE FUNCTION public.orbit_lead_save_latest(tbl text, input jsonb) RETURNS integer LANGUAGE plpgsql AS $f$
@@ -26,6 +28,8 @@ BEGIN
     IF n > 0 THEN RETURN n; END IF;
   END IF;
   RETURN public.orbit_lead_insert(tbl, input);
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'orbit_lead_save_latest %: %', tbl, SQLERRM; RETURN -1;
 END $f$;
 
 CREATE TABLE IF NOT EXISTS public.visitor_chat_state (phone text PRIMARY KEY, state jsonb NOT NULL DEFAULT '{}'::jsonb, updated_at timestamptz NOT NULL DEFAULT now());
