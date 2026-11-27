@@ -17,7 +17,7 @@ const RENDER = rendererSrc.slice(rendererSrc.indexOf('// ---- COPY START (n8n) -
 if (/\bexport\b|\bimport\b/.test(RENDER)) throw new Error('The COPY block must be plain JavaScript');
 
 const MAILBOXES = {
-  maria: { steps: { healthcare: 5, universities: 6 }, pool: true },
+  maria: { steps: { healthcare: 6, universities: 6 }, pool: true },
   sales: { steps: { it_companies: 6, construction: 6, hospitality: 6 }, pool: false }
 };
 

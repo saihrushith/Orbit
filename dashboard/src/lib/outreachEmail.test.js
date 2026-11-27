@@ -78,7 +78,7 @@ describe('adding and deleting follow-ups', () => {
     expect(three.lists.healthcare.steps).toHaveLength(3);
     expect(outreachSteps(three, 'healthcare')).toHaveLength(3);
     const tooMany = normalizeDrafts('maria', { lists: { healthcare: { steps: Array.from({ length: 9 }, () => ({ subject: 's', body: 'b' })) } } });
-    expect(tooMany.lists.healthcare.steps).toHaveLength(5);   // first email + 4 follow-up date columns
+    expect(tooMany.lists.healthcare.steps).toHaveLength(6);   // first email + 5 follow-up date columns
     expect(normalizeDrafts('maria', { lists: { healthcare: { steps: [] } } }).lists.healthcare.steps).toHaveLength(1);
     expect(normalizeDrafts('maria', null).lists.universities.steps).toHaveLength(6);
   });

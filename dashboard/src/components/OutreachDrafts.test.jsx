@@ -40,7 +40,7 @@ describe('OutreachDrafts follow-ups', () => {
     const root = createRoot(el);
     await act(async () => { root.render(<OutreachDrafts mailbox="maria" />); });
     await flush();
-    expect(button(el, /^\+ Add follow-up/)).toBeUndefined();   // Healthcare already has its 4 follow-ups
+    expect(button(el, /^\+ Add follow-up/)).toBeDefined();   // Healthcare has 4 of its 5 possible follow-ups
     await act(async () => { button(el, /^Follow-up 2/).click(); });
     await act(async () => { button(el, /^Delete this follow-up$/).click(); });
     expect(confirm).toHaveBeenCalled();
