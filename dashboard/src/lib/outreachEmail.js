@@ -162,6 +162,9 @@ export function outreachPlaceholders(texts) {
   return out;
 }
 
+// The name of email number i of a sequence: the first email, then Follow-up 1, 2, ...
+export const outreachStepName = (i) => (i === 0 ? 'First email' : `Follow-up ${i}`);
+
 export { OUTREACH_STEP_NAMES, OUTREACH_FIELDS, outreachSteps, outreachValues, renderOutreach };
 
 // The two mailboxes: their lists (same keys as the email_lists table), how many emails each list's sequence has,
@@ -300,7 +303,13 @@ export function normalizeDrafts(mailbox, saved) {
   };
   for (const l of OUTREACH_MAILBOXES[mailbox].lists) {
     const s = saved.lists?.[l.key] || {};
-    const steps = base.lists[l.key].steps.map((d, i) => ({ subject: text(s.steps?.[i]?.subject, d.subject), body: text(s.steps?.[i]?.body, d.body), html: text(s.steps?.[i]?.html, '') }));
+    // a list keeps as many follow-ups as were saved (follow-ups can be added and deleted), between 1 email and the most its
+    // sheet has date columns for; a list never saved starts with the default ones
+    const count = Array.isArray(s.steps) ? Math.min(Math.max(s.steps.length, 1), l.steps) : base.lists[l.key].steps.length;
+    const steps = Array.from({ length: count }, (_, i) => {
+      const d = base.lists[l.key].steps[i] || { subject: '', body: '' };
+      return { subject: text(s.steps?.[i]?.subject, d.subject), body: text(s.steps?.[i]?.body, d.body), html: text(s.steps?.[i]?.html, '') };
+    });
     const perDay = Number(s.perDay);
     out.lists[l.key] = { perDay: Number.isInteger(perDay) && perDay >= 0 && perDay <= 1000 ? perDay : DEFAULT_PER_DAY, steps };
   }

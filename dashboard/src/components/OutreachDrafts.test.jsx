@@ -30,6 +30,34 @@ const type = (el, value) => {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 };
 
+describe('OutreachDrafts follow-ups', () => {
+  it('deletes a follow-up (the later ones move up) and adds one back, up to the most the list can hold', async () => {
+    store.value = JSON.stringify(defaultDrafts('maria'));
+    upsert.mockImplementation(async (rows) => { store.value = rows[0].value; return { error: null }; });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const el = document.createElement('div');
+    document.body.append(el);
+    const root = createRoot(el);
+    await act(async () => { root.render(<OutreachDrafts mailbox="maria" />); });
+    await flush();
+    expect(button(el, /^\+ Add follow-up/)).toBeUndefined();   // Healthcare already has its 4 follow-ups
+    await act(async () => { button(el, /^Follow-up 2/).click(); });
+    await act(async () => { button(el, /^Delete this follow-up$/).click(); });
+    expect(confirm).toHaveBeenCalled();
+    expect(button(el, /^Follow-up 4/)).toBeUndefined();
+    await act(async () => { button(el, /^Save drafts$/).click(); });
+    await flush();
+    const steps = JSON.parse(store.value).lists.healthcare.steps;
+    expect(steps).toHaveLength(4);
+    expect(steps[2].subject).toBe('Re: Managing migration requirements at {Company Name}');   // old follow-up 3 is now 2
+    await act(async () => { button(el, /^\+ Add follow-up/).click(); });
+    expect(el.textContent).toContain('Healthcare · Follow-up 4');
+    expect(el.querySelector('input.st-input').value).toBe('');
+    confirm.mockRestore();
+    act(() => root.unmount());
+  });
+});
+
 describe('OutreachDrafts', () => {
   it('shows each list, previews the email with the footer, and saves an edit', async () => {
     store.value = JSON.stringify(defaultDrafts('maria'));

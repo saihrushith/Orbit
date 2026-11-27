@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachHtmlToText, outreachPlaceholders, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
+import { defaultDrafts, normalizeDrafts, outreachCodeBlock, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
 
 const row = { 'First Name': 'Priya', 'Full name ': 'Priya Shah', 'Company Name': 'St  Mary <Hospital>', Email: 'priya@stmary.org' };
 
@@ -69,6 +69,22 @@ describe('placeholders are column names', () => {
   it('lists the placeholders of a draft once each, and "* " lines are bullets', () => {
     expect(outreachPlaceholders(['Hi {{First Name}}, {Industry}', 'Does {Company Name} / {first name}?'])).toEqual(['First Name', 'Industry', 'Company Name']);
     expect(renderOutreach(draft('Help with:\n* Visas\n* PR'), 'construction', 0, {}, []).html).toContain('<ul><li>Visas</li><li>PR</li></ul>');
+  });
+});
+
+describe('adding and deleting follow-ups', () => {
+  it('keeps the saved number of emails, never more than the sheet has date columns for', () => {
+    const three = normalizeDrafts('maria', { lists: { healthcare: { steps: [{ subject: 'a', body: 'b' }, { subject: 'c', body: 'd' }, { subject: 'e', body: 'f' }] } } });
+    expect(three.lists.healthcare.steps).toHaveLength(3);
+    expect(outreachSteps(three, 'healthcare')).toHaveLength(3);
+    const tooMany = normalizeDrafts('maria', { lists: { healthcare: { steps: Array.from({ length: 9 }, () => ({ subject: 's', body: 'b' })) } } });
+    expect(tooMany.lists.healthcare.steps).toHaveLength(5);   // first email + 4 follow-up date columns
+    expect(normalizeDrafts('maria', { lists: { healthcare: { steps: [] } } }).lists.healthcare.steps).toHaveLength(1);
+    expect(normalizeDrafts('maria', null).lists.universities.steps).toHaveLength(6);
+  });
+
+  it('names the emails First email, Follow-up 1, 2, ...', () => {
+    expect([0, 1, 5].map(outreachStepName)).toEqual(['First email', 'Follow-up 1', 'Follow-up 5']);
   });
 });
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getDb } from '../lib/dbClient';
-import { OUTREACH_MAILBOXES, OUTREACH_STEP_NAMES, normalizeDrafts, outreachHtmlToText, outreachPlaceholders, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
+import { OUTREACH_MAILBOXES, normalizeDrafts, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
 import { sendOutreachTest } from '../lib/emailClient';
 
 // The Drafts page of a cold-email dashboard (Maria: Healthcare + Universities; sales@: IT companies, Construction,
@@ -65,12 +65,24 @@ export default function OutreachDrafts({ mailbox }) {
     setBusy(true); setError(''); setNote('');
     try {
       await sendOutreachTest({ mailbox, to: test.to.trim(), subject: preview.subject + outreachUniq(), html: preview.html });
-      setNote(`Sent ${meta.label} · ${OUTREACH_STEP_NAMES[step]} to ${test.to.trim()}, exactly as it goes out.`);
+      setNote(`Sent ${meta.label} · ${outreachStepName(step)} to ${test.to.trim()}, exactly as it goes out.`);
     } catch (e) {
       setError(e.message || 'The test email was not sent');
     } finally { setBusy(false); }
   };
 
+  const stepCount = drafts ? drafts.lists[list].steps.length : 0;
+  const setSteps = (fn) => setDrafts(d => ({ ...d, lists: { ...d.lists, [list]: { ...d.lists[list], steps: fn(d.lists[list].steps) } } }));
+  const addFollowup = () => { setSteps(steps => [...steps, { subject: '', body: '', html: '' }]); setStep(stepCount); };
+  const deleteFollowup = () => {
+    if (step === 0) return;
+    const later = stepCount - 1 - step;
+    const ok = window.confirm(`Delete ${outreachStepName(step)} of ${meta.label}?` + (later ? ` The ${later} follow-up${later === 1 ? '' : 's'} after it move up one place.` : '')
+      + ' Contacts already in the sequence carry on with the next follow-up that is still left. Nothing changes until you save.');
+    if (!ok) return;
+    setSteps(steps => steps.filter((_, i) => i !== step));
+    setStep(Math.min(step, stepCount - 2));
+  };
   // editing the HTML also rewrites the plain text from it, so the text never falls behind the HTML
   const setStepField = (k) => (e) => {
     const value = e.target.value;
@@ -99,7 +111,7 @@ export default function OutreachDrafts({ mailbox }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="st-chips" role="group" aria-label="List">
-        {box.lists.map(l => <button key={l.key} type="button" className="st-chip" aria-pressed={list === l.key} onClick={() => { setList(l.key); setStep(0); }}>{l.label}<small>{outreachSteps(drafts, l.key).length} of {l.steps}</small></button>)}
+        {box.lists.map(l => <button key={l.key} type="button" className="st-chip" aria-pressed={list === l.key} onClick={() => { setList(l.key); setStep(0); }}>{l.label}<small>{outreachSteps(drafts, l.key).length} of {drafts.lists[l.key].steps.length} ready</small></button>)}
       </div>
       <div className="st-seg" role="tablist" aria-label="Drafts">
         {[['email', 'Emails'], ['footer', 'Footer and sender']].map(([k, label]) => <button key={k} type="button" role="tab" aria-pressed={tab === k} onClick={() => setTab(k)}>{label}</button>)}
@@ -110,11 +122,12 @@ export default function OutreachDrafts({ mailbox }) {
       {tab === 'email' && (
         <>
           <div className="st-chips" role="group" aria-label="Email">
-            {Array.from({ length: meta.steps }, (_, i) => <button key={i} type="button" className="st-chip" aria-pressed={step === i} onClick={() => setStep(i)}>{OUTREACH_STEP_NAMES[i]}{i < ready ? null : <small>empty</small>}</button>)}
+            {Array.from({ length: stepCount }, (_, i) => <button key={i} type="button" className="st-chip" aria-pressed={step === i} onClick={() => setStep(i)}>{outreachStepName(i)}{i < ready ? null : <small>empty</small>}</button>)}
+            {stepCount < meta.steps && <button type="button" className="st-chip" onClick={addFollowup} title={`Up to ${meta.steps - 1} follow-ups for ${meta.label}`}>+ Add follow-up</button>}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))', gap: 16, alignItems: 'start' }}>
             <section className="st-panel">
-              <header><h3>{meta.label} · {OUTREACH_STEP_NAMES[step]}</h3><p>{dirty ? 'Changes not saved yet' : 'Saved'} · {step === 0 ? 'sent when a contact is first picked' : `sent on working day ${[3, 6, 9, 12, 15][step - 1]} after the first email if there is no reply`}</p></header>
+              <header><h3>{meta.label} · {outreachStepName(step)}</h3><p>{dirty ? 'Changes not saved yet' : 'Saved'} · {step === 0 ? 'sent when a contact is first picked' : `sent on working day ${[3, 6, 9, 12, 15][step - 1]} after the first email if there is no reply`}</p></header>
               <div className="st-body" style={{ display: 'grid', gap: 10, padding: 16 }}>
                 <label className="st-label" style={{ display: 'grid', gap: 4 }}>Subject<input className="st-input" value={current.subject} onChange={setStepField('subject')} /></label>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={htmlMode} onChange={(e) => setHtmlMode(e.target.checked)} />Write this email in HTML</label>
@@ -122,11 +135,12 @@ export default function OutreachDrafts({ mailbox }) {
                   ? <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email (HTML)<textarea className="st-input" rows={16} spellCheck={false} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} value={current.html} onChange={setStepField('html')} /></label>
                   : <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email<textarea className="st-input" rows={16} value={current.body} onChange={setStepField('body')} /></label>}
                 <p className="st-hint" style={{ margin: 0 }}>Any column of the list in curly brackets, like {'{First Name}'}, {'{Company Name}'} or {'{Industry}'}, is filled in with that contact's value from that column. {htmlMode ? 'Your HTML is sent as it is; untick to go back to plain text.' : 'A blank line starts a new paragraph; lines starting with "- " or "* " become bullet points.'} The footer is added below.</p>
-                {step >= ready && step > 0 && <p className="st-hint" style={{ margin: 0 }}>A list sends its emails in order and stops at the first empty one, so fill in {OUTREACH_STEP_NAMES[ready] || 'the earlier ones'} first.</p>}
+                {step >= ready && step > 0 && <p className="st-hint" style={{ margin: 0 }}>A list sends its emails in order and stops at the first empty one, so fill in {outreachStepName(ready)} first.</p>}
                 <label className="st-label" style={{ display: 'grid', gap: 4, maxWidth: 220 }}>First emails a day ({meta.label})<input className="st-input" type="number" min={0} max={1000} value={drafts.lists[list].perDay} onChange={setPerDay} /></label>
                 <div className="st-row" style={{ gap: 8 }}>
                   <button type="button" className="st-btn primary" disabled={busy || !dirty} onClick={save}>Save drafts</button>
                   {dirty && <button type="button" className="st-btn" disabled={busy} onClick={() => setDrafts(JSON.parse(saved))}>Undo changes</button>}
+                  {step > 0 && <button type="button" className="st-btn" disabled={busy} onClick={deleteFollowup} style={{ marginLeft: 'auto', color: '#b42318' }}>Delete this follow-up</button>}
                 </div>
               </div>
             </section>
