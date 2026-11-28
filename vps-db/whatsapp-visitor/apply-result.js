@@ -11,7 +11,9 @@ const base = { ...inp }; delete base.agentSystem; delete base.agentInput; delete
 const str = (v, max = 200) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s ? s.slice(0, max) : ''; };
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/i;
 const cleanEmail = (v) => { const m = String(v ?? '').match(EMAIL_RE); return m ? m[0].toLowerCase().slice(0, 120) : ''; };
-const cleanName = (v) => str(v, 80).replace(/[^\p{L}\p{M}\s'.-]/gu, '').trim();
+// placeholders Parse Messages writes for a voice note, photo, file or sticker: never an answer (once saved "Unsupportedmessage" as a name)
+const NON_TEXT = /\[(UNSUPPORTED_MESSAGE|STICKER)\]/gi;
+const cleanName = (v) => { const n = str(String(v ?? '').replace(NON_TEXT, ' '), 80).replace(/[^\p{L}\p{M}\s'.-]/gu, '').trim(); return /^(unsupported\s*message|sticker)$/i.test(n) ? '' : n; };
 const titleCase = (s) => s.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 
 function parseAi(text) {
@@ -71,7 +73,11 @@ try {
   if (raw) ai = parseAi(raw) || {};
 } catch (e) { ai = {}; }
 if (inp.isReset) ai = {};
-const msg = inp.isReset ? '' : str(inp.userMessage, 500);
+const rawMsg = String(inp.userMessage || '');
+// only a voice note / photo / file / sticker: nothing is saved from it and the person is asked to type instead
+const nonText = !inp.isReset && /\[(UNSUPPORTED_MESSAGE|STICKER)\]/i.test(rawMsg) && !rawMsg.replace(NON_TEXT, '').trim();
+if (nonText) ai = {};
+const msg = (inp.isReset || nonText) ? '' : str(rawMsg.replace(NON_TEXT, ' '), 500);
 const STOP_RE = /^\s*(stop|unsubscribe|opt[\s-]?out|remove me|(do not|don'?t) (contact|message) me)[\s.!]*$/i;
 const stopped = !!msg && (STOP_RE.test(msg) || ai.stop === true);
 const isQuestion = !!msg && (ai.is_question === true || /\?\s*$/.test(msg));
@@ -170,7 +176,9 @@ function respond() {
   parts.push(answer, withOptions(next, nice + QUESTION[next])); markAsked(next);
 }
 
-if (stopped) {
+if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
+  parts.push("Sorry, I can only read text messages here. Could u type it out for me?");
+} else if (stopped) {
   status = 'Ended'; lead.endReason = 'Applicant stopped the chat'; lead.pending = []; parts.push(STOPPED);
 } else if (inp.isFirst && work && aiReply) {
   // first message already says they want to work: greet, then the AI's reply about it
