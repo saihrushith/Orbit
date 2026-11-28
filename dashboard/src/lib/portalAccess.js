@@ -14,9 +14,11 @@ export const OUTREACH_MAILBOX = {
   maria: { portal: 'email', prefix: '', draftsKey: 'email_drafts_maria',
     sheets: ['email_contacts', 'email_universities', 'email_contacts_all', 'email_contacts_completed'], addable: ['email_universities', 'email_contacts_all'] },
   sales: { portal: 'email-sales', prefix: 'sl_', draftsKey: 'email_drafts_sales',
-    sheets: ['sl_it_companies', 'sl_construction', 'sl_hospitality'], addable: ['sl_it_companies', 'sl_construction', 'sl_hospitality'] }
+    sheets: ['sl_it_companies', 'sl_construction', 'sl_hospitality', 'sl_completed'], addable: ['sl_it_companies', 'sl_construction', 'sl_hospitality'] }
 };
-const MAILBOX_TABLES = ['email_messages', 'email_campaign_leads', 'email_daily_summaries'];
+// Contact lists that live only in Orbit DB (no Google Sheet behind them): no "not synced" warning for these.
+export const DB_ONLY_SHEETS = ['email_universities', 'sl_it_companies', 'sl_construction', 'sl_hospitality', 'sl_completed'];
+const MAILBOX_TABLES =['email_messages', 'email_campaign_leads', 'email_daily_summaries'];
 
 // An email account (role email_lead) works in one mailbox and sees nothing else: Srikanth the sales@ one, everyone
 // else (Rahul) Maria's. null for other roles (admins open every mailbox).

@@ -12,6 +12,7 @@ import { toCsv, todayInIst } from '../lib/leadAnalytics';
 import { ATS_SCOPES, prepareScopedRows } from '../lib/atsScope';
 import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, getLeadActivity, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
 import SavedFilters from './SavedFilters';
+import { DB_ONLY_SHEETS } from '../lib/portalAccess';
 import { activityTipText, copyTipText, isPhoneColumn } from '../lib/phoneCopy';
 import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, pasteTargets, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
 
@@ -264,7 +265,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     return () => clearInterval(id);
   }, []);
   const sheetAge = sheetSync?.lagMs == null ? null : sheetSync.lagMs + Math.max(0, now - sheetSync.at);
-  const sheetStale = Boolean(sheetSync) && (sheetAge === null || sheetAge > staleAfterMs(sheet));
+  const dbOnly = DB_ONLY_SHEETS.includes(sheet);   // no Google Sheet behind it, so nothing to wait for
+  const sheetStale = !dbOnly && Boolean(sheetSync) && (sheetAge === null || sheetAge > staleAfterMs(sheet));
   const sheetLabel = sheets.find(s => s.table_name === sheet)?.label || (sheet === PINNED_SHEET ? 'ATS' : sheet);
 
   const updateView = useCallback((next) => {
@@ -986,7 +988,7 @@ function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, e
           <FileSpreadsheet size={20} color="var(--wa-green)" style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>{embedded ? 'Email contacts' : scope ? `Sheets • ${ATS_SCOPES[scope].label}` : 'Sheets'}</div>
-            {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Synced with Google Sheets</div>}
+            {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{DB_ONLY_SHEETS.includes(sheet) ? 'Saved in Orbit DB' : 'Synced with Google Sheets'}</div>}
           </div>
         </div>
         {!embedded && member?.name && !isMobile && <span style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)', whiteSpace: 'nowrap' }}>{member.name}</span>}
