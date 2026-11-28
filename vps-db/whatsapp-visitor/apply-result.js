@@ -229,7 +229,7 @@ lead.status = status;
 // option lines ("1. Self") are sent exactly as written.
 const SHORT = { 'you are': 'u r', 'youre': 'ur', 'your': 'ur', 'yours': 'urs', 'you': 'u', 'youll': 'ull', 'youve': 'uve', 'youd': 'ud',
   'are': 'r', 'what': 'wt', 'whats': 'wts', 'why': 'y', 'okay': 'ok', 'please': 'pls', 'because': 'coz', 'about': 'abt',
-  'message': 'msg', 'messages': 'msgs', 'tomorrow': 'tmrw', 'before': 'b4', 'thanks': 'thx', 'see you': 'cu',
+  'message': 'msg', 'messages': 'msgs', 'tomorrow': 'tmrw', 'thanks': 'thx', 'see you': 'cu',
   'yourself': 'urself', 'yourselves': 'urselves' };
 const SHORT_RE = new RegExp('\\b(' + Object.keys(SHORT).sort((x, y) => y.length - x.length).join('|').replace(/ /g, '\\s+') + ')\\b', 'g');
 function texting(s) {
