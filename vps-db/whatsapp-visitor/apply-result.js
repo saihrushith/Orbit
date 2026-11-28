@@ -94,7 +94,7 @@ const u = pick ? {} : ((ai.updates && typeof ai.updates === 'object') ? ai.updat
 const hadName = !!a.full_name;
 // Value checks (100-chat test, 2026-11-28): a bare yes/no is never who pays, a name, a country or a date; a bare number
 // is only ever an option pick; a passport answer must be about the passport ("July" or "1" once landed there).
-const YESNO = /^\s*(yes|yeah|yep|yup|ya|y|haan|han|ha|ji|ji haan|si|s\u00ed|sure|ok yes|of\s?course|ofcourse|correct|oui|sim|evet|ja|da|\u0646\u0639\u0645|\u0627\u064a\u0648\u0647|no|nope|nah|nahi|na|non|nao|n\u00e3o|hayir|nein|\u0644\u0627)\s*[.!\u{1f44d}]*\s*$/iu;
+const YESNO = /^\s*(ye+s+|yeah+|yep|yup+|ya+|y|ha+n?|haa+n|ji+|ji haan|si|s\u00ed|sure|ok yes|of\s?course|ofcourse|correct|oui|sim|evet|ja|da|\u0646\u0639\u0645|\u0627\u064a\u0648\u0647|no|nope|nah|nahi|na|non|nao|n\u00e3o|hayir|nein|\u0644\u0627)\s*[.!\u{1f44d}]*\s*$/iu;
 const isNo = (s) => /^\s*(no|nope|nah|nahi|na|non|nao|n\u00e3o|hayir|nein|\u0644\u0627)(\s|$|[.!])/iu.test(s);
 const BARE_NUM = /^\s*\d+\s*[.)]?\s*$/;
 const PASSPORT_OK = /(yes|no|valid|expir|renew|appl|lost|pass|have|got|ready|process|haan|ji|si\b|nahi|maybe|not sure|idk)/i;
@@ -139,9 +139,11 @@ if (msg && !isQuestion && !stopped) {
   } else if (open.length === 2 && !Object.keys(u).length && nameLike(msg)) {
     a.full_name = titleCase(cleanName(msg));   // greeting answered with just a name
   }
-  // a bare yes/no answers the passport question when that is still open (asked now or earlier), whatever was asked last
-  if (YESNO.test(msg) && !a.passport_status && (pending.includes('passport_status') || (lead.asked.passport_status || 0) > 0)) a.passport_status = isNo(msg) ? 'No' : 'Yes';
 }
+// a bare yes/no (also one line of a burst such as "Haaa" + "what about ur company") answers the passport question
+// when that is still open (asked now or earlier), whatever was asked last
+const yesLine = msg && !stopped ? String(rawMsg).split(/\n+/).map(l => l.trim()).find(l => YESNO.test(l)) : '';
+if (yesLine && !a.passport_status && (pending.includes('passport_status') || (lead.asked.passport_status || 0) > 0)) a.passport_status = isNo(yesLine) ? 'No' : 'Yes';
 
 if (['Hot', 'Warm'].includes(String(ai.lead_classification || '').trim())) lead.leadClass = String(ai.lead_classification).trim();
 if (ai.agent_review === true || a.visa_refusal) { lead.agentReview = true; const r = str(ai.agent_review_reason, 150) || (a.visa_refusal ? 'Previous visa refusal' : ''); if (r) lead.agentReviewReason = r; }
