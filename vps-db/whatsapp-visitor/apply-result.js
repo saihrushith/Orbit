@@ -1,7 +1,7 @@
 // Visitor visa chat (081 line): saves what the person said and sends the reply. Since 2026-11-28 the reply is the AI's own
 // words (listening, texting tone) as long as it only asks an allowed question: an intake question still missing, asked
 // fewer than twice and never twice in a row. Otherwise (or if the AI fails) its answer plus the fixed next question goes.
-// Someone who wants to work leaves the intake (lead.mode = work): asked about their work and name, then the closing line.
+// Someone who asks about work gets 'our migration agent will help u with that' and the intake carries on.
 // The greeting, the closing line and the 1/2/3 options for who pays are fixed here. Builds the Visitor Visa row.
 const inp = $('Load Candidate (Visitor)').item.json;
 const now = new Date().toISOString();
@@ -154,8 +154,10 @@ const firstRound = missing.filter(f => (lead.asked[f] || 0) < 1);
 // the question just asked may go again right away only when this reply answered a different one ("who pays?" ->
 // "yes" for the passport): then asking it again is not a repeat, it simply was not answered yet
 const answeredOther = ORDER.some(f => !String(before[f] || '').trim() && String(a[f] || '').trim() && !pending.includes(f));
-const blocked = (f) => pending.includes(f) && !answeredOther;
-const next = firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2 && !blocked(f));
+// ... and so may one they skipped to ask us something ("wt is ur nationality?" -> "can i work there?" -> answer + "and wt is ur nationality?")
+const blocked = (f) => pending.includes(f) && !answeredOther && !isQuestion;
+const skipped = isQuestion && pending.length === 1 && missing.includes(pending[0]) && (lead.asked[pending[0]] || 0) < 2 ? pending[0] : '';
+const next = skipped || (firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2 && !blocked(f)));
 // ---- the reply: the AI's own words (listening, texting tone) whenever they stay inside the rules below ----
 const clean = (s) => String(s || '').replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, '').replace(/!{2,}/g, '!')
   .replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 700);
@@ -178,25 +180,21 @@ function respond() {
     const short = aiReply && aiReply.split(/\s+/).length < 3;
     parts.push(aiReply && asking === '' && !short ? aiReply : (answer ? answer + '\n\n' : '') + 'Our migration agent will call you shortly'); lead.pending = []; return;
   }
-  if (work) {
-    // wants to work (user, 2026-11-28): never say whether it is possible, never ask about their work or experience.
-    // One short customised "our migration agent will help u with that" message, the name if we still need it, then close.
-    const nameOk = !a.full_name && (lead.asked.full_name || 0) < 2 && !(pending.length === 1 && pending[0] === 'full_name');
-    const NAME_Q = /\b(wt|what|whats|wts)?\s*('?s)?\s*(is\s+)?(ur|your)\s+(full\s+)?name\b[^?\n]*\?/i;
+  if (ai.wants_work === true && (isQuestion || !lead.workHelpSaid)) {
+    // asks about working (user, 2026-11-28): never say whether it is possible and never ask about their work or
+    // experience; one short customised "our migration agent will help u with that", then the intake carries on so the
+    // agent still gets their full details (name, travel time, nationality, passport, who pays)
     const VERDICT = /(not allow|doesn'?t allow|does not allow|not possible|is possible|it'?s possible|can'?t work|cannot work|can not work|not eligible|eligible|not permitted|isn'?t allowed|is not allowed)/i;
     const HELP = ['Our migration agent will help u with that on a call', 'Our migration agent can go through that with u on a call',
       'One of our migration agents will help u with that', 'Our agent will sort that out with u on a call'];
-    // statements only: their questions about work (experience, kind of work) and any yes/no verdict are dropped
-    let stmt = String(aiReply || answer || '').split(/\n\s*\n/).map(b => b.trim()).filter(b => b && !/\?/.test(b) && !VERDICT.test(b)).join('\n\n');
-    if (!stmt && !lead.workHelpSaid) stmt = HELP[Math.floor(Math.random() * HELP.length)];
+    const stmt = String(answer || aiReply || '').split(/\n\s*\n/).map(b => b.trim()).filter(b => b && !/\?/.test(b) && !VERDICT.test(b)).join('\n\n')
+      || HELP[Math.floor(Math.random() * HELP.length)];
     lead.workHelpSaid = true;
-    if (nameOk) {
-      const q = (String(aiReply || '').match(NAME_Q) || [])[0];
-      parts.push(stmt, q ? q.charAt(0).toUpperCase() + q.slice(1) : 'Wts ur name so our migration agent can call u?');
-      markAsked('full_name'); return;
-    }
-    if (stmt) parts.push(stmt);
-    parts.push(CLOSING); status = 'Completed'; lead.pending = []; return;
+    parts.push(stmt);
+    if (!next) { parts.push(CLOSING); status = 'Completed'; lead.pending = []; return; }
+    parts.push(pending.includes(next) ? (next === 'trip_funding' ? 'And who will pay for the trip? just reply 1 2 or 3' : 'And ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1))
+      : withOptions(next, nice + QUESTION[next]));
+    markAsked(next); return;
   }
   if (!next) return close();
   if (aiReply && canAsk.includes(asking)) {

@@ -2,8 +2,8 @@
 // The AI writes the replies in a listening, texting tone and reads the facts out of each message. The CODE keeps the
 // greeting, the closing line, what may be asked (can_ask: each intake question at most twice, never twice in a row),
 // the 1/2/3 options and the saving of every answer (Apply AI Result); if the AI fails it falls back to fixed questions.
-// Intake: name + travel time (greeting), nationality, valid passport, who pays for the trip. Someone who wants to WORK
-// leaves the intake: the AI asks about their work and their name, then the closing line goes out.
+// Intake: name + travel time (greeting), nationality, valid passport, who pays for the trip. Someone who asks about WORK
+// gets 'our migration agent will help u with that' and the intake carries on.
 // /reset starts the chat again from the greeting. No follow-ups are ever sent.
 const p = $('One Message at a Time (B2)').item.json;
 // Each person's chat state is one row of public.visitor_chat_state (read just before this node, written by the save
@@ -70,14 +70,13 @@ const system = [
   '',
   'LISTEN FIRST',
   '- Never tell them something is possible or not possible, or that they will or will not get a visa: say our migration agent will help them with it, in ur own words.',
-  '- Answer what the person just asked before going back to the intake. Cost question: talk about cost. Who are you: introduce yourself. Working in Australia: stay on work, not visitor questions.',
+  '- Answer what the person just asked before going back to the intake. Cost question: talk about cost. Who are you: introduce yourself.',
   '- Remember everything in stored_record and recent_chat. Never ask for something they already gave.',
   '- If a message answers a different question than the one asked, take it as that answer.',
   '',
-  'WHEN THEY WANT TO WORK',
-  '- If they want to work in Australia (mode is "work", or this message says so), set wants_work true and drop the visitor intake questions.',
-  '- Never say whether it is possible or not (no "a visitor visa does not allow work", no "yes u can"). Reply with one short message in ur own words that our migration agent will help them with that, different wording every time (e.g. "our migration agent will help u with that on a call").',
-  '- Do not ask about their work, job or experience. If their name is not in stored_record and can_ask_name is true, ask for it (asking "full_name"); otherwise ask nothing and set done true.',
+  'WHEN THEY ASK ABOUT WORKING',
+  '- If they want to work in Australia, set wants_work true. Never say whether it is possible or not (no "a visitor visa does not allow work", no "yes u can"): say in one short message, in ur own words and different every time, that our migration agent will help them with that (e.g. "our migration agent will help u with that on a call").',
+  '- Do not ask about their work, job or experience. Keep collecting the intake details as usual (the next question in can_ask) so the agent gets their full details.',
   '',
   'WHAT YOU MAY SAY AND WHAT YOU MAY NOT',
   "- If asked who you are, say you're Orbit's virtual assistant and you can help get their questions to one of our migration agents.",
