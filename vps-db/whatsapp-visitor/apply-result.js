@@ -200,7 +200,32 @@ if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
   respond();
 }
 lead.status = status;
-const reply = parts.filter(Boolean).join('\n\n').slice(0, 1000);
+// texting style (user, 2026-11-28): only the first letter capital, no punctuation except "?", and the usual shortcuts
+// wherever they sound the same (u, ur, r, wt, y, pls, coz, abt, msg, tmrw), the greeting included. Only the numbered
+// option lines ("1. Self") are sent exactly as written.
+const SHORT = { 'you are': 'u r', 'youre': 'ur', 'your': 'ur', 'yours': 'urs', 'you': 'u', 'youll': 'ull', 'youve': 'uve', 'youd': 'ud',
+  'are': 'r', 'what': 'wt', 'whats': 'wts', 'why': 'y', 'okay': 'ok', 'please': 'pls', 'because': 'coz', 'about': 'abt',
+  'message': 'msg', 'messages': 'msgs', 'tomorrow': 'tmrw', 'before': 'b4', 'thanks': 'thx', 'see you': 'cu',
+  'yourself': 'urself', 'yourselves': 'urselves' };
+const SHORT_RE = new RegExp('\\b(' + Object.keys(SHORT).sort((x, y) => y.length - x.length).join('|').replace(/ /g, '\\s+') + ')\\b', 'g');
+function texting(s) {
+  let t = String(s || '');
+  const keep = [];
+  t = t.replace(EMAIL_RE, (m) => { keep.push(m.toLowerCase()); return '\u0000' + (keep.length - 1) + '\u0000'; });
+  t = t.replace(/(\d)([.,:])(\d)/g, (m, x, sep, y) => x + ({ '.': '\u0001', ',': '\u0002', ':': '\u0003' })[sep] + y);   // 12.5, 10:30, 1,000 stay as they are
+  t = t.replace(/['\u2019`]/g, '').replace(/[^\p{L}\p{N}\s?\u0000-\u0003]/gu, ' ');
+  t = t.toLowerCase().replace(SHORT_RE, (m) => SHORT[m.replace(/\s+/g, ' ')] || m);
+  t = t.replace(/\u0001/g, '.').replace(/\u0002/g, ',').replace(/\u0003/g, ':').replace(/\s*\?\s*/g, '? ').replace(/[ \t]+/g, ' ').replace(/ *\n */g, ' ').trim();
+  t = t.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[Number(i)]);
+  return t.replace(/^(\p{L})/u, (c) => c.toUpperCase());
+}
+// one WhatsApp bubble per part; option lines kept as written under their question
+const styled = (part) => {
+  const lines = String(part).split('\n');
+  const opts = lines.filter(l => /^\s*\d\.\s/.test(l)), text = lines.filter(l => !/^\s*\d\.\s/.test(l)).join('\n');
+  return [texting(text)].concat(opts).filter(Boolean).join('\n');
+};
+const reply = parts.filter(Boolean).flatMap(p => String(p).split(/\n\s*\n/)).map(styled).filter(Boolean).join('\n\n').slice(0, 1000);
 
 lead.chat_history = [...(lead.chat_history || []), { role: 'user', content: inp.userMessage, at: now }, { role: 'assistant', content: reply, at: now }].slice(-24);
 lead.last_active = now;
