@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import atsHandler, { scopeAppend, trafficReport, validateAtsRequest } from './ats.js';
+import atsHandler, { authorizeAtsUpdate, scopeAppend, trafficReport, validateAtsRequest } from './ats.js';
 
 const fakeRes = () => {
   const res = { statusCode: 200, headers: {}, body: null };
@@ -53,6 +53,12 @@ describe('validateAtsRequest', () => {
 });
 
 describe('delete rows', () => {
+  it('requires an administrator to delete from any sheet', () => {
+    const request = { action: 'delete', table: 'ats', ids: [7] };
+    expect(() => scopeAppend(request, { role: 'ats', accessProfile: 'Harry' })).toThrow(/admin/);
+    expect(scopeAppend(request, { role: 'admin' })).toBe(request);
+  });
+
   it('takes a list of row ids for one sheet', () => {
     expect(validateAtsRequest({ action: 'delete', table: 'email_contacts_all', ids: [5, 6] })).toEqual({ action: 'delete', ids: [5, 6], table: 'email_contacts_all' });
   });
@@ -62,6 +68,10 @@ describe('delete rows', () => {
     expect(() => validateAtsRequest({ action: 'delete', ids: [1] })).toThrow(/Invalid row/);
     expect(() => validateAtsRequest({ action: 'delete', ids: ['7'] })).toThrow(/Invalid row/);
   });
+});
+
+it('requires a branch-compatible reference on scoped edits', async () => {
+  await expect(authorizeAtsUpdate({ action: 'update', table: 'ats', column: 'References', value: 'Marketing Leads' }, 'migration')).rejects.toMatchObject({ status: 403 });
 });
 
 describe('ats handler', () => {
@@ -106,12 +116,12 @@ describe('adding rows by the team (scopeAppend)', () => {
     expect(() => scopeAppend(append(), { role: 'team', name: 'Ravi' })).toThrow(/Sales team portal/);   // only the sales team adds leads
   });
   it("Vivek's rows are Marketing rows and his own; Deeksha's and Harry's are Migration rows and their own", () => {
-    expect(scopeAppend(append(), { role: 'team', name: 'Vivek Singh' }).rows).toEqual([{ 'Full Name': 'Asha', References: 'Marketing Leads', 'Assigned To': 'Vivek' }]);
-    expect(scopeAppend(append(), { role: 'team', name: 'Harry' }).rows).toEqual([{ 'Full Name': 'Asha', 'Assigned To': 'Harry' }]);
-    expect(scopeAppend(append('ats', [{ 'Full Name': 'B', 'Assigned To': 'Deeksha' }]), { role: 'team', name: 'Harry' }).rows[0]['Assigned To']).toBe('Deeksha'); // a name they typed stays
+    expect(scopeAppend(append(), { role: 'team', name: 'Vivek Singh', accessProfile: 'Vivek' }).rows).toEqual([{ 'Full Name': 'Asha', References: 'Marketing Leads', 'Assigned To': 'Vivek' }]);
+    expect(scopeAppend(append(), { role: 'team', name: 'Harry', accessProfile: 'Harry' }).rows).toEqual([{ 'Full Name': 'Asha', 'Assigned To': 'Harry' }]);
+    expect(scopeAppend(append('ats', [{ 'Full Name': 'B', 'Assigned To': 'Deeksha' }]), { role: 'team', name: 'Harry', accessProfile: 'Harry' }).rows[0]['Assigned To']).toBe('Deeksha'); // a name they typed stays
   });
   it('a row of the other side is refused', () => {
-    expect(() => scopeAppend(append('ats', [{ 'Full Name': 'B', References: 'Marketing Leads' }]), { role: 'team', name: 'Harry' })).toThrow(/Marketing/);
-    expect(() => scopeAppend(append('ats', [{ 'Full Name': 'B', References: 'Migration Leads' }]), { role: 'team', name: 'Vivek' })).toThrow(/Migration|Marketing/);
+    expect(() => scopeAppend(append('ats', [{ 'Full Name': 'B', References: 'Marketing Leads' }]), { role: 'team', name: 'Harry', accessProfile: 'Harry' })).toThrow(/Marketing/);
+    expect(() => scopeAppend(append('ats', [{ 'Full Name': 'B', References: 'Migration Leads' }]), { role: 'team', name: 'Vivek', accessProfile: 'Vivek' })).toThrow(/Migration|Marketing/);
   });
 });

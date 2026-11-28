@@ -45,6 +45,13 @@ Setup: in n8n create a **Header Auth** credential `Orbit ATS key` (name `X-Orbit
 `ORBIT_ATS_WEBHOOK_KEY` from `vps-db/.env`), import `ats-api-workflow.json`, select the credentials, activate.
 In Vercel set `ORBIT_ATS_WEBHOOK_KEY` to the same value and redeploy.
 
+## Deploying the ATS workflow changes
+
+- Keep the existing workflow IDs, webhook paths, and credential references when applying generated changes to n8n. Compare the live workflows first because the files in `office-workflows` describe node changes against the repository’s migration baseline.
+- The ATS API workflow enforces the branch of a scoped edit inside the Postgres write. Apply the updated `ats-api-workflow.json` together with the dashboard release. Whole-row deletion requires an admin in the dashboard.
+- The Leads → ATS workflow keeps the existing per-table cutoff in `orbit_lead_watermark`. A source without a known cutoff records its current high ID on first run, so historical enquiries are not replayed. Subsequent accepted rows are tracked by source table and row ID in `orbit_lead_processed`. ATS inserts and progress are committed together.
+- Apply the updated `sync-sheets-workflow.json` so repeated submissions stay distinct in the source lead tabs. The existing ATS insert trigger assigns one task per new ATS row when sales tasks are enabled.
+
 ## Files
 
 - `build-schema.js`: the starting tables (deployed before the import) and the table list. `node build-schema.js`

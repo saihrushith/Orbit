@@ -1,7 +1,7 @@
 // Sign-in for the dashboard: checks the password in Orbit DB (bcrypt, never leaves the database) and hands back a
 // signed session token. Replaces the old hosted login service.
 import { HttpError } from './_lib/errors.js';
-import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
+import { accessProfileFor, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
 import { SESSION_SECONDS, issueToken } from './_lib/session.js';
 
@@ -12,7 +12,7 @@ const ROLE_FOR_BRANCH = { recruitment: 'sales', migration: 'sales', email_market
 const text = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
 
-const publicMember = (m) => ({ id: m.id, email: m.email, name: m.name, role: m.role, branch: m.branch, status: m.status, is_active: m.is_active });
+const publicMember = (m) => ({ id: m.id, email: m.email, name: m.name, role: m.role, branch: m.branch, status: m.status, is_active: m.is_active, accessProfile: accessProfileFor(m.id) });
 const session = (member) => ({ access_token: issueToken(member), expires_in: SESSION_SECONDS, user: publicMember(member) });
 
 export default async function handler(req, res) {

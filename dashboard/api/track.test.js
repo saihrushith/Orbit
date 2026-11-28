@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { cleanEvent, istRange, validateAdminRequest } from './track.js';
+import { describe, expect, it, vi } from 'vitest';
+import { cleanEvent, istRange, readTrackReport, validateAdminRequest } from './track.js';
+
+import { callData } from './_lib/orbitData.js';
+
+vi.mock('./_lib/orbitData.js', () => ({ callData: vi.fn() }));
 
 const NOW = Date.parse('2026-11-07T10:00:00Z');
 const device = { id: 7, person_name: 'Asha', work_sim: 'SIM 2', work_whatsapp: 'WhatsApp Business' };
@@ -42,5 +46,40 @@ describe('admin requests', () => {
   });
   it('IST day range', () => {
     expect(istRange('2026-11-05', '2026-11-05')).toEqual({ from: '2026-11-04T18:30:00.000Z', to: '2026-11-05T18:30:00.000Z' });
+  });
+});
+
+
+describe('tracking report pagination', () => {
+  it.each([[5001, 5001, false], [20000, 20000, false], [20001, 20000, true]])(
+    'reads a stable report of %i available rows', async (available, returned, truncated) => {
+      callData.mockReset();
+      callData.mockImplementation(async ({ request }) => {
+        if (!Object.hasOwn(request, 'offset')) return { rows: [{ id: available }] };
+        expect(request.filters.at(-1)).toEqual({ col: 'id', op: 'lte', value: available });
+        expect(request.limit).toBeLessThanOrEqual(5000);
+        const size = Math.min(request.limit, available - request.offset);
+        return { rows: Array.from({ length: size }, (_, i) => ({ id: request.offset + i + 1 })) };
+      });
+      const result = await readTrackReport('2026-11-01', '2026-11-28');
+      expect(result.events).toHaveLength(returned);
+      expect(result.events.at(-1).id).toBe(returned);
+      expect(result.truncated).toBe(truncated);
+    }
+  );
+
+  it('keeps a report with message bodies below the function response limit', async () => {
+    callData.mockReset();
+    callData.mockImplementation(async ({ request }) => ({
+      rows: request.offset === 0 ? Array.from({ length: 5000 }, () => ({ body: 'é'.repeat(1000) })) : [{ id: 5000 }]
+    }));
+    const report = await readTrackReport('2026-11-01', '2026-11-28');
+    expect(report.truncated).toBe(true);
+    expect(report.events).not.toHaveLength(5000);
+    expect(Buffer.byteLength(JSON.stringify(report))).toBeLessThan(4_000_000);
+  });
+
+  it('rejects an invalid month with a client error', () => {
+    expect(() => validateAdminRequest({ action: 'report', from: '2026-13-01', to: '2026-11-28' })).toThrow('Invalid days');
   });
 });

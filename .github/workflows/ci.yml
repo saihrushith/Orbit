@@ -36,5 +36,9 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Test workflows and extension
+        working-directory: .
+        run: node --test extension/*.test.js vps-db/data-api/*.test.js vps-db/sync/*.test.js vps-db/leads-to-ats/*.test.js
+
       - name: Build
         run: npm run build

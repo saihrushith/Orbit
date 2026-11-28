@@ -24,6 +24,8 @@ const LABELS = {
   raw_data: 'Raw data', whatsapp_errors: 'WhatsApp errors', meta_leads: 'Meta leads', email_contacts: 'Email contacts',
   email_summary: 'Email summary', annie_leads: 'Annie leads', durgaprasad_leads: 'DurgaPrasad leads',
   working_holiday_417: 'Australia Visa 417', skilled_migration: 'Skilled Migration', visa_417_form: '417 Visa', organic_form_leads: 'Organic form leads',
+  poss_copy: 'POSS-copy', au_university: 'AU University', nurses: 'Nurses', rn_eoi: 'RN EOI', family_visa: 'Family Visa',
+  marketing_organic_leads: 'Marketing Organic Leads', whv_417_europe: 'WHV 417 Europe', whv_417_europe_v2: 'WHV 417 Europe v2',
   au_candidates_form: 'AU Candidates form', email_contacts_all: 'Email contact pool', email_contacts_completed: 'Email contacts completed',
 };
 const PRIVATE = (table) => table.startsWith('report_');
@@ -32,11 +34,16 @@ const PRIVATE = (table) => table.startsWith('report_');
 const SHEET_MAP = Object.fromEntries(jobs.filter(j => !PRIVATE(j.table)).map(j => [j.table, {
   doc: j.doc,
   tab: j.tab,
+  ...(j.keyTable === '' ? { keyTable: '' } : {}),
   label: LABELS[j.table] || j.tab,
   headerFor: Object.fromEntries(Object.entries(j.longHeaderNames).map(([header, col]) => [col, header])),
 }]));
 const missingLabels = Object.keys(SHEET_MAP).filter(t => !LABELS[t]);
 if (missingLabels.length) throw new Error('Add a label for: ' + missingLabels.join(', '));
+// These lists are backed only by Postgres (data-api/email-lists.sql).
+for (const [table, label] of Object.entries({
+  email_universities: 'Universities', sl_it_companies: 'IT companies', sl_construction: 'Construction', sl_hospitality: 'Hospitality'
+})) SHEET_MAP[table] = { label, keyTable: '', headerFor: {}, databaseOnly: true };
 const ORDER = ['ats', ...Object.keys(SHEET_MAP).filter(t => t !== 'ats')];
 
 // Shared by every Code node: the sheet this request is about, safe SQL literals (base64, so no quoting or "$"
@@ -79,9 +86,9 @@ const user = body.user || {};
 if (!user.id || !user.email) throw new Error('Missing user');
 if (!['tables', 'load', 'version', 'update', 'append', 'delete', 'saveView'].includes(body.action)) throw new Error('Unknown action');
 const table = body.table || 'ats';
-if (!SHEET_MAP[table]) throw new Error('Unknown sheet');
+if (!Object.hasOwn(SHEET_MAP, table)) throw new Error('Unknown sheet');
 return [{ json: { action: body.action, table, sheet: SHEET_MAP[table], user, body,
-  sheets: ORDER.map(t => ({ table: t, label: SHEET_MAP[t].label })) } }];`;
+  sheets: ORDER.map(t => ({ table: t, label: SHEET_MAP[t].label, databaseOnly: SHEET_MAP[t].databaseOnly })) } }];`;
 
 const setupSql = 'DO ' + "'" + [
   'BEGIN',
@@ -95,7 +102,7 @@ const setupSql = 'DO ' + "'" + [
 
 // The sheet list: every non-private sheet with its row count and when the mirror last checked it.
 const tablesSqlCode = String.raw`const sheets = $('Check request').first().json.sheets;
-const parts = sheets.map((s, i) => "SELECT " + i + " AS pos, '" + s.table + "' AS table_name, (SELECT count(*) FROM public.\"" + s.table + "\")::int AS row_count, " +
+const parts = sheets.map((s, i) => "SELECT " + i + " AS pos, '" + s.table + "' AS table_name, " + (s.databaseOnly ? "NULL::int" : '(SELECT count(*) FROM public."' + s.table + '")::int') + " AS row_count, " +
   "(SELECT checked_at FROM public.sync_status WHERE table_name = '" + s.table + "') AS sheet_checked_at");
 return [{ json: { labels: Object.fromEntries(sheets.map(s => [s.table, s.label])), sql:
   "SELECT coalesce(json_agg(x ORDER BY x.pos), '[]'::json) AS tables, now() AS server_time FROM (" + parts.join(' UNION ALL ') + ') x'
@@ -122,9 +129,21 @@ return [{ json: { sql:
   COLS_SQL + " ->> 0) = to_jsonb(" + id + '::bigint)) AS row'
 } }];`;
 
-const updatePlanCode = HELPERS + String.raw`const { columns, row } = $json;
+const BRANCH_GUARD = String.raw`
+const scope = TABLE === 'ats' ? req.user.atsScope : null;
+const pattern = 'marketing|scania|toyota|^orbit au website$';
+const inScope = (reference) => (new RegExp(pattern, 'i').test(String(reference ?? '').trim()) ? 'marketing' : 'migration') === scope;
+const scopeSql = (alias) => !scope ? '' : ' AND (regexp_replace(coalesce(' + alias + ".\"References\", ''), '^[[:space:]]+|[[:space:]]+$', '', 'g') "  +
+  (scope === 'marketing' ? '~*' : '!~*') + " '" + pattern + "')";
+`;
+
+const updatePlanCode = HELPERS + BRANCH_GUARD + String.raw`const { columns, row } = $json;
 const id = Number(req.body.id);
 const sheetCols = columns.slice(1);
+if (SHEET.databaseOnly && !$json.synced) return conflict('This contact list is still being set up.');
+if (scope && (!$json.synced || !row || !inScope(row.References) || (req.body.column === 'References' && !inScope(req.body.value)))) {
+  return conflict('This row cannot be edited in your ATS branch.');
+}
 if (!row) return conflict('This row is no longer in the sheet. The view has been refreshed.');
 if (!sheetCols.includes(req.body.column)) return conflict('That column no longer exists in the sheet. The view has been refreshed.');
 if ($json.synced) {
@@ -141,7 +160,7 @@ if ($json.synced) {
   const stillExpected = "btrim(coalesce(t." + q(column) + ", ''), E' \\t\\r\\n') = coalesce(" + textOrNull(expected) + ", '')";
   return [{ json: { ok: true, synced: true, sql:
     'WITH u AS (UPDATE ' + T + ' t SET ' + q(column) + ' = ' + textOrNull(value) + ' WHERE t.' + q(columns[0]) + ' = ' + id +
-    ' AND ' + stillExpected + ' RETURNING ' + ROW_JSON + ' AS row), l AS (' + logSql('edit', id, column, current, value, 'SELECT 1 FROM u') + ') ' +
+    ' AND ' + stillExpected + scopeSql('t') + ' RETURNING ' + ROW_JSON + ' AS row), l AS (' + logSql('edit', id, column, current, value, 'SELECT 1 FROM u') + ') ' +
     "SELECT (SELECT row FROM u) AS row, EXISTS (SELECT 1 FROM u) AS ok, " +
     "CASE WHEN EXISTS (SELECT 1 FROM u) THEN NULL ELSE 'Someone else changed this cell just now. The view has been refreshed.' END AS error"
   } }];
@@ -195,7 +214,9 @@ const ROWS_OF_REQUEST = String.raw`const newRows = Array.isArray(req.body.rows) 
 const columnsSqlCode = HELPERS + String.raw`return [{ json: { sql: 'SELECT ' + COLS_SQL + ' AS columns, ' + SYNCED_SQL + ' AS synced, ' +
   'CASE WHEN ' + SYNCED_SQL + " THEN (SELECT coalesce(json_agg(" + ROW_JSON + "), '[]'::json) FROM " + T + ' t) END AS existing' } }];`;
 
-const appendPlanCode = HELPERS + ROWS_OF_REQUEST + String.raw`const columns = $json.columns;
+const appendPlanCode = HELPERS + ROWS_OF_REQUEST + BRANCH_GUARD + String.raw`if (SHEET.databaseOnly && !$json.synced) return conflict('This contact list is still being set up.');
+if (scope && (!$json.synced || newRows.some(row => !inScope(row.References)))) return conflict('These rows are outside your ATS branch.');
+const columns = $json.columns;
 const sheetCols = columns.slice(1);
 const unknown = [...new Set(newRows.flatMap(r => Object.keys(r)))].filter(k => !sheetCols.includes(k));
 if (unknown.length) return conflict('These columns are not in the sheet: ' + unknown.join(', ') + '. The view has been refreshed.');
@@ -206,11 +227,11 @@ if ($json.synced) {
   // matching an existing record by the sheet's key (planner.js KEYS, e.g. ATS: phone + position) fills in that
   // record instead of adding a duplicate; so does a repeat within the same paste.
   const KEYS = ${bundle('./planner')}.KEYS;
-  const keyOf = KEYS[TABLE] || (() => '');
+  const keyOf = KEYS[SHEET.keyTable ?? TABLE] || (() => '');
   const pk = columns[0];
   const str = (v) => (v === null || v === undefined ? '' : String(v));
   const byKey = new Map();
-  for (const r of $json.existing || []) { const k = keyOf(r); if (k && !byKey.has(k)) byKey.set(k, r); }
+  for (const r of $json.existing || []) { if (scope && !inScope(r.References)) continue; const k = keyOf(r); if (k && !byKey.has(k)) byKey.set(k, r); }
   const inserts = [], merges = new Map(), pending = new Map();
   let merged = 0;
   for (const r of newRows) {
@@ -241,8 +262,8 @@ if ($json.synced) {
   }
   [...merges].filter(([, set]) => Object.keys(set).length).forEach(([id, set], n) => {
     ctes.push('m' + n + ' AS (UPDATE ' + T + ' AS z SET ' + Object.entries(set).map(([c, v]) => q(c) + ' = ' + textOrNull(v)).join(', ') +
-      ' WHERE z.' + q(pk) + ' = ' + Number(id) + ' RETURNING 1)');
-    ctes.push('lm' + n + ' AS (' + logSql('merge', id, null, null, JSON.stringify(set)) + ')');
+      ' WHERE z.' + q(pk) + ' = ' + Number(id) + scopeSql('z') + ' RETURNING 1)');
+    ctes.push('lm' + n + ' AS (' + logSql('merge', id, null, null, JSON.stringify(set), 'SELECT 1 FROM m' + n) + ')');
   });
   return [{ json: { ok: true, synced: true, sql: (ctes.length ? 'WITH ' + ctes.join(', ') + ' ' : '') +
     'SELECT ' + (inserts.length ? '(SELECT count(*) FROM i)::int' : '0') + ' AS added, ' + merged + ' AS merged, NULL::int AS first_row, NULL::int AS last_row'

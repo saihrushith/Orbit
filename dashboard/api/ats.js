@@ -5,8 +5,9 @@ import {
   requireTeamMember,
   sendError
 } from './_lib/server.js';
+import { callData } from './_lib/orbitData.js';
 import { OUTREACH_MAILBOX, emailMailboxOf, emailTableAllowed, restrictedScope } from '../src/lib/portalAccess.js';
-import { prepareScopedRows, scopeRows } from '../src/lib/atsScope.js';
+import { prepareScopedRows, scopeOfReference, scopeRows } from '../src/lib/atsScope.js';
 import { personOfMember } from '../src/lib/taskRules.js';
 
 // The ATS sheet: every approved team member can read it, edit cells and add rows.
@@ -20,6 +21,8 @@ const WEBHOOK_KEY = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
 // The GA4 property number is the only thing kept here (Vercel setting GA4_PROPERTY_ID).
 const GA_WEBHOOK_URL = (process.env.ORBIT_GA_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ga';
 const GA_MAX_DAYS = 400;
+const OUTREACH_SHEETS = new Set(Object.values(OUTREACH_MAILBOX).flatMap(box => box.sheets));
+OUTREACH_SHEETS.add('email_summary');
 const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v; // 2026-02-31 is not a day
 
 const MAX_CELL_CHARS = 50_000; // Google Sheets' own per-cell limit
@@ -128,14 +131,16 @@ export async function trafficReport({ from, to, kind }, member) {
 export function scopeAppend(request, member) {
   // Email accounts (Rahul, Srikanth) work only in their own mailbox's contact sheets, and paste contacts into them.
   const mailbox = emailMailboxOf(member);
+  if (request.action === 'delete' && member.role !== 'admin') throw new HttpError(403, 'Only an admin can delete rows');
+  if (member.role === 'email_lead' && !mailbox && request.action !== 'tables') throw new HttpError(403, 'Not available');
   if (mailbox && !['tables', 'analytics'].includes(request.action)) {
     if (!emailTableAllowed(member, request.table, 'sheet')) throw new HttpError(403, 'This sheet is not part of your email dashboard');
     if (request.action === 'append' && !OUTREACH_MAILBOX[mailbox].addable.includes(request.table)) throw new HttpError(403, 'Contacts are added to the list sheets');
-    if (request.action === 'delete') throw new HttpError(403, 'Only an admin can delete rows');
     return request;
   }
   if (mailbox && request.action !== 'tables') throw new HttpError(403, 'Not available');
   if (mailbox) return request;
+  if (member.role !== 'admin' && OUTREACH_SHEETS.has(request.table)) throw new HttpError(403, 'This sheet is restricted to its mailbox');
   if (request.action !== 'append' || member.role === 'admin') return request;
   if (request.table !== 'ats') throw new HttpError(403, 'Only an admin can add rows to this sheet');
   const person = personOfMember(member);
@@ -151,6 +156,16 @@ export function scopeAppend(request, member) {
   return { ...request, rows };
 }
 
+export async function authorizeAtsUpdate(request, scope) {
+  if (!scope || request.table !== 'ats' || request.action !== 'update') return;
+  if (request.column === 'References' && scopeOfReference(request.value) !== scope) throw new HttpError(403, 'You cannot move this row to another ATS branch');
+  const data = await callData({ op: 'query', request: {
+    op: 'select', table: 'ats', columns: 'References', filters: [{ col: 'id', op: 'eq', value: request.id }], limit: 1
+  } });
+  const row = data?.rows?.[0];
+  if (!row || scopeOfReference(row.References) !== scope) throw new HttpError(403, 'This row is outside your ATS branch');
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -162,6 +177,8 @@ export default async function handler(req, res) {
     const { member } = await requireTeamMember(req);
     rateLimit(`ats:${member.id}`, 120, 60_000);
     const request = scopeAppend(validateAtsRequest(req.body), member);
+    const limit = restrictedScope(member);
+    await authorizeAtsUpdate(request, limit);
     if (!WEBHOOK_KEY) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
     if (request.action === 'analytics') return res.status(200).json(await trafficReport(request, member));
 
@@ -171,7 +188,7 @@ export default async function handler(req, res) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': WEBHOOK_KEY },
         // The user comes from the verified session, never from the browser.
-        body: JSON.stringify({ ...request, user: { id: member.id, email: member.email, name: member.name } }),
+        body: JSON.stringify({ ...request, user: { id: member.id, email: member.email, name: member.name, atsScope: limit } }),
         signal: AbortSignal.timeout(25_000)
       });
     } catch (netErr) {
@@ -181,7 +198,10 @@ export default async function handler(req, res) {
 
     const payload = await upstream.json().catch(() => null);
     // Vivek only gets Marketing rows, Deeksha and Harry only Migration rows (src/lib/portalAccess.js).
-    const limit = restrictedScope(member);
+    if (request.action === 'tables' && Array.isArray(payload?.tables) && member.role !== 'admin') {
+      payload.tables = payload.tables.filter(t => member.role === 'email_lead'
+        ? emailTableAllowed(member, t.table_name, 'sheet') : !OUTREACH_SHEETS.has(t.table_name));
+    }
     if (limit && request.action === 'load' && request.table === 'ats' && Array.isArray(payload?.rows)) payload.rows = scopeRows(payload.rows, limit);
     if (upstream.status === 409 && payload) {
       return res.status(409).json({ success: false, conflict: true, error: payload.error });

@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
 
-const render = async () => { await act(async () => { root.render(<TasksBoard member={{ name: 'Vivek Singh', role: 'ats' }} />); }); await act(async () => {}); };
+const render = async () => { await act(async () => { root.render(<TasksBoard member={{ name: 'Vivek Singh', accessProfile: 'Vivek', role: 'ats' }} />); }); await act(async () => {}); };
 const click = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); };
 const byText = (sel, text) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(text));
 
@@ -162,7 +162,7 @@ describe('TasksBoard', () => {
 
   it("a Positive lead of Deeksha goes to Harry, and every option has a followup date", async () => {
     mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', people: ['Deeksha'], tasks: tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })) });
-    await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', accessProfile: 'Deeksha', role: 'ats' }} />); });
     await act(async () => {});
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     await click(byText('label', 'Positive').querySelector('input'));
@@ -182,7 +182,7 @@ describe('TasksBoard', () => {
     const nurse = { lead_id: 30, owner: 'Deeksha', pool: 'nurses', state: 'active', due_date: null, step: 0, closed_reason: null };
     const leads = { ...tasks.leads, 30: { id: 30, 'Full Name': 'Nurse Nora', PhoneNumber: '+61400000030', References: 'Sales team', Position: 'Nurse', 'Latest Comments': '' } };
     mocks.loadTasks.mockResolvedValue({ ...tasks, leads, person: 'Deeksha', tasks: [...tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })), nurse] });
-    await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', accessProfile: 'Deeksha', role: 'ats' }} />); });
     await act(async () => {});
     expect(byText('[role=tab]', 'Nurses')).toBeDefined();
     expect(host.textContent).toContain('2 leads to work today'); // the nurse lead is not daily work
@@ -417,7 +417,7 @@ describe('TasksBoard', () => {
     expect(host.querySelector('.st-selbar')).toBeNull();
   });
   it('lets a person add and remove leave, and shows who covers', async () => {
-    root.render(<TasksBoard member={{ name: 'Harry Rao', role: 'ats' }} />);
+    root.render(<TasksBoard member={{ name: 'Harry Rao', accessProfile: 'Harry', role: 'ats' }} />);
     await act(async () => {});
     await click(byText('.st-seg button', 'Leave'));
     expect(mocks.getLeaves).toHaveBeenCalled();

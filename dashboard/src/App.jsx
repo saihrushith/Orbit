@@ -9,7 +9,7 @@ import useIsMobile from './hooks/useIsMobile';
 
 // Enterprise Multi-Portal & Production Components
 import PortalGateway from './components/PortalGateway';
-import { blockedPortals, emailMailboxOf } from './lib/portalAccess';
+import { blockedPortals } from './lib/portalAccess';
 import TeamAuthModal from './components/TeamAuthModal';
 import AdminTeamApprovalsModal from './components/AdminTeamApprovalsModal';
 import AutoFollowupModal from './components/AutoFollowupModal';
@@ -206,6 +206,9 @@ export default function App() {
       .finally(() => { if (!cancelled) setAuthChecked(true); });
     const unsubscribe = onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') setMember(null);
+      if (event === 'TOKEN_REFRESHED') getCurrentMember().then(m => {
+        if (!cancelled && m) setMember(current => current?.id === m.id ? m : current);
+      });
     });
     return () => { cancelled = true; unsubscribe(); };
   }, []);
@@ -654,7 +657,7 @@ export default function App() {
           contentSession={contentSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
-          hiddenPortals={emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
+          hiddenPortals={member?.role === 'email_lead' ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />

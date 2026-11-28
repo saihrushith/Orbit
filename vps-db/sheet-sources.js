@@ -81,11 +81,9 @@ const LONG_HEADER_NAMES = {
 // (The engine still supports mode 'mirror', sheet -> table only, for a tab that must never be written.)
 const SYNC_TABLES = Object.keys(SOURCES);
 
-// Tabs where duplicate merging stays off. The WhatsApp bot now reads and writes the lead tabs in the database
-// (matching on Phone), so merging could be switched on for them; it is left off because merging deletes rows.
-// The email run now marks Sheet6 rows in the database too (by id), so merging could be switched on there as well.
-// (Leads -> ATS still keeps duplicates out of ATS.)
-const NO_MERGE = ['leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'au_university', 'nurses', 'rn_eoi', 'family_visa', 'marketing_organic_leads', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed', 'whv_417_europe', 'whv_417_europe_v2'];
+// Preserve source rows as individual enquiries so Leads -> ATS can process them by row ID.
+// Other tables in this list also sync by row ID without merging.
+const NO_MERGE = ['visa_189', 'visa_485', 'visitor_visa', 'working_holiday_visa', 'meta_leads', 'leads', 'radiographer', 'scania_technician', 'toyota_technician', 'raw_data', 'whatsapp_errors', 'email_contacts', 'working_holiday_417', 'au_candidates_form', 'poss_copy', 'au_university', 'nurses', 'rn_eoi', 'family_visa', 'marketing_organic_leads', 'skilled_migration', 'organic_form_leads', 'visa_417_form', 'email_contacts_all', 'email_contacts_completed', 'whv_417_europe', 'whv_417_europe_v2'];
 
 const jobs = Object.entries(SOURCES).map(([table, [doc, tab]]) => ({
   table, doc, tab, longHeaderNames: LONG_HEADER_NAMES[table] || {}, mode: SYNC_TABLES.includes(table) ? 'sync' : 'mirror',

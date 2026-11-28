@@ -2,9 +2,25 @@
 // Files under api/_lib are not exposed as endpoints (leading underscore).
 import { HttpError } from './errors.js';
 import { callData, getDb } from './orbitData.js';
+import { ACCESS_PROFILES } from '../../src/lib/portalAccess.js';
 import { readToken } from './session.js';
 
 export { HttpError };
+
+export function accessProfileFor(memberId) {
+  const raw = process.env.ORBIT_ACCESS_PROFILES;
+  const production = process.env.VERCEL_ENV === 'production';
+  if (!raw && !production) return null;
+  let mapping;
+  try { mapping = JSON.parse(raw); } catch { throw new HttpError(503, 'Account access is misconfigured'); }
+  if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) throw new HttpError(503, 'Account access is misconfigured');
+  const ids = ACCESS_PROFILES.map(profile => mapping[profile]);
+  if (production && (ids.some(id => typeof id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
+    || new Set(ids.map(id => id.toLowerCase())).size !== ids.length)) throw new HttpError(503, 'Account access is misconfigured');
+  if (typeof memberId !== 'string') return null;
+  const matches = ACCESS_PROFILES.filter(profile => typeof mapping[profile] === 'string' && mapping[profile].toLowerCase() === memberId.toLowerCase());
+  return matches.length === 1 ? matches[0] : null;
+}
 
 // Database client for server code that acts on its own (scheduled jobs). Trusted: no per-table rules.
 export function getAdminClient() {
@@ -76,7 +92,7 @@ export async function requireTeamMember(req, allowedRoles) {
   if (allowedRoles && !allowedRoles.includes(member.role)) {
     throw new HttpError(403, 'Your role is not allowed to perform this action');
   }
-  return { member, db: getDb() };
+  return { member: { ...member, accessProfile: accessProfileFor(member.id) }, db: getDb() };
 }
 
 // Best-effort per-instance limiter. Serverless instances do not share memory,

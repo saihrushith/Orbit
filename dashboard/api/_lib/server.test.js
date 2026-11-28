@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { HttpError, assertSameOrigin, parseEmailList, rateLimit, requireTeamMember } from './server.js';
+import { describe, expect, it, vi } from 'vitest';
+import { HttpError, accessProfileFor, assertSameOrigin, parseEmailList, rateLimit, requireTeamMember } from './server.js';
 import sendEmail from '../send-email.js';
 
 const fakeRes = () => {
@@ -59,4 +59,16 @@ describe('POST /api/send-email', () => {
     await sendEmail({ method: 'GET', headers: {} }, res);
     expect(res.statusCode).toBe(405);
   });
+});
+
+
+it('assigns special permissions only to IDs in the server mapping', () => {
+  vi.stubEnv('ORBIT_ACCESS_PROFILES', '{"Vivek":"a1","sales":"b2"}');
+  try {
+    expect(accessProfileFor('a1')).toBe('Vivek');
+    expect(accessProfileFor('b2')).toBe('sales');
+    expect(accessProfileFor('someone-else')).toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

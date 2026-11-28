@@ -14,7 +14,7 @@ const { bundle } = require('./sync/bundle');
 // the spreadsheets and test_ tables (duplicate matching still follows the real table's rules).
 const TEST = process.env.SYNC_TEST ? JSON.parse(process.env.SYNC_TEST) : null;
 const syncJobs = jobs.filter(j => !TEST || TEST.docs[j.doc])
-  .map(j => (TEST ? { ...j, doc: TEST.docs[j.doc], table: 'test_' + j.table, keyTable: j.table } : j));
+  .map(j => (TEST ? { ...j, doc: TEST.docs[j.doc], table: 'test_' + j.table, keyTable: j.keyTable ?? j.table } : j));
 const MAX_DOCS_PER_RUN = 4;
 
 // The tab list is only in "Docs"; every later node gets its tabs from the items (so a rehearsal workflow becomes

@@ -30,7 +30,7 @@ vi.mock('../lib/dbClient', () => {
 });
 vi.mock('../lib/download', () => ({ downloadCsv: vi.fn(), downloadSections: vi.fn() }));
 vi.mock('../lib/emailClient', () => ({
-  fetchEmailLeads: vi.fn(async () => []),
+  fetchEmailLeadsForAnalytics: vi.fn(async () => []),
   fetchEmailMessagesForAnalytics: vi.fn(async () => [
     { id: 'm1', direction: 'outbound', folder: 'sent', date: new Date().toISOString(), recipient_email: 'a@b.com', sender_email: 'maria@orbit', subject: 'x' }
   ])

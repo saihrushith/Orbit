@@ -44,7 +44,7 @@ const SETTING_KEYS = ['alwaysOutputData', 'onError', 'retryOnFail', 'maxTries', 
 
 // Shared: one run at a time, and a run fails (red in n8n) only when its database write failed.
 const turnNodes = (consumer, x, y) => [
-  pg('Prepare database', [x, y], C.setupSql(), { alwaysOutputData: true }),
+  pg('Prepare database', [x, y], (consumer === 'leads_to_ats' ? C.leadSetupSql : C.setupSql)(), { alwaysOutputData: true }),
   pg('Take turn', [x + 220, y], C.takeSql(consumer)),
   code('Got the turn?', [x + 440, y], "// No row means another run of this workflow is still working: stop here.\n" +
     "return $input.all().filter(i => i.json && i.json.name);"),
@@ -79,6 +79,13 @@ const LEAD_TRIGGERS = {
   skilled_migration: 'Skilled Migration: row added or updated',
   organic_form_leads: 'Organic Form Leads: row added or updated',
   visa_417_form: '417 Visa: row added or updated',
+  whv_417_europe: 'WHV 417 Europe: row added or updated',
+  whv_417_europe_v2: 'WHV 417 Europe v2: row added or updated',
+  marketing_organic_leads: 'Marketing Organic Leads: row added or updated',
+  au_university: 'AU University: row added or updated',
+  nurses: 'Nurses: row added or updated',
+  family_visa: 'Family Visa: row added or updated',
+  rn_eoi: 'RN EOI: row added or updated',
 };
 const LEAD_TABLES = Object.keys(LEAD_TRIGGERS);
 const headerOf = (table) => {
@@ -86,17 +93,19 @@ const headerOf = (table) => {
   return Object.fromEntries(Object.entries((job && job.longHeaderNames) || {}).map(([header, col]) => [col, header]));
 };
 
+const readCode = (...parts) => fs.readFileSync(path.join(...parts), 'utf8').replace(/\r\n/g, '\n');
+
 const leadsNew = [
   schedule('Every minute', [-1100, 600], 1),
   ...turnNodes(LEADS_CONSUMER, -880, 600),
-  pg('Lead changes', [-220, 600], C.changesSql(LEADS_CONSUMER, LEAD_TABLES)),
+  pg('Lead changes', [-220, 600], C.leadChangesSql(LEAD_TABLES)),
   // Only tables with changes go on to their trigger-named node: the mapper runs a source only when its trigger ran
   // (as when each Google Sheets trigger fired for its own sheet; one source treats "ran with no rows" as a manual
   // back-fill). n8n runs the branches of "Changed lead tables" one after the other, top to bottom: the switch and
   // its trigger nodes first, "Read ATS rows" (lower) last, so the mapper sees every table's rows. "Read ATS rows"
   // always runs, so the run's bookkeeping is saved and its turn released even when nothing changed.
   code('Changed lead tables', [-220, 800], "const changes = $('Lead changes').first().json.changes;\n" +
-    'return Object.entries(changes).filter(([, c]) => c && c.exists && !c.baseline && c.rows.length).map(([table]) => ({ json: { table } }));',
+    'return Object.entries(changes).filter(([, c]) => c && c.exists && !c.baseline && c.rows.some(row => !row.__new)).map(([table]) => ({ json: { table } }));',
     { alwaysOutputData: true }),
   node('Which lead tables?', 'n8n-nodes-base.switch', 3.2, [-220, 400], {
     rules: { values: LEAD_TABLES.map(table => ({
@@ -110,24 +119,23 @@ const leadsNew = [
     '// New and changed rows of the ' + table + ' table since the last run, as the Google Sheets trigger gave them.\n' +
     lite(['triggerRows']) +
     'const change = $(\'Lead changes\').first().json.changes[' + JSON.stringify(table) + '];\n' +
-    'return triggerRows(change, ' + JSON.stringify(headerOf(table)) + ').map(json => ({ json }));')),
+    'return triggerRows({ ...change, rows: change.rows.filter(row => !row.__new) }, ' + JSON.stringify(headerOf(table)) + ').map(json => ({ json }));')),
   // Only reads the ATS when something came in (a changed lead table or the 485 webhook); an idle minute reads nothing.
-  pg('Read ATS rows', [0, LEAD_TABLES.length * 100 + 100], "={{ Object.keys($json).length ? 'SELECT *, id AS row_number FROM public.ats ORDER BY id' : 'SELECT 1 AS row_number WHERE false' }}",
+  pg('Read ATS rows', [0, LEAD_TABLES.length * 100 + 100], "={{ Object.keys($json).length ? 'SELECT *, id AS row_number FROM public.ats ORDER BY id DESC' : 'SELECT 1 AS row_number WHERE false' }}",
     { executeOnce: true, alwaysOutputData: true }),
   // The form tabs (Australia Visa 417, Skilled Migration, website contact form) have their own mapping, added to the shared mapper's output (see form-leads.node.js).
-  code('Meta forms to ATS', [220, 1300], fs.readFileSync(path.join(OUT, 'form-leads.node.js'), 'utf8').replace(/\r\n/g, '\n'),
-    { alwaysOutputData: true }),
-  code('Write to DB', [440, 1300],
-    '// The mapper\'s appends / updates as the former Google Sheets nodes did them, plus "these lead rows are done".\n' +
-    lite([...WRITER_HELPERS, 'APPEND_FIELDS', 'UPDATE_ROUTES', 'atsStatements']) +
-    "const items = $input.all().map(i => i.json).filter(j => j && (j.op === 'append' || j.op === 'update'));\n" +
-    "const atsColumns = Object.keys($('Read ATS rows').first().json || {});\n" +
-    "const columns = atsColumns.includes('PhoneNumber') ? atsColumns : [...Object.keys(APPEND_FIELDS), 'row_number'];\n" +
-    'const w = atsStatements(items, columns);\n' +
-    "const marks = $('Lead changes').isExecuted ? markStatements(" + JSON.stringify(LEADS_CONSUMER) + ", $('Lead changes').first().json.changes) : [];\n" +
-    'return [{ json: { sql: doBlock([...w.statements, ...marks]),\n' +
-    '  summary: { appended: w.appended, updated: w.updated, skipped: w.skipped, tables_marked: marks.length } } }];'),
-  ...finishNodes(LEADS_CONSUMER, 660, 1300),
+  code('Meta forms to ATS', [220, 1300], readCode(OUT, 'form-leads.node.js'), { alwaysOutputData: true }),
+  code('Map fresh lead rows', [440, 1300],
+    lite(['triggerRows']) +
+    'const LEAD_TRIGGERS = ' + JSON.stringify(LEAD_TRIGGERS) + ';\n' +
+    'const HEADERS = ' + JSON.stringify(Object.fromEntries(LEAD_TABLES.map(table => [table, headerOf(table)]))) + ';\n' +
+    'const mapLead = async ($, $input) => {\n' + readCode(OUT, 'map-rows-to-ats.node.js') + '\n};\n' +
+    'const mapForm = async ($, $input) => {\n' + readCode(OUT, 'form-leads.node.js') + '\n};\n' +
+    readCode(__dirname, 'leads-to-ats', 'map-fresh.js'), { alwaysOutputData: true }),
+  code('Write to DB', [660, 1300],
+    lite([...WRITER_HELPERS, 'APPEND_FIELDS', 'UPDATE_ROUTES', 'atsStatements', 'leadProgressStatements']) +
+    readCode(__dirname, 'leads-to-ats', 'write-to-db.js')),
+  ...finishNodes(LEADS_CONSUMER, 880, 1300),
 ];
 const leadsRemoved = ['Read ATS rows', 'New ATS row?', 'Append new lead to ATS', 'Route update by source',
   'Update ATS (Phone + Position)', 'Update ATS (row number)', 'Update ATS (Phone + Position + References)',
@@ -138,7 +146,7 @@ const leadsLinks = [
   ['Changed lead tables', 'Which lead tables?'], ['Changed lead tables', 'Read ATS rows'],
   ...LEAD_TABLES.map((t, i) => ['Which lead tables?', LEAD_TRIGGERS[t], i]),
   ['485 Landing Page Webhook', 'Read ATS rows'],
-  ['Read ATS rows', 'Map rows to ATS'], ['Map rows to ATS', 'Meta forms to ATS'], ['Meta forms to ATS', 'Write to DB'], ['Write to DB', 'Apply to DB'],
+  ['Read ATS rows', 'Map rows to ATS'], ['Map rows to ATS', 'Meta forms to ATS'], ['Meta forms to ATS', 'Map fresh lead rows'], ['Map fresh lead rows', 'Write to DB'], ['Write to DB', 'Apply to DB'],
   ['Apply to DB', 'Release turn'], ['Release turn', 'Report'],
 ];
 

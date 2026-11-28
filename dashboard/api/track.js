@@ -10,10 +10,16 @@ import { callData } from './_lib/orbitData.js';
 const KINDS = ['call', 'whatsapp_call', 'whatsapp_message'];
 const MAX_BATCH = 500;
 const MAX_REPORT_ROWS = 20_000;
+const MAX_REPORT_BYTES = 3_800_000; // leave room under Vercel’s response limit
+const REPORT_PAGE = 5000;
 const MAX_RANGE_DAYS = 93;
 const IST_MS = 19_800_000;
 const hash = (token) => createHash('sha256').update(token).digest('hex');
-const isDay = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+const isDay = (day) => {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+};
 const label = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : null);
 
 export function validateAdminRequest(body) {
@@ -111,11 +117,35 @@ async function admin(req) {
     await callData({ op: 'query', request: { op: 'update', table: 'track_devices', values: { revoked: true }, returning: false, filters: [{ col: 'id', op: 'eq', value: request.id }] } });
     return { success: true };
   }
-  const range = istRange(request.from, request.to);
-  const data = await callData({ op: 'query', request: { op: 'select', table: 'track_events', columns: 'person_name,kind,direction,phone,phone9,started_at,duration_sec,missed,body',
-    filters: [{ col: 'started_at', op: 'gte', value: range.from }, { col: 'started_at', op: 'lt', value: range.to }], order: [{ col: 'started_at', ascending: true }], limit: MAX_REPORT_ROWS } });
-  const events = data?.rows || [];
-  return { success: true, events, truncated: events.length >= MAX_REPORT_ROWS };
+  return readTrackReport(request.from, request.to);
+}
+
+export async function readTrackReport(from, to) {
+  const range = istRange(from, to);
+  const filters = [{ col: 'started_at', op: 'gte', value: range.from }, { col: 'started_at', op: 'lt', value: range.to }];
+  const newest = await callData({ op: 'query', request: { op: 'select', table: 'track_events', columns: 'id',
+    filters, order: [{ col: 'id', ascending: false }], limit: 1 } });
+  const lastId = newest?.rows?.[0]?.id;
+  const events = [];
+  let bytes = 0;
+  if (lastId == null) return { success: true, events, truncated: false };
+  filters.push({ col: 'id', op: 'lte', value: lastId });
+  const order = [{ col: 'started_at', ascending: true }, { col: 'id', ascending: true }];
+  for (let offset = 0; offset < MAX_REPORT_ROWS; offset += REPORT_PAGE) {
+    const data = await callData({ op: 'query', request: { op: 'select', table: 'track_events',
+      columns: 'person_name,kind,direction,phone,phone9,started_at,duration_sec,missed,body',
+      filters, order, offset, limit: REPORT_PAGE } });
+    const page = data?.rows || [];
+    for (const event of page) {
+      bytes += Buffer.byteLength(JSON.stringify(event)) + 1;
+      if (bytes > MAX_REPORT_BYTES) return { success: true, events, truncated: true };
+      events.push(event);
+    }
+    if (page.length < REPORT_PAGE) return { success: true, events, truncated: false };
+  }
+  const extra = await callData({ op: 'query', request: { op: 'select', table: 'track_events', columns: 'id',
+    filters, order, offset: MAX_REPORT_ROWS, limit: 1 } });
+  return { success: true, events, truncated: Boolean(extra?.rows?.length) };
 }
 
 export default async function handler(req, res) {

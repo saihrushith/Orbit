@@ -20,7 +20,7 @@ const { assignMany, validateTasksRequest } = await import('./tasks.js');
 
 beforeEach(() => { db.tasks = []; db.writes.length = 0; });
 const ctx = (member, me) => ({ to: 'Harry', member, me, today: '2026-11-13', holidays: new Set() });
-const sales = { role: 'ats', name: 'Deeksha Divakar' };
+const sales = { role: 'ats', name: 'Deeksha Divakar', accessProfile: 'Deeksha' };
 const admin = { role: 'admin', name: 'Admin' };
 const updates = () => db.writes.filter(w => w.op === 'update');
 

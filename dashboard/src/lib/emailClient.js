@@ -631,7 +631,7 @@ export async function fetchEmailMessagesForAnalytics() {
   if (!orbitDb) return [];
   const rows = [];
   for (let from = 0; from < 50 * PAGE_SIZE; from += PAGE_SIZE) {
-    const { data, error } = await orbitDb.from(T('email_messages'))
+    const { data, error } = await orbitDb.from('email_messages')
       .select('id,thread_id,direction,folder,sender_email,recipient_email,subject,lead_class,headers,date,message_id')
       .order('date', { ascending: false }).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
     if (error) throw error;
@@ -644,6 +644,15 @@ export async function fetchEmailMessagesForAnalytics() {
 /**
  * Fetch all leads from the email campaign (matches Raw Data sheet)
  */
+export async function fetchEmailLeadsForAnalytics() {
+  const db = getDb();
+  if (!db) return [];
+  const { data, error } = await db.from('email_campaign_leads')
+    .select('email,status,bounce_date').order('row_number', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
 export async function fetchEmailLeads() {
   const orbitDb = getDb();
   if (orbitDb) {

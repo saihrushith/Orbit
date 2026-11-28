@@ -56,11 +56,12 @@ describe('who gets a lead', () => {
     expect(assignExistingLead({ reference: 'LinkedIn Leads', comment: '' })).toMatchObject({ owner: 'Harry', pool: 'existing' });
     expect(assignExistingLead({ reference: 'Sales team', comment: 'anything' })).toMatchObject({ owner: 'Deeksha', pool: 'nurses' });
   });
-  it('knows the three people by first name', () => {
-    expect(personOfMember({ name: 'Vivek Singh' })).toBe('Vivek');
-    expect(personOfMember({ name: 'Deeksha Divakar' })).toBe('Deeksha');
-    expect(personOfMember({ name: 'Harry' })).toBe('Harry');
+  it('resolves sales ownership from configured profiles', () => {
+    expect(personOfMember({ name: 'Vivek Singh', accessProfile: 'Vivek' })).toBe('Vivek');
+    expect(personOfMember({ name: 'Deeksha Divakar', accessProfile: 'Deeksha' })).toBe('Deeksha');
+    expect(personOfMember({ name: 'Harry', accessProfile: 'Harry' })).toBe('Harry');
     expect(personOfMember({ name: 'Sirisha' })).toBeNull();
+    expect(personOfMember({ name: 'Vivek Singh' })).toBeNull();
   });
 });
 

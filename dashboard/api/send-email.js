@@ -63,7 +63,7 @@ export default async function handler(req, res) {
     if (viaDeeksha && !canUseMail(member)) throw new HttpError(403, 'This mailbox is for Deeksha and admins');
     // an email account sends only from its own mailbox (Srikanth: sales@, Rahul: Maria's)
     const own = emailMailboxOf(member);
-    if (own && own !== (viaSales ? 'sales' : viaDeeksha ? 'deeksha' : 'maria')) throw new HttpError(403, 'You can only send from your own mailbox');
+    if (member.role === 'email_lead' && (!own || own !== (viaSales ? 'sales' : viaDeeksha ? 'deeksha' : 'maria'))) throw new HttpError(403, 'You can only send from your own mailbox');
     rateLimit(`email:${member.id}`, 20, 60_000);
 
     const { to, subject, html, text, inReplyTo, cc } = req.body || {};

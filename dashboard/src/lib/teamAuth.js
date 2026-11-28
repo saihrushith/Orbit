@@ -7,6 +7,7 @@
 // ============================================================================
 
 import { getDb, getAccessToken } from './dbClient.js';
+import { personOfMember } from './taskRules.js';
 import { BRANCHES, determineLeadBranch } from './branches.js';
 import { OUTREACH_MAILBOX, blockedPortals, canUseMail, emailMailboxOf } from './portalAccess.js';
 
@@ -26,16 +27,15 @@ const PORTAL_ROLES = {
 };
 
 // The Sales team portal (daily tasks) is for Vivek, Deeksha and Harry, and for admins.
-const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
   // Email accounts (Rahul, Srikanth) open their own email dashboard and nothing else.
   const mailbox = emailMailboxOf(member);
-  if (mailbox) return portal === OUTREACH_MAILBOX[mailbox].portal;
+  if (member.role === 'email_lead') return Boolean(mailbox && portal === OUTREACH_MAILBOX[mailbox].portal);
   if (blockedPortals(member).includes(portal)) return false;
   if (portal === 'mail') return canUseMail(member);
-  if (portal === 'sales') return member.role === 'admin' || SALES_TEAM_FIRST_NAMES.includes(String(member.name || '').trim().split(/\s+/)[0].toLowerCase());
+  if (portal === 'sales') return member.role === 'admin' || Boolean(personOfMember(member));
   return (PORTAL_ROLES[portal] || []).includes(member.role);
 }
 
@@ -130,7 +130,7 @@ export async function getCurrentMember() {
   if (!user) { cacheMember(null); return null; }
   try {
     const member = await loadMember(client, user.id);
-    const approved = member && member.status === 'approved' ? member : null;
+    const approved = member && member.status === 'approved' && member.is_active !== false ? { ...member, accessProfile: user.accessProfile } : null;
     cacheMember(approved);
     return approved;
   } catch (e) {

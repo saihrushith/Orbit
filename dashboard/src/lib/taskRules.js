@@ -1,3 +1,4 @@
+import { SALES_PROFILES } from './portalAccess.js';
 // The sales task rules, shared by the server (api/tasks.js) and the Tasks screen. Everything here is IST and pure (no I/O).
 //
 // People: Vivek works the Marketing leads, Deeksha and Harry the Migration leads.
@@ -24,10 +25,9 @@ export const stripKindPrefix = (kind, text) => String(text ?? '').replace(new Re
 export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', converted: 'Converted (customer)', closed: 'Closed, not contacting', finished: 'Finished (4 followups, no response)' };
 const IST_MS = 19_800_000;
 
-// "Vivek Singh" -> 'Vivek'; anyone who is not one of the three has no tasks.
+// Account IDs are resolved to sales profiles by the server.
 export function personOfMember(member) {
-  const first = String(member?.name ?? '').trim().split(/\s+/)[0].toLowerCase();
-  return PEOPLE.find(p => p.toLowerCase() === first) || null;
+  return member?.role !== 'email_lead' && SALES_PROFILES.includes(member?.accessProfile) ? member.accessProfile : null;
 }
 
 export const istMinuteOfDay = (ms) => Math.floor(((ms + IST_MS) % 86_400_000) / 60_000);

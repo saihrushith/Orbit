@@ -114,6 +114,64 @@ const releaseSql = (name) => "UPDATE public.orbit_lease SET until = '-infinity' 
 const changesSql = (consumer, tables) =>
   'SELECT jsonb_build_object(' + tables.map(t => lit(t) + ', public.orbit_changes(' + lit(consumer) + ', ' + lit(t) + ')').join(', ') + ') AS changes';
 
+// A lead row's identity is its source table and primary key. Read new rows independently of content
+// fingerprints, because two real enquiries can have identical cell values.
+const SQL_FN_LEAD_CHANGES = `
+DECLARE
+  prior jsonb := public.orbit_changes('leads_to_ats', tbl);
+  rel regclass := to_regclass('public.' || quote_ident(tbl));
+  pk text := prior->>'pk';
+  mark bigint;
+  initialize boolean;
+  added jsonb;
+  edited jsonb;
+BEGIN
+  IF rel IS NULL OR pk IS NULL THEN RETURN prior; END IF;
+  SELECT max_id INTO mark FROM public.orbit_lead_watermark w WHERE w.tbl = $1;
+  initialize := mark IS NULL;
+  IF initialize THEN
+    -- Establish the cutover without replaying historical enquiries.
+    EXECUTE format('SELECT coalesce(max(%I), 0) FROM %s', pk, rel) INTO mark;
+  END IF;
+  EXECUTE format(
+    'SELECT coalesce(jsonb_agg(r ORDER BY (r->>''__pk'')::bigint), ''[]''::jsonb) FROM (
+       SELECT jsonb_strip_nulls(to_jsonb(t) - %1$L - ''_orbit_id'') ||
+              jsonb_build_object(''__pk'', t.%2$I::text, ''__hash'', md5((to_jsonb(t) - %1$L - ''_orbit_id'')::text), ''__new'', true) AS r
+       FROM %3$s t WHERE t.%2$I > $1 AND NOT EXISTS (
+         SELECT 1 FROM public.orbit_lead_processed p WHERE p.tbl = $2 AND p.source_id = t.%2$I
+       )
+     ) x', pk, pk, rel) INTO added USING mark, tbl;
+  SELECT coalesce(jsonb_agg(r ORDER BY (r->>'__pk')::bigint), '[]'::jsonb) INTO edited
+    FROM jsonb_array_elements(prior->'rows') r
+    WHERE (r->>'__pk')::bigint NOT IN (SELECT (item->>'__pk')::bigint FROM jsonb_array_elements(added) item);
+  RETURN prior || jsonb_build_object('rows', edited || added, 'mark', mark::text, 'initialize', initialize);
+END`;
+
+const leadSetupSql = () => [
+  setupSql(),
+  'CREATE TABLE IF NOT EXISTS public.orbit_lead_watermark (tbl text PRIMARY KEY, max_id bigint NOT NULL, set_at timestamptz NOT NULL DEFAULT now())',
+  'CREATE TABLE IF NOT EXISTS public.orbit_lead_processed (tbl text NOT NULL, source_id bigint NOT NULL, PRIMARY KEY (tbl, source_id))',
+  'CREATE OR REPLACE FUNCTION public.orbit_lead_changes(tbl text) RETURNS jsonb LANGUAGE plpgsql AS ' + lit(SQL_FN_LEAD_CHANGES),
+].join(';\n');
+
+const leadChangesSql = (tables) =>
+  'SELECT jsonb_build_object(' + tables.map(t => lit(t) + ', public.orbit_lead_changes(' + lit(t) + ')').join(', ') + ') AS changes';
+
+function leadProgressStatements(changes) {
+  const statements = [];
+  for (const [table, change] of Object.entries(changes)) {
+    if (!/^\d+$/.test(change?.mark ?? '')) continue;
+    if (change.initialize) statements.push('INSERT INTO public.orbit_lead_watermark (tbl, max_id) VALUES (' + lit(table) + ', ' + lit(change.mark) + '::bigint)' +
+      ' ON CONFLICT (tbl) DO NOTHING');
+    // Keep the cutover watermark fixed. A lower ID can commit after a higher ID from a concurrent transaction.
+    const ids = change.rows.filter(row => row.__new).map(row => String(row.__pk));
+    if (ids.some(id => !/^\d+$/.test(id))) throw new Error('Invalid lead source ID');
+    if (ids.length) statements.push('INSERT INTO public.orbit_lead_processed (tbl, source_id) SELECT ' + lit(table) +
+      ', id::bigint FROM jsonb_array_elements_text(' + lit(JSON.stringify(ids)) + '::jsonb) id ON CONFLICT DO NOTHING');
+  }
+  return statements;
+}
+
 /** Rows of one table's changes as a sheet trigger would give them: header -> value, plus row_number (= id). */
 function triggerRows(change, headerOf = {}) {
   if (!change || !change.exists || change.baseline) return [];
@@ -159,6 +217,9 @@ const UPDATE_ROUTES = {
   phone_position_ref: { match: ['PhoneNumber', 'Position', 'References'], set: ['PhoneNumber', 'Position', 'References', 'Full Name'] },
   phone_with_screening: { match: ['PhoneNumber'], set: ['Full Name', 'Email', 'Position', 'New Comments', 'Screening Date', 'PhoneNumber'] },
   phone_no_screening: { match: ['PhoneNumber'], set: ['Full Name', 'Email', 'Position', 'New Comments', 'PhoneNumber'] },
+  phone_claim: { match: ['PhoneNumber'], set: ['Full Name', 'Email', 'Position', 'References', 'New Comments'] },
+  row_claim: { match: ['row_number'], set: ['Full Name', 'Email', 'Position', 'References', 'New Comments'] },
+  row_edit: { match: ['row_number'], set: ['Full Name', 'Email', 'New Comments'] },
 };
 
 /**
@@ -184,7 +245,7 @@ function atsStatements(items, columns, table = 'ats', pk = 'id') {
         ? q(pk) + ' = ' + (Number(it.row_number) || 0)
         : 'coalesce(' + q(c) + ", '') = " + lit(it[c] === undefined || it[c] === null ? '' : String(it[c]))));
       out.push('UPDATE ' + t + ' SET ' + set.map(c => q(c) + ' = ' + value(it[c])).join(', ') + ' WHERE ' + q(pk) +
-        ' = (SELECT ' + q(pk) + ' FROM ' + t + ' WHERE ' + where.join(' AND ') + ' ORDER BY ' + q(pk) + ' LIMIT 1)');
+        ' = (SELECT ' + q(pk) + ' FROM ' + t + ' WHERE ' + where.join(' AND ') + ' ORDER BY ' + q(pk) + ' DESC LIMIT 1)');
       updated++;
     } else skipped++;
   }
@@ -215,6 +276,6 @@ function reportStatements(items) {
 }
 
 module.exports = {
-  setupSql, takeSql, releaseSql, changesSql, triggerRows, markStatements, doBlock, atsStatements, reportStatements,
+  setupSql, leadSetupSql, leadChangesSql, leadProgressStatements, takeSql, releaseSql, changesSql, triggerRows, markStatements, doBlock, atsStatements, reportStatements,
   APPEND_FIELDS, UPDATE_ROUTES, REPORT_TABLES, value,
 };

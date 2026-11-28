@@ -2,10 +2,11 @@
 //   Vivek   works the Marketing leads: ATS • Marketing only
 //   Deeksha and Harry work the Migration leads: ATS • Migration only
 // The Sales team portal is open to all three whatever their ATS access is.
-const firstName = (member) => String(member?.name ?? '').trim().split(/\s+/)[0].toLowerCase();
+export const SALES_PROFILES = ['Vivek', 'Deeksha', 'Harry'];
+export const ACCESS_PROFILES = [...SALES_PROFILES, 'maria', 'sales'];
 
 // The email automation (Deeksha's mailbox) is for Deeksha and admins.
-export const canUseMail = (member) => Boolean(member) && (member.role === 'admin' || firstName(member) === 'deeksha');
+export const canUseMail = (member) => Boolean(member) && (member.role === 'admin' || member.accessProfile === 'Deeksha' && member.role !== 'email_lead');
 
 // The two cold-email mailboxes and what belongs to each: the dashboard portal, the contact sheets the team pastes into
 // (their own tables in Orbit DB), the mailbox's message tables and its drafts setting.
@@ -22,13 +23,13 @@ const MAILBOX_TABLES = ['email_messages', 'email_campaign_leads', 'email_daily_s
 // else (Rahul) Maria's. null for other roles (admins open every mailbox).
 export function emailMailboxOf(member) {
   if (!member || member.role !== 'email_lead') return null;
-  return firstName(member) === 'srikanth' ? 'sales' : 'maria';
+  return ['sales', 'maria'].includes(member.accessProfile) ? member.accessProfile : null;
 }
 
 // May this member read or change this database table (api/db.js) or sheet (api/ats.js)? Only email accounts are limited.
 export function emailTableAllowed(member, table, kind) {
   const box = emailMailboxOf(member);
-  if (!box) return true;
+  if (!box) return member?.role !== 'email_lead';
   const cfg = OUTREACH_MAILBOX[box];
   if (kind === 'sheet') return cfg.sheets.includes(table);
   return MAILBOX_TABLES.map(t => cfg.prefix + t).includes(table) || table === 'app_settings' || table === 'team_members';
@@ -37,17 +38,17 @@ export function emailTableAllowed(member, table, kind) {
 // The ATS portals this person may not open.
 export function blockedPortals(member) {
   if (!member || member.role === 'admin') return [];
-  const name = firstName(member);
-  if (name === 'vivek') return ['ats'];
-  if (name === 'deeksha' || name === 'harry') return ['ats-marketing'];
+  const name = member.accessProfile;
+  if (name === 'Vivek') return ['ats'];
+  if (name === 'Deeksha' || name === 'Harry') return ['ats-marketing'];
   return [];
 }
 
 // The only kind of ATS rows this person may see ('marketing' | 'migration'), or null for no limit.
 export function restrictedScope(member) {
   if (!member || member.role === 'admin') return null;
-  const name = firstName(member);
-  if (name === 'vivek') return 'marketing';
-  if (name === 'deeksha' || name === 'harry') return 'migration';
+  const name = member.accessProfile;
+  if (name === 'Vivek') return 'marketing';
+  if (name === 'Deeksha' || name === 'Harry') return 'migration';
   return null;
 }

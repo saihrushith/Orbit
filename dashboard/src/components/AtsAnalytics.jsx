@@ -7,7 +7,7 @@ import { getAtsVersion, loadAts } from '../lib/atsClient';
 import { getDb } from '../lib/dbClient';
 import { fetchAdContacts, fetchMeta, fetchSheetLeads } from '../lib/adData';
 import { inDays, rowsOfPhones, templateOnlyLeads } from '../lib/sheetLeads';
-import { fetchEmailLeads, fetchEmailMessagesForAnalytics } from '../lib/emailClient';
+import { fetchEmailLeadsForAnalytics, fetchEmailMessagesForAnalytics } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis } from '../lib/emailAnalytics';
 import {
   PRESETS, addDays, bucketedSeries, bucketsFor, change, countBy, previousRange, rangeFor, todayInIst, topWithOther
@@ -206,7 +206,7 @@ export default function AtsAnalytics({ scope }) {
       fetchMeta().then(rows => { setMeta(rows); clear('meta'); }).catch(e => fail('meta', e)),
       fetchAdContacts().then(setAdContacts).catch(() => { /* leads are then recognised from their comments only */ }),
       fetchSheetLeads().then(setSheetLeads).catch(() => setSheetLeads(null)),
-      Promise.all([fetchEmailMessagesForAnalytics(), fetchEmailLeads().catch(() => [])]).then(([m, l]) => { setMail(m); setMailLeads(l); clear('mail'); }).catch(e => fail('mail', e))
+      Promise.all([fetchEmailMessagesForAnalytics(), fetchEmailLeadsForAnalytics().catch(() => [])]).then(([m, l]) => { setMail(m); setMailLeads(l); clear('mail'); }).catch(e => fail('mail', e))
     ]);
   }, []);
   const loadAll = useCallback(async () => {

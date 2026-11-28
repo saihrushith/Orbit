@@ -501,7 +501,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const rowsSelectedCount = rowsSelected ? wholeRowIndexes(ranges, columns.length).length : 0;
   const [isDeleting, setIsDeleting] = useState(false);
   const deleteSelectedRows = async () => {
-    if (!rowsSelected || isDeleting) return;
+    if (!isAdmin || !rowsSelected || isDeleting) return;
     const ids = wholeRowIndexes(ranges, columns.length).filter(r => visibleRows[r]).map(r => Number(visibleRows[r][pk]));
     if (!ids.length) return;
     if (!window.confirm(`Delete ${ids.length} row${ids.length === 1 ? '' : 's'}? They are removed from the Google Sheet too. This cannot be undone.`)) return;
@@ -521,7 +521,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   };
 
   const clearSelection = () => {
-    if (rowsSelected) { deleteSelectedRows(); return; }
+    if (rowsSelected) { if (isAdmin) deleteSelectedRows(); return; }
     if (!ranges.length) return;
     if (!multiCell && !manyRanges) { startEdit(selected.rowId, selected.column, ''); return; }
     const cells = [];
@@ -539,7 +539,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
       return columns.every(c => cols.has(c) || !cellText(row?.[c]));
     }).map(([rowId]) => rowId);
     Promise.all(cells.map(({ rowId, column, text }) => saveCell(rowId, column, text, ''))).then(async () => {
-      if (!blankIds.length) return;
+      if (!isAdmin || !blankIds.length) return;
       try {
         await deleteAtsRows(sheetRef.current, blankIds);
         const gone = new Set(blankIds);
@@ -746,7 +746,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         <button style={toolbarButton} onClick={downloadCsv} disabled={!visibleRows.length} title={hasFilters ? 'Download the rows shown, with your filters applied' : 'Download all rows'}>
           <Download size={14} />Download{hasFilters ? ' filtered' : ''} ({visibleRows.length})
         </button>
-        {rowsSelected && (
+        {isAdmin && rowsSelected && (
           <button style={{ ...toolbarButton, color: '#b91c1c', borderColor: '#fca5a5' }} onClick={deleteSelectedRows} disabled={isDeleting} title="Delete the selected rows, here and in the Google Sheet">
             <Trash2 size={14} />Delete {rowsSelectedCount} row{rowsSelectedCount === 1 ? '' : 's'}
           </button>

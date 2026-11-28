@@ -23,6 +23,7 @@ Copy `.env.example` to `.env` for local work and set the same variables in Verce
 | `ORBIT_ATS_WEBHOOK_URL` | n8n webhook for the ATS API. Defaults to the VPS. |
 | `ORBIT_DATA_WEBHOOK_KEY` / `ORBIT_DATA_WEBHOOK_URL` | Optional separate key/URL for the data API. |
 | `ORBIT_AUTH_SECRET` | Optional separate secret for signing session tokens. |
+| `ORBIT_ACCESS_PROFILES` | Required in Vercel production. JSON mapping from `Vivek`, `Deeksha`, `Harry`, `maria` and `sales` to the five approved `team_members.id` UUIDs. `maria` is the account for Maria’s outreach mailbox and `sales` is the account for the sales@ outreach mailbox. |
 | `HOSTINGER_SMTP_*` | Mailbox used by `/api/send-email`. |
 | `WHATSAPP_ACCESS_TOKEN` | Optional; the token is normally kept in the database settings. |
 | `CRON_SECRET` | Bearer secret the scheduler sends to `/api/auto-followup`. |
@@ -37,5 +38,7 @@ npm run build   # production build
 ```
 
 ## First sign-in
+
+Before deploying, verify the five account IDs against the approved accounts in Orbit DB and set `ORBIT_ACCESS_PROFILES` in Vercel. The three sales profiles determine task ownership and ATS branch access. Existing users receive the profile on sign-in or session refresh.
 
 Team members sign in with their own email and password. A new person is given a one-time setup code by an admin and then chooses their password; an admin approves the account before it can open any portal.

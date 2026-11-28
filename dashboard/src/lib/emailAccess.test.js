@@ -5,10 +5,10 @@ import { defaultMapping } from './atsGrid';
 import { denied } from '../../api/db.js';
 import { scopeAppend } from '../../api/ats.js';
 
-const rahul = { id: 'r', name: 'Rahul', role: 'email_lead', status: 'approved' };
-const srikanth = { id: 's', name: 'Srikanth', role: 'email_lead', status: 'approved' };
+const rahul = { id: 'r', name: 'Rahul', accessProfile: 'maria', role: 'email_lead', status: 'approved' };
+const srikanth = { id: 's', name: 'Srikanth', accessProfile: 'sales', role: 'email_lead', status: 'approved' };
 const admin = { id: 'a', name: 'Boss', role: 'admin', status: 'approved' };
-const deeksha = { id: 'd', name: 'Deeksha Divakar', role: 'ats', status: 'approved' };
+const deeksha = { id: 'd', name: 'Deeksha Divakar', accessProfile: 'Deeksha', role: 'ats', status: 'approved' };
 
 describe('email dashboards: who opens what', () => {
   it('Rahul opens only Maria\'s email dashboard, Srikanth only the sales@ one', () => {
@@ -18,6 +18,14 @@ describe('email dashboards: who opens what', () => {
     expect(canAccessPortal(rahul, 'email')).toBe(true);
     for (const p of ['ats', 'admin', 'sales', 'mail', 'email']) expect(canAccessPortal(srikanth, p)).toBe(false);
     expect(canAccessPortal(srikanth, 'email-sales')).toBe(true);
+  });
+
+  it('denies an approved email account without a configured profile, regardless of display name', () => {
+    const member = { role: 'email_lead', status: 'approved', name: 'Srikanth' };
+    expect(canAccessPortal(member, 'email-sales')).toBe(false);
+    expect(canAccessPortal(member, 'ats')).toBe(false);
+    expect(denied(member, { table: 'sl_email_messages', op: 'select' })).toBe('Not available');
+    expect(() => scopeAppend({ action: 'load', table: 'ats' }, member)).toThrow();
   });
 
   it('admins open both, Deeksha keeps her own mailbox and not the others', () => {
