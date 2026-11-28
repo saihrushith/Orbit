@@ -1,7 +1,7 @@
-// Visitor visa chat (081 line): saves what the person said and sends the reply. Since 2026-11-28 the reply is the AI's own
-// words (listening, texting tone) as long as it only asks an allowed question: an intake question still missing, asked
-// fewer than twice and never twice in a row. Otherwise (or if the AI fails) its answer plus the fixed next question goes.
-// Someone who asks about work gets 'regarding that our migration expert will talk with u on a call' and the intake carries on.
+// Visitor visa chat (081 line): saves what the person said and sends the reply. The intake questions are fixed text, same
+// words and same order every time (user, 2026-11-28); the AI only reads the answers and writes answers to company questions
+// (about_us) and the "regarding <it> our migration expert will talk with u on a call" line once every detail is in.
+// Questions asked before every detail is in get "before I explain that I have a few questions for u..." and the same question again.
 // The greeting, the closing line and the 1/2/3 options for who pays are fixed here. Builds the Visitor Visa row.
 const inp = $('Load Candidate (Visitor)').item.json;
 const now = new Date().toISOString();
@@ -23,27 +23,24 @@ function parseAi(text) {
 }
 
 const ORDER = ['full_name', 'travel_date', 'nationality', 'passport_status', 'trip_funding'];
-// nothing is fixed text (user, 2026-11-28): every backup question, greeting and closing is one of a few short
-// variants picked at random, so no two chats read the same. The bot is Shelly Rose from the Orbit team.
+// the questions never change (user, 2026-11-28: "dont reframe the questions ask same questions"): same words, same order,
+// and a question re-asked goes out word for word. The bot is Shelly Rose from Orbit Migration Advisory.
 const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
-const QV = {
-  full_name: ['What is ur name?', 'Can I get ur name?', 'Wts ur name?'],
-  travel_date: ['When are u planning to visit Australia?', 'When r u thinking of coming to Australia?', 'When do u plan to travel?'],
-  nationality: ['What is ur nationality?', 'Which country r u from?', 'Wts ur nationality?'],
-  passport_status: ['Do u have a valid passport?', 'Is ur passport valid?', 'Do u have a passport ready?'],
-  trip_funding: ['Who will pay for the trip?', 'Who is covering the trip cost?', 'Who will be paying for ur trip?']
+const QUESTION = {
+  full_name: 'What is ur name?', travel_date: 'When r u planning to visit Australia?', nationality: 'What is ur nationality?',
+  passport_status: 'Do u have a valid passport?', trip_funding: 'Who will sponsor ur trip?'
 };
-const QUESTION = Object.fromEntries(Object.entries(QV).map(([k, v]) => [k, pickOne(v)]));
+// any question while details are still missing (fees, work, documents, anything off track) is held back politely, then the
+// same question again; questions about the company or Shelly herself are answered (ai.about_us)
+const DEFER = 'Before I explain that I have a few questions for u then we can talk abt it';
 // numbered choices sent on their own lines under the question (kept as written, not run through the texting style);
 // a reply that is just the number ("1", "2.", "3)") picks that choice
 const OPTIONS = { trip_funding: ['Self', 'Family', 'Sponsor in Australia'] };
 const withOptions = (f, text) => [text].concat((OPTIONS[f] || []).map((o, i) => `${i + 1}. ${o}`)).join('\n');
 const optionByNumber = (f, text) => { const m = String(text || '').match(/^\s*(\d)\s*[.)]?\s*$/); return m && OPTIONS[f] ? (OPTIONS[f][Number(m[1]) - 1] || '') : ''; };
-const GREETING = pickOne(['Hi im Shelly Rose from Orbit Migration Advisory.', 'Hey this is Shelly from Orbit Migration Advisory.', 'Hi there Shelly here from Orbit Migration Advisory.']);
-const GREET_ASK = pickOne(['What is ur name and when r u planning to visit Australia?', 'Can I get ur name and when u plan to come to Australia?', 'Wts ur name and when r u thinking of visiting Australia?']);
-const CLOSINGS = ['Thank u for the info our migration expert will call u shortly', 'Thats all I need our migration expert will give u a call soon',
-  'Our migration expert will call u shortly to go through everything', 'Our migration expert will be in touch with u soon on a call'];
-const CLOSING = pickOne(CLOSINGS);
+const GREETING = 'Hi im Shelly Rose from Orbit Migration Advisory';
+const GREET_ASK = 'What is ur name and when r u planning to visit Australia?';
+const CLOSING = 'Thank u for the info our migration expert will call u shortly';
 const STOPPED = pickOne(['No problem thank u for ur time', 'No worries take care', 'Sure I wont msg again take care']);
 const AFTER_CLOSE = pickOne(['Our migration expert will call u shortly', 'Our expert will be in touch soon', 'U will get a call from our migration expert soon']);
 const CALLS_LINE = /migration (agent|expert) (will|can)|be in touch|get a call/i;
@@ -165,10 +162,13 @@ const firstRound = missing.filter(f => (lead.asked[f] || 0) < 1);
 // the question just asked may go again right away only when this reply answered a different one ("who pays?" ->
 // "yes" for the passport): then asking it again is not a repeat, it simply was not answered yet
 const answeredOther = ORDER.some(f => !String(before[f] || '').trim() && String(a[f] || '').trim() && !pending.includes(f));
-// ... and so may one they skipped to ask us something ("wt is ur nationality?" -> "can i work there?" -> answer + "and wt is ur nationality?")
 const blocked = (f) => pending.includes(f) && !answeredOther && !isQuestion;
-const skipped = isQuestion && pending.length === 1 && missing.includes(pending[0]) && (lead.asked[pending[0]] || 0) < 2 ? pending[0] : '';
-const next = skipped || (firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2 && !blocked(f)));
+const offTrack = isQuestion || ai.wants_work === true;
+// a question they skipped to ask us something is asked again, word for word; that repeat does not use up one of its two
+// tries (so the details still all get collected), up to three repeats per question
+lead.held = lead.held || {};
+const reask = offTrack ? pending.filter(f => missing.includes(f) && (lead.held[f] || 0) < 3) : [];
+const next = reask[0] || (firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2 && !blocked(f)));
 // ---- the reply: the AI's own words (listening, texting tone) whenever they stay inside the rules below ----
 const clean = (s) => String(s || '').replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, '').replace(/!{2,}/g, '!')
   .replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 700);
@@ -176,46 +176,29 @@ const aiReply = clean(ai.reply);
 const answer = isQuestion ? clean(ai.answer).slice(0, 400) : '';
 const asking = String(ai.asking || '').trim();
 if (ai.wants_work === true) lead.mode = 'work';
-const work = lead.mode === 'work';
-// intake questions that may be asked now: still missing, asked fewer than twice, never the one just asked
-const canAsk = missing.filter(f => (lead.asked[f] || 0) < 2 && !blocked(f));
 const nice = !hadName && a.full_name ? 'Nice meeting you ' + a.full_name.split(' ')[0] + '. ' : '';
-const PAY_OPTIONS = /1\.\s*self/i;
 const parts = [];
 let status = lead.status || 'In Progress';
 const markAsked = (f) => { lead.asked[f] = (lead.asked[f] || 0) + 1; lead.pending = [f]; };
-const close = () => { parts.push((asking === '' && aiReply) ? aiReply : answer); if (!CALLS_LINE.test(parts.join(' '))) parts.push(CLOSING); status = 'Completed'; lead.pending = []; };
 function respond() {
   if (status === 'Completed' || status === 'Ended') {   // chat already closed: a short friendly reply, nothing asked
     // a one-word reaction alone ("Nice") reads like a bot: then the fixed line goes with it
     const short = aiReply && aiReply.split(/\s+/).length < 3;
-    parts.push(aiReply && asking === '' && !short ? aiReply : (answer ? answer + '\n\n' : '') + AFTER_CLOSE); lead.pending = []; return;
+    parts.push(answer ? answer : (aiReply && asking === '' && !short ? aiReply : AFTER_CLOSE)); lead.pending = []; return;
   }
-  if (ai.wants_work === true && (isQuestion || !lead.workHelpSaid)) {
-    // asks about working (user, 2026-11-28): never say whether it is possible and never ask about their work or
-    // experience; one short customised "our migration agent will help u with that", then the intake carries on so the
-    // agent still gets their full details (name, travel time, nationality, passport, who pays)
-    const VERDICT = /(not allow|doesn'?t allow|does not allow|not possible|is possible|it'?s possible|can'?t work|cannot work|can not work|not eligible|eligible|not permitted|isn'?t allowed|is not allowed)/i;
-    const HELP = ['Regarding that our migration expert will talk with u on a call', 'Our migration expert will talk with u abt that on a call',
-      'Regarding working there our migration expert will go through it with u on a call'];
-    const stmt = String(answer || aiReply || '').split(/\n\s*\n/).map(b => b.trim()).filter(b => b && !/\?/.test(b) && !VERDICT.test(b)).join('\n\n')
-      || HELP[Math.floor(Math.random() * HELP.length)];
-    lead.workHelpSaid = true;
-    parts.push(stmt);
-    if (!next) { parts.push(CLOSING); status = 'Completed'; lead.pending = []; return; }
-    parts.push(pending.includes(next) ? (next === 'trip_funding' ? pickOne(['And who will pay for the trip? just reply 1 2 or 3', 'And who is covering the trip? 1 2 or 3 is fine']) : 'And ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1))
-      : withOptions(next, nice + QUESTION[next]));
-    markAsked(next); return;
+  const about = ai.about_us === true && answer;
+  if (!next) {   // every detail is in: their question gets "regarding <it> our migration expert will talk with u on a call", then the closing
+    if (offTrack) parts.push(answer || 'Regarding that our migration expert will talk with u on a call');
+    if (!CALLS_LINE.test(parts.join(' '))) parts.push(CLOSING);
+    status = 'Completed'; lead.pending = []; return;
   }
-  if (!next) return close();
-  if (aiReply && canAsk.includes(asking)) {
-    let r = aiReply; if (asking === 'trip_funding' && !PAY_OPTIONS.test(r)) r = withOptions('trip_funding', r);
-    parts.push(r); markAsked(asking); return;
+  if (offTrack) parts.push(about || DEFER);
+  if (reask.length) {   // the same question(s) again, word for word
+    for (const f of reask) lead.held[f] = (lead.held[f] || 0) + 1;
+    lead.pending = reask;
+    parts.push(reask.length === 2 ? GREET_ASK : withOptions(reask[0], nice + QUESTION[reask[0]])); return;
   }
-  // the AI failed or asked something it may not: its answer (if any) plus the fixed question
-  // asked again right away (they answered a different question): say so, so it never reads like the same question twice
-  if (pending.includes(next)) parts.push(answer, next === 'trip_funding' ? pickOne(['And who will pay for the trip? just reply 1 2 or 3', 'And who is covering the trip? 1 2 or 3 is fine']) : 'And ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1));
-  else parts.push(answer, withOptions(next, nice + QUESTION[next]));
+  parts.push(withOptions(next, nice + QUESTION[next]));
   markAsked(next);
 }
 
@@ -223,9 +206,6 @@ if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
   parts.push("Sorry, I can only read text messages here. Could u type it out for me?");
 } else if (stopped) {
   status = 'Ended'; lead.endReason = 'Applicant stopped the chat'; lead.pending = []; parts.push(STOPPED);
-} else if (inp.isFirst && work && aiReply) {
-  // first message already says they want to work: greet, then the AI's reply about it
-  respond(); parts[0] = GREETING + ' ' + (parts[0] || '');
 } else if (inp.isFirst) {
   // the greeting asks the name and the travel time together (only the ones not already given); a real question in the
   // first message is answered right after "Hi, welcome to Orbit Migration Advisory."
@@ -235,7 +215,8 @@ if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
   else if (ask.length === 1) q = QUESTION[ask[0]];
   else if (next) { q = withOptions(next, QUESTION[next]); lead.asked[next] = (lead.asked[next] || 0) + 1; }
   else q = CLOSING + '.';
-  if (answer && ai.is_question === true) parts.push(GREETING + ' ' + answer, q); else parts.push(GREETING + ' ' + q);
+  const lead1 = ai.about_us === true && answer ? answer : (offTrack && q !== CLOSING + '.' ? DEFER : '');
+  if (lead1) parts.push(GREETING + ' ' + lead1, q); else parts.push(GREETING + ' ' + q);
   for (const f of ask) lead.asked[f] = (lead.asked[f] || 0) + 1;   // a part left unanswered is asked again at the end
   lead.pending = ask.length ? ask : (next ? [next] : []);
   if (!ask.length && !next) status = 'Completed';
