@@ -163,7 +163,11 @@ const firstRound = missing.filter(f => (lead.asked[f] || 0) < 1);
 // "yes" for the passport): then asking it again is not a repeat, it simply was not answered yet
 const answeredOther = ORDER.some(f => !String(before[f] || '').trim() && String(a[f] || '').trim() && !pending.includes(f));
 const blocked = (f) => pending.includes(f) && !answeredOther && !isQuestion;
-const offTrack = isQuestion || ai.wants_work === true;
+// off track = THIS message asks us something instead of answering (user 2026-11-28: 'next month' and 'indian' got the
+// 'before I explain' line because the AI kept flagging work from earlier in the chat). A message that answered a question
+// is only off track when it also asks one with a '?'.
+const answeredNow = ORDER.some(f => !String(before[f] || '').trim() && String(a[f] || '').trim());
+const offTrack = /\?/.test(msg) || (!answeredNow && (isQuestion || ai.wants_work === true));
 // a question they skipped to ask us something is asked again, word for word; that repeat does not use up one of its two
 // tries (so the details still all get collected), up to three repeats per question
 lead.held = lead.held || {};
