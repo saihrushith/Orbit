@@ -94,8 +94,8 @@ const u = pick ? {} : ((ai.updates && typeof ai.updates === 'object') ? ai.updat
 const hadName = !!a.full_name;
 // Value checks (100-chat test, 2026-11-28): a bare yes/no is never who pays, a name, a country or a date; a bare number
 // is only ever an option pick; a passport answer must be about the passport ("July" or "1" once landed there).
-const YESNO = /^\s*(yes|yeah|yep|yup|ya|y|haan|han|ha|ji|ji haan|si|s\u00ed|sure|ok yes|of\s?course|ofcourse|correct|no|nope|nah|nahi|na)\s*[.!\u{1f44d}]*\s*$/iu;
-const isNo = (s) => /^\s*(no|nope|nah|nahi|na)\b/i.test(s);
+const YESNO = /^\s*(yes|yeah|yep|yup|ya|y|haan|han|ha|ji|ji haan|si|s\u00ed|sure|ok yes|of\s?course|ofcourse|correct|oui|sim|evet|ja|da|\u0646\u0639\u0645|\u0627\u064a\u0648\u0647|no|nope|nah|nahi|na|non|nao|n\u00e3o|hayir|nein|\u0644\u0627)\s*[.!\u{1f44d}]*\s*$/iu;
+const isNo = (s) => /^\s*(no|nope|nah|nahi|na|non|nao|n\u00e3o|hayir|nein|\u0644\u0627)(\s|$|[.!])/iu.test(s);
 const BARE_NUM = /^\s*\d+\s*[.)]?\s*$/;
 const PASSPORT_OK = /(yes|no|valid|expir|renew|appl|lost|pass|have|got|ready|process|haan|ji|si\b|nahi|maybe|not sure|idk)/i;
 const fits = (k, v) => {
@@ -174,7 +174,9 @@ const markAsked = (f) => { lead.asked[f] = (lead.asked[f] || 0) + 1; lead.pendin
 const close = () => { parts.push((asking === '' && aiReply) ? aiReply : answer); if (!/migration agent will call/i.test(parts.join(' '))) parts.push(CLOSING); status = 'Completed'; lead.pending = []; };
 function respond() {
   if (status === 'Completed' || status === 'Ended') {   // chat already closed: a short friendly reply, nothing asked
-    parts.push(aiReply && asking === '' ? aiReply : (answer ? answer + '\n\n' : '') + 'Our migration agent will call you shortly'); lead.pending = []; return;
+    // a one-word reaction alone ("Nice") reads like a bot: then the fixed line goes with it
+    const short = aiReply && aiReply.split(/\s+/).length < 3;
+    parts.push(aiReply && asking === '' && !short ? aiReply : (answer ? answer + '\n\n' : '') + 'Our migration agent will call you shortly'); lead.pending = []; return;
   }
   if (work) {
     // wants to work: no visitor questions; the AI asks about their work and their name, then the closing line goes out
@@ -182,11 +184,16 @@ function respond() {
     // the name may be asked right after the greeting (asked there together with the travel time), never twice in a row
     const nameOk = !a.full_name && (lead.asked.full_name || 0) < 2 && !(pending.length === 1 && pending[0] === 'full_name');
     if ((ai.done === true && lead.workTurns > 1) || lead.workTurns > 5 || (!aiReply && !nameOk)) return close();
-    if (aiReply && (['work_detail', 'other', ''].includes(asking) || (asking === 'full_name' && nameOk))) {
-      parts.push(aiReply); if (asking === 'full_name') markAsked('full_name'); else lead.pending = [];
+    // the AI sometimes asks the name again but labels it "other": a name question that may not be asked now is cut out
+    const NAME_Q = /\b(wt|what|whats|wts)?\s*('?s)?\s*(is\s+)?(ur|your)\s+(full\s+)?name\b[^?\n]*\?/i;
+    let wr = aiReply, wa = asking;
+    if (wr && !nameOk && NAME_Q.test(wr)) { wr = wr.split(/\n\s*\n/).filter(b => !NAME_Q.test(b)).join('\n\n').trim() || wr.replace(NAME_Q, '').trim(); if (wa === 'full_name') wa = ''; }
+    if (wr && NAME_Q.test(wr) && wa !== 'full_name') wa = nameOk ? 'full_name' : wa;
+    if (wr && (['work_detail', 'other', ''].includes(wa) || (wa === 'full_name' && nameOk))) {
+      parts.push(wr); if (wa === 'full_name') markAsked('full_name'); else lead.pending = [];
       // too early to close (first message about work) and nothing asked: keep the chat going with one work question
-      if (asking === '' && ai.done === true && !lead.workAsked) { parts.push('What kind of work have u done before?'); lead.workAsked = true; }
-      if (asking === 'work_detail') lead.workAsked = true;
+      if (wa === '' && !/\?/.test(wr) && !lead.workAsked && lead.workTurns <= 1) { parts.push('What kind of work have u done before?'); lead.workAsked = true; }
+      if (wa === 'work_detail') lead.workAsked = true;
       return;
     }
     if (nameOk) { parts.push(answer, "What's ur name, so our migration agent knows who to call?"); markAsked('full_name'); return; }
@@ -198,7 +205,10 @@ function respond() {
     parts.push(r); markAsked(asking); return;
   }
   // the AI failed or asked something it may not: its answer (if any) plus the fixed question
-  parts.push(answer, withOptions(next, nice + QUESTION[next])); markAsked(next);
+  // asked again right away (they answered a different question): say so, so it never reads like the same question twice
+  if (pending.includes(next)) parts.push(answer, next === 'trip_funding' ? 'Ok and who will pay for the trip? just reply 1 2 or 3' : 'Ok and ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1));
+  else parts.push(answer, withOptions(next, nice + QUESTION[next]));
+  markAsked(next);
 }
 
 if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
@@ -272,7 +282,7 @@ const styled = (part) => {
   const opts = lines.filter(l => /^\s*\d\.\s/.test(l)), text = lines.filter(l => !/^\s*\d\.\s/.test(l)).join('\n');
   return [texting(text)].concat(opts).filter(Boolean).join('\n');
 };
-const reply = parts.filter(Boolean).flatMap(p => String(p).split(/\n\s*\n/)).map(styled).filter(Boolean).join('\n\n').slice(0, 1000);
+const reply = parts.filter(Boolean).flatMap(p => String(p).replace(/\n\s*\n(?=\s*\d\.\s)/g, '\n').split(/\n\s*\n/)).map(styled).filter(Boolean).join('\n\n').slice(0, 1000);
 
 lead.chat_history = [...(lead.chat_history || []), { role: 'user', content: inp.userMessage, at: now }, { role: 'assistant', content: reply, at: now }].slice(-24);
 lead.last_active = now;
