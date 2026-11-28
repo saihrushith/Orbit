@@ -1,9 +1,8 @@
-// Visitor visa chat (081 line): saves what the person said and picks the next question. The questions and their wording
-// are fixed here, so the chat never repeats itself and never says "thanks": whatever the person replies to a question is
-// its answer (stored as they said it if the AI could not read it), and the next missing question is asked.
-// A question left unanswered (e.g. the travel time when they only gave their name, or one answered with a question
-// or an unrelated detail) is asked once more at the end, just before the closing message. Replies after the
-// greeting: one capital letter at the start, no punctuation except "?", no emojis. Builds the Visitor Visa row.
+// Visitor visa chat (081 line): saves what the person said and sends the reply. Since 2026-11-28 the reply is the AI's own
+// words (listening, texting tone) as long as it only asks an allowed question: an intake question still missing, asked
+// fewer than twice and never twice in a row. Otherwise (or if the AI fails) its answer plus the fixed next question goes.
+// Someone who wants to work leaves the intake (lead.mode = work): asked about their work and name, then the closing line.
+// The greeting, the closing line and the 1/2/3 options for who pays are fixed here. Builds the Visitor Visa row.
 const inp = $('Load Candidate (Visitor)').item.json;
 const now = new Date().toISOString();
 const lead = inp.chatState;   // written back to public.visitor_chat_state by the save node
@@ -15,17 +14,6 @@ const cleanEmail = (v) => { const m = String(v ?? '').match(EMAIL_RE); return m 
 const cleanName = (v) => str(v, 80).replace(/[^\p{L}\p{M}\s'.-]/gu, '').trim();
 const titleCase = (s) => s.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 
-// texting style: first letter capital, everything else lowercase, only "?" kept (emails and numbers left intact)
-function texting(s) {
-  let t = String(s || '').replace(/\p{Extended_Pictographic}|️|‍/gu, '');
-  const keep = [];
-  t = t.replace(EMAIL_RE, (m) => { keep.push(m.toLowerCase()); return '\u0000' + (keep.length - 1) + '\u0000'; });
-  t = t.replace(/(\d)[.,:](\d)/g, '$1\u0001$2');            // 12.5, 10:30, 1,000 stay as they are
-  t = t.replace(/['’`]/g, '').replace(/[^\p{L}\p{N}\s?\u0000\u0001]/gu, ' ');
-  t = t.replace(/\u0001/g, '.').replace(/\s*\?\s*/g, '? ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, ' ').trim();
-  t = t.toLowerCase().replace(/\u0000(\d+)\u0000/g, (m, i) => keep[Number(i)]);
-  return t.replace(/\?\s*$/, '?').replace(/^(\p{L})/u, (c) => c.toUpperCase());
-}
 function parseAi(text) {
   let s = String(text || '').replace(/```json|```/gi, '').trim();
   const m = s.match(/\{[\s\S]*\}/); if (m) s = m[0];
@@ -137,30 +125,74 @@ const missing = ORDER.filter(f => !String(a[f] || '').trim());
 const firstRound = missing.filter(f => (lead.asked[f] || 0) < 1);
 // never the question just asked: an unanswered one waits for the end
 const next = firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2 && !pending.includes(f));
-const answer = isQuestion ? texting(str(ai.answer, 400)) : '';
+// ---- the reply: the AI's own words (listening, texting tone) whenever they stay inside the rules below ----
+const clean = (s) => String(s || '').replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, '').replace(/!{2,}/g, '!')
+  .replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 700);
+const aiReply = clean(ai.reply);
+const answer = isQuestion ? clean(ai.answer).slice(0, 400) : '';
+const asking = String(ai.asking || '').trim();
+if (ai.wants_work === true) lead.mode = 'work';
+const work = lead.mode === 'work';
+// intake questions that may be asked now: still missing, asked fewer than twice, never the one just asked
+const canAsk = missing.filter(f => (lead.asked[f] || 0) < 2 && !pending.includes(f));
+const nice = !hadName && a.full_name ? 'Nice meeting you ' + a.full_name.split(' ')[0] + '. ' : '';
+const PAY_OPTIONS = /1\.\s*self/i;
 const parts = [];
 let status = lead.status || 'In Progress';
+const markAsked = (f) => { lead.asked[f] = (lead.asked[f] || 0) + 1; lead.pending = [f]; };
+const close = () => { parts.push((asking === '' && aiReply) ? aiReply : answer); if (!/migration agent will call/i.test(parts.join(' '))) parts.push(CLOSING); status = 'Completed'; lead.pending = []; };
+function respond() {
+  if (status === 'Completed' || status === 'Ended') {   // chat already closed: a short friendly reply, nothing asked
+    parts.push(aiReply && asking === '' ? aiReply : (answer ? answer + '\n\n' : '') + 'Our migration agent will call you shortly'); lead.pending = []; return;
+  }
+  if (work) {
+    // wants to work: no visitor questions; the AI asks about their work and their name, then the closing line goes out
+    lead.workTurns = (lead.workTurns || 0) + 1;
+    // the name may be asked right after the greeting (asked there together with the travel time), never twice in a row
+    const nameOk = !a.full_name && (lead.asked.full_name || 0) < 2 && !(pending.length === 1 && pending[0] === 'full_name');
+    if ((ai.done === true && lead.workTurns > 1) || lead.workTurns > 5 || (!aiReply && !nameOk)) return close();
+    if (aiReply && (['work_detail', 'other', ''].includes(asking) || (asking === 'full_name' && nameOk))) {
+      parts.push(aiReply); if (asking === 'full_name') markAsked('full_name'); else lead.pending = [];
+      // too early to close (first message about work) and nothing asked: keep the chat going with one work question
+      if (asking === '' && ai.done === true && !lead.workAsked) { parts.push('What kind of work have u done before?'); lead.workAsked = true; }
+      if (asking === 'work_detail') lead.workAsked = true;
+      return;
+    }
+    if (nameOk) { parts.push(answer, "What's ur name, so our migration agent knows who to call?"); markAsked('full_name'); return; }
+    return close();
+  }
+  if (!next) return close();
+  if (aiReply && canAsk.includes(asking)) {
+    let r = aiReply; if (asking === 'trip_funding' && !PAY_OPTIONS.test(r)) r = withOptions('trip_funding', r);
+    parts.push(r); markAsked(asking); return;
+  }
+  // the AI failed or asked something it may not: its answer (if any) plus the fixed question
+  parts.push(answer, withOptions(next, nice + QUESTION[next])); markAsked(next);
+}
 
 if (stopped) {
   status = 'Ended'; lead.endReason = 'Applicant stopped the chat'; lead.pending = []; parts.push(STOPPED);
+} else if (inp.isFirst && work && aiReply) {
+  // first message already says they want to work: greet, then the AI's reply about it
+  respond(); parts[0] = GREETING + ' ' + (parts[0] || '');
 } else if (inp.isFirst) {
-  // the greeting asks the name and the travel time together (only the ones not already given)
+  // the greeting asks the name and the travel time together (only the ones not already given); a real question in the
+  // first message is answered right after "Hi, welcome to Orbit Migration Advisory."
   const ask = ['full_name', 'travel_date'].filter(f => !a[f]);
-  if (ask.length === 2) parts.push(GREETING + ' What is your name and when are you planning to visit Australia?');
-  else if (ask.length === 1) parts.push(GREETING + ' ' + QUESTION[ask[0]]);
-  else if (next) { parts.push(withOptions(next, GREETING + ' ' + QUESTION[next])); lead.asked[next] = (lead.asked[next] || 0) + 1; }
-  else parts.push(GREETING + ' ' + CLOSING + '.');
+  let q;
+  if (ask.length === 2) q = 'What is your name and when are you planning to visit Australia?';
+  else if (ask.length === 1) q = QUESTION[ask[0]];
+  else if (next) { q = withOptions(next, QUESTION[next]); lead.asked[next] = (lead.asked[next] || 0) + 1; }
+  else q = CLOSING + '.';
+  if (answer && ai.is_question === true) parts.push(GREETING + ' ' + answer, q); else parts.push(GREETING + ' ' + q);
   for (const f of ask) lead.asked[f] = (lead.asked[f] || 0) + 1;   // a part left unanswered is asked again at the end
   lead.pending = ask.length ? ask : (next ? [next] : []);
   if (!ask.length && !next) status = 'Completed';
 } else {
-  if (answer) parts.push(answer);
-  if (status === 'Completed' || status === 'Ended') { parts.push('Our migration agent will call you shortly'); lead.pending = []; }
-  else if (next) { parts.push(withOptions(next, texting((!hadName && a.full_name ? 'Nice meeting you ' + a.full_name + ' ' : '') + QUESTION[next]))); lead.asked[next] = (lead.asked[next] || 0) + 1; lead.pending = [next]; }
-  else { parts.push(CLOSING); status = 'Completed'; lead.pending = []; }
+  respond();
 }
 lead.status = status;
-const reply = parts.filter(Boolean).join('\n').slice(0, 1000);
+const reply = parts.filter(Boolean).join('\n\n').slice(0, 1000);
 
 lead.chat_history = [...(lead.chat_history || []), { role: 'user', content: inp.userMessage, at: now }, { role: 'assistant', content: reply, at: now }].slice(-24);
 lead.last_active = now;
