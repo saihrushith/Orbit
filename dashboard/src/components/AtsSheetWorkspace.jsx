@@ -207,18 +207,24 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
 
   // Pick up changes from teammates, workflows and the Google Sheet without disturbing an edit in progress.
   useEffect(() => {
+    let disposed = false;
+    let polling = false;
     const id = setInterval(async () => {
-      if (document.hidden || busyRef.current || !versionRef.current) return;
+      if (polling || document.hidden || busyRef.current || !versionRef.current) return;
+      polling = true;
       try {
-        const polled = sheetRef.current;
-        const status = await getAtsVersion(polled);
-        if (sheetRef.current !== polled) return;
+        const status = await getAtsVersion(sheet);
+        if (disposed || sheetRef.current !== sheet) return;
         setSheetSync(readSheetSync(status));
         if (status.version !== versionRef.current && !busyRef.current) await refresh({ quiet: true });
       } catch { /* the next poll retries */ }
+      finally { polling = false; }
     }, POLL_MS);
-    return () => clearInterval(id);
-  }, [refresh]);
+    return () => {
+      disposed = true;
+      clearInterval(id);
+    };
+  }, [refresh, sheet]);
 
   // Admins: refresh the copy tracking now and every 15 seconds. Nobody else ever asks for it.
   useEffect(() => {

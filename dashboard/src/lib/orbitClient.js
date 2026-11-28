@@ -105,6 +105,7 @@ export function createOrbitClient() {
           if (stopped) return;
           if (typeof document === 'undefined' || !document.hidden) {
             for (const w of watchers) {
+              if (stopped) return;
               try {
                 const col = STAMP[w.table];
                 if (w.since === null) {
@@ -113,6 +114,7 @@ export function createOrbitClient() {
                   continue;
                 }
                 const { data } = await db.from(w.table).select('*').gte(col, w.since).order(col, { ascending: true }).limit(200);
+                if (stopped) return;
                 for (const row of data || []) {
                   const key = `${row.id}:${row[col]}`;
                   if (w.seen.has(key)) continue;

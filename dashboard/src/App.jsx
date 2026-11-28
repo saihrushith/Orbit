@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import NavigationRail from './components/NavigationRail';
-import ChatSidebar from './components/ChatSidebar';
-import ChatView from './components/ChatView';
-import LeadDetailsDrawer from './components/LeadDetailsDrawer';
 import SettingsModal from './components/SettingsModal';
 import NewChatModal from './components/NewChatModal';
 import useIsMobile from './hooks/useIsMobile';
@@ -11,7 +8,6 @@ import useIsMobile from './hooks/useIsMobile';
 import PortalGateway from './components/PortalGateway';
 import { blockedPortals, emailMailboxOf } from './lib/portalAccess';
 import TeamAuthModal from './components/TeamAuthModal';
-import AdminTeamApprovalsModal from './components/AdminTeamApprovalsModal';
 import AutoFollowupModal from './components/AutoFollowupModal';
 import CookieConsentBanner from './components/CookieConsentBanner';
 import PrivacyPolicyModal from './components/PrivacyPolicyModal';
@@ -21,6 +17,10 @@ import NotFoundPage from './components/NotFoundPage';
 import EmailAuthModal from './components/EmailAuthModal';
 
 // The largest views load on demand so each portal only downloads what it uses
+const ChatSidebar = lazy(() => import('./components/ChatSidebar'));
+const ChatView = lazy(() => import('./components/ChatView'));
+const LeadDetailsDrawer = lazy(() => import('./components/LeadDetailsDrawer'));
+const AdminTeamApprovalsModal = lazy(() => import('./components/AdminTeamApprovalsModal'));
 const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
 const EmailDashboard = lazy(() => import('./components/EmailDashboard'));
 const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
@@ -31,6 +31,7 @@ const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
 import {
   isDbConfigured,
+  loadRemoteAppSettings,
   fetchConversations,
   fetchMessages,
   sendHumanMessage,
@@ -104,6 +105,10 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
 const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'email', 'email-sales'];
 
+function PortalLoading() {
+  return <p role="status" style={{ padding: '24px', color: 'var(--wa-text-muted)' }}>Loading workspace…</p>;
+}
+
 export default function App() {
   // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
   const [portalMode, setPortalMode] = useState(() => {
@@ -119,6 +124,7 @@ export default function App() {
   const [member, setMember] = useState(() => getCachedMember());
   const [authChecked, setAuthChecked] = useState(() => !!getCachedMember());
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
+  const chatMemberId = portalMode === 'admin' ? adminSession?.user.id : undefined;
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const mailSession = useMemo(() => (canAccessPortal(member, 'mail') ? { user: member, portal: 'mail' } : null), [member]);
   const emailSession = useMemo(() => (canAccessPortal(member, 'email') ? { user: member, portal: 'email' } : null), [member]);
@@ -295,12 +301,12 @@ export default function App() {
   }, []);
 
   // Full sync of all previous chats from Google Sheets (triggered explicitly by user)
-  const handleSyncPreviousChats = useCallback(async () => {
+  const handleSyncPreviousChats = useCallback(async (signal) => {
     setIsSyncingSheets(true);
     try {
       const client = getDb();
       const res = await syncAllPreviousChatsFromSheets(client);
-      if (res && res.conversations && res.conversations.length > 0) {
+      if (!signal?.aborted && res && res.conversations && res.conversations.length > 0) {
         const allocated = autoAssignConversations(res.conversations);
         setConversations(allocated);
         if (!isMobile) {
@@ -310,16 +316,17 @@ export default function App() {
     } catch (err) {
       console.error('Error syncing previous chats from sheets:', err);
     } finally {
-      setIsSyncingSheets(false);
+      if (!signal?.aborted) setIsSyncingSheets(false);
     }
   }, [isMobile]);
 
   // Load conversations - Light & fast on-demand approach
-  const loadConversations = useCallback(async (teamReady = Promise.resolve()) => {
+  const loadConversations = useCallback(async (teamReady = Promise.resolve(), signal) => {
     setIsLoading(true);
     try {
       // The chats and the team list load together; round-robin assignment needs the team list, so it waits for it.
       const showFirstScreen = (first) => {
+        if (signal?.aborted) return;
         // the 300 newest chats, shown at once; the full list replaces them when it arrives
         setConversations(autoAssignConversations(first));
         setIsLoading(false);
@@ -331,7 +338,8 @@ export default function App() {
           return prev;
         });
       };
-      const [data] = await Promise.all([fetchConversations(showFirstScreen), teamReady]);
+      const [data] = await Promise.all([fetchConversations(showFirstScreen, signal), teamReady]);
+      if (signal?.aborted) return;
       if (data && data.length > 0) {
         const allocated = autoAssignConversations(data);
         setConversations(allocated);
@@ -344,14 +352,15 @@ export default function App() {
           return prev;
         });
       } else {
-        await handleSyncPreviousChats();
+        await handleSyncPreviousChats(signal);
       }
+      if (signal?.aborted) return;
 
       // Background lookup of the CRM sheets (ATS, 189 Visa, Visitor, Healthcare, etc.). It starts only now, after the chats are
       // on screen, so its nine calls never slow the chat list down.
       fetchAllGoogleSheetsCandidates()
         .then(({ candidatesMap }) => {
-          if (candidatesMap && candidatesMap.size > 0) {
+          if (!signal?.aborted && candidatesMap && candidatesMap.size > 0) {
             setConversations(prev => {
               const enriched = enrichConversationsWithSheetData(prev, candidatesMap);
               try {
@@ -363,30 +372,38 @@ export default function App() {
         })
         .catch(err => console.warn('[App] Background Google Sheets enrichment error:', err));
     } catch (err) {
+      if (signal?.aborted) return;
       console.error('Error fetching conversations:', err);
-      await handleSyncPreviousChats();
+      await handleSyncPreviousChats(signal);
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   }, [handleSyncPreviousChats, isMobile]);
 
-  // Load data once a team member is signed in (the database refuses anonymous reads).
-  // Keyed on the member id only, so re-renders never trigger a reload loop.
-  const memberId = member?.id;
+  // WhatsApp history is only used in the admin portal.
   const loadConversationsRef = useRef(loadConversations);
   useEffect(() => {
     loadConversationsRef.current = loadConversations;
   }, [loadConversations]);
   useEffect(() => {
-    if (!memberId) return;
-    // The team list (round-robin assignment needs it) and the chats load at the same time
-    loadConversationsRef.current(refreshTeamUsers().catch(() => {}));
-    setIsLiveDb(isDbConfigured());
-  }, [memberId]);
+    if (!chatMemberId) return;
+    const controller = new AbortController();
+    setIsSyncingSheets(false);
+    const start = setTimeout(() => {
+      const team = refreshTeamUsers().catch(() => {});
+      loadConversationsRef.current(team, controller.signal);
+      loadRemoteAppSettings();
+      setIsLiveDb(isDbConfigured());
+    }, 0);
+    return () => {
+      clearTimeout(start);
+      controller.abort();
+    };
+  }, [chatMemberId]);
 
   // Load messages when conversation changes
   useEffect(() => {
-    if (!activeConversationId) return;
+    if (!chatMemberId || !activeConversationId) return;
 
     let isMounted = true;
     const loadActiveMessages = async () => {
@@ -412,15 +429,21 @@ export default function App() {
 
     loadActiveMessages();
     return () => { isMounted = false; };
+  }, [activeConversationId, chatMemberId]);
+
+  const activeChatRef = useRef(activeConversationId);
+  useEffect(() => {
+    activeChatRef.current = activeConversationId;
   }, [activeConversationId]);
 
-  // Realtime subscription
+  // Keep the polling cursor when switching conversations.
   useEffect(() => {
-    if (!memberId) return;
+    if (!chatMemberId) return;
     const unsubscribe = subscribeToRealtimeUpdates({
       onNewMessage: (payload) => {
         if (payload.eventType === 'INSERT') {
           const newMsg = payload.new;
+          const activeConversationId = activeChatRef.current;
           const isCandidate = newMsg.sender_type === 'candidate';
 
           if (newMsg.conversation_id === activeConversationId) {
@@ -456,7 +479,7 @@ export default function App() {
     });
 
     return () => { if (unsubscribe) unsubscribe(); };
-  }, [activeConversationId, memberId]);
+  }, [chatMemberId]);
 
   // Messaging Handlers
   const handleSendMessage = async ({ conversationId, phone, body, senderName, businessPhoneNumberId }) => {
@@ -637,7 +660,7 @@ export default function App() {
   // ============================================================================
   // Wait for the stored session check before showing a portal or its login screen
   if (!authChecked && portalMode !== 'gateway') {
-    return null;
+    return <PortalLoading />;
   }
 
   if (portalMode === 'gateway') {
@@ -670,7 +693,7 @@ export default function App() {
     return (
       <>
         {salesSession ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<PortalLoading />}>
             <SalesTasksPortal member={salesSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
           </Suspense>
         ) : (
@@ -690,7 +713,7 @@ export default function App() {
     return (
       <>
         {analyticsSession ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<PortalLoading />}>
             <AnalyticsPortal member={analyticsSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
           </Suspense>
         ) : (
@@ -710,7 +733,7 @@ export default function App() {
     return (
       <>
         {contentSession ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<PortalLoading />}>
             <ContentPortal member={contentSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
           </Suspense>
         ) : (
@@ -730,7 +753,7 @@ export default function App() {
     return (
       <>
         {mailSession ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={<PortalLoading />}>
             <div style={{ width: '100%', height: '100vh', display: 'flex', minHeight: 0 }}>
               <MailBoard member={mailSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
             </div>
@@ -769,7 +792,7 @@ export default function App() {
 
     return (
       <>
-        <Suspense fallback={null}>
+        <Suspense fallback={<PortalLoading />}>
           <AtsSheetWorkspace
             key={scope}
             member={session.user}
@@ -812,7 +835,7 @@ export default function App() {
         overflow: 'hidden',
         backgroundColor: '#f3f2f1'
       }}>
-        <Suspense fallback={null}>
+        <Suspense fallback={<PortalLoading />}>
           <EmailDashboard
             member={emailSession.user}
             outreach="maria"
@@ -844,7 +867,7 @@ export default function App() {
     }
     return (
       <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: '#f3f2f1' }}>
-        <Suspense fallback={null}>
+        <Suspense fallback={<PortalLoading />}>
           <EmailDashboard
             key="sales"
             member={emailSalesSession.user}
@@ -919,7 +942,7 @@ export default function App() {
 
           {/* Main Content Area based on Tab */}
           {currentTab === 'analytics' ? (
-            <Suspense fallback={null}>
+            <Suspense fallback={<PortalLoading />}>
               <AnalyticsHub
                 conversations={conversations}
                 onSelectConversation={(id) => {
@@ -930,7 +953,7 @@ export default function App() {
               />
             </Suspense>
           ) : (
-            <>
+            <Suspense fallback={<PortalLoading />}>
               {/* 2. Chats Sidebar: On mobile, rendered full width when no chat is open */}
               {(!isMobile || !activeConversationId) && (
                 <ChatSidebar
@@ -981,7 +1004,7 @@ export default function App() {
                   onUpdateLead={handleUpdateLead}
                 />
               )}
-            </>
+            </Suspense>
           )}
         </div>
 
@@ -1040,13 +1063,17 @@ export default function App() {
           onCreateChat={handleCreateChat}
         />
 
-        <AdminTeamApprovalsModal
-          isOpen={isTeamApprovalsOpen}
-          onClose={() => setIsTeamApprovalsOpen(false)}
-          conversations={conversations}
-          onUpdateConversations={(updated) => setConversations(updated)}
-          currentUser={member}
-        />
+        {isTeamApprovalsOpen && (
+          <Suspense fallback={<PortalLoading />}>
+            <AdminTeamApprovalsModal
+              isOpen={isTeamApprovalsOpen}
+              onClose={() => setIsTeamApprovalsOpen(false)}
+              conversations={conversations}
+              onUpdateConversations={setConversations}
+              currentUser={member}
+            />
+          </Suspense>
+        )}
 
         <AutoFollowupModal
           isOpen={isAutoFollowupOpen}

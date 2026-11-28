@@ -66,7 +66,7 @@ export const loadRemoteAppSettings = async () => {
   try {
     const { data, error } = await dbInstance
       .from('app_settings')
-      .select('*');
+      .select('key,value').in('key', ['whatsapp_phone_number_id', 'whatsapp_phone_number_id_2']);
     if (!error && data && data.length > 0) {
       data.forEach(item => {
         if (item.key === 'whatsapp_phone_number_id' && item.value) {
@@ -85,8 +85,6 @@ export const loadRemoteAppSettings = async () => {
 export const initClient = () => {
   if (!dbInstance) {
     dbInstance = createOrbitClient();
-    // Asynchronously fetch the shared settings from the database
-    loadRemoteAppSettings();
   }
   return dbInstance;
 };
@@ -330,14 +328,14 @@ const DB_PAGE = 5000;
 
 // onFirstScreen(list) is called early with the 300 newest chats so the list can show after one quick round trip.
 // The returned list is always the full one.
-export const fetchConversations = async (onFirstScreen) => {
+export const fetchConversations = async (onFirstScreen, signal) => {
   let list = getLocalConversations();
   if (isDbConfigured() && dbInstance) {
     try {
       // Every row, page by page (the server returns at most 5000 per request), so no lead or message is ever cut off.
       const readAll = async (query) => {
         const rows = [];
-        for (let from = 0; from < 40 * DB_PAGE; from += DB_PAGE) {
+        for (let from = 0; from < 40 * DB_PAGE && !signal?.aborted; from += DB_PAGE) {
           const { data, error } = await query().range(from, from + DB_PAGE - 1);
           if (error) throw error;
           rows.push(...(data || []));
@@ -422,18 +420,20 @@ export const fetchConversations = async (onFirstScreen) => {
         try {
           const first = await dbInstance.from('conversations').select('*')
             .order('last_message_at', { ascending: false }).order('id', { ascending: true }).limit(300);
-          if (!first.error && first.data && first.data.length > 0) {
+          if (!signal?.aborted && !first.error && first.data && first.data.length > 0) {
             const firstMsgs = await dbInstance.from('messages').select('conversation_id, sender_phone')
               .eq('sender_type', 'candidate').in('conversation_id', first.data.map(c => c.id));
             const firstList = build(first.data, (firstMsgs && firstMsgs.data) || []);
-            if (firstList) onFirstScreen(firstList);
+            if (!signal?.aborted && firstList) onFirstScreen(firstList);
           }
         } catch (err) {
           console.warn('First screen of chats could not be read early:', err);
         }
       }
 
+      if (signal?.aborted) return [];
       const [data, candidateMsgs] = await startFullRead();
+      if (signal?.aborted) return [];
       const built = build(data, candidateMsgs);
       if (built) {
         list = built;
@@ -934,23 +934,10 @@ export const markConversationAsRead = async (conversationId, phone) => {
 export const subscribeToRealtimeUpdates = ({ onNewMessage, onUpdatedConversation }) => {
   if (!isDbConfigured() || !dbInstance) return () => {};
 
-  const channel = dbInstance
-    .channel('orbit_live_changes')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'messages' },
-      (payload) => {
-        if (onNewMessage) onNewMessage(payload);
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'conversations' },
-      (payload) => {
-        if (onUpdatedConversation) onUpdatedConversation(payload);
-      }
-    )
-    .subscribe();
+  const channel = dbInstance.channel('orbit_live_changes');
+  if (onNewMessage) channel.on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, onNewMessage);
+  if (onUpdatedConversation) channel.on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, onUpdatedConversation);
+  channel.subscribe();
 
   return () => {
     dbInstance.removeChannel(channel);
