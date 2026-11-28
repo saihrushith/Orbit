@@ -84,6 +84,7 @@ const isQuestion = !!msg && (ai.is_question === true || /\?\s*$/.test(msg));
 
 // ---- save what this message told us ----
 const a = lead.answers = lead.answers || {};
+const before = { ...a };
 lead.asked = lead.asked || {};
 const pending = Array.isArray(lead.pending) ? lead.pending : [];
 // a number answering a question with choices is that choice ("1" to who will sponsor = Self); the AI's reading of a bare
@@ -91,8 +92,26 @@ const pending = Array.isArray(lead.pending) ? lead.pending : [];
 const pick = msg && pending.length === 1 ? optionByNumber(pending[0], msg) : '';
 const u = pick ? {} : ((ai.updates && typeof ai.updates === 'object') ? ai.updates : {});
 const hadName = !!a.full_name;
-const setText = (k, v, max = 200) => { const s = str(v, max); if (s) a[k] = s; };
-const nm = cleanName(u.full_name); if (nm.length >= 2) a.full_name = titleCase(nm);
+// Value checks (100-chat test, 2026-11-28): a bare yes/no is never who pays, a name, a country or a date; a bare number
+// is only ever an option pick; a passport answer must be about the passport ("July" or "1" once landed there).
+const YESNO = /^\s*(yes|yeah|yep|yup|ya|y|haan|han|ha|ji|ji haan|si|s\u00ed|sure|ok yes|of\s?course|ofcourse|correct|no|nope|nah|nahi|na)\s*[.!\u{1f44d}]*\s*$/iu;
+const isNo = (s) => /^\s*(no|nope|nah|nahi|na)\b/i.test(s);
+const BARE_NUM = /^\s*\d+\s*[.)]?\s*$/;
+const PASSPORT_OK = /(yes|no|valid|expir|renew|appl|lost|pass|have|got|ready|process|haan|ji|si\b|nahi|maybe|not sure|idk)/i;
+const fits = (k, v) => {
+  const s = String(v ?? '').trim();
+  if (!s || BARE_NUM.test(s)) return false;
+  if (k === 'passport_status') return PASSPORT_OK.test(s);
+  if (['trip_funding', 'travel_date', 'nationality', 'full_name'].includes(k)) return !YESNO.test(s);
+  return true;
+};
+const setText = (k, v, max = 200) => { const s = str(v, max); if (s && fits(k, s)) a[k] = s; };
+// words that are never a name (once "this is a scam" became the name "This")
+const NOT_NAME = new Set(['this', 'that', 'is', 'a', 'an', 'the', 'it', 'ok', 'okay', 'yes', 'no', 'hi', 'hello', 'hey', 'hmm', 'maybe', 'idk',
+  'sure', 'thanks', 'thank', 'you', 'whatever', 'scam', 'fake', 'who', 'what', 'why', 'how', 'please', 'later', 'not', 'i', 'me', 'my', 'am',
+  'want', 'need', 'job', 'work', 'visa', 'info', 'more', 'good', 'fine', 'bye', 'stop', 'and', 'or', 'next', 'month', 'year', 'soon']);
+const nameLike = (s) => { const w = cleanName(s).toLowerCase().split(/\s+/).filter(Boolean); return w.length > 0 && w.length <= 4 && !w.some(x => NOT_NAME.has(x)); };
+const nm = cleanName(u.full_name); if (nm.length >= 2 && nameLike(nm)) a.full_name = titleCase(nm);
 setText('travel_date', u.travel_date, 120);
 setText('nationality', u.nationality, 80);
 setText('visit_purpose', u.visit_purpose, 150);
@@ -116,10 +135,12 @@ if (msg && !isQuestion && !stopped) {
   // at the end): "next month" to the nationality question becomes the travel date, never the nationality
   if (pending.length === 1 && open.length === 1 && ai.answers_just_asked !== false && !Object.keys(u).length) {
     const f = open[0];
-    if (f === 'full_name') { const n = cleanName(msg); if (n) a.full_name = titleCase(n); } else a[f] = str(msg, 150);
-  } else if (open.length === 2 && !Object.keys(u).length && msg.split(/\s+/).length <= 4) {
-    const n = cleanName(msg); if (n) a.full_name = titleCase(n);   // greeting answered with just a name
+    if (f === 'full_name') { if (nameLike(msg)) a.full_name = titleCase(cleanName(msg)); } else if (fits(f, msg)) a[f] = str(msg, 150);
+  } else if (open.length === 2 && !Object.keys(u).length && nameLike(msg)) {
+    a.full_name = titleCase(cleanName(msg));   // greeting answered with just a name
   }
+  // a bare yes/no answers the passport question when that is still open (asked now or earlier), whatever was asked last
+  if (YESNO.test(msg) && !a.passport_status && (pending.includes('passport_status') || (lead.asked.passport_status || 0) > 0)) a.passport_status = isNo(msg) ? 'No' : 'Yes';
 }
 
 if (['Hot', 'Warm'].includes(String(ai.lead_classification || '').trim())) lead.leadClass = String(ai.lead_classification).trim();
@@ -130,7 +151,11 @@ const sm = str(ai.summary, 600); if (sm) lead.summary = sm;
 const missing = ORDER.filter(f => !String(a[f] || '').trim());
 const firstRound = missing.filter(f => (lead.asked[f] || 0) < 1);
 // never the question just asked: an unanswered one waits for the end
-const next = firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2 && !pending.includes(f));
+// the question just asked may go again right away only when this reply answered a different one ("who pays?" ->
+// "yes" for the passport): then asking it again is not a repeat, it simply was not answered yet
+const answeredOther = ORDER.some(f => !String(before[f] || '').trim() && String(a[f] || '').trim() && !pending.includes(f));
+const blocked = (f) => pending.includes(f) && !answeredOther;
+const next = firstRound.length ? firstRound[0] : missing.find(f => (lead.asked[f] || 0) < 2 && !blocked(f));
 // ---- the reply: the AI's own words (listening, texting tone) whenever they stay inside the rules below ----
 const clean = (s) => String(s || '').replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, '').replace(/!{2,}/g, '!')
   .replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 700);
@@ -140,7 +165,7 @@ const asking = String(ai.asking || '').trim();
 if (ai.wants_work === true) lead.mode = 'work';
 const work = lead.mode === 'work';
 // intake questions that may be asked now: still missing, asked fewer than twice, never the one just asked
-const canAsk = missing.filter(f => (lead.asked[f] || 0) < 2 && !pending.includes(f));
+const canAsk = missing.filter(f => (lead.asked[f] || 0) < 2 && !blocked(f));
 const nice = !hadName && a.full_name ? 'Nice meeting you ' + a.full_name.split(' ')[0] + '. ' : '';
 const PAY_OPTIONS = /1\.\s*self/i;
 const parts = [];
@@ -219,6 +244,28 @@ function texting(s) {
   t = t.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[Number(i)]);
   return t.replace(/^(\p{L})/u, (c) => c.toUpperCase());
 }
+// a person does not start every message with "Got it" or read their answer back ("Got it, Ghana."): a first sentence that
+// only acknowledges or echoes what they just said is dropped when a question follows it, and so is an opener our
+// previous message already used
+const prevBot = [...(lead.chat_history || [])].reverse().find(x => x.role === 'assistant');
+const prevOpener = prevBot ? (String(prevBot.content).toLowerCase().match(/^(got it|ok great|okay|ok|great|noted|alright|perfect|sure|no worries)\b/) || [])[1] : '';
+const ACK = /^(got it|ok great|okay|ok|great|noted|alright|perfect|sure|no worries|cool)\b/i;
+const msgWords = new Set(String(msg).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3));
+function humanise(part) {
+  const s = String(part).trim();
+  const m = s.match(/^([^?\n]*?[.!])\s+(\S[\s\S]*)$/);          // first sentence + the rest
+  if (!m || !ACK.test(m[1]) || !/\?/.test(m[2])) {
+    const o = s.match(ACK);
+    if (o && prevOpener && o[1].toLowerCase() === prevOpener) { const rest = s.slice(o[0].length).replace(/^[\s,.!-]+/, ''); if (rest) return rest; }
+    return s;
+  }
+  const first = m[1], words = first.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const echo = words.some(w => msgWords.has(w)) || /\b(ur|your|you r|you're|youre)\b/i.test(first);
+  const bare = words.length <= 3;
+  const same = prevOpener && first.toLowerCase().startsWith(prevOpener);
+  return (echo || bare || same) && words.length <= 10 ? m[2] : s;
+}
+parts.forEach((p, i) => { if (p && i === parts.findIndex(Boolean)) parts[i] = humanise(p); });
 // one WhatsApp bubble per part; option lines kept as written under their question
 const styled = (part) => {
   const lines = String(part).split('\n');
