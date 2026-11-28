@@ -179,25 +179,24 @@ function respond() {
     parts.push(aiReply && asking === '' && !short ? aiReply : (answer ? answer + '\n\n' : '') + 'Our migration agent will call you shortly'); lead.pending = []; return;
   }
   if (work) {
-    // wants to work: no visitor questions; the AI asks about their work and their name, then the closing line goes out
-    lead.workTurns = (lead.workTurns || 0) + 1;
-    // the name may be asked right after the greeting (asked there together with the travel time), never twice in a row
+    // wants to work (user, 2026-11-28): never say whether it is possible, never ask about their work or experience.
+    // One short customised "our migration agent will help u with that" message, the name if we still need it, then close.
     const nameOk = !a.full_name && (lead.asked.full_name || 0) < 2 && !(pending.length === 1 && pending[0] === 'full_name');
-    if ((ai.done === true && lead.workTurns > 1) || lead.workTurns > 5 || (!aiReply && !nameOk)) return close();
-    // the AI sometimes asks the name again but labels it "other": a name question that may not be asked now is cut out
     const NAME_Q = /\b(wt|what|whats|wts)?\s*('?s)?\s*(is\s+)?(ur|your)\s+(full\s+)?name\b[^?\n]*\?/i;
-    let wr = aiReply, wa = asking;
-    if (wr && !nameOk && NAME_Q.test(wr)) { wr = wr.split(/\n\s*\n/).filter(b => !NAME_Q.test(b)).join('\n\n').trim() || wr.replace(NAME_Q, '').trim(); if (wa === 'full_name') wa = ''; }
-    if (wr && NAME_Q.test(wr) && wa !== 'full_name') wa = nameOk ? 'full_name' : wa;
-    if (wr && (['work_detail', 'other', ''].includes(wa) || (wa === 'full_name' && nameOk))) {
-      parts.push(wr); if (wa === 'full_name') markAsked('full_name'); else lead.pending = [];
-      // too early to close (first message about work) and nothing asked: keep the chat going with one work question
-      if (wa === '' && !/\?/.test(wr) && !lead.workAsked && lead.workTurns <= 1) { parts.push('What kind of work have u done before?'); lead.workAsked = true; }
-      if (wa === 'work_detail') lead.workAsked = true;
-      return;
+    const VERDICT = /(not allow|doesn'?t allow|does not allow|not possible|is possible|it'?s possible|can'?t work|cannot work|can not work|not eligible|eligible|not permitted|isn'?t allowed|is not allowed)/i;
+    const HELP = ['Our migration agent will help u with that on a call', 'Our migration agent can go through that with u on a call',
+      'One of our migration agents will help u with that', 'Our agent will sort that out with u on a call'];
+    // statements only: their questions about work (experience, kind of work) and any yes/no verdict are dropped
+    let stmt = String(aiReply || answer || '').split(/\n\s*\n/).map(b => b.trim()).filter(b => b && !/\?/.test(b) && !VERDICT.test(b)).join('\n\n');
+    if (!stmt && !lead.workHelpSaid) stmt = HELP[Math.floor(Math.random() * HELP.length)];
+    lead.workHelpSaid = true;
+    if (nameOk) {
+      const q = (String(aiReply || '').match(NAME_Q) || [])[0];
+      parts.push(stmt, q ? q.charAt(0).toUpperCase() + q.slice(1) : 'Wts ur name so our migration agent can call u?');
+      markAsked('full_name'); return;
     }
-    if (nameOk) { parts.push(answer, "What's ur name, so our migration agent knows who to call?"); markAsked('full_name'); return; }
-    return close();
+    if (stmt) parts.push(stmt);
+    parts.push(CLOSING); status = 'Completed'; lead.pending = []; return;
   }
   if (!next) return close();
   if (aiReply && canAsk.includes(asking)) {
