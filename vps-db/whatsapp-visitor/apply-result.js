@@ -206,7 +206,7 @@ function respond() {
   }
   // the AI failed or asked something it may not: its answer (if any) plus the fixed question
   // asked again right away (they answered a different question): say so, so it never reads like the same question twice
-  if (pending.includes(next)) parts.push(answer, next === 'trip_funding' ? 'Ok and who will pay for the trip? just reply 1 2 or 3' : 'Ok and ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1));
+  if (pending.includes(next)) parts.push(answer, next === 'trip_funding' ? 'And who will pay for the trip? just reply 1 2 or 3' : 'And ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1));
   else parts.push(answer, withOptions(next, nice + QUESTION[next]));
   markAsked(next);
 }
@@ -276,6 +276,17 @@ function humanise(part) {
   return (echo || bare || same) && words.length <= 10 ? m[2] : s;
 }
 parts.forEach((p, i) => { if (p && i === parts.findIndex(Boolean)) parts[i] = humanise(p); });
+// no filler at all (user, 2026-11-28: "you dont need to say got it thanks like that everytime"): an opening
+// "got it / ok / thanks / great / noted / sure ..." is cut from every AI part; "Nice meeting u <name>", the closing line
+// and the stop line are fixed text and stay
+const FILLER = /^(got it|ok great|ok cool|okay|ok|great|noted|alright|all right|perfect|sure|no worries|no problem|cool|nice|awesome|understood|i see|thanks|thank you|thx|ty)\b(?!\s+(meeting|for your time|for ur time|you for (the|ur|your) (info|time)|u for (the|ur) (info|time)))[\s,.!:;-]*/i;
+const THANKS_SENTENCE = /^(thanks|thank you|thx)\b[^.?!\n]*[.!]\s*/i;
+const unfill = (s) => { let t = String(s || '').trim(), prev; do { prev = t; t = t.replace(THANKS_SENTENCE, '').replace(FILLER, '').trim(); } while (t && t !== prev); return t; };
+parts.forEach((p, i) => {
+  if (!p || p === CLOSING || p === STOPPED || /^(hi, welcome|nice meeting)/i.test(String(p))) return;
+  const t = String(p).split(/\n\s*\n/).map(unfill).filter(Boolean).map(b => b.charAt(0).toUpperCase() + b.slice(1)).join('\n\n');
+  parts[i] = t;
+});
 // one WhatsApp bubble per part; option lines kept as written under their question
 const styled = (part) => {
   const lines = String(part).split('\n');
