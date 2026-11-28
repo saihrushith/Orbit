@@ -86,7 +86,11 @@ if (nonText) ai = {};
 const msg = (inp.isReset || nonText) ? '' : str(rawMsg.replace(NON_TEXT, ' '), 500);
 const STOP_RE = /^\s*(stop|unsubscribe|opt[\s-]?out|remove me|(do not|don'?t) (contact|message) me)[\s.!]*$/i;
 const stopped = !!msg && (STOP_RE.test(msg) || ai.stop === true);
-const isQuestion = !!msg && (ai.is_question === true || /\?\s*$/.test(msg));
+// a question also counts when it sits on one line of a burst next to an answer ("what are your pricing details" + "indian"),
+// even without a "?": any line that opens like a question or asks about price / fees / cost
+const ASK_LINE = /^\s*(what|wt|how|why|where|which|can|could|is|are|r|do|does|will|would|tell me|i want to know|pls tell|please tell)\b|\b(price|pricing|fee|fees|cost|charges?|how much|how long|processing time)\b/i;
+const asksLine = String(rawMsg).replace(NON_TEXT, ' ').split(/\n+/).some(l => l.trim() && (/\?/.test(l) || ASK_LINE.test(l)));
+const isQuestion = !!msg && (ai.is_question === true || asksLine);
 
 // ---- save what this message told us ----
 const a = lead.answers = lead.answers || {};
@@ -135,7 +139,7 @@ const em = cleanEmail(u.email); if (em) a.email = em;
 if (!a.trip_funding && (u.sponsor_relationship || a.sponsored === 'no')) a.trip_funding = a.sponsored === 'no' ? 'Self' : str(u.sponsor_relationship, 150);   // "my son" answers who pays
 if (pick) a[pending[0]] = pick;
 // whatever they replied to our question is its answer, so it is never asked again
-if (msg && !isQuestion && !stopped) {
+if (msg && !isQuestion && !stopped && ai.wants_work !== true) {   // a work request is never an answer
   const open = pending.filter(f => !a[f]);
   // only when the AI found nothing in the reply and did not say it was about something else (then it is asked again
   // at the end): "next month" to the nationality question becomes the travel date, never the nationality
@@ -165,9 +169,9 @@ const answeredOther = ORDER.some(f => !String(before[f] || '').trim() && String(
 const blocked = (f) => pending.includes(f) && !answeredOther && !isQuestion;
 // off track = THIS message asks us something instead of answering (user 2026-11-28: 'next month' and 'indian' got the
 // 'before I explain' line because the AI kept flagging work from earlier in the chat). A message that answered a question
-// is only off track when it also asks one with a '?'.
+// still gets it when it also asks something (is_question / a question line); only a stale wants_work flag is ignored then.
 const answeredNow = ORDER.some(f => !String(before[f] || '').trim() && String(a[f] || '').trim());
-const offTrack = /\?/.test(msg) || (!answeredNow && (isQuestion || ai.wants_work === true));
+const offTrack = isQuestion || (!answeredNow && ai.wants_work === true);
 // a question they skipped to ask us something is asked again, word for word; that repeat does not use up one of its two
 // tries (so the details still all get collected), up to three repeats per question
 lead.held = lead.held || {};
