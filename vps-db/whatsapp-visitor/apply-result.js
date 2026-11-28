@@ -32,7 +32,33 @@ const QUESTION = {
 };
 // any question while details are still missing (fees, work, documents, anything off track) is held back politely, then the
 // same question again; questions about the company or Shelly herself are answered (ai.about_us)
-const DEFER = 'Before I explain that I have a few questions for u then we can talk abt it';
+// (user 2026-11-28: "mention what they are asking and customize that message everytime"): the line names their topic
+// (ai.topic, else a guess from the words) and never uses the same wording twice in a row
+const DEFER_LINES = [
+  (t) => 'Before I explain abt ' + t + ' I have a few questions for u then we can talk abt it',
+  (t) => 'I will tell u abt ' + t + ' but first I need a few details from u',
+  (t) => 'We can talk abt ' + t + ' once I get a few details from u',
+  (t) => 'Let me get a few details from u first then I will come to ' + t,
+  (t) => 'Regarding ' + t + ' I will explain after a few quick questions'
+];
+function guessTopic(text) {
+  const s = String(text || '').toLowerCase();
+  if (/price|pricing|fee|cost|charge|how much|amount|money/.test(s)) return 'the pricing';
+  if (/how long|processing|time take|takes time/.test(s)) return 'the processing time';
+  if (/work|job|salon|employ/.test(s)) return 'working in Australia';
+  if (/document|papers|checklist/.test(s)) return 'the documents';
+  if (/chance|eligib|approv|reject|refus/.test(s)) return 'ur chances';
+  return 'that';
+}
+function deferLine(topic, rawText) {
+  let t = String(topic || '').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 6).join(' ');
+  if (!t || /^(that|it|this)$/i.test(t)) t = guessTopic(rawText);
+  const last = Number.isInteger(lead.deferIdx) ? lead.deferIdx : -1;
+  let i = Math.floor(Math.random() * DEFER_LINES.length);
+  if (i === last) i = (i + 1) % DEFER_LINES.length;
+  lead.deferIdx = i;
+  return DEFER_LINES[i](t);
+}
 // numbered choices sent on their own lines under the question (kept as written, not run through the texting style);
 // a reply that is just the number ("1", "2.", "3)") picks that choice
 const OPTIONS = { trip_funding: ['Self', 'Family', 'Sponsor in Australia'] };
@@ -200,7 +226,7 @@ function respond() {
     if (!CALLS_LINE.test(parts.join(' '))) parts.push(CLOSING);
     status = 'Completed'; lead.pending = []; return;
   }
-  if (offTrack) parts.push(about || DEFER);
+  if (offTrack) parts.push(about || deferLine(ai.topic, rawMsg));
   if (reask.length) {   // the same question(s) again, word for word
     for (const f of reask) lead.held[f] = (lead.held[f] || 0) + 1;
     lead.pending = reask;
@@ -223,7 +249,7 @@ if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
   else if (ask.length === 1) q = QUESTION[ask[0]];
   else if (next) { q = withOptions(next, QUESTION[next]); lead.asked[next] = (lead.asked[next] || 0) + 1; }
   else q = CLOSING + '.';
-  const lead1 = ai.about_us === true && answer ? answer : (offTrack && q !== CLOSING + '.' ? DEFER : '');
+  const lead1 = ai.about_us === true && answer ? answer : (offTrack && q !== CLOSING + '.' ? deferLine(ai.topic, rawMsg) : '');
   if (lead1) parts.push(GREETING + ' ' + lead1, q); else parts.push(GREETING + ' ' + q);
   for (const f of ask) lead.asked[f] = (lead.asked[f] || 0) + 1;   // a part left unanswered is asked again at the end
   lead.pending = ask.length ? ask : (next ? [next] : []);
