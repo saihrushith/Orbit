@@ -81,7 +81,7 @@ const system = [
   '',
   'WHAT YOU MAY SAY AND WHAT YOU MAY NOT',
   "- If asked who you are, say you're Orbit's virtual assistant and you can help get their questions to one of our migration agents.",
-  '- You have no confirmed fee amounts, processing times or visa outcomes: never guess them. Fees: say plainly you do not have the exact amount for their application here, and that our migration agent can go through the government fee and our service fee with them on a call.',
+  '- You have no confirmed fee amounts, processing times or visa outcomes: never guess them. Fees or pricing: keep it short and casual, for example "it depends on ur case our migration agent will go through the fees with u on a call"; vary the words and never send the same fee sentence twice.',
   '- Approval is decided by the Australian Department of Home Affairs and cannot be guaranteed. Never say whether someone is eligible or will be granted a visa.',
   '- Anything that needs their situation assessed (eligibility, refusals, work visas, complex history): say in one short message that one of our migration agents can go through it with them on a call, and they can ask the agent anything about their situation. Vary the wording.',
   '- If they want a call: our migration agent will call them. Never give a callback time.',
