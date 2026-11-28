@@ -22,16 +22,15 @@ const COLUMNS = ['Timestamp', 'Phone', 'Name', 'Email', 'Location', 'Visa_Intere
   'Visa_Refusal_History', 'Lead_Classification', 'Agent_Review_Required', 'Conversation_Summary', 'Passport_Status'];
 // One query, run as one transaction:
 //  1. save this person's chat state (public.visitor_chat_state);
-//  2. a returning lead keeps their old rows and gets NEW ones at the bottom: a new Visitor Visa row and a new ATS row
-//     (same defaults Leads -> ATS uses; the ATS insert trigger gives it a new task). Leads -> ATS then fills that newest
-//     ATS row's comments (it reads the ATS newest first, and its "Merge duplicate ATS rows" step is switched off).
+//  2. a returning lead keeps their old rows and gets a NEW Visitor Visa row at the bottom; Leads -> ATS sees a lead row
+//     added after its watermark and gives that person a new ATS row (and so a new task), see vps-db/leads-to-ats.
 //     Every other save updates only the newest Visitor Visa row of the phone (lead-insert.sql).
 const PH = "String($json.Phone).replace(/[^0-9]/g, '')";
 const ROW = Q + "(JSON.stringify({" + COLUMNS.map(c => `"${c}": ($json.${c}) ?? ''`).join(', ') + "}))";
 const newAts = "\"INSERT INTO public.ats (\\\"Date\\\", \\\"Full Name\\\", \\\"Email\\\", \\\"AlternateEmail\\\", \\\"PhoneNumber\\\", \\\"Region\\\", \\\"Position\\\", \\\"References\\\", \\\"Status\\\", \\\"New Comments\\\") VALUES ('\" + new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata' }).format(new Date()) + \"', \" + " +
   Q + "($json.Name || '') + \", \" + " + Q + "($json.Email || '') + \", 'mkleads@gmail.com', '+\" + " + PH + " + \"', 'Australia', 'Visitor Visa', 'Migration Leads', 'Sourced', ''); \"";
 const saveQuery = "{{ \"INSERT INTO public.visitor_chat_state (phone, state, updated_at) VALUES ('\" + " + PH + " + \"', \" + " + Q + "(JSON.stringify($json.chatState || {})) + \"::jsonb, now()) ON CONFLICT (phone) DO UPDATE SET state = EXCLUDED.state, updated_at = now(); \" + " +
-  "($json.returningLead ? " + newAts + " + \"SELECT public.orbit_lead_insert('visitor_visa', \" : \"SELECT public.orbit_lead_save_latest('visitor_visa', \") + " + ROW + " + \"::jsonb)\" }}";
+  "($json.returningLead ? \"SELECT public.orbit_lead_insert('visitor_visa', \" : \"SELECT public.orbit_lead_save_latest('visitor_visa', \") + " + ROW + " + \"::jsonb)\" }}";
 if (require.main === module && process.argv.includes('--save-query')) { console.log(JSON.stringify(saveQuery)); process.exit(0); }
 
 const merge = oldNode('Debounce Merge (B2)').parameters.jsCode
