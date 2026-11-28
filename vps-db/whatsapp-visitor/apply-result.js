@@ -1,7 +1,7 @@
 // Visitor visa chat (081 line): saves what the person said and sends the reply. Since 2026-11-28 the reply is the AI's own
 // words (listening, texting tone) as long as it only asks an allowed question: an intake question still missing, asked
 // fewer than twice and never twice in a row. Otherwise (or if the AI fails) its answer plus the fixed next question goes.
-// Someone who asks about work gets 'our migration agent will help u with that' and the intake carries on.
+// Someone who asks about work gets 'regarding that our migration expert will talk with u on a call' and the intake carries on.
 // The greeting, the closing line and the 1/2/3 options for who pays are fixed here. Builds the Visitor Visa row.
 const inp = $('Load Candidate (Visitor)').item.json;
 const now = new Date().toISOString();
@@ -23,21 +23,30 @@ function parseAi(text) {
 }
 
 const ORDER = ['full_name', 'travel_date', 'nationality', 'passport_status', 'trip_funding'];
-const QUESTION = {
-  full_name: 'What is your name?',
-  travel_date: 'When are you planning to visit Australia?',
-  nationality: 'What is your nationality?',
-  passport_status: 'Do you have a valid passport?',
-  trip_funding: 'Who will sponsor your trip?'
+// nothing is fixed text (user, 2026-11-28): every backup question, greeting and closing is one of a few short
+// variants picked at random, so no two chats read the same. The bot is Shelly Rose from the Orbit team.
+const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+const QV = {
+  full_name: ['What is ur name?', 'Can I get ur name?', 'Wts ur name?'],
+  travel_date: ['When are u planning to visit Australia?', 'When r u thinking of coming to Australia?', 'When do u plan to travel?'],
+  nationality: ['What is ur nationality?', 'Which country r u from?', 'Wts ur nationality?'],
+  passport_status: ['Do u have a valid passport?', 'Is ur passport valid?', 'Do u have a passport ready?'],
+  trip_funding: ['Who will pay for the trip?', 'Who is covering the trip cost?', 'Who will be paying for ur trip?']
 };
+const QUESTION = Object.fromEntries(Object.entries(QV).map(([k, v]) => [k, pickOne(v)]));
 // numbered choices sent on their own lines under the question (kept as written, not run through the texting style);
 // a reply that is just the number ("1", "2.", "3)") picks that choice
 const OPTIONS = { trip_funding: ['Self', 'Family', 'Sponsor in Australia'] };
 const withOptions = (f, text) => [text].concat((OPTIONS[f] || []).map((o, i) => `${i + 1}. ${o}`)).join('\n');
 const optionByNumber = (f, text) => { const m = String(text || '').match(/^\s*(\d)\s*[.)]?\s*$/); return m && OPTIONS[f] ? (OPTIONS[f][Number(m[1]) - 1] || '') : ''; };
-const GREETING = 'Hi, welcome to Orbit Migration Advisory.';
-const CLOSING = 'Thank you for the information our migration agent will call you shortly';
-const STOPPED = 'No problem thank you for your time';
+const GREETING = pickOne(['Hi im Shelly Rose from Orbit Migration Advisory.', 'Hey this is Shelly from Orbit Migration Advisory.', 'Hi there Shelly here from Orbit Migration Advisory.']);
+const GREET_ASK = pickOne(['What is ur name and when r u planning to visit Australia?', 'Can I get ur name and when u plan to come to Australia?', 'Wts ur name and when r u thinking of visiting Australia?']);
+const CLOSINGS = ['Thank u for the info our migration expert will call u shortly', 'Thats all I need our migration expert will give u a call soon',
+  'Our migration expert will call u shortly to go through everything', 'Our migration expert will be in touch with u soon on a call'];
+const CLOSING = pickOne(CLOSINGS);
+const STOPPED = pickOne(['No problem thank u for ur time', 'No worries take care', 'Sure I wont msg again take care']);
+const AFTER_CLOSE = pickOne(['Our migration expert will call u shortly', 'Our expert will be in touch soon', 'U will get a call from our migration expert soon']);
+const CALLS_LINE = /migration (agent|expert) (will|can)|be in touch|get a call/i;
 
 function buildRow(lead, a, status) {
   const sponsor = [a.sponsor_relationship ? 'Relationship: ' + a.sponsor_relationship : '', a.sponsor_in_australia ? 'Lives in Australia: ' + a.sponsor_in_australia : ''].filter(Boolean).join(' | ');
@@ -175,26 +184,26 @@ const PAY_OPTIONS = /1\.\s*self/i;
 const parts = [];
 let status = lead.status || 'In Progress';
 const markAsked = (f) => { lead.asked[f] = (lead.asked[f] || 0) + 1; lead.pending = [f]; };
-const close = () => { parts.push((asking === '' && aiReply) ? aiReply : answer); if (!/migration agent will call/i.test(parts.join(' '))) parts.push(CLOSING); status = 'Completed'; lead.pending = []; };
+const close = () => { parts.push((asking === '' && aiReply) ? aiReply : answer); if (!CALLS_LINE.test(parts.join(' '))) parts.push(CLOSING); status = 'Completed'; lead.pending = []; };
 function respond() {
   if (status === 'Completed' || status === 'Ended') {   // chat already closed: a short friendly reply, nothing asked
     // a one-word reaction alone ("Nice") reads like a bot: then the fixed line goes with it
     const short = aiReply && aiReply.split(/\s+/).length < 3;
-    parts.push(aiReply && asking === '' && !short ? aiReply : (answer ? answer + '\n\n' : '') + 'Our migration agent will call you shortly'); lead.pending = []; return;
+    parts.push(aiReply && asking === '' && !short ? aiReply : (answer ? answer + '\n\n' : '') + AFTER_CLOSE); lead.pending = []; return;
   }
   if (ai.wants_work === true && (isQuestion || !lead.workHelpSaid)) {
     // asks about working (user, 2026-11-28): never say whether it is possible and never ask about their work or
     // experience; one short customised "our migration agent will help u with that", then the intake carries on so the
     // agent still gets their full details (name, travel time, nationality, passport, who pays)
     const VERDICT = /(not allow|doesn'?t allow|does not allow|not possible|is possible|it'?s possible|can'?t work|cannot work|can not work|not eligible|eligible|not permitted|isn'?t allowed|is not allowed)/i;
-    const HELP = ['Our migration agent will help u with that on a call', 'Our migration agent can go through that with u on a call',
-      'One of our migration agents will help u with that', 'Our agent will sort that out with u on a call'];
+    const HELP = ['Regarding that our migration expert will talk with u on a call', 'Our migration expert will talk with u abt that on a call',
+      'Regarding working there our migration expert will go through it with u on a call'];
     const stmt = String(answer || aiReply || '').split(/\n\s*\n/).map(b => b.trim()).filter(b => b && !/\?/.test(b) && !VERDICT.test(b)).join('\n\n')
       || HELP[Math.floor(Math.random() * HELP.length)];
     lead.workHelpSaid = true;
     parts.push(stmt);
     if (!next) { parts.push(CLOSING); status = 'Completed'; lead.pending = []; return; }
-    parts.push(pending.includes(next) ? (next === 'trip_funding' ? 'And who will pay for the trip? just reply 1 2 or 3' : 'And ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1))
+    parts.push(pending.includes(next) ? (next === 'trip_funding' ? pickOne(['And who will pay for the trip? just reply 1 2 or 3', 'And who is covering the trip? 1 2 or 3 is fine']) : 'And ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1))
       : withOptions(next, nice + QUESTION[next]));
     markAsked(next); return;
   }
@@ -205,7 +214,7 @@ function respond() {
   }
   // the AI failed or asked something it may not: its answer (if any) plus the fixed question
   // asked again right away (they answered a different question): say so, so it never reads like the same question twice
-  if (pending.includes(next)) parts.push(answer, next === 'trip_funding' ? 'And who will pay for the trip? just reply 1 2 or 3' : 'And ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1));
+  if (pending.includes(next)) parts.push(answer, next === 'trip_funding' ? pickOne(['And who will pay for the trip? just reply 1 2 or 3', 'And who is covering the trip? 1 2 or 3 is fine']) : 'And ' + QUESTION[next].charAt(0).toLowerCase() + QUESTION[next].slice(1));
   else parts.push(answer, withOptions(next, nice + QUESTION[next]));
   markAsked(next);
 }
@@ -222,7 +231,7 @@ if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
   // first message is answered right after "Hi, welcome to Orbit Migration Advisory."
   const ask = ['full_name', 'travel_date'].filter(f => !a[f]);
   let q;
-  if (ask.length === 2) q = 'What is your name and when are you planning to visit Australia?';
+  if (ask.length === 2) q = GREET_ASK;
   else if (ask.length === 1) q = QUESTION[ask[0]];
   else if (next) { q = withOptions(next, QUESTION[next]); lead.asked[next] = (lead.asked[next] || 0) + 1; }
   else q = CLOSING + '.';
@@ -282,7 +291,7 @@ const FILLER = /^(got it|ok great|ok cool|okay|ok|great|noted|alright|all right|
 const THANKS_SENTENCE = /^(thanks|thank you|thx)\b[^.?!\n]*[.!]\s*/i;
 const unfill = (s) => { let t = String(s || '').trim(), prev; do { prev = t; t = t.replace(THANKS_SENTENCE, '').replace(FILLER, '').trim(); } while (t && t !== prev); return t; };
 parts.forEach((p, i) => {
-  if (!p || p === CLOSING || p === STOPPED || /^(hi, welcome|nice meeting)/i.test(String(p))) return;
+  if (!p || p === CLOSING || p === STOPPED || p === AFTER_CLOSE || String(p).startsWith(GREETING) || /^nice meeting/i.test(String(p))) return;
   const t = String(p).split(/\n\s*\n/).map(unfill).filter(Boolean).map(b => b.charAt(0).toUpperCase() + b.slice(1)).join('\n\n');
   parts[i] = t;
 });
