@@ -51,14 +51,18 @@ for (const r of all) {
   const cur = firstRowOf.get(e);
   if (!cur || (has(r['Main Sent Date']) && !has(cur['Main Sent Date']))) firstRowOf.set(e, r);
 }
-const queues = new Map();   // list -> rows to send, in table order
+const queues = new Map();   // list -> rows to send
 const newLeft = new Map();
 for (const list of Object.keys(STEPS)) {
   const sentToday = all.filter(r => r._list === list && has(r['Main Sent Date']) && isoDay(r['Main Sent Date']) === today).length;
   newLeft.set(list, Math.max(0, perDay(list) - sentToday));
   queues.set(list, []);
 }
-for (const r of all) {
+// shuffle (2026-11-30): fresh contacts are taken in random order, not table order, so each day's first emails
+// come from all over the list instead of the top rows
+const pool = all.slice();
+for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+for (const r of pool) {
   const list = r._list;
   if (!queues.has(list) || !has(r.Email)) continue;
   const total = ready(list);
@@ -79,8 +83,10 @@ for (const r of all) {
   if (mainDay === null || workingDayNumber(mainDay, today) < FOLLOWUP_DAYS[next - 1]) continue;
   queues.get(list).push({ ...r, action: 'follow_up', followup: next });
 }
-// take turns between the lists
-const out = [];
-const lists = [...queues.values()];
-for (let i = 0; lists.some(q => i < q.length); i++) for (const q of lists) if (i < q.length) out.push({ json: q[i] });
-return out;
+// ONE email per run (2026-11-30): the workflow runs every 100 seconds and sends a single email picked at RANDOM from
+// everything due today (first emails of every list and every follow-up step mixed together), so the mailbox never sends
+// 100 first emails, then 100 follow-up 1s, then 100 follow-up 2s in blocks, and no run stays open for hours (the long
+// runs of both mailboxes together ran the n8n server out of memory).
+const due = [...queues.values()].flat();
+if (!due.length) return [];
+return [{ json: due[Math.floor(Math.random() * due.length)] }];
