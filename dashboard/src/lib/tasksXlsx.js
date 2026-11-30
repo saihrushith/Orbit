@@ -117,9 +117,9 @@ export function queueSheet(rows, today, label, person, holidays = new Set(), ran
   const drop = (cells) => (withPhone ? cells : cells.filter((_, i) => i !== 1));
   return [{
     name: label,
-    title: `${person} · ${label} · ${range.from === range.to ? range.from : `${range.from} to ${range.to}`} · ${TITLE_NOTE}`,
+    title: `${person} · ${label} · ${range.from ? range.from === range.to ? range.from : `${range.from} to ${range.to}` : 'All due dates'} · ${TITLE_NOTE}`,
     header: drop(['Lead', 'Phone', 'Reference', 'Position', 'Comments', 'Step', 'Scheduled for / Due']),
-    rows: rows.map(r => drop([r.lead?.['Full Name'] || '–', r.lead?.PhoneNumber || '–', r.lead?.References || '–', r.lead?.Position || '–', r.queueCalls?.map(e => e.comment || KINDS[e.outcome] || 'Comment saved').join(' | ') || r.lead?.['Latest Comments'] || 'No comment yet', stepLabel(r.task), r.followupDays?.map(dayText).join(', ') || dueText(r.task)]))
+    rows: rows.map(r => drop([r.lead?.['Full Name'] || '–', r.lead?.PhoneNumber || '–', r.lead?.References || '–', r.lead?.Position || '–', r.queueCalls?.map(e => e.comment || KINDS[e.outcome] || 'Comment saved').join(' | ') || r.lead?.['Latest Comments'] || 'No comment yet', stepLabel(r.task), r.followupDays?.map(dayText).join(', ') || dueText(label === 'Due Leads' ? { ...r.task, due_date: r.queueDay } : r.task)]))
   }];
 }
 

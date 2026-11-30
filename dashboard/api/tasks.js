@@ -682,7 +682,7 @@ export default async function handler(req, res) {
       const preceding = previous[0]?.kind === 'reopened' ? { outcome: 'reopened' } : previous[0] && decodeCall(previous[0].detail);
       const call = {
         outcome: request.kind, comment, phase: preceding || task.step > 0 ? 'followup' : 'first',
-        dueDay: scheduledFollowup(task, preceding, today)
+        dueDay: scheduledFollowup(task, preceding)
       };
       const event = { at, lead_id: request.leadId, person: actor, kind: 'saved', detail: JSON.stringify(call), opened_at: opened[0]?.at || null };
       await logEvent([event, ...(filled(ats[0]?.['Top Priority']) ? [{ lead_id: request.leadId, person: actor, kind: 'priority', detail: 'saved' }] : []), ...(handover ? [{ lead_id: request.leadId, person: actor, kind: 'assigned', detail: `positive to ${POSITIVE_TO}` }] : [])]);
