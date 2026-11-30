@@ -33,11 +33,22 @@ function Thumb({ link, label }) {
 }
 
 // One-click starting points for a redesign. They fill the "What should change?" box, which can still be edited.
+const FLYER_EXAMPLE = [
+  'Headline', 'Explore Australia with the right visa guidance',
+  'Tag', 'Visitor Visa – Subclass 600',
+  'Subline', 'Planning a holiday or visiting family?',
+  'Supporting line', 'Prepare your travel plans with visa guidance.',
+  'Section heading', 'Our visa services',
+  'Points', 'Visitor visa eligibility assessment', 'Document preparation assistance', 'Application lodgement support',
+  'Tagline', 'Your Australian journey starts here',
+  'CTA button', 'Message us to plan your visit'
+].join('\n');
+
 const REDESIGNS = [
   ['Different person and scene', 'Redesign with a different person and a different Australian backdrop. Keep every word.'],
   ['Cleaner and simpler', 'Make the layout cleaner and simpler, with more space around the text.'],
   ['Bolder and brighter', 'Make the colours bolder and brighter and the headline bigger.'],
-  ['Bigger text, fewer words', 'Make the text in the pills larger and shorter so it reads at a glance.'],
+  ['Bigger checklist text', 'Make the checklist larger and keep all the approved copy.'],
   ['Graphic, no photo of people', 'Use a flat graphic design with big icons instead of photos of people.'],
   ['Start a new design', 'Ignore the earlier look and start a completely new design: new concept, new scene, new layout. Keep every word.']
 ];
@@ -103,8 +114,8 @@ export function PostDialog({ item, onClose, reload }) {
           {canEditText && (
             <div className="cx-sec">
               <label className="st-label">Title<input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-              <label className="st-label">What the image should say<textarea className="st-input cx-area" rows={7} value={content} onChange={(e) => setContent(e.target.value)} /></label>
-              <p className="st-hint st-muted" style={{ margin: 0 }}>The logo and the contact details are added to every image automatically. Do not type them. Each image costs money: it is made once, and if anything goes wrong it stops and shows the reason.</p>
+              <label className="st-label">Flyer copy<textarea className="st-input cx-area" rows={7} value={content} onChange={(e) => setContent(e.target.value)} /></label>
+              <p className="st-hint st-muted" style={{ margin: 0 }}>Include the visa or service label, subline, checklist, tagline and CTA. Orbit’s logo, phone and website are added to the flyer.</p>
               <div><button type="button" className="st-btn primary" disabled={saver.busy || !title.trim() || content.trim().length < 10} onClick={() => send({ Title: title.trim(), Content: content, Status: 'Generate' })}>{saver.busy ? 'Saving' : item.Status === 'Error' ? 'Make the image again' : 'Make the image'}</button></div>
             </div>
           )}
@@ -150,7 +161,7 @@ export function PostDialog({ item, onClose, reload }) {
                 <div className="cx-form">
                   <h3>Change the words</h3>
                   <label className="st-label">Title<input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-                  <label className="st-label">What the image should say<textarea className="st-input cx-area" rows={9} autoFocus value={content} onChange={(e) => setContent(e.target.value)} /></label>
+                  <label className="st-label">Flyer copy<textarea className="st-input cx-area" rows={9} autoFocus value={content} onChange={(e) => setContent(e.target.value)} /></label>
                   <p className="st-hint st-muted" style={{ margin: 0 }}>The image is drawn again with these words. That costs money.</p>
                   <div className="st-row"><button type="button" className="st-btn primary" disabled={saver.busy || !title.trim() || content.trim().length < 10} onClick={() => send({ Title: title.trim(), Content: content, Changes: 'Use the updated words on the image.', Status: 'Revise' })}>{saver.busy ? 'Saving' : 'Redraw with these words'}</button><button type="button" className="st-btn ghost" onClick={() => setStep('')}>Cancel</button></div>
                 </div>
@@ -182,8 +193,8 @@ function NewPostDialog({ onClose, reload }) {
       foot={<><span className="st-muted" style={{ fontSize: 12 }}>One image, made once.</span><span className="st-row"><button type="button" className="st-btn" disabled={saver.busy || !title.trim()} onClick={() => add('')}>Save as draft</button><button type="button" className="st-btn primary" disabled={saver.busy || !title.trim() || content.trim().length < 10} onClick={() => add('Generate')}>{saver.busy ? 'Saving' : 'Make the image'}</button></span></>}>
       <div className="cx-form">
         <label className="st-label">Title<input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
-        <label className="st-label">What the image should say<textarea className="st-input cx-area" rows={8} value={content} onChange={(e) => setContent(e.target.value)} placeholder={'Check your eligibility before applying\nChoose the right visa\nPrepare your documents'} /></label>
-        <p className="st-hint st-muted" style={{ margin: 0 }}>Every image gets the Orbit look, your logo and the phone number and website. Do not type those. Each image costs money: it is made once, and if anything fails it stops and shows the reason.</p>
+        <label className="st-label">Flyer copy<textarea className="st-input cx-area" rows={8} value={content} onChange={(e) => setContent(e.target.value)} placeholder={FLYER_EXAMPLE} /></label>
+        <p className="st-hint st-muted" style={{ margin: 0 }}>Use the labeled example for exact on-image wording. The flyer includes Orbit’s logo, phone and website.</p>
         {saver.error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{saver.error}</p>}
       </div>
     </Dialog>

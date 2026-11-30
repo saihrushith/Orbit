@@ -42,9 +42,9 @@ function IdeaDialog({ item, kind, onClose, reload, onMoved }) {
         {saver.error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{saver.error}</p>}
         {kind === 'post' ? (
           <>
-            <p className="st-hint" style={{ margin: 0 }}>Review the headline and supporting facts. The design uses a short headline, and the caption carries the detail.</p>
+            <p className="st-hint" style={{ margin: 0 }}>Review the full flyer copy, including the visa label, subline, checklist, tagline, call to action and footer. The caption can add an example or context.</p>
             <label className="st-label">Title<input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-            <label className="st-label">Post brief<textarea className="st-input cx-area" rows={9} value={text} onChange={(e) => setText(e.target.value)} /></label>
+            <label className="st-label">Flyer copy<textarea className="st-input cx-area" rows={9} value={text} onChange={(e) => setText(e.target.value)} /></label>
             {edited && <div><button type="button" className="st-btn" disabled={saver.busy} onClick={() => run(() => contentUpdate(which, item, { Title: title.trim(), Content: text }))}>Save my edits</button></div>}
           </>
         ) : (
