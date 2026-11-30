@@ -38,8 +38,7 @@ const DEFER_LINES = [
   (t) => 'Before I explain abt ' + t + ' I have a few questions for u then we can talk abt it',
   (t) => 'I will tell u abt ' + t + ' but first I need a few details from u',
   (t) => 'We can talk abt ' + t + ' once I get a few details from u',
-  (t) => 'Let me get a few details from u first then I will come to ' + t,
-  (t) => 'Regarding ' + t + ' I will explain after a few quick questions'
+  (t) => 'Let me get a few details from u first then I will come to ' + t
 ];
 function guessTopic(text) {
   const s = String(text || '').toLowerCase();
