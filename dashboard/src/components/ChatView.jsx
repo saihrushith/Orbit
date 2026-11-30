@@ -40,6 +40,8 @@ function CopyPhone({ phone }) {
   );
 }
 import { getCandidateCountryInfo, getGhostingStatus } from '../lib/aiCopilot';
+import { phoneCountry } from '../lib/localTime';
+import LocalTime from './LocalTime';
 import AntiGhostingModal from './AntiGhostingModal';
 import ScreeningBookingModal from './ScreeningBookingModal';
 
@@ -593,8 +595,13 @@ export default function ChatView({
                   <span>•</span>
                   <span>{formatPhoneNumber(conversation.phone)}</span>
                   <CopyPhone phone={conversation.phone} />
-                  {countryInfo?.flag && (
-                    <span 
+                  {phoneCountry(conversation.phone) ? (
+                    <>
+                      <span>•</span>
+                      <LocalTime info={phoneCountry(conversation.phone)} compact />
+                    </>
+                  ) : countryInfo?.flag && (
+                    <span
                       title={countryInfo.name}
                       style={{ cursor: 'help', fontSize: '12px' }}
                     >

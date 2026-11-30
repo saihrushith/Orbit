@@ -2,6 +2,7 @@ import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } 
 import { callData } from './_lib/orbitData.js';
 import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
 import { trackingVisits } from '../src/lib/tracking.js';
+import { phoneCountry } from '../src/lib/localTime.js';
 import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail } from '../src/lib/salesEmail.js';
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
 import { restrictedScope } from '../src/lib/portalAccess.js';
@@ -583,7 +584,8 @@ export default async function handler(req, res) {
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
       const lead = (await select('ats', ATS_ROW_COLUMNS, [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0] || {};
       const times = isAdmin ? (await timesOf([task]))[task.lead_id] || {} : undefined;
-      return res.status(200).json({ success: true, task, lead: withoutPhone(lead), newComments: lead['New Comments'] || '', ...(isAdmin ? { times } : {}), history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
+      // local time of the lead: only the country of the number (calling code, country, time zones), never the number itself
+      return res.status(200).json({ success: true, task, lead: withoutPhone(lead), phoneCountry: phoneCountry(lead.PhoneNumber), newComments: lead['New Comments'] || '', ...(isAdmin ? { times } : {}), history: history.map(h => ({ at: h.at, by: h.by_name || '', text: h.detail || '' })) });
     }
 
     if (request.action === 'number') {

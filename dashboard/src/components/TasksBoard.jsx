@@ -13,6 +13,8 @@ import { personInsights } from '../lib/personInsights';
 import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
+import { phoneCountry } from '../lib/localTime';
+import LocalTime from './LocalTime';
 import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, bucketOf, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
@@ -108,12 +110,13 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [phone, setPhone] = useState(null); // null = hidden until Preview number
+  const [country, setCountry] = useState(null); // only the country of the number (the server never sends the number here): the lead's local time
   const [copied, setCopied] = useState(false);
   const opened = useRef(null);
   useEffect(() => {
     if (opened.current === task.lead_id) return;
     opened.current = task.lead_id;
-    openTask(task.lead_id).then(r => { setHistory(r.history || []); setNewComments(r.newComments || ''); setRow(r.lead || null); setTimes(r.times || null); }).catch(e => setMsg(e.message));
+    openTask(task.lead_id).then(r => { setHistory(r.history || []); setNewComments(r.newComments || ''); setRow(r.lead || null); setTimes(r.times || null); setCountry(r.phoneCountry || null); }).catch(e => setMsg(e.message));
   }, [task.lead_id]);
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape') onClose(); };
@@ -199,6 +202,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
         <div className="st-m-body">
           <div className="st-d-main">
             <dl className="st-facts">
+              <div className="wide"><dt>Their local time</dt><dd><LocalTime info={country || phoneCountry(phone)} /></dd></div>
               <div><dt>Step</dt><dd><Steps task={task} /></dd></div>
               <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
               {String(lead?.['Top Priority'] ?? '').trim() && <div><dt>Marked top priority</dt><dd>{priorityMark?.at ? `${exactText(priorityMark.at)}${priorityMark.estimated ? ' (est.)' : ''}` : '–'}{lead['Top Priority'] ? ` \u00b7 ${lead['Top Priority']}` : ''}</dd></div>}
