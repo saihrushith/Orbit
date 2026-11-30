@@ -1,3 +1,4 @@
+import { decodeCall } from './taskRules.js';
 // The admin tracker of the Sales team: one row per visit to a lead. A visit starts when the person opens the lead, then (in this order)
 // the number is previewed, the number is copied, and the comment is saved. Pure; the events come from task_events, oldest first.
 // Sales people never see any of this, only the admin does.
@@ -22,7 +23,7 @@ export function trackingVisits(events) {
     }
     if (e.kind === 'previewed') { if (!visit.previewed) visit.previewed = e.at; }
     else if (e.kind === 'copied') visit.copied = e.at;
-    else { visit.saved = e.at; visit.choice = e.detail || null; out.push(visit); open.delete(key); }
+    else { visit.saved = e.at; visit.choice = e.detail ? decodeCall(e.detail).outcome : null; out.push(visit); open.delete(key); }
   }
   out.push(...open.values());
   const last = (v) => Math.max(ms(v.opened), ms(v.previewed), ms(v.copied), ms(v.saved));

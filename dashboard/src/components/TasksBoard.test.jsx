@@ -8,7 +8,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mocks = vi.hoisted(() => ({
   loadTasks: vi.fn(),
   openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T10:30:00+05:30', by: 'Vivek', text: 'called, no answer' }], lead: { Email: 'rosa@example.com', Region: 'VIC', Status: 'Sourced', 'Qualified Lead': 'Yes', Date: '12/11/2026' } })),
-  moreTasks: vi.fn(async () => ({ success: true, added: 10 })),
   saveTask: vi.fn(async () => ({ success: true })),
   getLeaves: vi.fn(async () => ({ success: true, leaves: [{ id: 'abc12345', person: 'Harry', from: new Date(Date.now() + 19_800_000 - 3 * 86_400_000).toISOString().slice(0, 10), to: new Date(Date.now() + 19_800_000 + 3 * 86_400_000).toISOString().slice(0, 10), by: 'Harry' }] })),
   addLeave: vi.fn(async (person, from, to) => ({ success: true, leaves: [{ id: 'new11111', person, from, to, by: person }] })),
@@ -43,7 +42,7 @@ const tasks = {
     { lead_id: 7, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null, created_at: '2026-11-13T09:30:00+05:30' },
     { lead_id: 8, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-11', step: 2, closed_reason: null, created_at: '2026-11-05T09:30:00+05:30' },
     { lead_id: 9, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-16', step: 1, closed_reason: null },
-    { lead_id: 10, owner: 'Vivek', pool: 'new', state: 'closed', due_date: null, step: 1, closed_reason: 'positive' }
+    { lead_id: 10, owner: 'Vivek', pool: 'new', state: 'closed', due_date: null, step: 1, closed_reason: 'positive', updated_at: '2026-11-13T09:30:00+05:30' }
   ]
 };
 const ats = { rows: [7, 8, 9, 10].map(id => ({ id, 'Full Name': `Lead ${id}`, PhoneNumber: `+6140000000${id}`, References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': id === 8 ? 'Not responding' : '' })) };
@@ -65,28 +64,73 @@ const click = async (el) => { await act(async () => { el.dispatchEvent(new Mouse
 const byText = (sel, text) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(text));
 
 describe('TasksBoard', () => {
-  it('puts a lead that came today in New leads and the late followup in Due leads, with the ATS comment', async () => {
+  const tab = (label) => byText('[role=tab]', label);
+  const change = async (el, value) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
+      el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    });
+  };
+  const call = (leadId, day, detail) => ({ lead_id: leadId, at: `${day}T10:00:00+05:30`, kind: 'saved', person: 'Vivek', detail: JSON.stringify(detail) });
+
+  it('shows only received and scheduled leads for the selected IST dates', async () => {
     await render();
     expect(host.textContent).toContain('My tasks – Vivek');
     expect(host.textContent).toContain('Lead 7');
-    expect(host.textContent).not.toContain('Lead 8'); // a followup: under Due leads
-    expect(host.textContent).not.toContain('Lead 9'); // due Monday: under Upcoming
-    expect(byText('[role=tab]', 'New leads').textContent).toMatch(/New leads\s*1/);
-    expect(byText('[role=tab]', 'Due leads').textContent).toMatch(/Due leads\s*1/);
-    expect(byText('[role=tab]', 'Upcoming').textContent).toMatch(/Upcoming\s*1/);
-    expect(byText('[role=tab]', 'Positive').textContent).toMatch(/Positive\s*1/);
-    expect(byText('[role=tab]', 'Nurses')).toBeUndefined(); // only Deeksha has the Nurses list
-    await click(byText('[role=tab]', 'Due leads'));
-    expect(host.textContent).toContain('Lead 8');
-    expect(host.textContent).toContain('2d late');
+    expect(tab('New Leads Received').textContent).toMatch(/1$/);
+    expect(tab('Follow Up Calls').textContent).toMatch(/0$/);
+    expect(tab('Nurses')).toBeUndefined();
+    await click(tab('Follow Up Calls'));
+    expect(host.textContent).toContain('No leads for these dates');
+    await change(host.querySelector('select'), 'date');
+    await change(host.querySelector('.st-queue-filters input'), '2026-11-11');
+    expect(byText('tr', 'Lead 8')).toBeDefined();
+    expect(host.textContent).toContain('Not responding');
     expect(host.textContent).toContain('Followup 2 of 4');
+    expect(byText('tr', 'Lead 9')).toBeUndefined();
+    await change(host.querySelector('.st-queue-filters input'), '2026-11-16');
+    expect(byText('tr', 'Lead 9')).toBeDefined();
+    expect(byText('tr', 'Lead 8')).toBeUndefined();
   });
 
-  it('a new lead that already has a comment, or came on an earlier day, is a Due lead', async () => {
-    mocks.loadTasks.mockResolvedValue({ ...tasks, touched: [7] });
+  it('reflects comments in the completed tabs and keeps the original received and due rows', async () => {
+    const events = [
+      call(7, '2026-11-13', { phase: 'first', outcome: 'other', comment: 'Spoke about their options' }),
+      call(8, '2026-11-13', { phase: 'followup', dueDay: '2026-11-13', outcome: 'meeting', comment: 'Meeting scheduled with Shreya' }),
+      call(8, '2026-11-13', { phase: 'followup', dueDay: '2026-11-13', outcome: 'other', comment: 'Confirmed by phone' })
+    ];
+    mocks.loadTasks.mockResolvedValue({ ...tasks, queueEvents: events });
     await render();
-    expect(byText('[role=tab]', 'New leads').textContent).toMatch(/New leads\s*0/);
-    expect(byText('[role=tab]', 'Due leads').textContent).toMatch(/Due leads\s*2/);
+    expect(byText('tr', 'Lead 7')).toBeDefined();
+    await click(tab('First Call Made'));
+    expect(byText('tr', 'Lead 7').textContent).toContain('Spoke about their options');
+    await click(tab('Follow Up Calls'));
+    expect(byText('tr', 'Lead 8')).toBeDefined();
+    await click(tab('Follow Up Calls Made'));
+    expect(byText('tr', 'Lead 8').textContent).toContain('2 calls in range');
+    const analytics = host.querySelector('[aria-label="Follow Up Calls Made analytics"]');
+    expect(byText('dl div', 'Comments saved').textContent).toContain('2');
+    expect(analytics.textContent).toContain('Leads called1');
+    await click(tab('Meeting with Shreya'));
+    expect(byText('tr', 'Lead 8')).toBeDefined();
+  });
+
+  it('moves explicit Positive and Dead outcomes out of the other queues', async () => {
+    mocks.loadTasks.mockResolvedValue({
+      ...tasks,
+      tasks: tasks.tasks.map(t => t.lead_id === 7 ? { ...t, state: 'closed', closed_reason: 'dead' } : t),
+      queueEvents: [
+        call(7, '2026-11-13', { phase: 'first', outcome: 'dead', comment: 'Wrong number' }),
+        call(10, '2026-11-13', { phase: 'first', outcome: 'positive', comment: 'Wants help' })
+      ]
+    });
+    await render();
+    expect(tab('New Leads Received').textContent).toMatch(/0$/);
+    expect(tab('First Call Made').textContent).toMatch(/0$/);
+    await click(tab('Dead Leads'));
+    expect(byText('tr', 'Lead 7')).toBeDefined();
+    await click(tab('Customers Showing Interest'));
+    expect(byText('tr', 'Lead 10')).toBeDefined();
   });
 
   it('opens a lead (tracker) and saves "Followup - Not Responding" with a preview of the next followup', async () => {
@@ -117,21 +161,15 @@ describe('TasksBoard', () => {
     expect(mocks.saveTask).toHaveBeenCalledWith(7, 'other', 'will call back on Friday', undefined, '');
   });
 
-  it("shows today's progress and filters the list by the latest comment", async () => {
-    await render();
-    expect(host.textContent).toContain('3 done today');
-    expect(host.textContent).toContain('2 leads to work today, 1 of them overdue');
-    await click(byText('[role=tab]', 'Due leads'));
-    await click(byText('button.st-chip', 'Followup - Not Responding'));
-    expect(host.textContent).toContain('Lead 8');
-    expect(host.textContent).not.toContain('Lead 7');
-  });
-
   it('opens the next lead after saving', async () => {
-    const more = { lead_id: 11, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-12', step: 1, closed_reason: null, created_at: '2026-11-05T10:30:00+05:30' };
+    const more = { lead_id: 11, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 1, closed_reason: null, created_at: '2026-11-05T10:30:00+05:30' };
     mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, more], leads: { ...tasks.leads, 11: { id: 11, 'Full Name': 'Lead 11', PhoneNumber: '+61400000011', References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': '' } } });
     await render();
-    await click(byText('[role=tab]', 'Due leads'));
+    await click(tab('Follow Up Calls'));
+    await change(host.querySelector('select'), 'custom');
+    const [start, end] = host.querySelectorAll('.st-queue-filters input');
+    await change(start, '2026-11-11');
+    await change(end, '2026-11-13');
     await click(byText('tr', 'Lead 8').querySelector('button.primary'));
     const typeIn = async (el, value) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); }); };
     await click(byText('label', 'Dead lead').querySelector('input'));
@@ -160,17 +198,17 @@ describe('TasksBoard', () => {
     expect(byText('button', 'Save comment').disabled).toBe(false);
   });
 
-  it("a Positive lead of Deeksha goes to Harry, and every option has a followup date", async () => {
+  it("a Positive lead of Deeksha can be scheduled for Harry, while Dead closes it", async () => {
     mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', people: ['Deeksha'], tasks: tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })) });
     await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); });
     await act(async () => {});
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     await click(byText('label', 'Positive').querySelector('input'));
     expect(host.textContent).toContain('The lead goes to Harry to call');
-    expect(host.textContent).toContain("goes to Harry's Positive tab to call: today");
+    expect(host.textContent).toContain("goes to Harry's Customers Showing Interest tab: today");
     expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
     await click(byText('label', 'Dead lead').querySelector('input'));
-    expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
+    expect(host.querySelector('.st-other input[type="date"]')).toBeFalsy();
     await click(byText('label', 'Followup - Not Responding').querySelector('input'));
     expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
     await click(byText('label', 'Converted').querySelector('input'));
@@ -185,7 +223,7 @@ describe('TasksBoard', () => {
     await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); });
     await act(async () => {});
     expect(byText('[role=tab]', 'Nurses')).toBeDefined();
-    expect(host.textContent).toContain('2 leads to work today'); // the nurse lead is not daily work
+    expect(tab('Nurses')).toBeDefined();
     mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', nursesVisible: false, tasks: [...tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })), nurse] });
     await click(byText('button', 'Refresh'));
     expect(byText('[role=tab]', 'Nurses')).toBeUndefined();
@@ -289,34 +327,24 @@ describe('TasksBoard', () => {
     expect(host.textContent).toContain('Sourced');
   });
 
-  it('offers Close on new and older leads, and saves it', async () => {
-    const older = { lead_id: 40, owner: 'Vivek', pool: 'existing', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null };
-    mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, older], leads: { ...tasks.leads, 40: { id: 40, 'Full Name': 'Older Olive', PhoneNumber: '+61400000040', References: 'Marketing Leads', Position: 'Radiographer', 'Latest Comments': '' } } });
+  it('hides idle older leads and offers the Shreya meeting option on an open lead', async () => {
+    const older = { lead_id: 40, owner: 'Vivek', pool: 'existing', state: 'active', due_date: '2026-11-13', step: 0 };
+    mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, older], leads: { ...tasks.leads, 40: { 'Full Name': 'Older Olive' } } });
     await render();
+    expect(tab('Existing leads')).toBeUndefined();
+    expect(byText('tr', 'Older Olive')).toBeUndefined();
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
-    expect(byText('label', 'Close this lead')).toBeDefined(); // a new lead can be closed too
-    await click(byText('button', 'Close')); // the panel's Close button
-    await click(byText('[role=tab]', 'Existing leads'));
-    await click(byText('tr', 'Older Olive').querySelector('button.primary'));
-    await click(byText('label', 'Close this lead').querySelector('input'));
-    expect(host.textContent).toContain('The lead moves to Closed');
+    await click(byText('label', 'Meeting scheduled with Shreya').querySelector('input'));
+    expect(host.querySelector('.st-other input[type="date"]')).toBeNull();
+    expect(byText('button', 'Save comment').disabled).toBe(false);
     await click(byText('button', 'Save comment'));
-    expect(mocks.saveTask).toHaveBeenCalledWith(40, 'closed', '', undefined, '');
+    expect(mocks.saveTask).toHaveBeenCalledWith(7, 'meeting', '', undefined, '');
   });
 
-  it('asks whether to add 10 more older leads when today\'s are done', async () => {
-    await render();
-    expect(host.textContent).toContain("Today's older leads are done");
-    expect(host.textContent).toContain('40 more are waiting');
-    await click(byText('button', 'Add 10 more'));
-    expect(mocks.moreTasks).toHaveBeenCalledTimes(1);
-    await click(byText('button', 'Not now'));
-    expect(host.textContent).not.toContain("Today's older leads are done");
-  });
   it('lists a lead someone handed over in its own Assigned tab, with who sent it', async () => {
-    mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, { lead_id: 11, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null, created_at: '2026-11-01T09:30:00+05:30', assigned_by: 'Deeksha Divakar' }], leads: { ...tasks.leads, 11: { id: 11, 'Full Name': 'Lead 11', References: 'Migration Leads', Position: 'Nurse', 'Latest Comments': '' } } });
+    mocks.loadTasks.mockResolvedValue({ ...tasks, tasks: [...tasks.tasks, { lead_id: 11, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 0, closed_reason: null, created_at: '2026-11-01T09:30:00+05:30', assigned_by: 'Deeksha Divakar', updated_at: '2026-11-13T09:30:00+05:30' }], leads: { ...tasks.leads, 11: { id: 11, 'Full Name': 'Lead 11', References: 'Migration Leads', Position: 'Nurse', 'Latest Comments': '' } } });
     await render();
-    expect(byText('[role=tab]', 'Assigned').textContent).toMatch(/Assigned\s*1/);
+    expect(byText('[role=tab]', 'Assigned').textContent).toMatch(/Assigned Leads\s*1/);
     expect(host.textContent).not.toContain('Lead 11'); // not in New leads
     await click(byText('[role=tab]', 'Assigned'));
     expect(host.textContent).toContain('Lead 11');
@@ -387,16 +415,11 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Lead 7').textContent).toMatch(/9:30:00 am/);
     expect(byText('tr', 'Lead 7').textContent).toMatch(/11:45:00 am/);
   });
-  it('lists a lead with the Top Priority mark on its own Top priority tab, ahead of the other queues', async () => {
-    mocks.loadTasks.mockResolvedValue({ ...tasks, priority: [7], priorityAt: { 7: { at: '2026-11-16T09:15:00+05:30', estimated: false, source: 'WhatsApp' } }, leads: { ...tasks.leads, 7: { ...tasks.leads[7], 'Top Priority': 'WhatsApp' } } });
+  it('keeps a lead with an ATS priority mark in its ordinary queue', async () => {
+    mocks.loadTasks.mockResolvedValue({ ...tasks, leads: { ...tasks.leads, 7: { ...tasks.leads[7], 'Top Priority': 'WhatsApp' } } });
     await render();
-    expect(byText('[role=tab]', 'Top priority').textContent).toMatch(/Top priority\s*1/);
-    expect(host.textContent).not.toContain('Lead 7'); // no longer in New leads
-    await click(byText('[role=tab]', 'Top priority'));
-    expect(host.textContent).toContain('Lead 7');
-    expect(host.textContent).toContain('Marked top priority');
-    expect(byText('tr', 'Lead 7').textContent).toMatch(/9:15:00 am/);
-    expect(byText('tr', 'Lead 7').textContent).toContain('WhatsApp');
+    expect(tab('Top priority')).toBeUndefined();
+    expect(byText('tr', 'Lead 7')).toBeDefined();
   });
   it('selects every lead of a tab and transfers them to another person after a confirmation', async () => {
     await render();
@@ -448,10 +471,11 @@ describe('TasksBoard', () => {
   });
 
   it('opens a closed lead again from its window', async () => {
-    mocks.loadTasks.mockResolvedValue({ ...tasks });
-    mocks.reopenTask.mockResolvedValueOnce({ success: true, task: { lead_id: 10, owner: 'Vivek', pool: 'new', state: 'active', due_date: '2026-11-13', step: 1, closed_reason: null } });
+    const reopened = { ...tasks.tasks[3], state: 'active', due_date: '2026-11-13', closed_reason: null };
+    mocks.loadTasks.mockResolvedValueOnce(tasks).mockResolvedValue({ ...tasks, tasks: [...tasks.tasks.slice(0, 3), reopened] });
+    mocks.reopenTask.mockResolvedValueOnce({ success: true, task: reopened });
     await render();
-    await click(byText('[role=tab]', 'Positive'));
+    await click(tab('Customers Showing Interest'));
     await click(byText('tr', 'Lead 10').querySelector('button.primary'));
     expect(host.querySelector('.st-modal').textContent).toContain('Closed lead');
     expect(host.querySelector('.st-modal').textContent).not.toContain('Save comment');
