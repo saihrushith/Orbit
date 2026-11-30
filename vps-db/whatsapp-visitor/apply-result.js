@@ -1,7 +1,7 @@
 // Visitor visa chat (081 line): saves what the person said and sends the reply. The intake questions are fixed text, same
 // words and same order every time (user, 2026-11-28); the AI only reads the answers and writes answers to company questions
-// (about_us) and the "regarding <it> our migration expert will talk with u on a call" line once every detail is in.
-// Questions asked before every detail is in get "before I explain that I have a few questions for u..." and the same question again.
+// (about_us) and the "regarding <it> our migration expert will talk with you on a call" line once every detail is in.
+// Questions asked before every detail is in get "before I explain that I have a few questions for you..." and the same question again.
 // The greeting, the closing line and the 1/2/3 options for who pays are fixed here. Builds the Visitor Visa row.
 const inp = $('Load Candidate (Visitor)').item.json;
 const now = new Date().toISOString();
@@ -27,18 +27,18 @@ const ORDER = ['full_name', 'travel_date', 'nationality', 'passport_status', 'tr
 // and a question re-asked goes out word for word. The bot is Shelly Rose from Orbit Migration Advisory.
 const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 const QUESTION = {
-  full_name: 'What is ur name?', travel_date: 'When r u planning to visit Australia?', nationality: 'What is ur nationality?',
-  passport_status: 'Do u have a valid passport?', trip_funding: 'Who will sponsor ur trip?'
+  full_name: 'What is your name?', travel_date: 'When are you planning to visit Australia?', nationality: 'What is your nationality?',
+  passport_status: 'Do you have a valid passport?', trip_funding: 'Who will sponsor your trip?'
 };
 // any question while details are still missing (fees, work, documents, anything off track) is held back politely, then the
 // same question again; questions about the company or Shelly herself are answered (ai.about_us)
 // (user 2026-11-28: "mention what they are asking and customize that message everytime"): the line names their topic
 // (ai.topic, else a guess from the words) and never uses the same wording twice in a row
 const DEFER_LINES = [
-  (t) => 'Before I explain abt ' + t + ' I have a few questions for u then we can talk abt it',
-  (t) => 'I will tell u abt ' + t + ' but first I need a few details from u',
-  (t) => 'We can talk abt ' + t + ' once I get a few details from u',
-  (t) => 'Let me get a few details from u first then I will come to ' + t
+  (t) => 'Before I explain about ' + t + ' I have a few questions for you then we can talk about it',
+  (t) => 'I will tell you about ' + t + ' but first I need a few details from you',
+  (t) => 'We can talk about ' + t + ' once I get a few details from you',
+  (t) => 'Let me get a few details from you first then I will come to ' + t
 ];
 function guessTopic(text) {
   const s = String(text || '').toLowerCase();
@@ -46,7 +46,7 @@ function guessTopic(text) {
   if (/how long|processing|time take|takes time/.test(s)) return 'the processing time';
   if (/work|job|salon|employ/.test(s)) return 'working in Australia';
   if (/document|papers|checklist/.test(s)) return 'the documents';
-  if (/chance|eligib|approv|reject|refus/.test(s)) return 'ur chances';
+  if (/chance|eligib|approv|reject|refus/.test(s)) return 'your chances';
   return 'that';
 }
 function deferLine(topic, rawText) {
@@ -63,11 +63,11 @@ function deferLine(topic, rawText) {
 const OPTIONS = { trip_funding: ['Self', 'Family', 'Sponsor in Australia'] };
 const withOptions = (f, text) => [text].concat((OPTIONS[f] || []).map((o, i) => `${i + 1}. ${o}`)).join('\n');
 const optionByNumber = (f, text) => { const m = String(text || '').match(/^\s*(\d)\s*[.)]?\s*$/); return m && OPTIONS[f] ? (OPTIONS[f][Number(m[1]) - 1] || '') : ''; };
-const GREETING = 'Hi im Shelly Rose from Orbit Migration Advisory';
-const GREET_ASK = 'What is ur name and when r u planning to visit Australia?';
-const CLOSING = 'Thank u for the info our migration expert will call u shortly';
-const STOPPED = pickOne(['No problem thank u for ur time', 'No worries take care', 'Sure I wont msg again take care']);
-const AFTER_CLOSE = pickOne(['Our migration expert will call u shortly', 'Our expert will be in touch soon', 'U will get a call from our migration expert soon']);
+const GREETING = 'Hi I am Shelly Rose from Orbit Migration Advisory';
+const GREET_ASK = 'What is your name and when are you planning to visit Australia?';
+const CLOSING = 'Thank you for the information our migration expert will call you shortly';
+const STOPPED = pickOne(['No problem thank you for your time', 'No worries take care', 'Sure I will not message you again take care']);
+const AFTER_CLOSE = pickOne(['Our migration expert will call you shortly', 'Our expert will be in touch soon', 'You will get a call from our migration expert soon']);
 const CALLS_LINE = /migration (agent|expert) (will|can)|be in touch|get a call/i;
 
 function buildRow(lead, a, status) {
@@ -220,8 +220,8 @@ function respond() {
     parts.push(answer ? answer : (aiReply && asking === '' && !short ? aiReply : AFTER_CLOSE)); lead.pending = []; return;
   }
   const about = ai.about_us === true && answer;
-  if (!next) {   // every detail is in: their question gets "regarding <it> our migration expert will talk with u on a call", then the closing
-    if (offTrack) parts.push(answer || 'Regarding that our migration expert will talk with u on a call');
+  if (!next) {   // every detail is in: their question gets "regarding <it> our migration expert will talk with you on a call", then the closing
+    if (offTrack) parts.push(answer || 'Regarding that our migration expert will talk with you on a call');
     if (!CALLS_LINE.test(parts.join(' '))) parts.push(CLOSING);
     status = 'Completed'; lead.pending = []; return;
   }
@@ -236,7 +236,7 @@ function respond() {
 }
 
 if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
-  parts.push("Sorry, I can only read text messages here. Could u type it out for me?");
+  parts.push("Sorry, I can only read text messages here. Could you type it out for me?");
 } else if (stopped) {
   status = 'Ended'; lead.endReason = 'Applicant stopped the chat'; lead.pending = []; parts.push(STOPPED);
 } else if (inp.isFirst) {
@@ -258,13 +258,16 @@ if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
   respond();
 }
 lead.status = status;
-// texting style (user, 2026-11-28): only the first letter capital, no punctuation except "?", and the usual shortcuts
-// wherever they sound the same (u, ur, r, wt, y, pls, coz, abt, msg, tmrw), the greeting included. Only the numbered
-// option lines ("1. Self") are sent exactly as written.
-const SHORT = { 'you are': 'u r', 'youre': 'ur', 'your': 'ur', 'yours': 'urs', 'you': 'u', 'youll': 'ull', 'youve': 'uve', 'youd': 'ud',
-  'are': 'r', 'what': 'wt', 'whats': 'wts', 'why': 'y', 'okay': 'ok', 'please': 'pls', 'because': 'coz', 'about': 'abt',
-  'message': 'msg', 'messages': 'msgs', 'tomorrow': 'tmrw', 'thanks': 'thx', 'see you': 'cu',
-  'yourself': 'urself', 'yourselves': 'urselves' };
+// texting style (user, 2026-11-28): only the first letter capital (and I), no punctuation except "?".
+// Full words only (user, 2026-11-30): no shortcuts. Any shortcut or squashed contraction (the AI's, or "won't" once the
+// apostrophe is stripped) is written out in full: u -> you, ur -> your, wt -> what, abt -> about, im -> I am, dont -> do not.
+// Only the numbered option lines ("1. Self") are sent exactly as written.
+const SHORT = { 'u': 'you', 'ur': 'your', 'urs': 'yours', 'r': 'are', 'wt': 'what', 'wts': 'what is', 'abt': 'about', 'pls': 'please', 'plz': 'please',
+  'coz': 'because', 'bcoz': 'because', 'msg': 'message', 'msgs': 'messages', 'tmrw': 'tomorrow', 'thx': 'thanks', 'cu': 'see you',
+  'urself': 'yourself', 'ull': 'you will', 'uve': 'you have', 'ud': 'you would', 'youre': 'you are', 'youll': 'you will', 'youve': 'you have',
+  'im': 'i am', 'ive': 'i have', 'dont': 'do not', 'doesnt': 'does not', 'didnt': 'did not', 'cant': 'cannot', 'wont': 'will not',
+  'isnt': 'is not', 'arent': 'are not', 'wasnt': 'was not', 'wouldnt': 'would not', 'couldnt': 'could not', 'shouldnt': 'should not',
+  'whats': 'what is', 'thats': 'that is', 'theres': 'there is', 'info': 'information' };
 const SHORT_RE = new RegExp('\\b(' + Object.keys(SHORT).sort((x, y) => y.length - x.length).join('|').replace(/ /g, '\\s+') + ')\\b', 'g');
 function texting(s) {
   let t = String(s || '');
@@ -274,6 +277,7 @@ function texting(s) {
   t = t.replace(/['\u2019`]/g, '').replace(/[^\p{L}\p{N}\s?\u0000-\u0003]/gu, ' ');
   t = t.toLowerCase().replace(SHORT_RE, (m) => SHORT[m.replace(/\s+/g, ' ')] || m);
   t = t.replace(/\u0001/g, '.').replace(/\u0002/g, ',').replace(/\u0003/g, ':').replace(/\s*\?\s*/g, '? ').replace(/[ \t]+/g, ' ').replace(/ *\n */g, ' ').trim();
+  t = t.replace(/\bi\b/g, 'I');   // before the emails come back, so an address is never touched
   t = t.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[Number(i)]);
   return t.replace(/^(\p{L})/u, (c) => c.toUpperCase());
 }
@@ -300,7 +304,7 @@ function humanise(part) {
 }
 parts.forEach((p, i) => { if (p && i === parts.findIndex(Boolean)) parts[i] = humanise(p); });
 // no filler at all (user, 2026-11-28: "you dont need to say got it thanks like that everytime"): an opening
-// "got it / ok / thanks / great / noted / sure ..." is cut from every AI part; "Nice meeting u <name>", the closing line
+// "got it / ok / thanks / great / noted / sure ..." is cut from every AI part; "Nice meeting you <name>", the closing line
 // and the stop line are fixed text and stay
 const FILLER = /^(got it|ok great|ok cool|okay|ok|great|noted|alright|all right|perfect|sure|no worries|no problem|cool|nice|awesome|understood|i see|thanks|thank you|thx|ty)\b(?!\s+(meeting|for your time|for ur time|you for (the|ur|your) (info|time)|u for (the|ur) (info|time)))[\s,.!:;-]*/i;
 const THANKS_SENTENCE = /^(thanks|thank you|thx)\b[^.?!\n]*[.!]\s*/i;
