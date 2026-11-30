@@ -7,6 +7,7 @@ export const QUEUE_DATES = [
 ];
 
 export function queueRange(preset, today, dates) {
+  if (preset === 'all') return { from: null, to: today };
   if (preset === 'lastWeek') {
     const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
     return { from: addDays(monday, -7), to: addDays(monday, -1) };
@@ -15,13 +16,12 @@ export function queueRange(preset, today, dates) {
 }
 
 export const taskDay = (at) => at ? istDayOf(Date.parse(at)) : null;
-export const matchesDay = (day, { from, to }) => Boolean(day && from <= day && day <= to);
+export const matchesDay = (day, { from, to }) => Boolean(day && (!from || from <= day) && day <= to);
 
-export function scheduledFollowup(task, previousCall, today) {
+export function scheduledFollowup(task, previousCall) {
   if (task.pool === 'nurses' || task.state !== 'active' || !task.due_date) return null;
-  const missedFirstContact = task.pool === 'new' && !isHandedOver(task) && (task.due_date < today || task.due_date > (taskDay(task.created_at) || today));
   const hadFollowup = previousCall && (previousCall.outcome !== 'meeting' || previousCall.dueDay);
-  return hadFollowup || task.step > 0 || missedFirstContact ? task.due_date : null;
+  return hadFollowup || task.step > 0 ? task.due_date : null;
 }
 
 export function groupQueueActivity(events) {
@@ -39,9 +39,9 @@ export function groupQueueActivity(events) {
   return groups;
 }
 
-export function taskQueues(rows, events, range, today) {
+export function taskQueues(rows, events, range, today, dueRange = range) {
   const activity = groupQueueActivity(events);
-  const queues = { new: [], first: [], followups: [], followupMade: [], positive: [], dead: [], meeting: [], assigned: [], nurses: [] };
+  const queues = { new: [], due: [], first: [], followups: [], followupMade: [], positive: [], dead: [], meeting: [], assigned: [], nurses: [] };
   for (const row of rows) {
     const { task } = row;
     const group = activity.get(task.lead_id);
@@ -67,14 +67,20 @@ export function taskQueues(rows, events, range, today) {
       continue;
     }
     if (arrived) add('new', receipt);
+    // Once the arrival day ends, an untouched lead stays due until its first saved call.
+    if (task.pool === 'new' && task.state === 'active' && !calls.length && !group?.reopened && !task.step && receipt && receipt < today) {
+      const nextDay = addDays(receipt, 1);
+      const dueDay = task.due_date > nextDay ? task.due_date : nextDay;
+      if (dueDay <= today && matchesDay(dueDay, dueRange)) add('due', dueDay);
+    }
     const first = saved.filter(e => e.phase === 'first');
     if (first.length) add('first', taskDay(first[0].at), first);
-    const followup = saved.filter(e => e.phase === 'followup' || e.dueDay);
+    const followup = saved.filter(e => e.phase === 'followup');
     if (followup.length) add('followupMade', taskDay(followup.at(-1).at), followup);
     const lastCall = calls.at(-1);
     const previousCall = group?.reopened && (!lastCall || Date.parse(group.reopened) > Date.parse(lastCall.at)) ? { outcome: 'reopened' } : lastCall;
-    const dueDay = scheduledFollowup(task, previousCall, today);
-    const dueCalls = calls.filter(e => matchesDay(e.dueDay, range));
+    const dueDay = scheduledFollowup(task, previousCall);
+    const dueCalls = calls.filter(e => e.phase === 'followup' && matchesDay(e.dueDay, range));
     const matchedDue = [...new Set([...(matchesDay(dueDay, range) ? [dueDay] : []), ...dueCalls.map(e => e.dueDay)])].sort();
     if (matchedDue.length) queues.followups.push({ ...row, queueDay: matchedDue[0], queueCalls: saved, arrived, followupDays: matchedDue });
     const meeting = saved.findLast(e => e.outcome === 'meeting');
@@ -83,6 +89,11 @@ export function taskQueues(rows, events, range, today) {
     if (task.state === 'active' && isHandedOver(task) && matchesDay(assigned, range)) add('assigned', assigned);
   }
   return queues;
+}
+
+// Receipt totals include leads that have already moved into an outcome tab.
+export function countLeadArrivals(rows, range) {
+  return rows.filter(({ task }) => ['new', 'positive'].includes(task.pool) && matchesDay(taskDay(task.created_at), range)).length;
 }
 
 export function queueTotals(rows) {

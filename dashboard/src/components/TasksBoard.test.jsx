@@ -104,6 +104,34 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Lead 8')).toBeUndefined();
   });
 
+  it('stacks uncalled leads from prior days in Due Leads, with its own default and date filter', async () => {
+    const untouched = (id, day) => ({
+      lead_id: id, owner: 'Vivek', pool: 'new', state: 'active', step: 0,
+      created_at: `${day}T11:00:00+05:30`, due_date: day
+    });
+    const add = [untouched(21, '2026-11-12'), untouched(22, '2026-11-09'), untouched(23, '2026-11-12')];
+    mocks.loadTasks.mockResolvedValue({
+      ...tasks,
+      tasks: [...tasks.tasks, ...add],
+      leads: { ...tasks.leads, 21: { 'Full Name': 'Due today' }, 22: { 'Full Name': 'Due earlier' }, 23: { 'Full Name': 'Already called' } },
+      queueEvents: [call(23, '2026-11-12', { phase: 'first', outcome: 'other' })]
+    });
+    await render();
+    expect(tab('Due Leads').textContent).toMatch(/2$/);
+    await click(tab('Due Leads'));
+    const filter = host.querySelector('.st-queue-filters select');
+    expect(filter.value).toBe('all');
+    expect([...host.querySelectorAll('tbody tr')].map(r => r.querySelector('.c-lead b').textContent)).toEqual(['Due earlier', 'Due today']);
+    await change(filter, 'today');
+    expect(byText('tr', 'Due earlier')).toBeUndefined();
+    expect(byText('tr', 'Due today')).toBeDefined();
+    await click(tab('New Leads Received'));
+    expect(filter.value).toBe('today');
+    expect(byText('tr', 'Lead 7')).toBeDefined();
+    await click(tab('Due Leads'));
+    expect(host.querySelector('.st-queue-filters select').value).toBe('today');
+  });
+
   it('reflects comments in the completed tabs and keeps the original received and due rows', async () => {
     const events = [
       call(7, '2026-11-13', { phase: 'first', outcome: 'other', comment: 'Spoke about their options' }),
@@ -126,17 +154,23 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Lead 8')).toBeDefined();
   });
 
-  it('moves explicit Positive and Dead outcomes out of the other queues', async () => {
+  it('keeps all three arrivals in the received total when the third moves to Dead Leads', async () => {
+    const moreArrivals = [11, 12].map(lead_id => ({ ...tasks.tasks[0], lead_id }));
     mocks.loadTasks.mockResolvedValue({
       ...tasks,
-      tasks: tasks.tasks.map(t => t.lead_id === 7 ? { ...t, state: 'closed', closed_reason: 'dead' } : t),
+      tasks: [...tasks.tasks.map(t => t.lead_id === 7 ? { ...t, state: 'closed', closed_reason: 'dead' } : t), ...moreArrivals],
+      leads: { ...tasks.leads, 11: { 'Full Name': 'Lead 11' }, 12: { 'Full Name': 'Lead 12' } },
       queueEvents: [
         call(7, '2026-11-13', { phase: 'first', outcome: 'dead', comment: 'Wrong number' }),
         call(10, '2026-11-13', { phase: 'first', outcome: 'positive', comment: 'Wants help' })
       ]
     });
     await render();
-    expect(tab('New Leads Received').textContent).toMatch(/0$/);
+    expect(tab('New Leads Received').textContent).toMatch(/3$/);
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(byText('dl div', 'Leads received').textContent).toContain('3');
+    expect(byText('tr', 'Lead 7')).toBeUndefined();
+    expect(host.textContent).toContain('1 moved to an outcome tab');
     expect(tab('First Call Made').textContent).toMatch(/0$/);
     await click(tab('Dead Leads'));
     expect(byText('tr', 'Lead 7')).toBeDefined();

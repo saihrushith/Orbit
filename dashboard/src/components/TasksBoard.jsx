@@ -16,7 +16,7 @@ import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy'
 import { phoneCountry } from '../lib/localTime';
 import LocalTime from './LocalTime';
 import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, stepLabel, stripKindPrefix } from '../lib/taskRules';
-import { QUEUE_DATES, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
+import { QUEUE_DATES, countLeadArrivals, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
 import { AddRowsPanel, addedMessage } from './AtsSheetWorkspace';
@@ -51,6 +51,7 @@ const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', '
 
 const QUEUES = [
   ['new', 'New Leads Received', Inbox],
+  ['due', 'Due Leads', AlarmClock],
   ['first', 'First Call Made', Check],
   ['followups', 'Follow Up Calls', AlarmClock],
   ['followupMade', 'Follow Up Calls Made', History],
@@ -317,7 +318,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
   if (!rows.length) {
-    const [title, text] = q ? ['No lead matches your search', 'Try another name or comment.'] : ['No leads for these dates', 'Choose a different date range.'];
+    const [title, text] = q ? ['No lead matches your search', 'Try another name or comment.'] : queue === 'due' ? ['No due leads for these dates', 'Uncalled leads appear here when they’re due.'] : ['No leads for these dates', 'Choose a different date range.'];
     return <div className="st-listwrap"><div className="st-empty"><ListChecks size={26} /><b>{title}</b><p>{text}</p></div></div>;
   }
   return (
@@ -342,7 +343,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
                 {isAdmin && <td className="st-muted c-extra">{cameText(times?.[r.task.lead_id])}</td>}
                 {isAdmin && <td className="st-muted c-extra">{commentedText(times?.[r.task.lead_id])}</td>}
                 <td className="c-step"><Steps task={r.task} /></td>
-                <td className="c-due">{r.followupDays ? r.followupDays.map(dayLabel).join(", ") : dueCell(r.task, today, holidays)}</td>
+                <td className="c-due">{r.followupDays ? r.followupDays.map(dayLabel).join(", ") : dueCell(queue === 'due' ? { ...r.task, due_date: r.queueDay } : r.task, today, holidays)}</td>
                 <td className="r c-act"><span className="st-row" style={{ justifyContent: 'flex-end' }}><button type="button" className="st-btn sm ghost" onClick={(e) => { e.stopPropagation(); copyNumber(r.task.lead_id).catch(() => {}); }} aria-label={`Copy number of ${r.lead?.['Full Name'] || 'lead'}`}><Copy size={16} />Copy</button><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></span></td>
               </tr>
             ))}
@@ -1148,9 +1149,16 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const [autoNext, setAutoNext] = useState(() => { try { return localStorage.getItem(AUTO_NEXT_KEY) !== '0'; } catch { return true; } });
   const changeAutoNext = (on) => { setAutoNext(on); try { localStorage.setItem(AUTO_NEXT_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
 
-  const [preset, setPreset] = useState('today');
+  const [regularPreset, setRegularPreset] = useState('today');
+  const [duePreset, setDuePreset] = useState('all');
   const [dates, setDates] = useState(() => ({ from: todayInIst(), to: todayInIst() }));
-  const updateDate = (field, value) => setDates(prev => ({ ...prev, [field]: value }));
+  const [dueDates, setDueDates] = useState(() => ({ from: todayInIst(), to: todayInIst() }));
+  const showDue = tab === 'due';
+  const preset = showDue ? duePreset : regularPreset;
+  const setPreset = showDue ? setDuePreset : setRegularPreset;
+  const filterDates = showDue ? dueDates : dates;
+  const setFilterDates = showDue ? setDueDates : setDates;
+  const updateDate = (field, value) => setFilterDates(prev => ({ ...prev, [field]: value }));
   const withNurses = key === 'Deeksha';
   const loadVersion = useRef(0);
   const load = useCallback(async (quiet) => {
@@ -1180,13 +1188,17 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const today = data?.today || todayInIst();
   const holidays = useMemo(() => new Set(data?.holidays || []), [data]);
   const rows = useMemo(() => (data?.tasks || []).map(task => ({ task, lead: atsById?.[task.lead_id] })), [data, atsById]);
-  const range = useMemo(() => queueRange(preset, today, dates), [preset, today, dates]);
-  const inTab = useMemo(() => taskQueues(rows, data?.queueEvents || [], range, today), [rows, data, range, today]);
+  const regularRange = useMemo(() => queueRange(regularPreset, today, dates), [regularPreset, today, dates]);
+  const dueRange = useMemo(() => queueRange(duePreset, today, dueDates), [duePreset, today, dueDates]);
+  const range = showDue ? dueRange : regularRange;
+  const inTab = useMemo(() => taskQueues(rows, data?.queueEvents || [], regularRange, today, dueRange), [rows, data, regularRange, today, dueRange]);
+  const arrivals = useMemo(() => countLeadArrivals(rows, regularRange), [rows, regularRange]);
+  const outcomeArrivals = Math.max(0, arrivals - inTab.new.length);
   const nursesOn = key === 'Deeksha' && data?.nursesVisible !== false;
   const queues = QUEUES.filter(([id]) => id !== 'nurses' || nursesOn);
   const needle = q.trim().toLowerCase();
   const searched = useMemo(() => {
-    const base = [...inTab[tab]].sort((a, b) => (tab === 'followups' ? a.queueDay.localeCompare(b.queueDay) : b.queueDay.localeCompare(a.queueDay)) || b.task.lead_id - a.task.lead_id);
+    const base = [...inTab[tab]].sort((a, b) => (['followups', 'due'].includes(tab) ? a.queueDay.localeCompare(b.queueDay) : b.queueDay.localeCompare(a.queueDay)) || b.task.lead_id - a.task.lead_id);
     if (!needle) return base;
     return base.filter(r => [r.lead?.['Full Name'], r.lead?.['Latest Comments'], r.lead?.References, r.lead?.Position, ...r.queueCalls.map(call => call.comment)].join(' ').toLowerCase().includes(needle));
   }, [inTab, tab, needle]);
@@ -1290,7 +1302,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             <div className="st-group-title">Queues</div>
             {queues.map(([key, label, Icon]) => (
               <button key={key} role="tab" type="button" className="st-nav" aria-selected={tab === key} onClick={() => setTab(key)}>
-                <Icon size={16} />{label}<span className="st-nav-count">{data ? nf.format(inTab[key].length) : '–'}</span>
+                <Icon size={16} />{label}<span className="st-nav-count">{data ? nf.format(key === 'new' ? arrivals : inTab[key].length) : '–'}</span>
               </button>
             ))}
           </div>
@@ -1317,7 +1329,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           {view === 'tasks' && (
             <div className="st-head-tools">
               <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, comment" aria-label="Search" /></label>
-              <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${range.from}-${range.to}`, queueSheet(list, today, queueLabel, shownPerson, holidays, range)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
+              <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${range.from || 'all'}-${range.to}`, queueSheet(list, today, queueLabel, shownPerson, holidays, range)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
               <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
             </div>
           )}
@@ -1336,18 +1348,18 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           <>
             {data && !data.live && <p className="st-note" style={{ marginBottom: 12 }}>The tasks are not switched on yet.</p>}
             <div className="st-row st-queue-filters">
-              <label className="st-label">Date filter <select className="st-input" value={preset} onChange={e => setPreset(e.target.value)}>{QUEUE_DATES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-              {preset === 'date' && <label className="st-label">Date <input className="st-input" type="date" value={dates.from} onChange={e => updateDate('from', e.target.value)} /></label>}
+              <label className="st-label">Date filter <select className="st-input" value={preset} onChange={e => setPreset(e.target.value)}>{showDue && <option value="all">All</option>}{QUEUE_DATES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+              {preset === 'date' && <label className="st-label">Date <input className="st-input" type="date" value={filterDates.from} onChange={e => updateDate('from', e.target.value)} /></label>}
               {preset === 'custom' && <>
-                <label className="st-label">Start date <input className="st-input" type="date" value={dates.from} onChange={e => updateDate('from', e.target.value)} /></label>
-                <label className="st-label">End date <input className="st-input" type="date" value={dates.to} onChange={e => updateDate('to', e.target.value)} /></label>
+                <label className="st-label">Start date <input className="st-input" type="date" value={filterDates.from} onChange={e => updateDate('from', e.target.value)} /></label>
+                <label className="st-label">End date <input className="st-input" type="date" value={filterDates.to} onChange={e => updateDate('to', e.target.value)} /></label>
               </>}
-              <span className="st-muted">{dayLabel(range.from)}{range.from !== range.to && ` to ${dayLabel(range.to)}`} · IST</span>
+              <span className="st-muted">{range.from ? `${dayLabel(range.from)}${range.from !== range.to ? ` to ${dayLabel(range.to)}` : ''}` : 'All due dates'} · IST</span>
             </div>
             {data && <section aria-label={`${queueLabel} analytics`}>
               <Strip items={[
                 ['Leads in this tab', nf.format(list.length), null, '', 'blue'],
-                ['Leads received', nf.format(totals.received), null, '', 'blue'],
+                ['Leads received', nf.format(tab === 'new' ? arrivals : totals.received), tab === 'new' && outcomeArrivals ? `${nf.format(outcomeArrivals)} moved to an outcome tab` : null, '', 'blue'],
                 ['Leads called', nf.format(totals.worked), null, '', 'green'],
                 ['Comments saved', nf.format(totals.saves), null, '', 'green']
               ]} />
