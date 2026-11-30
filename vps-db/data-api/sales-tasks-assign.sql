@@ -35,19 +35,33 @@ BEGIN
 END
 $fn$;
 
+-- A configured IST date holds only the leads received from 18:00 until midnight that day.
+CREATE OR REPLACE FUNCTION public.orbit_hold_sales_arrival(p_at timestamptz)
+RETURNS boolean LANGUAGE sql STABLE AS $fn$
+  SELECT (p_at AT TIME ZONE 'Asia/Kolkata')::time >= time '18:00'
+    AND EXISTS (
+      SELECT 1 FROM public.app_settings
+      WHERE key = 'sales_arrival_hold_day'
+        AND value = to_char(p_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
+    );
+$fn$;
+
 CREATE OR REPLACE FUNCTION public.orbit_assign_new_lead() RETURNS trigger LANGUAGE plpgsql AS $fn$
 DECLARE
   r record;
   made bigint;
+  held boolean := public.orbit_hold_sales_arrival(now());
 BEGIN
   BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.app_settings WHERE key = 'tasks_last_event_id') THEN RETURN NULL; END IF;
     SELECT * INTO r FROM public.orbit_task_owner(NEW."References", now());
     INSERT INTO public.lead_tasks (lead_id, owner, pool, state, due_date, step, created_at)
-      VALUES (NEW.id, r.task_owner, r.task_pool, 'active', r.task_due, 0, now())
+      VALUES (NEW.id, CASE WHEN held THEN '' ELSE r.task_owner END, r.task_pool,
+              CASE WHEN held THEN 'held' ELSE 'active' END,
+              CASE WHEN held THEN NULL ELSE r.task_due END, 0, now())
       ON CONFLICT (lead_id) DO NOTHING;
     GET DIAGNOSTICS made = ROW_COUNT;
-    IF made > 0 THEN
+    IF made > 0 AND NOT held THEN
       INSERT INTO public.task_events (lead_id, person, kind, detail) VALUES (NEW.id, r.task_owner, 'created', r.task_pool);
     END IF;
   EXCEPTION WHEN OTHERS THEN

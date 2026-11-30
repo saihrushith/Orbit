@@ -20,7 +20,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.app_settings WHERE key = 'tasks_last_event_id') THEN RETURN NULL; END IF;
     WHILE extract(dow FROM d) = 0 OR EXISTS (SELECT 1 FROM public.work_holidays h WHERE h.day = d) LOOP d := d + 1; END LOOP;
     SELECT * INTO t FROM public.lead_tasks WHERE lead_id = NEW.id;
+    IF FOUND AND t.state = 'held' THEN
+      UPDATE public.ats SET "Assigned To" = '' WHERE id = NEW.id AND coalesce("Assigned To", '') <> '';
+      RETURN NULL;
+    END IF;
     IF NOT FOUND THEN
+      IF TG_OP = 'INSERT' AND public.orbit_hold_sales_arrival(now()) THEN RETURN NULL; END IF;
       INSERT INTO public.lead_tasks (lead_id, owner, pool, state, due_date, step, assigned_by, created_at)
         VALUES (NEW.id, who, 'new', 'active', d, 0, 'ATS sheet', now()) ON CONFLICT (lead_id) DO NOTHING;
       INSERT INTO public.task_events (lead_id, person, kind, detail) VALUES (NEW.id, who, 'assigned', 'new task by ATS sheet');

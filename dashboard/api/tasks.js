@@ -9,7 +9,7 @@ import { restrictedScope } from '../src/lib/portalAccess.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
 import { scheduledFollowup } from '../src/lib/taskQueues.js';
 import { parseLeadDate } from '../src/lib/leadAnalytics.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, assignNewLead, holdSalesArrival, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -33,6 +33,7 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, assignNewLead, assignExistingLead
 //   emailSettings  admin: the mailbox (password write-only) and the email templates
 const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
 const KEY_LAST_EVENT = 'tasks_last_event_id';
+const KEY_ARRIVAL_HOLD_DAY = 'sales_arrival_hold_day';
 const KEY_DRIP = 'tasks_drip_per_day';
 const KEY_NURSES = 'tasks_nurses_visible';
 const KEY_LEAVES = 'sales_leaves'; // JSON list of { id, person, from, to, by }
@@ -58,6 +59,12 @@ export function validateTasksRequest(body) {
     case 'load':
       if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
       return { action, person: body.person, nurses: body.nurses === true };
+    case 'held':
+      return { action };
+    case 'releaseHeld':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      if (!isPerson(body.to)) throw new HttpError(400, 'Unknown person');
+      return { action, leadId: body.leadId, to: body.to };
     case 'open':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       return { action, leadId: body.leadId };
@@ -231,7 +238,7 @@ async function timesOf(tasks) {
 const loadHolidays = async () => new Set((await select('work_holidays', 'day', [], [{ col: 'day', ascending: true }])).map(r => r.day));
 
 // New leads since the last look become tasks (the owner follows the time the lead entered the ATS).
-async function adoptNewLeads(holidays, last) {
+async function adoptNewLeads(holidays, last, holdDay) {
   if (last === null) return; // the tasks are not switched on yet (seed script)
   const events = await select('ats_lead_events', 'id,row_id,at,estimated', [{ col: 'kind', op: 'eq', value: 'added' }, { col: 'id', op: 'gt', value: last }], [{ col: 'id', ascending: true }], PAGE);
   if (!events.length) return;
@@ -246,13 +253,20 @@ async function adoptNewLeads(holidays, last) {
     if (!refs.has(id)) continue; // the lead was deleted again
     const { owner, pool } = assignNewLead({ reference: refs.get(id), atMs });
     // created_at is the moment the lead arrived (not when someone opened the screen), so the first-touch time counts from the real arrival.
-    rows.push({ lead_id: Number(id), owner, pool, state: 'active', due_date: pool === 'nurses' ? null : firstDueDay(atMs, holidays), step: 0, created_at: istIso(atMs) });
+    const held = holdSalesArrival(atMs, holdDay);
+    rows.push({ lead_id: Number(id), owner: held ? '' : owner, pool, state: held ? 'held' : 'active', due_date: held || pool === 'nurses' ? null : firstDueDay(atMs, holidays), step: 0, created_at: istIso(atMs) });
   }
   for (const part of chunks(rows)) {
     const made = await run({ op: 'upsert', table: 'lead_tasks', values: part, onConflict: 'lead_id', ignoreDuplicates: true, columns: 'lead_id,owner,pool' });
-    await logEvent(made.map(m => ({ lead_id: m.lead_id, person: m.owner, kind: 'created', detail: m.pool })));
+    await logEvent(made.filter(m => m.owner).map(m => ({ lead_id: m.lead_id, person: m.owner, kind: 'created', detail: m.pool })));
   }
   await setSetting(KEY_LAST_EVENT, events[events.length - 1].id, 'Sales tasks: the last "added" lead event that was turned into a task');
+}
+
+async function adoptRecentLeads() {
+  const [holidays, last, holdDay] = await Promise.all([loadHolidays(), getSetting(KEY_LAST_EVENT), getSetting(KEY_ARRIVAL_HOLD_DAY)]);
+  await adoptNewLeads(holidays, last, holdDay);
+  return { holidays, last };
 }
 
 // The comment log (table lead_followups): the comment saved at each step of the contact cycle, one column per step. Comments saved at the same step are joined with " | ".
@@ -383,7 +397,7 @@ async function emailPlan(leadId) {
   const forAddress = !forLead && to ? sent.find(r => r.to.toLowerCase() === to.toLowerCase()) || null : null;
   return { lead, template, to, forLead, forAddress };
 }
-const canAct = (member, person, task) => member.role === 'admin' || (person && task.owner === person);
+const canAct = (member, person, task) => task.state !== 'held' && (member.role === 'admin' || (person && task.owner === person));
 
 // ---- Leave ---------------------------------------------------------------------------------------------------------------------
 const readLeaves = async () => {
@@ -469,14 +483,41 @@ export default async function handler(req, res) {
     const me = personOfMember(member);
     const today = todayInIst();
     if (!isAdmin && !me) throw new HttpError(403, 'Tasks are for Vivek, Deeksha and Harry');
-    if (['holiday', 'settings', 'emailSettings'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
+    if (['holiday', 'settings', 'emailSettings', 'held', 'releaseHeld'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
     if (request.action === 'summary' && !isAdmin && request.person && request.person !== me) throw new HttpError(403, 'You can only see your own numbers');
+
+    if (request.action === 'held') {
+      await adoptRecentLeads();
+      const tasks = await selectAll('lead_tasks', 'lead_id,created_at', [{ col: 'state', op: 'eq', value: 'held' }], [{ col: 'created_at', ascending: true }, { col: 'lead_id', ascending: true }]);
+      const leads = await leadsOf(tasks.map(t => t.lead_id));
+      const rows = tasks.filter(t => leads[t.lead_id]).map(t => {
+        const lead = leads[t.lead_id];
+        const { owner } = assignNewLead({ reference: lead.References, atMs: Date.parse(t.created_at) });
+        return { id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', at: t.created_at, suggested: owner };
+      });
+      return res.status(200).json({ success: true, rows });
+    }
+
+    if (request.action === 'releaseHeld') {
+      const task = await taskOf(request.leadId);
+      if (!task || task.state !== 'held') throw new HttpError(409, 'This lead is no longer waiting for assignment.');
+      const pool = task.pool === 'nurses' && request.to === 'Deeksha' ? 'nurses' : 'new';
+      const dueDate = pool === 'nurses' ? null : nextWorkingDay(today, await loadHolidays());
+      const by = member.name || member.email;
+      const done = await run({
+        op: 'update', table: 'lead_tasks',
+        values: { owner: request.to, pool, state: 'active', assigned_by: by, due_date: dueDate, updated_at: istIso() },
+        filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'state', op: 'eq', value: 'held' }]
+      });
+      if (!done.length) throw new HttpError(409, 'This lead has already been assigned.');
+      await logEvent([{ lead_id: request.leadId, person: request.to, kind: 'assigned', detail: `released by ${by}` }]);
+      return res.status(200).json({ success: true });
+    }
 
     if (request.action === 'load') {
       const person = isAdmin ? (request.person || me) : me;
       if (!person) throw new HttpError(400, 'Pick a person');
-      const [holidays, last] = await Promise.all([loadHolidays(), getSetting(KEY_LAST_EVENT)]);
-      await adoptNewLeads(holidays, last);
+      const { holidays, last } = await adoptRecentLeads();
       if (last !== null && Date.now() - lastLeaveSync > LEAVE_SYNC_MS) {
         lastLeaveSync = Date.now();
         try { await syncLeaves(today, await readLeaves()); } catch (e) { lastLeaveSync = 0; console.error('syncLeaves failed', e?.message); }
@@ -512,7 +553,7 @@ export default async function handler(req, res) {
       const who = request.person || me;
       if (!who) throw new HttpError(400, 'Pick a person');
       const tasks = await selectAll('lead_tasks', 'lead_id,state,due_date,step,closed_reason,created_at',
-        [...(who === 'All' ? [] : [{ col: 'owner', op: 'eq', value: who }]), { col: 'pool', op: 'eq', value: 'new' }, { col: 'created_at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'created_at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }],
+        [...(who === 'All' ? [] : [{ col: 'owner', op: 'eq', value: who }]), { col: 'pool', op: 'eq', value: 'new' }, { col: 'state', op: 'neq', value: 'held' }, { col: 'created_at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'created_at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }],
         [{ col: 'created_at', ascending: false }]);
       const ids = tasks.map(t => t.lead_id);
       const [leads, ...eventParts] = await Promise.all([leadsOf(ids), ...chunks(ids).map(part => select('task_events', 'lead_id,at', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], [{ col: 'id', ascending: true }], PAGE))]);

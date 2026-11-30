@@ -1,0 +1,53 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+
+const { requireTeamMember, callData } = vi.hoisted(() => ({ requireTeamMember: vi.fn(), callData: vi.fn() }));
+vi.mock('./_lib/server.js', async original => ({ ...await original(), requireTeamMember }));
+vi.mock('./_lib/orbitData.js', () => ({ callData, getDb: vi.fn() }));
+
+import handler from './tasks.js';
+
+const hold = { lead_id: 12, owner: '', state: 'held', pool: 'new' };
+const admin = { id: 'held-test-admin', role: 'admin', name: 'Admin' };
+
+async function post(body) {
+  const result = {};
+  await handler({ method: 'POST', headers: {}, body }, {
+    status(code) { result.status = code; return this; },
+    json(payload) { result.payload = payload; }
+  });
+  return result;
+}
+
+beforeEach(() => {
+  callData.mockReset();
+  requireTeamMember.mockResolvedValue({ member: admin });
+});
+
+it('rejects both held-lead actions for staff', async () => {
+  requireTeamMember.mockResolvedValue({ member: { id: 'held-test-staff', role: 'ats', name: 'Deeksha' } });
+  expect((await post({ action: 'held' })).status).toBe(403);
+  expect((await post({ action: 'releaseHeld', leadId: 12, to: 'Harry' })).status).toBe(403);
+  expect(callData).not.toHaveBeenCalled();
+});
+
+it('releases a held lead only once and preserves the original arrival date', async () => {
+  let task = { ...hold, created_at: '2026-11-30T18:01:00+05:30' };
+  callData.mockImplementation(async ({ request }) => {
+    if (request.table === 'work_holidays' || request.table === 'task_events') return { rows: [] };
+    if (request.op === 'select') return { rows: [task] };
+    expect(request.filters).toContainEqual({ col: 'state', op: 'eq', value: 'held' });
+    task = { ...task, ...request.values };
+    return { rows: [task] };
+  });
+  expect((await post({ action: 'releaseHeld', leadId: 12, to: 'Harry' })).status).toBe(200);
+  expect(task).toMatchObject({ owner: 'Harry', state: 'active', created_at: '2026-11-30T18:01:00+05:30' });
+  expect((await post({ action: 'releaseHeld', leadId: 12, to: 'Deeksha' })).status).toBe(409);
+  expect(task.owner).toBe('Harry');
+  expect(callData.mock.calls.filter(([x]) => x.request.table === 'task_events')).toHaveLength(1);
+});
+
+it('prevents releasing an ordinary existing follow-up from the hold action', async () => {
+  callData.mockResolvedValue({ rows: [{ ...hold, owner: 'Deeksha', state: 'active', step: 2 }] });
+  expect((await post({ action: 'releaseHeld', leadId: 12, to: 'Harry' })).status).toBe(409);
+  expect(callData).toHaveBeenCalledTimes(1);
+});
