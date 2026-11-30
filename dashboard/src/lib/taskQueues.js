@@ -63,7 +63,8 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
     if (task.closed_reason === 'converted') continue;
     const receipt = taskDay(task.created_at);
     if (task.pool === 'nurses') {
-      if (task.state === 'active' && matchesDay(receipt, range)) add('nurses', receipt);
+      const receivedOrAssigned = taskDay(group?.assigned) || receipt;
+      if (task.state === 'active' && matchesDay(receivedOrAssigned, range)) add('nurses', receivedOrAssigned);
       continue;
     }
     if (arrived) add('new', receipt);

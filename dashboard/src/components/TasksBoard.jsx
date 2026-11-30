@@ -3,7 +3,7 @@ import {
   Activity, AlarmClock, Archive, ArrowLeft, BadgeCheck, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, Check, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   Mail, PencilLine, PhoneOff, Plus, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, UsersRound, X
 } from 'lucide-react';
-import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadHeldLeads, loadTasks, logPhoneCopy, numberTask, openTask, releaseHeldLead, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
 import { downloadCsv } from '../lib/download';
 import { HeaderFilter, RF_STYLE, applyRowFilters, columnOptions } from './RowFilters';
@@ -1128,6 +1128,64 @@ function chipOf(lead) {
   return 'other';
 }
 
+function HeldLeads() {
+  const [rows, setRows] = useState(null);
+  const [choices, setChoices] = useState({});
+  const [assigning, setAssigning] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const load = useCallback(async () => {
+    setError('');
+    try { setRows((await loadHeldLeads()).rows); } catch (e) { setError(e.message); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const assign = async (row, to) => {
+    setAssigning(row.id);
+    setError('');
+    setNotice('');
+    try {
+      await releaseHeldLead(row.id, to);
+      setRows(previous => previous.filter(r => r.id !== row.id));
+      setNotice(`Lead assigned to ${to}.`);
+    } catch (e) {
+      if (e.status === 409) setRows(previous => previous.filter(r => r.id !== row.id));
+      setError(e.message);
+    } finally {
+      setAssigning(null);
+    }
+  };
+
+  return (
+    <section className="st-panel" aria-label="Leads held for assignment">
+      <header><h3>Waiting for assignment{rows ? ` (${nf.format(rows.length)})` : ''}</h3>
+        <button type="button" className="st-btn" onClick={load} disabled={assigning !== null}><RefreshCw size={16} />Refresh</button>
+      </header>
+      {error && <p className="st-alert" role="alert">{error}</p>}
+      {notice && <p className="st-note" role="status">{notice}</p>}
+      {rows === null && !error && <p className="st-body" role="status">Loading held leads…</p>}
+      {rows?.length === 0 && <p className="st-body">No leads are waiting for assignment.</p>}
+      {rows?.length > 0 && <div className="st-scroll"><table className="st-table">
+        <thead><tr><th>Lead</th><th>Source</th><th>Received (IST)</th><th>Assign to</th></tr></thead>
+        <tbody>{rows.map(row => {
+          const assignee = choices[row.id] || row.suggested;
+          return <tr key={row.id}>
+            <td>{row.name || 'Unnamed lead'}</td>
+            <td>{row.reference || '–'}</td>
+            <td>{exactText(row.at)}</td>
+            <td><div className="st-row">
+              <select className="st-input" aria-label={`Assign ${row.name || 'lead'} to`} value={assignee} disabled={assigning !== null} onChange={e => setChoices(previous => ({ ...previous, [row.id]: e.target.value }))}>
+                {PEOPLE.map(person => <option key={person}>{person}</option>)}
+              </select>
+              <button type="button" className="st-btn primary" disabled={assigning !== null} onClick={() => assign(row, assignee)}>{assigning === row.id ? 'Assigning…' : 'Assign'}</button>
+            </div></td>
+          </tr>;
+        })}</tbody>
+      </table></div>}
+    </section>
+  );
+}
+
 export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const isAdmin = member?.role === 'admin';
   const me = personOfMember(member);
@@ -1272,8 +1330,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     load(true);
   };
   const noun = { numbers: 'reports', leads: 'leads', emails: 'emails', leave: 'leave', customers: 'customers', tasks: 'tasks' }[view] || 'tasks';
-  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'customers' ? 'Customers' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
-  const subtitle = view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off and the Nurses list';
+  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'customers' ? 'Customers' : view === 'held' ? 'Held Leads' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
+  const subtitle = view === 'held' ? 'New arrivals awaiting an admin assignment' : view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off and the Nurses list';
 
   return (
     <div className="st">
@@ -1284,6 +1342,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           <div className="st-group">
             <div className="st-group-title">Team</div>
             <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
+            <button type="button" className="st-nav" aria-current={view === 'held'} onClick={() => setView('held')}><Inbox size={16} />Held Leads</button>
             {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={['tasks', 'numbers', 'leads', 'emails'].includes(view) && person === p} onClick={() => { setPerson(p); setView(['numbers', 'leads', 'emails'].includes(view) ? view : 'tasks'); }}><UserRound size={16} />{p}</button>)}
             <button type="button" className="st-nav" aria-current={view === 'customers'} onClick={() => setView('customers')}><UsersRound size={16} />Customers</button>
             <button type="button" className="st-nav" aria-current={view === 'tracking'} onClick={() => setView('tracking')}><Activity size={16} />Tracking</button>
@@ -1336,6 +1395,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         </header>
         {error && <p role="alert" className="st-alert">{error}</p>}
 
+        {view === 'held' && isAdmin && <HeldLeads />}
         {view === 'overview' && <MyNumbers key="All" today={todayInIst()} person="All" onPick={(p) => { setPerson(p); setView('numbers'); }} />}
         {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={todayInIst()} person={shownPerson} counts={!isAdmin} />}
         {view === 'tracking' && isAdmin && <Tracking today={todayInIst()} />}

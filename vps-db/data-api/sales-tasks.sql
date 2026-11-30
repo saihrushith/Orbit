@@ -1,7 +1,7 @@
 -- Sales tasks (Tasks tab of the ATS dashboard): every lead that a salesperson has to work is one row in lead_tasks.
---   owner    Vivek (Marketing), Deeksha or Harry (Migration)
+--   owner    Vivek (Marketing), Deeksha or Harry (Migration), empty while held
 --   pool     'new' (leads that came after go-live), 'existing' (older leads, fed in a few a day), 'nurses' (Deeksha's Sales team list, no automatic followups)
---   state    'queued' (waiting to be fed in), 'active' (a task, due on due_date), 'closed' (see closed_reason: dead / positive / finished)
+--   state    'queued' (waiting to be fed in), 'held' (awaiting admin assignment), 'active' (a task, due on due_date), 'closed' (see closed_reason: dead / positive / finished)
 --   step     how many times "Not responding" was saved (the followup the lead is on)
 -- task_events is the tracker: opened (the person opened the lead), saved (a comment was saved; opened_at = when they opened it), assigned, created, fed.
 -- work_holidays: the days off besides Sunday (the admin edits them). task_drip: the days the existing leads were already fed in for each person.

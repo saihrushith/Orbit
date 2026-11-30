@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, assignValues, withoutPriority, istIso, assignNewLead, bucketOf, decide, isPositiveHandover, positiveHandover, POSITIVE_HANDOVER_MARK, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, assignValues, holdSalesArrival, withoutPriority, istIso, assignNewLead, bucketOf, decide, isPositiveHandover, positiveHandover, POSITIVE_HANDOVER_MARK, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
+
+it('holds arrivals only from 6 pm IST on the configured day', () => {
+  const day = '2026-11-30';
+  expect(holdSalesArrival(ist('2026-11-30T17:59:59'), day)).toBe(false);
+  expect(holdSalesArrival(ist('2026-11-30T18:00:00'), day)).toBe(true);
+  expect(holdSalesArrival(ist('2026-11-30T23:59:59'), day)).toBe(true);
+  expect(holdSalesArrival(ist('2026-12-01T00:00:00'), day)).toBe(false);
+  expect(holdSalesArrival(ist('2026-12-01T18:30:00'), day)).toBe(false);
+  expect(holdSalesArrival(ist('2026-11-30T18:30:00'), null)).toBe(false);
+});
 
 describe('working days and followup dates', () => {
   it('skips Sundays and the admin holidays', () => {

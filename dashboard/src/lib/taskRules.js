@@ -61,6 +61,9 @@ export const isDeekshaReference = (reference) => ['social selling', 'linkedin le
 export const isHarryReference = (reference) => refOf(reference) === 'linkedin leads';
 export const isMigrationLeadsReference = (reference) => refOf(reference) === 'migration leads';
 
+// The configured date is a one-day hold and uses the lead's original arrival time.
+export const holdSalesArrival = (atMs, holdDay) => Boolean(holdDay && istDayOf(atMs) === holdDay && istMinuteOfDay(atMs) >= 18 * 60);
+
 // Who gets a lead that has just arrived (atMs = the moment it entered the ATS).
 // Sales team -> Deeksha's Nurses list; Social selling and LinkedIn Leads Deeksha -> Deeksha; LinkedIn Leads -> Harry; Marketing -> Vivek; Migration -> Deeksha from 6:30 PM to 9:30 AM IST, Harry otherwise.
 export function assignNewLead({ reference, atMs }) {
