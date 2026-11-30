@@ -250,7 +250,8 @@ if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
   else if (next) { q = withOptions(next, QUESTION[next]); lead.asked[next] = (lead.asked[next] || 0) + 1; }
   else q = CLOSING + '.';
   const lead1 = ai.about_us === true && answer ? answer : (offTrack && q !== CLOSING + '.' ? deferLine(ai.topic, rawMsg) : '');
-  if (lead1) parts.push(GREETING + ' ' + lead1, q); else parts.push(GREETING + ' ' + q);
+  // greeting, the answer or hold-back line, and the question go out as separate messages (user 2026-11-30)
+  if (lead1) parts.push(GREETING, lead1, q); else parts.push(GREETING + ' ' + q);
   for (const f of ask) lead.asked[f] = (lead.asked[f] || 0) + 1;   // a part left unanswered is asked again at the end
   lead.pending = ask.length ? ask : (next ? [next] : []);
   if (!ask.length && !next) status = 'Completed';
