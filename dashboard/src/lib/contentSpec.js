@@ -23,3 +23,22 @@ export function driveFileId(link) {
   const m = /drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,80})/.exec(s);
   return m ? m[1] : '';
 }
+
+export const audienceOptions = [
+  ['employers', 'Australian employers and HR teams'],
+  ['skilled', 'Skilled professionals'],
+  ['workers', 'Workers considering employer sponsorship'],
+  ['students', 'Students and recent graduates'],
+  ['family', 'Partners and families'],
+  ['visitors', 'Visitors']
+];
+
+export function approvedPromotionLine({ discount, service, expires, terms, keyword }) {
+  const fields = [discount, service, expires, terms, keyword].map(value => String(value || '').trim());
+  if (fields.some(value => !value || /[|\r\n]/.test(value))) return '';
+  const [percent, covered, date, conditions, word] = fields;
+  if (!/^(?:[1-9]|[1-9]\d)% off$/i.test(percent) || covered.length > 72 || conditions.length > 220
+    || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(date)
+    || !Number.isFinite(Date.parse(date)) || !/^[A-Za-z]{3,16}$/.test(word)) return '';
+  return `Approved promotion: ${[percent, covered, date, conditions, word.toUpperCase()].join(' | ')}`;
+}

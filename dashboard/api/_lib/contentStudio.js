@@ -1,6 +1,6 @@
 // Content studio (admins only). Posts and blogs live in the database table content_items, reached through the private n8n webhook
 // "Orbit Content DB API". Picture previews (Drive) and AI captions still go through "Orbit Content Studio API".
-import { CONTENT_SHEETS, MAX_CELL } from '../../src/lib/contentSpec.js';
+import { CONTENT_SHEETS, MAX_CELL, approvedPromotionLine } from '../../src/lib/contentSpec.js';
 import { toColumns, toRow } from '../../src/lib/contentRows.js';
 import { HttpError } from './errors.js';
 
@@ -57,6 +57,15 @@ export function validateContentRequest(body) {
     if (!kinds.length || kinds.some(k => !['post', 'blog'].includes(k))) throw new HttpError(400, 'Choose post, blog or both');
     const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
     if (notes.length > 1000) throw new HttpError(400, 'The notes are too long');
+    const promotions = notes.split(/\r?\n/).filter(line => /^Approved promotion:/i.test(line.trim()));
+    if (promotions.length) {
+      const fields = promotions[0].trim().slice('Approved promotion:'.length).split('|').map(field => field.trim());
+      const [discount, service, expires, terms, keyword] = fields;
+      const valid = fields.length === 5 && approvedPromotionLine({ discount, service, expires, terms, keyword });
+      if (promotions.length !== 1 || !valid || Date.parse(expires) <= Date.now() || titles.length !== 1 || !kinds.includes('post')) {
+        throw new HttpError(400, 'An approved promotion needs current terms and exactly one social title');
+      }
+    }
     return { action: 'fromTitles', titles, kinds, notes };
   }
   if (op === 'ideas') {

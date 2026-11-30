@@ -12,6 +12,13 @@ export const CX_CSS = `
 .st.cx .st-hero .st-btn:not(.primary):hover:not(:disabled){background:rgba(255,255,255,.1)}
 .cx-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
 .cx-tools .grow{flex:1}
+.cx-editorial{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:20px 24px;margin-bottom:20px;background:#173a5c;border-radius:12px;color:#fff}
+.cx-editorial h2{margin:0 0 6px;font-size:22px;line-height:1.25;font-weight:650}
+.cx-editorial p{margin:0;max-width:62ch;line-height:1.5;color:#e2ecf6}
+.cx-editorial .st-btn{flex-shrink:0}
+.cx-guide{display:grid;gap:12px;margin:0;padding:16px 28px 20px 40px;line-height:1.55}
+.cx-refs{display:flex;gap:8px;flex-wrap:wrap;padding:16px}
+.cx-editorial-notes{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--st-ink-2);line-height:1.55}
 .mm-mail{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;width:100%;padding:12px 16px;border:0;border-bottom:1px solid var(--st-line);background:transparent;text-align:left;cursor:pointer;color:inherit;font:inherit}
 .mm-mail:hover{background:var(--st-hover)}
 .mm-mail .mm-sub{grid-column:2;color:var(--st-ink-3);font-size:12px;line-height:16px}

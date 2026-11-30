@@ -12,12 +12,12 @@ import GuideView from './content/GuideView';
 
 // The Content studio (admins only). Content: ideas the automation made, to approve and schedule. Social posts and Blogs: what was approved,
 // with its image, caption and status until it goes out. Everything is kept in the database (content_items), so the screens are instant.
-const VIEWS = [['overview', 'Overview', LayoutDashboard], ['ideas', 'Content', Lightbulb], ['social', 'Social posts', ImageIcon], ['blogs', 'Blogs', FileText], ['calendar', 'Calendar', CalendarDays], ['guide', 'How it works', BookOpen]];
+const VIEWS = [['overview', 'Overview', LayoutDashboard], ['ideas', 'Ideas & briefs', Lightbulb], ['social', 'Social posts', ImageIcon], ['blogs', 'Blogs', FileText], ['calendar', 'Calendar', CalendarDays], ['guide', 'Editorial guide', BookOpen]];
 const SUB = {
   overview: 'What needs you, what is coming up and what the automations did · India time',
-  ideas: 'Ideas and drafts the automation made. Approve one and pick when it goes out',
-  social: 'Approved posts with their image, caption and the time they go out',
-  blogs: 'Approved blogs, the drafts you are reading and the ones that are live',
+  ideas: 'Plan educational and conversion content for Orbit’s migration audiences',
+  social: 'Review the image and caption before scheduling a post',
+  blogs: 'Review drafts, request a rewrite and track what’s published',
   calendar: 'Posts and blogs scheduled to go out, and what went live · India time',
   guide: 'How content is made and the safety rules'
 };
@@ -25,7 +25,7 @@ const initials = (v) => (String(v || '?').trim().split(/\s+/).slice(0, 2).map(w 
 const active = (sheet) => ({ ...sheet, rows: sheet.rows.filter(r => r.stage === 'active') });
 
 export default function ContentPortal({ member, onSwitchPortal, onLogout }) {
-  const [view, setView] = useState('overview');
+  const [view, setView] = useState('ideas');
   const social = useContentSheet('social');
   const blogs = useContentSheet('blogs');
   const [socialOpen, setSocialOpen] = useState(null);
