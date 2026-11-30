@@ -75,35 +75,41 @@ BEGIN
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION public.dk_mirror_reply(p jsonb, cid bigint) RETURNS void LANGUAGE plpgsql AS $fn$
+-- 2026-11-30: recipient falls back to the reply mailbox while mail_accounts.from_email is unset; v_ names avoid column clashes
+CREATE OR REPLACE FUNCTION public.dk_mirror_reply(p jsonb, cid bigint)
+ RETURNS void
+ LANGUAGE plpgsql
+AS $function$
 DECLARE
   c record;
-  cls text := p->>'class';
-  iso text := public.dk_ist_iso();
-  label text := CASE cls WHEN 'hot' THEN 'Hot' WHEN 'warm' THEN 'Warm' WHEN 'cold' THEN 'Cold' ELSE 'Neutral' END;
-  folder text := CASE cls WHEN 'bounce' THEN 'bounced' WHEN 'auto' THEN 'auto_reply' ELSE 'inbox' END;
-  email text := lower(trim(p->>'from_email'));
-  status text := CASE cls WHEN 'bounce' THEN 'Bounced' WHEN 'unsubscribe' THEN 'Unsubscribed' WHEN 'auto' THEN NULL ELSE 'Responded' END;
-  reason text := coalesce(nullif(left(p->>'reason', 300), ''), CASE cls WHEN 'hot' THEN 'Interested in the offer' WHEN 'cold' THEN 'Not interested' WHEN 'warm' THEN 'Replied, interest unclear' WHEN 'unsubscribe' THEN 'Asked to stop emails' WHEN 'bounce' THEN 'Address rejected the email' ELSE 'Automatic reply' END);
+  v_cls text := p->>'class';
+  v_iso text := public.dk_ist_iso();
+  v_label text := CASE p->>'class' WHEN 'hot' THEN 'Hot' WHEN 'warm' THEN 'Warm' WHEN 'cold' THEN 'Cold' ELSE 'Neutral' END;
+  v_folder text := CASE p->>'class' WHEN 'bounce' THEN 'bounced' WHEN 'auto' THEN 'auto_reply' ELSE 'inbox' END;
+  v_email text := lower(trim(p->>'from_email'));
+  v_status text := CASE p->>'class' WHEN 'bounce' THEN 'Bounced' WHEN 'unsubscribe' THEN 'Unsubscribed' WHEN 'auto' THEN NULL ELSE 'Responded' END;
+  v_reason text := coalesce(nullif(left(p->>'reason', 300), ''), CASE p->>'class' WHEN 'hot' THEN 'Interested in the offer' WHEN 'cold' THEN 'Not interested' WHEN 'warm' THEN 'Replied, interest unclear' WHEN 'unsubscribe' THEN 'Asked to stop emails' WHEN 'bounce' THEN 'Address rejected the email' ELSE 'Automatic reply' END);
+  -- the account's sender address is not set while the mailbox automation is off: fall back to the mailbox the replies arrive in
+  v_to text := coalesce((SELECT a.from_email FROM public.mail_accounts a WHERE a.name = coalesce(p->>'account', 'Deeksha')), 'migrationassistant12@orbitsi.com');
 BEGIN
   SELECT m.email, m.name, m.company INTO c FROM public.mail_contacts m WHERE m.id = cid;
-  IF FOUND THEN email := c.email; END IF;
+  IF FOUND THEN v_email := lower(trim(c.email)); END IF;
   INSERT INTO public.dk_email_messages (thread_id, direction, folder, sender_email, sender_name, recipient_email, subject, body_text, company, contact_name, lead_class, lead_reason, is_read, message_id, date)
-    VALUES ('thread_' || regexp_replace(email, '[^a-z0-9]+', '_', 'g'), 'inbound', folder, p->>'from_email', coalesce(c.name, p->>'from_email'), (SELECT from_email FROM public.mail_accounts WHERE name = coalesce(p->>'account', 'Deeksha')),
-      p->>'subject', p->>'body', c.company, c.name, label, reason, false, p->>'message_id', now());
+    VALUES ('thread_' || regexp_replace(v_email, '[^a-z0-9]+', '_', 'g'), 'inbound', v_folder, p->>'from_email', coalesce(c.name, p->>'from_email'), v_to,
+      p->>'subject', p->>'body', c.company, c.name, v_label, v_reason, false, nullif(p->>'message_id', ''), now());
   IF cid IS NOT NULL THEN
-    UPDATE public.dk_email_campaign_leads SET status = coalesce(status, 'Responded'), responded_date = now(), reply_type = cls, reply_snippet = left(coalesce(p->>'body', ''), 300), lead_class = label, lead_reason = reason,
-      auto_reply_date = CASE WHEN cls = 'auto' THEN now() ELSE auto_reply_date END, bounce_date = CASE WHEN cls = 'bounce' THEN now() ELSE bounce_date END, updated_at = now() WHERE lower(email) = email;
+    UPDATE public.dk_email_campaign_leads l SET status = coalesce(v_status, l.status), responded_date = now(), reply_type = v_cls, reply_snippet = left(coalesce(p->>'body', ''), 300), lead_class = v_label, lead_reason = v_reason,
+      auto_reply_date = CASE WHEN v_cls = 'auto' THEN now() ELSE l.auto_reply_date END, bounce_date = CASE WHEN v_cls = 'bounce' THEN now() ELSE l.bounce_date END, updated_at = now() WHERE lower(l.email) = v_email;
     UPDATE public.dk_email_contacts SET
-      "Status" = coalesce(status, "Status"), "Responded Date" = CASE WHEN cls IN ('auto', 'bounce') THEN "Responded Date" ELSE iso END,
-      "Reply Type" = CASE cls WHEN 'bounce' THEN 'Bounced' WHEN 'auto' THEN 'Auto Reply' WHEN 'unsubscribe' THEN 'Unsubscribe' ELSE 'Reply' END,
-      "Reply Snippet" = left(coalesce(p->>'body', ''), 300), "Auto Reply Date" = CASE WHEN cls = 'auto' THEN iso ELSE "Auto Reply Date" END,
-      "Bounce Date" = CASE WHEN cls = 'bounce' THEN iso ELSE "Bounce Date" END, "Lead Class" = label, "Lead Reason" = reason
-      WHERE lower(btrim("Email")) = email;
+      "Status" = coalesce(v_status, "Status"), "Responded Date" = CASE WHEN v_cls IN ('auto', 'bounce') THEN "Responded Date" ELSE v_iso END,
+      "Reply Type" = CASE v_cls WHEN 'bounce' THEN 'Bounced' WHEN 'auto' THEN 'Auto Reply' WHEN 'unsubscribe' THEN 'Unsubscribe' ELSE 'Reply' END,
+      "Reply Snippet" = left(coalesce(p->>'body', ''), 300), "Auto Reply Date" = CASE WHEN v_cls = 'auto' THEN v_iso ELSE "Auto Reply Date" END,
+      "Bounce Date" = CASE WHEN v_cls = 'bounce' THEN v_iso ELSE "Bounce Date" END, "Lead Class" = v_label, "Lead Reason" = v_reason
+      WHERE lower(btrim("Email")) = v_email;
   END IF;
-  PERFORM public.dk_bump_summary(0, CASE WHEN cls = 'bounce' THEN 1 ELSE 0 END, CASE WHEN cls = 'auto' THEN 1 ELSE 0 END, CASE WHEN cls = 'hot' THEN 1 ELSE 0 END, CASE WHEN cls = 'warm' THEN 1 ELSE 0 END, CASE WHEN cls = 'cold' THEN 1 ELSE 0 END);
+  PERFORM public.dk_bump_summary(0, CASE WHEN v_cls = 'bounce' THEN 1 ELSE 0 END, CASE WHEN v_cls = 'auto' THEN 1 ELSE 0 END, CASE WHEN v_cls = 'hot' THEN 1 ELSE 0 END, CASE WHEN v_cls = 'warm' THEN 1 ELSE 0 END, CASE WHEN v_cls = 'cold' THEN 1 ELSE 0 END);
 END
-$fn$;
+$function$;
 
 -- the engine functions now also write the old-shaped tables
 CREATE OR REPLACE FUNCTION public.mail_record_sent(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $fn$
