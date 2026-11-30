@@ -120,13 +120,17 @@ export function blogChecklist(item) {
   const words = wordCount(html);
   const cta = /subclass-485-visa-free-eligibility-assessment|visa-evaluation-individuals-families|partner-visa-assessment|employer-visa-consultation/.test(html);
   const legacy = !cta && /book-discovery-call/.test(html);
-  const official = /<a\s[^>]*href="https:\/\/immi\.homeaffairs\.gov\.au\//i.test(html);
+  const destinations = [...html.matchAll(/<a\b[^>]*\bhref\s*=\s*(["'])(https:\/\/[^"'<>]+)\1/gi)].map(match => match[2]);
+  const official = destinations.some(url => /^https:\/\/immi\.homeaffairs\.gov\.au\//i.test(url));
+  const service = destinations.some(url => /^https:\/\/orbitmigrationadvisory\.com\/[^/?#]+/i.test(url)
+    && !/\/(?:book-discovery-call|subclass-485-visa-free-eligibility-assessment|visa-evaluation-individuals-families|partner-visa-assessment|employer-visa-consultation)(?:[/?#]|$)/i.test(url));
   if (!legacy) {
     const excerpt = String(item.Excerpt || '');
     const hasBanner = driveFileIdOf(item['Image link (Google Drive)']) || item['Image URL (WordPress)'];
     return [
       { ok: words >= 650 && words <= 1400, label: 'Focused draft', note: `${words} words (target 750 to 1,200)` },
       { ok: official, label: 'Official source', note: 'Check that the Home Affairs or VEVO link supports the claim' },
+      { ok: service, label: 'Orbit service link', note: 'A clickable link to relevant Orbit guidance' },
       { ok: cta, label: 'Relevant Orbit assessment', note: 'An invitation to discuss the reader’s circumstances' },
       { ok: /<h2[\s>]/i.test(html) && /<(?:ol|ul)[\s>]/i.test(html), label: 'Practical steps', note: 'Descriptive headings and a short checklist' },
       { ok: excerpt.length >= 80 && excerpt.length <= 155, label: 'Search excerpt', note: `${excerpt.length} characters (80 to 155)` },

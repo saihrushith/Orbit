@@ -11,7 +11,7 @@ export const articleDoc = (title, html) => `<!doctype html><meta charset="utf-8"
 body{margin:0;padding:24px 28px 48px;font:16px/1.65 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;color:#374151;background:#fff}
 h1{font:600 30px/1.3 'Varela Round','DM Sans',system-ui,sans-serif;color:#0b2a4a;margin:0 0 16px}
 h2,h3,h4{color:#0b2a4a;line-height:1.35;margin:28px 0 8px}h2{font-size:22px}h3{font-size:18px}
-p{margin:0 0 14px}ul,ol{margin:0 0 14px;padding-left:22px}li{margin:4px 0}a{color:#8a6d1c}img{max-width:100%;height:auto}
+p{margin:0 0 14px}ul,ol{margin:0 0 14px;padding-left:22px}li{margin:4px 0}a{color:#006fbe;text-decoration:underline}img{max-width:100%;height:auto}
 </style><h1>${esc(title)}</h1>${html}`;
 
 function Banner({ link, publishedUrl }) {
