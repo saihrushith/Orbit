@@ -73,6 +73,17 @@ describe('TasksBoard', () => {
   };
   const call = (leadId, day, detail) => ({ lead_id: leadId, at: `${day}T10:00:00+05:30`, kind: 'saved', person: 'Vivek', detail: JSON.stringify(detail) });
 
+  it('shows a failed load without empty counts and restores the queue on refresh', async () => {
+    mocks.loadTasks.mockRejectedValueOnce(new Error('Could not reach the database. Please try again.'));
+    await render();
+    expect(host.querySelector('[role=alert]').textContent).toContain('Could not reach the database');
+    expect(tab('New Leads Received').textContent).toMatch(/–$/);
+    expect(host.textContent).not.toContain('No leads for these dates');
+    await click(byText('button', 'Refresh'));
+    expect(host.querySelector('[role=alert]')).toBeNull();
+    expect(byText('tr', 'Lead 7')).toBeDefined();
+  });
+
   it('shows only received and scheduled leads for the selected IST dates', async () => {
     await render();
     expect(host.textContent).toContain('My tasks – Vivek');

@@ -1,4 +1,5 @@
 // Server-side access to Orbit DB through the private n8n "Orbit Data API" webhook (the database itself is not on the internet).
+import { setTimeout as delay } from 'node:timers/promises';
 import { createQueryClient } from '../../src/lib/orbitQuery.js';
 import { HttpError } from './errors.js';
 
@@ -10,15 +11,24 @@ const webhookKey = () => (process.env.ORBIT_DATA_WEBHOOK_KEY || process.env.ORBI
 export async function callData(body) {
   const key = webhookKey();
   if (!key) throw new HttpError(503, 'The database connection is not configured');
+  const signal = AbortSignal.timeout(25_000);
+  const options = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key },
+    body: JSON.stringify(body),
+    signal
+  };
+  const readOnly = body.op === 'query' && body.request?.op === 'select';
   let res;
   try {
-    res = await fetch(WEBHOOK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(25_000)
+    res = await fetch(WEBHOOK_URL, options).catch(async (err) => {
+      if (!readOnly || signal.aborted) throw err;
+      // A transport error can happen before n8n replies. Retrying a read cannot replay a write.
+      await delay(250, undefined, { signal });
+      return fetch(WEBHOOK_URL, options);
     });
-  } catch {
+  } catch (err) {
+    console.error('Orbit Data API transport failed', err.cause?.code ?? err.code ?? err.name);
     throw new HttpError(502, 'Could not reach the database. Please try again.');
   }
   const payload = await res.json().catch(() => null);
