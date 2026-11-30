@@ -43,6 +43,16 @@ describe('validateContentRequest', () => {
     expect(() => validateContentRequest({ op: 'fromTitles', titles: ['A title'], kinds: [] })).toThrow(/post, blog or both/);
     expect(() => validateContentRequest({ op: 'fromTitles', titles: ['A title'], kinds: ['video'] })).toThrow(/post, blog or both/);
   });
+  it('accepts only current and complete promotion terms for one social title', () => {
+    const request = {
+      op: 'fromTitles', titles: ['Employer consultation'], kinds: ['post'],
+      notes: 'Approved promotion: 40% off | Employer consultation | 2099-01-01T17:00+11:00 | New clients only | SPONSOR'
+    };
+    expect(validateContentRequest(request).notes).toBe(request.notes);
+    expect(() => validateContentRequest({ ...request, titles: ['Employer consultation', 'Other title'] })).toThrow(/exactly one social title/);
+    expect(() => validateContentRequest({ ...request, notes: request.notes.replace('2099-', '2020-') })).toThrow(/current terms/);
+    expect(() => validateContentRequest({ ...request, notes: 'Approved promotion: 40% off' })).toThrow(/current terms/);
+  });
   it('image previews take a Drive file id only', () => {
     expect(validateContentRequest({ op: 'image', fileId: '1aUwh_Nc9_6Yr-HPHqnorGQSRR25r9w1A' })).toEqual({ action: 'image', fileId: '1aUwh_Nc9_6Yr-HPHqnorGQSRR25r9w1A' });
     expect(() => validateContentRequest({ op: 'image', fileId: '../../etc/passwd' })).toThrow(/Google Drive/);

@@ -118,7 +118,7 @@ export function scheduleOf(item) {
 export function blogChecklist(item) {
   const html = String(item['Blog (HTML)'] || '');
   const words = wordCount(html);
-  const cta = /subclass-485-visa-free-eligibility-assessment|visa-evaluation-individuals-families/.test(html);
+  const cta = /subclass-485-visa-free-eligibility-assessment|visa-evaluation-individuals-families|partner-visa-assessment|employer-visa-consultation/.test(html);
   const legacy = !cta && /book-discovery-call/.test(html);
   const official = /<a\s[^>]*href="https:\/\/immi\.homeaffairs\.gov\.au\//i.test(html);
   if (!legacy) {

@@ -2,31 +2,30 @@ import React from 'react';
 import { ExternalLink } from 'lucide-react';
 
 const SOURCES = [
-  ['Check visa expiry and conditions in VEVO', 'https://immi.homeaffairs.gov.au/visas/already-have-a-visa/check-visa-details-and-conditions/check-conditions-online/visa-holders'],
-  ['Temporary Graduate visa requirements', 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/temporary-graduate-485'],
-  ['Official course completion and the 485 study requirement', 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/temporary-graduate-485/meeting-the-temporary-graduate-visa-subclass-485-study-requirement'],
-  ['Orbit’s 485 visa assessment', 'https://orbitmigrationadvisory.com/subclass-485-visa-free-eligibility-assessment/']
+  ['Australian visa information', 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing'],
+  ['Employer sponsorship', 'https://immi.homeaffairs.gov.au/visas/employing-and-sponsoring-someone/sponsoring-workers'],
+  ['Check visa conditions in VEVO', 'https://immi.homeaffairs.gov.au/visas/already-have-a-visa/check-visa-details-and-conditions/check-conditions-online/visa-holders'],
+  ['Orbit’s Australian visa services', 'https://orbitmigrationadvisory.com/visa/']
 ];
 
 export default function GuideView() {
   return (
     <>
       <section className="st-panel">
-        <header><h3>Who we write for</h3><p>International students in Australia approaching course completion, and recent graduates</p></header>
+        <header><h3>Choose a reader and a decision</h3><p>Employers, skilled and sponsored workers, students and graduates, families and visitors</p></header>
         <ul className="cx-guide">
-          <li>Start from a moment the student recognises, such as waiting for results, getting a completion letter or checking an approaching visa expiry.</li>
-          <li>Answer one practical question. Explain what the reader can check today and what depends on their circumstances.</li>
-          <li>Treat completion, graduation and visa expiry as separate dates. Ask the reader to check their actual visa details in VEVO.</li>
-          <li>Link to the relevant Home Affairs source. Invite readers who need personal help to enquire about an Orbit 485 assessment.</li>
+          <li>Start with a situation the reader recognises. An employer defining a role needs different information from a candidate preparing their work history.</li>
+          <li>Give readers a checklist, comparison, evidence example or question they can use today. Link visa claims to the relevant Home Affairs source.</li>
+          <li>Use one action per post. Ask people to save a useful checklist, follow a series or message a keyword to ask an informed question.</li>
         </ul>
       </section>
       <section className="st-panel">
-        <header><h3>What to check before approval</h3></header>
+        <header><h3>Review the hook, caption and offer</h3></header>
         <ul className="cx-guide">
-          <li><strong>Blog draft.</strong> The opening answers the title, the steps are in order, and visa claims match the linked official sources.</li>
-          <li><strong>Blog cover.</strong> A single editorial photo illustrates the reader’s situation. A supplied Drive cover is available in the preview, otherwise the automation draws a cover at publication.</li>
-          <li><strong>Social post.</strong> The main hook reads at phone size, with the supporting detail in the caption. Review both before scheduling the post.</li>
-          <li><strong>Rewrites.</strong> Name the exact claim, paragraph or scene to change. A request returns the item to the editor or designer.</li>
+          <li><strong>Image.</strong> Read the hook and action at phone size. Check the logo, the scene, and every word in the finished image.</li>
+          <li><strong>Caption.</strong> Deliver the useful answer near the top. Explain what a direct message is for and keep personal visa documents out of inboxes and comments.</li>
+          <li><strong>Promotion.</strong> Enter the approved discount, service, expiry with timezone, eligibility and exclusions, and DM keyword. Make sure the image and caption agree with the terms.</li>
+          <li><strong>Results.</strong> Compare saves and shares for educational posts, follows for series, and relevant inbound conversations for DM posts.</li>
         </ul>
       </section>
       <section className="st-panel">

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, PenLine, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { contentApprove, contentFromTitles, contentIdeas, contentReject, contentUpdate } from '../../lib/atsClient';
+import { audienceOptions, approvedPromotionLine } from '../../lib/contentSpec';
 import { addDays, blogChecklist, blogStage, istToday, readMinutes, wordCount } from '../../lib/content';
 import { articleDoc } from './BlogsView';
 import { Dialog, StageTag, ago, useSaver } from './contentUi';
@@ -84,18 +85,25 @@ function TitlesDialog({ kind, onClose, onStarted }) {
   const [text, setText] = useState('');
   const [post, setPost] = useState(kind === 'post');
   const [blog, setBlog] = useState(kind === 'blog');
-  const [moment, setMoment] = useState('Final semester');
+  const [audience, setAudience] = useState('');
+  const [goal, setGoal] = useState('Teach a useful next step');
+  const [offer, setOffer] = useState({ discount: '', service: '', expires: '', terms: '', keyword: '' });
+  const updateOffer = (field, value) => setOffer(current => ({ ...current, [field]: value }));
   const [takeaway, setTakeaway] = useState('');
   const [notes, setNotes] = useState('');
   const saver = useSaver(async (c) => c(), () => {});
   const titles = text.split('\n').map(t => t.trim()).filter(Boolean);
   const kinds = [post && 'post', blog && 'blog'].filter(Boolean);
+  const promotion = post ? approvedPromotionLine(offer) : '';
+  const hasOffer = post && Object.values(offer).some(Boolean);
   const brief = [
-    moment && `Reader stage: ${moment}.`,
+    audience && `Audience lane: ${audience}`,
+    post && `Marketing goal: ${goal}.`,
     takeaway.trim() && `What the reader should be able to do: ${takeaway.trim()}`,
-    notes.trim() && `Editorial notes and sources: ${notes.trim()}`
+    notes.trim() && `Editorial notes and sources: ${notes.trim()}`,
+    promotion
   ].filter(Boolean).join('\n');
-  const bad = brief.length > 1000 || titles.length < 1 || titles.length > 10 || titles.some(t => t.length < 3 || t.length > 200) || !kinds.length;
+  const bad = brief.length > 1000 || titles.length < 1 || titles.length > 10 || titles.some(t => t.length < 3 || t.length > 200) || !kinds.length || (hasOffer && (!promotion || titles.length !== 1));
   return (
     <Dialog title="Write an editorial brief" onClose={onClose} narrow
       foot={<>
@@ -106,16 +114,32 @@ function TitlesDialog({ kind, onClose, onStarted }) {
         </span></>}>
       <div className="cx-form">
         {saver.error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{saver.error}</p>}
-        <label className="st-label">Title, one per line<textarea className="st-input cx-area" rows={4} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="What if my results come out after my Student visa expires?" /></label>
+        <label className="st-label">Title, one per line<textarea className="st-input cx-area" rows={4} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="What should a workshop prepare before sponsoring its first technician?" /></label>
         <div className="st-row" style={{ gap: 16 }}>
           <label className="st-row" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={post} onChange={(e) => setPost(e.target.checked)} />Post text</label>
           <label className="st-row" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={blog} onChange={(e) => setBlog(e.target.checked)} />Blog</label>
         </div>
-        <label className="st-label">Where is the reader in their studies?<select className="st-input" value={moment} onChange={e => setMoment(e.target.value)}>
-          <option>Final semester</option><option>Waiting for results or a completion letter</option><option>Course completed</option><option>Student visa close to expiry</option><option value="">Other audience (specify in notes)</option>
+        <label className="st-label">Audience<select className="st-input" value={audience} onChange={e => setAudience(e.target.value)}>
+          <option value="">Match the audience to the title</option>
+          {audienceOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
-        <label className="st-label">What should the reader be able to do?<input className="st-input" maxLength={240} value={takeaway} onChange={e => setTakeaway(e.target.value)} placeholder="Check the expiry date in VEVO and ask the provider when results will be released" /></label>
-        <label className="st-label">Source links or guidance<textarea className="st-input cx-area" rows={2} maxLength={650} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Add a relevant Home Affairs page or editorial note" /></label>
+        {post && <label className="st-label">Social goal<select className="st-input" value={goal} onChange={e => setGoal(e.target.value)}>
+          <option>Teach a useful next step</option><option>Earn saves or shares</option><option>Build followers with a series</option><option>Invite relevant direct messages</option>
+        </select></label>}
+        <label className="st-label">What should the reader be able to do?<input className="st-input" maxLength={240} value={takeaway} onChange={e => setTakeaway(e.target.value)} placeholder="Compare the role duties with the position description before discussing sponsorship" /></label>
+        <label className="st-label">Source links or guidance<textarea className="st-input cx-area" rows={2} maxLength={hasOffer ? 320 : 560} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Add a relevant Home Affairs page or editorial note" /></label>
+        {post && <details><summary>Approved promotion (optional)</summary>
+          <div className="cx-form" style={{ marginTop: 12 }}>
+            <p className="st-hint" style={{ margin: 0 }}>Use one social title and enter the exact terms the team has approved.</p>
+            <label className="st-label">Discount<input className="st-input" maxLength={8} value={offer.discount} onChange={e => updateOffer('discount', e.target.value)} placeholder="Percentage followed by % off" /></label>
+            <label className="st-label">Service covered<input className="st-input" maxLength={72} value={offer.service} onChange={e => updateOffer('service', e.target.value)} /></label>
+            <label className="st-label">Expiry with timezone<input className="st-input" maxLength={22} value={offer.expires} onChange={e => updateOffer('expires', e.target.value)} placeholder="YYYY-MM-DDTHH:MM+11:00" /></label>
+            <label className="st-label">Eligibility and exclusions<input className="st-input" maxLength={220} value={offer.terms} onChange={e => updateOffer('terms', e.target.value)} /></label>
+            <label className="st-label">DM keyword<input className="st-input" maxLength={16} value={offer.keyword} onChange={e => updateOffer('keyword', e.target.value)} /></label>
+            {hasOffer && (!promotion || titles.length !== 1) && <p role="status" className="st-hint">Enter all five fields and one social title.</p>}
+          </div>
+        </details>}
+        {brief.length > 1000 && <p role="status" className="st-hint">Shorten the brief to 1,000 characters.</p>}
         <p className="st-hint" style={{ margin: 0 }}>Drafts come back here for review before any publishing.</p>
       </div>
     </Dialog>
@@ -177,8 +201,8 @@ export default function IdeasView({ social, blogs, onMoved }) {
   return (
     <>
       <section className="cx-editorial" aria-label="Current editorial focus">
-        <div><h2>From final semester to the next visa decision</h2>
-          <p>Help students in Australia check their visa expiry, prepare completion evidence and understand when to explore the 485 visa.</p></div>
+        <div><h2>Content that answers real migration questions</h2>
+          <p>Create for employers, skilled workers, students, families and visitors. Give each piece a useful takeaway and one next step.</p></div>
         <button type="button" className="st-btn primary" onClick={() => setWriting(true)}><PenLine size={14} />Write a brief</button>
       </section>
       <div className="cx-tools">

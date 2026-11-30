@@ -15,7 +15,7 @@ import GuideView from './content/GuideView';
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['ideas', 'Ideas & briefs', Lightbulb], ['social', 'Social posts', ImageIcon], ['blogs', 'Blogs', FileText], ['calendar', 'Calendar', CalendarDays], ['guide', 'Editorial guide', BookOpen]];
 const SUB = {
   overview: 'What needs you, what is coming up and what the automations did · India time',
-  ideas: 'Plan content for international students finishing their studies in Australia',
+  ideas: 'Plan educational and conversion content for Orbit’s migration audiences',
   social: 'Review the image and caption before scheduling a post',
   blogs: 'Review drafts, request a rewrite and track what’s published',
   calendar: 'Posts and blogs scheduled to go out, and what went live · India time',
