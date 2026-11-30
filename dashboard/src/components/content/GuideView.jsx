@@ -1,53 +1,38 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
 
-const SOCIAL_SHEET = 'https://docs.google.com/spreadsheets/d/19qaeRKFjjuTyo-dREvO-LK3IaQsVwpqB4SHFAOVTEgM/edit';
-const BLOG_SHEET = 'https://docs.google.com/spreadsheets/d/1Df_U9Nh20wBhmYoHkC-HBAuK40H_McBAOiImVM6w-1A/edit';
+const SOURCES = [
+  ['Check visa expiry and conditions in VEVO', 'https://immi.homeaffairs.gov.au/visas/already-have-a-visa/check-visa-details-and-conditions/check-conditions-online/visa-holders'],
+  ['Temporary Graduate visa requirements', 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/temporary-graduate-485'],
+  ['Official course completion and the 485 study requirement', 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/temporary-graduate-485/meeting-the-temporary-graduate-visa-subclass-485-study-requirement'],
+  ['Orbit’s 485 visa assessment', 'https://orbitmigrationadvisory.com/subclass-485-visa-free-eligibility-assessment/']
+];
 
-const Steps = ({ items }) => (
-  <div style={{ display: 'grid', gap: 16, padding: 16 }}>
-    {items.map(([title, text], i) => <div key={title} className="cx-step"><b>{i + 1}</b><div><div style={{ fontWeight: 500 }}>{title}</div><div className="st-muted" style={{ fontSize: 13 }}>{text}</div></div></div>)}
-  </div>
-);
-const Rules = ({ items }) => <ul style={{ margin: 0, padding: '16px 16px 16px 36px', display: 'grid', gap: 8, fontSize: 13 }}>{items.map(t => <li key={t}>{t}</li>)}</ul>;
-
-// How the automations behind the Content studio work and which safety rules they follow.
 export default function GuideView() {
   return (
     <>
       <section className="st-panel">
-        <header><h3>How a social post is made</h3><p>From idea to posted</p></header>
-        <Steps items={[
-          ['Write it', 'Add a title and the words the image should show. Use New post. The logo and the contact details are added for you.'],
-          ['Make the image', 'The image automation checks everything that is free first, writes an art-direction prompt, then draws the image once with your logo attached. The finished image appears in Needs review.'],
-          ['Write the caption', 'Write it yourself in the post, or press Write it for me. You see how it looks on Facebook, Instagram and LinkedIn.'],
-          ['Post it', 'Choose the platforms and post now, or set a time. Before anything goes out it checks that every chosen platform is connected, and it stops at the first problem.']
-        ]} />
+        <header><h3>Who we write for</h3><p>International students in Australia approaching course completion, and recent graduates</p></header>
+        <ul className="cx-guide">
+          <li>Start from a moment the student recognises, such as waiting for results, getting a completion letter or checking an approaching visa expiry.</li>
+          <li>Answer one practical question. Explain what the reader can check today and what depends on their circumstances.</li>
+          <li>Treat completion, graduation and visa expiry as separate dates. Ask the reader to check their actual visa details in VEVO.</li>
+          <li>Link to the relevant Home Affairs source. Invite readers who need personal help to enquire about an Orbit 485 assessment.</li>
+        </ul>
       </section>
       <section className="st-panel">
-        <header><h3>How a blog is made</h3><p>From title to live</p></header>
-        <Steps items={[
-          ['Add a title', 'Use New blog. Add notes for the writer and a banner image link from the Drive folder if you have them.'],
-          ['Read the draft', 'Within 5 minutes the writer produces the blog. Read it in the preview, on desktop and phone width, and check the checklist.'],
-          ['Approve or ask for a rewrite', 'Approve to publish live on orbitmigrationadvisory.com, or write what should change and it is rewritten. A published blog can be rewritten and the same post is updated.']
-        ]} />
+        <header><h3>What to check before approval</h3></header>
+        <ul className="cx-guide">
+          <li><strong>Blog draft.</strong> The opening answers the title, the steps are in order, and visa claims match the linked official sources.</li>
+          <li><strong>Blog cover.</strong> A single editorial photo illustrates the reader’s situation. A supplied Drive cover is available in the preview, otherwise the automation draws a cover at publication.</li>
+          <li><strong>Social post.</strong> The main hook reads at phone size, with the supporting detail in the caption. Review both before scheduling the post.</li>
+          <li><strong>Rewrites.</strong> Name the exact claim, paragraph or scene to change. A request returns the item to the editor or designer.</li>
+        </ul>
       </section>
       <section className="st-panel">
-        <header><h3>Safety rules</h3><p>Because images cost money</p></header>
-        <Rules items={[
-          'An image is drawn last, only after every free check has passed: the text is filled in, the logo and the Drive folder can be reached, and the art-direction prompt was written.',
-          'An image is made once. If anything fails, it stops, the reason is shown on the post, and nothing is retried by itself.',
-          'The drawn image is saved to Drive straight away, before anything else can go wrong.',
-          'Only one image is made at a time, and there is a daily limit of 20 images.',
-          'Posting checks every chosen platform first and stops at the first problem. It never posts to some platforms and silently skips the others.',
-          'Every save checks that the item did not change while you were looking at it.'
-        ]} />
-      </section>
-      <section className="st-panel">
-        <header><h3>The sheets</h3><p>The automations still work on these</p></header>
-        <div className="st-row" style={{ padding: 16 }}>
-          <a className="st-btn" href={SOCIAL_SHEET} target="_blank" rel="noreferrer"><ExternalLink size={14} />Image Studio sheet</a>
-          <a className="st-btn" href={BLOG_SHEET} target="_blank" rel="noreferrer"><ExternalLink size={14} />Blog Studio sheet</a>
+        <header><h3>Reference pages</h3></header>
+        <div className="cx-refs">
+          {SOURCES.map(([label, href]) => <a key={href} className="st-btn" href={href} target="_blank" rel="noreferrer"><ExternalLink size={14} />{label}</a>)}
         </div>
       </section>
     </>

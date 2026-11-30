@@ -113,7 +113,7 @@ export function PostDialog({ item, onClose, reload }) {
             <div className="cx-sec">
               <div className="st-row" style={{ justifyContent: 'space-between' }}>
                 <h3>Caption</h3>
-                {canPost && <button type="button" className="st-btn sm" disabled={writing} onClick={write}><Sparkles size={14} />{writing ? 'Writing' : caption.trim() ? 'Write a new one' : 'Write it for me'}</button>}
+                {canPost && <button type="button" className="st-btn sm" disabled={writing} onClick={write}><Sparkles size={14} />{writing ? 'Writing' : caption.trim() ? 'Redraft caption' : 'Draft from brief'}</button>}
               </div>
               <textarea className="st-input cx-area" rows={8} value={caption} readOnly={!canPost} onChange={(e) => setCaption(e.target.value)} placeholder="Write the caption here. Add the phone number and website yourself, or let the assistant add them." aria-label="Caption" />
               <div className="st-row" style={{ justifyContent: 'space-between' }}>

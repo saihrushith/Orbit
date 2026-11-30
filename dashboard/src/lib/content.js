@@ -22,15 +22,15 @@ const SOCIAL = {
 
 const BLOG = {
   '': { label: 'New', group: 'making', tone: 'info', hint: 'Waiting for the writer automation.' },
-  New: { label: 'Waiting to be written', group: 'making', tone: 'info', hint: 'The blog automation writes one title every 5 minutes.' },
+  New: { label: 'Waiting to be written', group: 'making', tone: 'info', hint: 'The next available writer run picks up this title.' },
   Writing: { label: 'Being written', group: 'making', tone: 'info', hint: 'The draft is being written now.' },
   'Waiting for approval': { label: 'Needs your approval', group: 'review', tone: 'attention', hint: 'Read the draft, then approve it to publish live, or ask for a rewrite.' },
   Scheduled: { label: 'Scheduled to publish', group: 'posting', tone: 'info', hint: 'It goes live by itself at the time you set.' },
-  Approved: { label: 'Approved, publishing', group: 'posting', tone: 'info', hint: 'It goes live on the next 5 minute run.' },
+  Approved: { label: 'Approved, publishing', group: 'posting', tone: 'info', hint: 'The next available publishing run picks it up.' },
   Published: { label: 'Published', group: 'posted', tone: 'good', hint: '' },
   Rewrite: { label: 'Rewrite requested', group: 'making', tone: 'info', hint: 'A new draft is written using your review note.' },
   Rejected: { label: 'Rejected', group: 'closed', tone: 'muted', hint: 'Ignored by the automation.' },
-  Error: { label: 'Error', group: 'problem', tone: 'bad', hint: 'The reason is shown below. Fix it, then approve or rewrite again.' }
+  Error: { label: 'Error', group: 'problem', tone: 'bad', hint: 'Read the reason before requesting a rewrite or retrying publication.' }
 };
 
 const lookup = (table, status) => {
@@ -118,6 +118,21 @@ export function scheduleOf(item) {
 export function blogChecklist(item) {
   const html = String(item['Blog (HTML)'] || '');
   const words = wordCount(html);
+  const cta = /subclass-485-visa-free-eligibility-assessment|visa-evaluation-individuals-families/.test(html);
+  const legacy = !cta && /book-discovery-call/.test(html);
+  const official = /<a\s[^>]*href="https:\/\/immi\.homeaffairs\.gov\.au\//i.test(html);
+  if (!legacy) {
+    const excerpt = String(item.Excerpt || '');
+    const hasBanner = driveFileIdOf(item['Image link (Google Drive)']) || item['Image URL (WordPress)'];
+    return [
+      { ok: words >= 650 && words <= 1400, label: 'Focused draft', note: `${words} words (target 750 to 1,200)` },
+      { ok: official, label: 'Official source', note: 'Check that the Home Affairs or VEVO link supports the claim' },
+      { ok: cta, label: 'Relevant Orbit assessment', note: 'An invitation to discuss the reader’s circumstances' },
+      { ok: /<h2[\s>]/i.test(html) && /<(?:ol|ul)[\s>]/i.test(html), label: 'Practical steps', note: 'Descriptive headings and a short checklist' },
+      { ok: excerpt.length >= 80 && excerpt.length <= 155, label: 'Search excerpt', note: `${excerpt.length} characters (80 to 155)` },
+      { ok: true, label: 'Cover', note: hasBanner ? 'An image is attached' : 'An editorial cover is generated at publication' }
+    ];
+  }
   const links = (html.match(/<a\s[^>]*href="https:\/\/orbitmigrationadvisory\.com[^"]*"/gi) || []).filter(a => !/book-discovery-call/.test(a)).length;
   return [
     { ok: words >= 1500 && words <= 2200, label: 'Length', note: `${words} words (1,500 to 2,200)` },

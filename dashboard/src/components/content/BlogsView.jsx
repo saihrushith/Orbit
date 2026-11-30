@@ -14,11 +14,12 @@ h2,h3,h4{color:#0b2a4a;line-height:1.35;margin:28px 0 8px}h2{font-size:22px}h3{f
 p{margin:0 0 14px}ul,ol{margin:0 0 14px;padding-left:22px}li{margin:4px 0}a{color:#8a6d1c}img{max-width:100%;height:auto}
 </style><h1>${esc(title)}</h1>${html}`;
 
-function Banner({ link }) {
+function Banner({ link, publishedUrl }) {
   const image = useDriveImage(link);
-  if (!driveFileId(link)) return null;
-  return image.url
-    ? <img src={image.url} alt="Banner" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 12, display: 'block' }} />
+  const url = image.url || (!driveFileId(link) && /^https:\/\/orbitmigrationadvisory\.com\//i.test(publishedUrl || '') ? publishedUrl : '');
+  if (!driveFileId(link) && !url) return null;
+  return url
+    ? <img src={url} alt="Article cover" style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 12, display: 'block' }} />
     : <div className="cx-thumb" style={{ aspectRatio: '16/5' }}>{image.loading ? 'Loading the banner' : image.error || 'No preview'}</div>;
 }
 
@@ -35,8 +36,8 @@ function BlogPane({ item, onBack, reload }) {
   const doc = useMemo(() => articleDoc(item.Title, html), [item.Title, html]);
   const checks = useMemo(() => (html ? blogChecklist({ ...item, 'Image link (Google Drive)': imageLink }) : []), [item, html, imageLink]);
   const status = item.Status;
-  const canApprove = Boolean(html) && (status === 'Waiting for approval' || status === 'Error');
-  const canRewrite = Boolean(html) && ['Waiting for approval', 'Published', 'Error'].includes(status);
+  const canApprove = Boolean(html) && (status === 'Waiting for approval' || (status === 'Error' && !/^Editorial review:|^The draft was incomplete|^The AI answer|^OpenAI:/.test(item.Error || '')));
+  const canRewrite = status === 'Error' || (Boolean(html) && ['Waiting for approval', 'Published'].includes(status));
   const changed = imageLink.trim() !== (item['Image link (Google Drive)'] || '').trim() || brief !== (item['Notes for the writer (optional)'] || '');
   const todo = checks.filter(c => !c.ok);
 
@@ -52,15 +53,16 @@ function BlogPane({ item, onBack, reload }) {
       <p className="st-muted" style={{ margin: 0, fontSize: 12 }}>Sheet row {item.row}{html ? ` · ${wordCount(html)} words · ${readMinutes(html)} min read` : ''}{item['Updated at (IST)'] ? ` · updated ${item['Updated at (IST)']}` : ''}</p>
       {item.Error && <div className="cx-callout bad" role="alert"><b>What went wrong</b><span className="st-muted" style={{ wordBreak: 'break-word' }}>{item.Error}</span></div>}
       {stage.hint && !item.Error && <p className="st-hint" style={{ margin: 0 }}>{stage.hint}</p>}
+      {item.summary && /^Quality/.test(item.summary) && <div className="cx-callout"><b>Editorial review</b><span>{item.summary}</span></div>}
       {saver.error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{saver.error}</p>}
 
       {step === 'approve' ? (
         <div className="cx-callout warn"><b>Publish on orbitmigrationadvisory.com</b>
-          <span className="st-muted">It goes live within 5 minutes with the banner image, the discovery call button and the internal links shown below.{todo.length ? ` Still open on the checklist: ${todo.map(t => t.label.toLowerCase()).join(', ')}.` : ''}</span>
+          <span className="st-muted">The next available publishing run will publish this draft with its cover and assessment link.{todo.length ? ` Still open on the checklist: ${todo.map(t => t.label.toLowerCase()).join(', ')}.` : ''}</span>
           <div className="st-row" style={{ marginTop: 8 }}><button type="button" className="st-btn primary" disabled={saver.busy} onClick={() => send({ Status: 'Approved' })}>{saver.busy ? 'Saving' : 'Yes, publish it'}</button><button type="button" className="st-btn ghost" onClick={() => setStep('')}>Not yet</button></div></div>
       ) : step === 'rewrite' ? (
         <div className="cx-form">
-          <label className="st-label">What should change?<textarea className="st-input cx-area" rows={3} autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: keep the structure, add the 485 visa link, shorten the introduction" /></label>
+          <label className="st-label">What should change?<textarea className="st-input cx-area" rows={3} autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: keep the structure, add the 485 visa link, explain the difference between completion and visa expiry" /></label>
           <div className="st-row"><button type="button" className="st-btn primary" disabled={saver.busy || !note.trim()} onClick={() => send({ Status: 'Rewrite', 'Review note (used for Rewrite)': note.trim() })}>{saver.busy ? 'Saving' : 'Rewrite it'}</button><button type="button" className="st-btn ghost" onClick={() => setStep('')}>Cancel</button></div>
           {status === 'Published' && <p className="st-hint st-muted" style={{ margin: 0 }}>The new version replaces the live post after you approve it again. The link stays the same.</p>}
         </div>
@@ -76,7 +78,7 @@ function BlogPane({ item, onBack, reload }) {
         </div>
       )}
 
-      <Banner link={imageLink} />
+      <Banner link={imageLink} publishedUrl={item['Image URL (WordPress)']} />
 
       {html ? (
         <>
@@ -94,11 +96,11 @@ function BlogPane({ item, onBack, reload }) {
             <ul className="cx-checklist">{checks.map(c => <li key={c.label} className={c.ok ? '' : 'no'}><i /><span><b style={{ fontWeight: 500 }}>{c.label}</b> <small>{c.note}</small></span></li>)}</ul>
           </div>
         </>
-      ) : <div className="st-empty" style={{ border: '1px dashed var(--st-line-2)', borderRadius: 12 }}><b>No draft yet</b><p>The writer automation picks this title up within 5 minutes.</p></div>}
+      ) : <div className="st-empty" style={{ border: '1px dashed var(--st-line-2)', borderRadius: 12 }}><b>No draft yet</b><p>The writer picks up this title when a run is available.</p></div>}
 
       <div className="cx-sec"><h3>Details</h3>
         {(item.Excerpt || item.Slug) && <p className="st-muted" style={{ margin: 0, fontSize: 13 }}>{item.Excerpt}{item.Slug ? <span className="st-nav-count" style={{ display: 'block', marginLeft: 0, marginTop: 4 }}>/{item.Slug}</span> : null}</p>}
-        <label className="st-label">Banner image: leave empty to have one drawn, or paste a Google Drive link<input className="st-input" value={imageLink} onChange={(e) => setImageLink(e.target.value)} placeholder="https://drive.google.com/file/d/…/view" /></label>
+        <label className="st-label">Cover image from Google Drive (optional)<input className="st-input" value={imageLink} onChange={(e) => setImageLink(e.target.value)} placeholder="https://drive.google.com/file/d/…/view" /></label>
         <label className="st-label">Notes for the writer (optional)<textarea className="st-input cx-area" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} /></label>
         <div><button type="button" className="st-btn" disabled={saver.busy || !changed} onClick={() => saver.run({ 'Image link (Google Drive)': imageLink.trim(), 'Notes for the writer (optional)': brief }, () => {})}>Save details</button></div>
       </div>
@@ -113,11 +115,11 @@ function NewBlogDialog({ onClose, reload }) {
   const saver = useSaver((v) => contentCreate('blogs', v), reload);
   return (
     <Dialog title="New blog" onClose={onClose} narrow
-      foot={<><span className="st-muted" style={{ fontSize: 12 }}>Written within 5 minutes.</span><button type="button" className="st-btn primary" disabled={saver.busy || !title.trim()} onClick={() => saver.run({ Title: title.trim(), Status: 'New', 'Notes for the writer (optional)': brief, 'Image link (Google Drive)': image.trim() }, onClose)}>{saver.busy ? 'Saving' : 'Add the blog'}</button></>}>
+      foot={<><span className="st-muted" style={{ fontSize: 12 }}>Returns here for review.</span><button type="button" className="st-btn primary" disabled={saver.busy || !title.trim()} onClick={() => saver.run({ Title: title.trim(), Status: 'New', 'Notes for the writer (optional)': brief, 'Image link (Google Drive)': image.trim() }, onClose)}>{saver.busy ? 'Saving' : 'Add the blog'}</button></>}>
       <div className="cx-form">
         <label className="st-label">Title<input className="st-input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
         <label className="st-label">Notes for the writer (optional)<textarea className="st-input cx-area" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} /></label>
-        <label className="st-label">Banner image (optional: otherwise one is drawn when it is published)<input className="st-input" value={image} onChange={(e) => setImage(e.target.value)} /></label>
+        <label className="st-label">Cover image from Google Drive (optional)<input className="st-input" value={image} onChange={(e) => setImage(e.target.value)} /></label>
         {saver.error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{saver.error}</p>}
       </div>
     </Dialog>

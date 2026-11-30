@@ -88,6 +88,17 @@ describe('rows', () => {
     expect(list.every(c => c.ok)).toBe(true);
     expect(blogChecklist({ 'Blog (HTML)': '<p>short</p>' }).filter(c => !c.ok).length).toBeGreaterThan(4);
   });
+  it('checks a graduate article without requiring the former long template', () => {
+    const draft = {
+      'Blog (HTML)': '<h2>Dates to confirm</h2><ul><li>Check VEVO</li></ul>' + 'word '.repeat(850)
+        + '<a href="https://immi.homeaffairs.gov.au/visas/already-have-a-visa/check-visa-details-and-conditions">Home Affairs</a>'
+        + '<a href="https://orbitmigrationadvisory.com/subclass-485-visa-free-eligibility-assessment/">Check your visa options</a>',
+      Excerpt: 'e'.repeat(120)
+    };
+    expect(blogChecklist(draft).every(check => check.ok)).toBe(true);
+    const withoutOfficialSource = { ...draft, 'Blog (HTML)': draft['Blog (HTML)'].replace('immi.homeaffairs.gov.au', 'example.com') };
+    expect(blogChecklist(withoutOfficialSource).find(check => check.label === 'Official source').ok).toBe(false);
+  });
   it('counts words and reading time of a blog', () => {
     const html = '<h2>Title</h2><p>' + 'word '.repeat(440) + '</p><style>p{}</style>';
     expect(wordCount(html)).toBe(441);
