@@ -1290,7 +1290,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             <div className="st-group-title">Queues</div>
             {queues.map(([key, label, Icon]) => (
               <button key={key} role="tab" type="button" className="st-nav" aria-selected={tab === key} onClick={() => setTab(key)}>
-                <Icon size={16} />{label}<span className="st-nav-count">{nf.format(inTab[key].length)}</span>
+                <Icon size={16} />{label}<span className="st-nav-count">{data ? nf.format(inTab[key].length) : '–'}</span>
               </button>
             ))}
           </div>
@@ -1360,7 +1360,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             )}
             {moveNote && <p className="st-note" role="status" style={{ marginBottom: 10 }}>{moveNote}</p>}
             {data && selected.size > 0 && <TransferBar count={selected.size} total={list.length} targets={transferTargets} busy={moveBusy} onTransfer={transfer} onSelectAll={() => setSelected(new Set(list.map(r => r.task.lead_id)))} onClear={() => setSelected(new Set())} />}
-            <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={!data && !error} />
+            {(data || !error) && <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={!data} />}
           </>
         )}
       </main>
