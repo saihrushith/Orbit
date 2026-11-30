@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, AlarmClock, Archive, ArrowLeft, BadgeCheck, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, CalendarClock, Check, Copy, Download, Eye, Flame, History, Inbox, LayoutDashboard, ListChecks, LogOut,
-  Mail, PencilLine, PhoneOff, Play, Plus, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, UsersRound, X
+  Activity, AlarmClock, Archive, ArrowLeft, BadgeCheck, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, Check, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
+  Mail, PencilLine, PhoneOff, Plus, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, UsersRound, X
 } from 'lucide-react';
-import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, moreTasks, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadTasks, logPhoneCopy, numberTask, openTask, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
 import { downloadCsv } from '../lib/download';
 import { HeaderFilter, RF_STYLE, applyRowFilters, columnOptions } from './RowFilters';
@@ -15,15 +15,13 @@ import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
 import { phoneCountry } from '../lib/localTime';
 import LocalTime from './LocalTime';
-import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, bucketOf, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, queueOf, stepLabel, stripKindPrefix } from '../lib/taskRules';
+import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, stepLabel, stripKindPrefix } from '../lib/taskRules';
+import { QUEUE_DATES, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
 import { AddRowsPanel, addedMessage } from './AtsSheetWorkspace';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
-// Queues: New leads (arrived today, not contacted yet), Due leads (untouched leads from earlier days and every followup due), Assigned (leads someone handed over), Existing leads (older ones, fed in a few a day), Nurses (Deeksha's list), Upcoming (followups still to come),
-// Positive and Closed. The Latest Comments shown are the ATS ones, so every screen shows the same comment.
-
 const REFRESH_MS = 60_000;
 const SHOWN = 100;
 const nf = new Intl.NumberFormat('en-IN');
@@ -42,26 +40,27 @@ const LINE_OF = { Vivek: 'Marketing leads', Deeksha: 'Migration leads and nurses
 const OPTIONS = [
   { kind: 'dead', label: 'Dead lead', hint: 'No more followups', Icon: Ban },
   { kind: 'not_responding', label: 'Followup - Not Responding', hint: 'The next followup is scheduled for you', Icon: PhoneOff },
-  { kind: 'positive', label: 'Positive', hint: 'No more followups; the lead moves to Positive', Icon: ThumbsUp },
+  { kind: 'positive', label: 'Positive', hint: 'The lead moves to Customers Showing Interest', Icon: ThumbsUp },
+  { kind: 'meeting', label: 'Meeting scheduled with Shreya', hint: 'Add this lead to Meeting with Shreya', Icon: CalendarCheck },
   { kind: 'converted', label: 'Converted', hint: 'The lead became a customer; it moves to the Customers tab', Icon: BadgeCheck },
   { kind: 'other', label: 'Other (write your own)', hint: 'Write the comment and pick the followup date', Icon: PencilLine },
   { kind: 'closed', label: 'Close this lead', hint: 'Do not contact this lead again', Icon: Archive }
 ];
 // Every field of the ATS row, in the order of the sheet.
-const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', 'Email'], ['AlternateEmail', 'Alternate email'], ['Date', 'Date'], ['Region', 'Region'], ['Position', 'Position'], ['References', 'Reference'], ['Status', 'Status'], ['Qualified Lead', 'Qualified lead'], ['Sales Qualified Lead', 'Sales qualified lead'], ['Lead Relevancy', 'Lead relevancy'], ['Top Priority', 'Top priority'], ['Category', 'Category'], ['Screening Date', 'Screening date'], ['Candidate Follow-up Date', 'Candidate follow-up date'], ['Assigned To', 'Assigned to (initiator)']];
+const ATS_FIELDS = [['Full Name', 'Name'], ['PhoneNumber', 'Phone'], ['Email', 'Email'], ['AlternateEmail', 'Alternate email'], ['Date', 'Date'], ['Region', 'Region'], ['Position', 'Position'], ['References', 'Reference'], ['Status', 'Status'], ['Qualified Lead', 'Qualified lead'], ['Sales Qualified Lead', 'Sales qualified lead'], ['Lead Relevancy', 'Lead relevancy'], ['Category', 'Category'], ['Screening Date', 'Screening date'], ['Candidate Follow-up Date', 'Candidate follow-up date'], ['Assigned To', 'Assigned to (initiator)']];
 
-const EMPTY = {
-  priority: ['No top priority leads', 'A lead that wrote to us again after your comment appears here first'],
-  new: ['No new leads due', 'New leads appear here as soon as they arrive'],
-  due: ['No leads are due', 'Leads nobody has contacted yet and every followup that is due show up here'],
-  assigned: ['No assigned leads', 'Leads someone hands over to you appear here, with who sent them'],
-  existing: ['No older leads due', 'A few older leads are added every working day'],
-  nurses: ['No nurse leads', 'Nurse leads assigned to you appear here'],
-  upcoming: ['No followups coming up', 'A lead marked as not responding is listed here until its next followup'],
-  positive: ['No positive leads yet', 'Positive leads to call (the ones Deeksha passes to Harry) and finished positive leads are kept here'],
-  closed: ['Nothing closed', 'Dead leads and leads that finished their followups are kept here']
-};
-const QUEUES = [['priority', 'Top priority', Flame], ['new', 'New leads', Inbox], ['due', 'Due leads', AlarmClock], ['assigned', 'Assigned', UserCheck], ['existing', 'Existing leads', History], ['nurses', 'Nurses', Stethoscope], ['upcoming', 'Upcoming', CalendarClock], ['positive', 'Positive', ThumbsUp], ['closed', 'Closed', Archive]];
+const QUEUES = [
+  ['new', 'New Leads Received', Inbox],
+  ['first', 'First Call Made', Check],
+  ['followups', 'Follow Up Calls', AlarmClock],
+  ['followupMade', 'Follow Up Calls Made', History],
+  ['positive', 'Customers Showing Interest', ThumbsUp],
+  ['dead', 'Dead Leads', Ban],
+  ['meeting', 'Meeting with Shreya', CalendarCheck],
+  ['assigned', 'Assigned Leads', UserCheck],
+  ['nurses', 'Nurses', Stethoscope]
+];
+const QUEUE_LABELS = Object.fromEntries(QUEUES.map(([id, label]) => [id, label]));
 
 const Avatar = ({ name, size = '' }) => { const [bg, fg] = tintOf(name); return <span className={`st-avatar ${size}`} style={{ background: bg, color: fg }} aria-hidden="true">{initials(name)}</span>; };
 
@@ -98,7 +97,7 @@ async function copyNumber(leadId) {
 }
 
 // ---- One lead: its details, the comment history and the form ----------------------------------------------------------------------
-function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, priorityMark, autoNext, onAutoNext, onClose, onSaved, onAssigned, onReopened }) {
+function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin, autoNext, onAutoNext, onClose, onSaved, onAssigned, onReopened }) {
   const [history, setHistory] = useState([]);
   const [newComments, setNewComments] = useState('');
   const [row, setRow] = useState(null);
@@ -125,21 +124,23 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
   }, [onClose]);
 
   const holidaySet = useMemo(() => new Set(holidays), [holidays]);
+  const canSchedule = kind === 'other' || kind === 'not_responding' || isPositiveHandover(task, kind);
   let preview = '';
   if (kind) {
     try {
-      const d = decide(task, { kind, date: date || undefined }, { today, holidays: holidaySet });
+      const d = decide(task, { kind, date: canSchedule ? date || undefined : undefined }, { today, holidays: holidaySet });
       const h = isPositiveHandover(task, kind) ? positiveHandover(d, { today, holidays: holidaySet }) : null;
-      if (h) preview = `The lead goes to ${POSITIVE_TO}'s Positive tab to call: ${h.due_date === today ? 'today' : dayLabel(h.due_date)}`;
-      else preview = d.closed_reason === 'converted' ? 'The lead becomes a customer and moves to the Customers tab' : d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here' : `The lead moves to ${d.closed_reason === 'positive' ? 'Positive' : 'Closed'}`)
+      if (h) preview = `The lead goes to ${POSITIVE_TO}'s Customers Showing Interest tab: ${h.due_date === today ? 'today' : dayLabel(h.due_date)}`;
+      else if (kind === 'meeting') preview = 'This lead will appear in Meeting with Shreya.';
+      else preview = d.closed_reason === 'converted' ? 'The lead becomes a customer and moves to the Customers tab' : d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here' : `The lead moves to ${d.closed_reason === 'positive' ? 'Customers Showing Interest' : d.closed_reason === 'dead' ? 'Dead Leads' : 'Closed'}`)
         : d.due_date ? `Next followup: ${dayLabel(d.due_date)}` : 'No followup date.';
     } catch (e) { preview = ''; }
   }
   const save = async () => {
     setBusy(true); setMsg('');
     try {
-      const r = await saveTask(task.lead_id, kind, sent, date || undefined, lead?.['Latest Comments'] || '');
-      onSaved(task.lead_id, r?.task, commentTextFor(kind, sent));
+      const r = await saveTask(task.lead_id, kind, sent, canSchedule ? date || undefined : undefined, lead?.['Latest Comments'] || '');
+      onSaved(task.lead_id, r?.task, commentTextFor(kind, sent), r?.event);
     } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
@@ -205,7 +206,6 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
               <div className="wide"><dt>Their local time</dt><dd><LocalTime info={country || phoneCountry(phone)} /></dd></div>
               <div><dt>Step</dt><dd><Steps task={task} /></dd></div>
               <div><dt>Due</dt><dd>{task.state === 'closed' ? 'Closed' : task.due_date ? dayLabel(task.due_date) : 'Any day'}</dd></div>
-              {String(lead?.['Top Priority'] ?? '').trim() && <div><dt>Marked top priority</dt><dd>{priorityMark?.at ? `${exactText(priorityMark.at)}${priorityMark.estimated ? ' (est.)' : ''}` : '–'}{lead['Top Priority'] ? ` \u00b7 ${lead['Top Priority']}` : ''}</dd></div>}
               <div><dt>Assigned by</dt><dd className={task.assigned_by ? '' : 'st-muted'}>{task.assigned_by || '–'}</dd></div>
               {isAdmin && <div><dt>Lead came</dt><dd>{cameText(times)}</dd></div>}
               {isAdmin && <div><dt>Comment updated</dt><dd>{commentedText(times)}{times?.commentedBy ? ` \u00b7 ${String(times.commentedBy).split(' ')[0]}` : ''}</dd></div>}
@@ -244,7 +244,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
             {canEdit && task.state === 'closed' && (
               <section className="st-sec">
                 <h3>Closed lead</h3>
-                <p className="st-hint" style={{ marginBottom: 10 }}>{CLOSED_REASONS[task.closed_reason] || 'Closed'}. Open it again to work on it: it comes back to the due leads, due today.</p>
+                <p className="st-hint" style={{ marginBottom: 10 }}>{CLOSED_REASONS[task.closed_reason] || 'Closed'}. Open it again to work on it: it comes back to Follow Up Calls.</p>
                 <button type="button" className="st-btn primary" onClick={reopen} disabled={busy}>Open this lead again</button>
               </section>
             )}
@@ -261,8 +261,8 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
                 {(kind === 'other' || hasNote) && (
                   <div className="st-other">
                     <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder={hasNote ? `${KINDS[kind]} - add the note${OPTIONAL_NOTE_KINDS.includes(kind) ? ' (optional)' : ''}` : 'Write the comment'} aria-label={hasNote ? 'Note' : 'Comment'} />
-                    {kind !== 'converted' && <label className="st-row st-label">Followup date (optional) <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>}
-                    {kind !== 'other' && kind !== 'converted' && <p className="st-hint">{kind === 'not_responding' ? 'Leave the date empty for the automatic followup (2 working days later).' : isPositiveHandover(task, kind) ? `Pick a date to have ${POSITIVE_TO} call on that day instead of today.` : 'Pick a date to keep the lead open for a followup on that day; leave it empty to finish the lead.'}</p>}
+                    {canSchedule && <label className="st-row st-label">Followup date (optional) <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>}
+                    {canSchedule && kind !== 'other' && <p className="st-hint">{kind === 'not_responding' ? 'Leave the date empty for the automatic followup (2 working days later).' : `Pick a date to have ${POSITIVE_TO} call on that day instead of today.`}</p>}
                   </div>
                 )}
                 {preview && <p className="st-preview"><CalendarCheck size={16} />{preview}</p>}
@@ -312,31 +312,37 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
 }
 
 // ---- The list of one queue ---------------------------------------------------------------------------------------------------------
-function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, times, priorityAt, selected, onToggle, onToggleAll }) {
+function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, times, selected, onToggle, onToggleAll }) {
   const [shown, setShown] = useState(SHOWN);
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
   if (!rows.length) {
-    const [title, text] = q ? ['No lead matches your search', 'Try another name or comment.'] : EMPTY[queue];
+    const [title, text] = q ? ['No lead matches your search', 'Try another name or comment.'] : ['No leads for these dates', 'Choose a different date range.'];
     return <div className="st-listwrap"><div className="st-empty"><ListChecks size={26} /><b>{title}</b><p>{text}</p></div></div>;
   }
   return (
     <div className="st-listwrap">
       <div className="st-scroll">
         <table className="st-table">
-          <thead><tr><th className="sel"><input type="checkbox" className="st-check" aria-label="Select all leads in this list" checked={rows.length > 0 && rows.every(r => selected.has(r.task.lead_id))} onChange={() => onToggleAll(rows.map(r => r.task.lead_id))} /></th><th>Lead</th><th className="st-col-ref">Reference</th><th>Latest comment</th>{queue === 'priority' && <th>Marked top priority</th>}{isAdmin && <th>Lead came</th>}{isAdmin && <th>Comment updated</th>}<th>Step</th><th>Due</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
+          <thead><tr><th className="sel"><input type="checkbox" className="st-check" aria-label="Select all leads in this list" checked={rows.length > 0 && rows.every(r => selected.has(r.task.lead_id))} onChange={() => onToggleAll(rows.map(r => r.task.lead_id))} /></th><th>Lead</th><th className="st-col-ref">Reference</th><th>Comments</th>{isAdmin && <th>Lead came</th>}{isAdmin && <th>Comment updated</th>}<th>Step</th><th>{queue === 'followups' ? 'Scheduled for' : 'Due'}</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
           <tbody>
             {rows.slice(0, shown).map(r => (
               <tr key={r.task.lead_id} onClick={() => onOpen(r.task.lead_id)}>
                 <td className="sel" onClick={(e) => e.stopPropagation()}><input type="checkbox" className="st-check" aria-label={`Select ${r.lead?.['Full Name'] || 'lead'}`} checked={selected.has(r.task.lead_id)} onChange={() => onToggle(r.task.lead_id)} /></td>
-                <td className="c-lead"><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{queue === 'assigned' && r.task.assigned_by ? `From ${String(r.task.assigned_by).split(' ')[0]}` : 'Number hidden'}</span></div></div></td>
+                <td className="c-lead"><div className="st-who"><Avatar name={r.lead?.['Full Name']} size="sm" /><div><b>{r.lead?.['Full Name'] || '–'}</b><span>{queue === 'assigned' && r.task.assigned_by ? `From ${String(r.task.assigned_by).split(' ')[0]} · ${dayLabel(r.queueDay)}` : dayLabel(r.queueDay)}</span></div></div></td>
                 <td className="st-col-ref"><div className="st-two"><b>{r.lead?.References || '–'}</b><span>{r.lead?.Position || '–'}</span></div></td>
-                <td className="c-comment">{commentPill(r.lead?.['Latest Comments'])}</td>
-                {queue === 'priority' && <td className="c-extra">{markedCell(priorityAt?.[r.task.lead_id], r.lead?.['Top Priority'])}</td>}
+                <td className="c-comment" onClick={(e) => e.stopPropagation()}>
+                  {r.queueCalls.length ? (
+                    <details className="st-queue-comments">
+                      <summary>{r.queueCalls.length} {r.queueCalls.length === 1 ? 'call' : 'calls'} in range</summary>
+                      <ul>{[...r.queueCalls].reverse().map((call, i) => <li key={call.id ?? i}><small>{exactText(call.at)} · {call.person}</small><span>{call.comment || KINDS[call.outcome] || 'Comment saved'}</span></li>)}</ul>
+                    </details>
+                  ) : <><small className="st-muted">No calls in range</small>{r.lead?.['Latest Comments'] && <div>{commentPill(r.lead['Latest Comments'])}</div>}</>}
+                </td>
                 {isAdmin && <td className="st-muted c-extra">{cameText(times?.[r.task.lead_id])}</td>}
                 {isAdmin && <td className="st-muted c-extra">{commentedText(times?.[r.task.lead_id])}</td>}
                 <td className="c-step"><Steps task={r.task} /></td>
-                <td className="c-due">{dueCell(r.task, today, holidays)}</td>
+                <td className="c-due">{r.followupDays ? r.followupDays.map(dayLabel).join(", ") : dueCell(r.task, today, holidays)}</td>
                 <td className="r c-act"><span className="st-row" style={{ justifyContent: 'flex-end' }}><button type="button" className="st-btn sm ghost" onClick={(e) => { e.stopPropagation(); copyNumber(r.task.lead_id).catch(() => {}); }} aria-label={`Copy number of ${r.lead?.['Full Name'] || 'lead'}`}><Copy size={16} />Copy</button><button type="button" className="st-btn sm primary" onClick={(e) => { e.stopPropagation(); onOpen(r.task.lead_id); }}>Open<ArrowRight size={16} /></button></span></td>
               </tr>
             ))}
@@ -369,17 +375,6 @@ function TransferBar({ count, total, targets, busy, onTransfer, onSelectAll, onC
     </div>
   );
 }
-
-// Today's older leads are done: ask whether to add another batch.
-const MoreOlder = ({ count, left, busy, onAdd, onSkip }) => (
-  <div className="st-ask" role="status">
-    <div><b>Today's older leads are done</b><span>{nf.format(left)} more are waiting. Add {count} now?</span></div>
-    <div className="st-row">
-      <button type="button" className="st-btn ghost" onClick={onSkip} disabled={busy}>Not now</button>
-      <button type="button" className="st-btn primary" onClick={onAdd} disabled={busy}>Add {count} more</button>
-    </div>
-  </div>
-);
 
 const Strip = ({ items }) => (
   <dl className="st-strip">
@@ -691,11 +686,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
 }
 
 // ---- Admin only: the tracker. Per visit to a lead: opened, number previewed, number copied, comment saved ---------------------------------
-const CHOICE_LABELS = { dead: 'Dead lead', not_responding: 'Followup - Not Responding', positive: 'Positive', converted: 'Converted', other: 'Other', closed: 'Closed lead' };
-// When the Top Priority mark was set, and where it came from (WhatsApp, a form, another sheet). A mark whose time was never recorded shows a dash.
-const markedCell = (m, source) => (m?.at
-  ? <div className="st-two"><b>{exactText(m.at)}{m.estimated ? ' (est.)' : ''}</b><span>{m.source || source || ''}</span></div>
-  : <div className="st-two"><b className="st-muted">–</b><span>{source || ''}</span></div>);
+const CHOICE_LABELS = { dead: 'Dead lead', not_responding: 'Followup - Not Responding', positive: 'Positive', converted: 'Converted', other: 'Other', closed: 'Closed lead', meeting: KINDS.meeting };
 const cameText = (t) => (t?.came ? `${exactText(t.came)}${t.cameEstimated ? ' (est.)' : ''}` : '–');
 const commentedText = (t) => (t?.commented ? exactText(t.commented) : '–');
 const exactText = (iso) => (iso ? `${formatIstTime(iso).split(',')[0]}, ${formatIstClock(iso)}` : '–');
@@ -1079,11 +1070,10 @@ function EmailSettings() {
   );
 }
 
-// ---- Admin: days off and how many older leads are fed in ----------------------------------------------------------------------------
-function Settings({ holidayRows, dripPerDay, nursesVisible, onChanged }) {
+// ---- Admin: days off and Nurses visibility ----------------------------------------------------------------------------
+function Settings({ holidayRows, nursesVisible, onChanged }) {
   const [day, setDay] = useState('');
   const [name, setName] = useState('');
-  const [drip, setDrip] = useState(String(dripPerDay));
   const [msg, setMsg] = useState('');
   const act = async (fn) => { setMsg(''); try { await fn(); onChanged(); } catch (e) { setMsg(e.message); } };
   return (
@@ -1107,16 +1097,6 @@ function Settings({ holidayRows, dripPerDay, nursesVisible, onChanged }) {
         </div>
       </section>
       <section className="st-panel">
-        <header><h3>Older leads fed in</h3></header>
-        <div className="st-body st-setting">
-          <p className="st-hint">How many older leads each person gets as new tasks on every working day.</p>
-          <div className="st-row">
-            <input type="number" min={0} max={100} className="st-input" style={{ width: 90 }} value={drip} onChange={e => setDrip(e.target.value)} aria-label="Older leads per day" />
-            <button type="button" className="st-btn primary" onClick={() => act(() => setTaskSettings({ dripPerDay: Number(drip) }))}>Save</button>
-          </div>
-        </div>
-      </section>
-      <section className="st-panel">
         <header><h3>Nurses list</h3><p>Temporary</p></header>
         <div className="st-body">
           <label className="st-switch">
@@ -1134,7 +1114,6 @@ const AUTO_NEXT_KEY = 'orbit_tasks_auto_next';
 // Kept while the page is open, so coming back to the tab shows the lists at once and refreshes them behind the scenes.
 const cache = { tasks: {} };
 export const resetTasksCache = () => { cache.tasks = {}; }; // for the tests
-const weekdayInitial = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(new Date(`${day}T12:00:00+05:30`)).slice(0, 2);
 // The ATS columns, in the order of the sheet: what a pasted row is matched to.
 const ADD_COLUMNS = ['Date', 'Full Name', 'Email', 'AlternateEmail', 'PhoneNumber', 'Region', 'Position', 'References', 'Status', 'New Comments', 'Latest Comments', 'Screening Date', 'Candidate Follow-up Date', 'Qualified Lead', 'Sales Qualified Lead', 'Lead Relevancy', 'Top Priority', 'Category', 'Assigned To'];
 const CHIPS = [['all', 'All'], ['none', 'No comment'], ['nr', 'Followup - Not Responding'], ['dead', 'Dead'], ['pos', 'Interested'], ['other', 'Other']];
@@ -1148,36 +1127,6 @@ function chipOf(lead) {
   return 'other';
 }
 
-// ---- Today: the greeting, how much of the day is done and the last seven days ---------------------------------------------------------
-function TodayPanel({ dueNow, overdue, done, activity, today, onStart }) {
-  const total = done + dueNow;
-  const pct = total ? Math.round((done / total) * 100) : 100;
-  const top = Math.max(1, ...activity.map(a => a.saves));
-  return (
-    <section className="st-hero" aria-label="Today">
-      <div className="st-hero-main">
-        <h2>Today</h2>
-        <p>{dueNow ? `${nf.format(dueNow)} lead${dueNow === 1 ? '' : 's'} to work today${overdue ? `, ${nf.format(overdue)} of them overdue` : ''}` : 'Nothing due. New leads and followups show up here'}</p>
-        <div>
-          <div className="st-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Today's progress"><i style={{ width: `${pct}%` }} /></div>
-          <div className="st-progress-meta"><span>{nf.format(done)} done today</span><span>{nf.format(dueNow)} left</span></div>
-        </div>
-        <div className="st-row"><button type="button" className="st-btn primary" onClick={onStart} disabled={!dueNow}><Play size={16} />Start next task</button></div>
-      </div>
-      <div className="st-hero-chart">
-        <h3>Comments saved in the last 7 days</h3>
-        <div className="st-cols">
-          {activity.map(a => (
-            <div key={a.day} className={a.day === today ? 'today' : ''} title={`${dayLabel(a.day)}: ${a.saves}`}>
-              <b>{a.saves}</b><i style={{ height: `${Math.max(4, (a.saves / top) * 100)}%` }} /><em>{weekdayInitial(a.day)}</em>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const isAdmin = member?.role === 'admin';
   const me = personOfMember(member);
@@ -1186,31 +1135,39 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const [person, setPerson] = useState(me || 'Vivek');
   const key = isAdmin ? person : me;
   const [data, setData] = useState(() => cache.tasks[key] || null);
-  const atsById = data?.leads || {};
+  const atsById = data?.leads;
   const [tab, setTab] = useState('new');
   const [chip, setChip] = useState('all');
   const [q, setQ] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState(null);
-  const [moreBusy, setMoreBusy] = useState(false);
   const [selected, setSelected] = useState(() => new Set()); // ids ticked in the list, to transfer to another person
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveNote, setMoveNote] = useState('');
-  const [skipMore, setSkipMore] = useState(false);
   const [autoNext, setAutoNext] = useState(() => { try { return localStorage.getItem(AUTO_NEXT_KEY) !== '0'; } catch { return true; } });
   const changeAutoNext = (on) => { setAutoNext(on); try { localStorage.setItem(AUTO_NEXT_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
 
-  const withNurses = tab === 'nurses';
+  const [preset, setPreset] = useState('today');
+  const [dates, setDates] = useState(() => ({ from: todayInIst(), to: todayInIst() }));
+  const updateDate = (field, value) => setDates(prev => ({ ...prev, [field]: value }));
+  const withNurses = key === 'Deeksha';
+  const loadVersion = useRef(0);
   const load = useCallback(async (quiet) => {
+    const version = ++loadVersion.current;
     if (!quiet) setBusy(true);
     setError('');
     try {
       const t = await loadTasks(isAdmin ? person : undefined, withNurses);
-      cache.tasks[key] = t;
-      setData(t);
-    } catch (e) { setError(e.message); }
-    setBusy(false);
+      if (version === loadVersion.current) {
+        cache.tasks[key] = t;
+        setData(t);
+      }
+    } catch (e) {
+      if (version === loadVersion.current) setError(e.message);
+    } finally {
+      if (version === loadVersion.current) setBusy(false);
+    }
   }, [isAdmin, person, key, withNurses]);
   useEffect(() => { setData(cache.tasks[key] || null); }, [key]);
   useEffect(() => { if (['tasks', 'settings', 'leads'].includes(view)) load(); }, [load, view]);
@@ -1222,41 +1179,24 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
 
   const today = data?.today || todayInIst();
   const holidays = useMemo(() => new Set(data?.holidays || []), [data]);
-  const rows = useMemo(() => (data?.tasks || []).map(t => ({ task: t, lead: atsById[t.lead_id], bucket: bucketOf(t, today, holidays) })), [data, atsById, today, holidays]);
-  const touched = useMemo(() => new Set(data?.touched || []), [data]);
-  const priority = useMemo(() => new Set(data?.priority || []), [data]);
-  const inTab = useMemo(() => {
-    const out = { priority: [], new: [], due: [], assigned: [], existing: [], nurses: [], upcoming: [], positive: [], closed: [] };
-    for (const r of rows) { const k = queueOf(r.task, today, touched, holidays, priority); if (k) out[k].push(r); }
-    return out;
-  }, [rows, today, touched, holidays, priority]);
-  const byDue = (a, b) => (a.task.due_date || '').localeCompare(b.task.due_date || '') || a.task.lead_id - b.task.lead_id;
-  const nursesOn = data?.person === 'Deeksha' && data.nursesVisible !== false;
-  const queues = QUEUES.filter(([key]) => key !== 'nurses' || nursesOn);
+  const rows = useMemo(() => (data?.tasks || []).map(task => ({ task, lead: atsById?.[task.lead_id] })), [data, atsById]);
+  const range = useMemo(() => queueRange(preset, today, dates), [preset, today, dates]);
+  const inTab = useMemo(() => taskQueues(rows, data?.queueEvents || [], range, today), [rows, data, range, today]);
+  const nursesOn = key === 'Deeksha' && data?.nursesVisible !== false;
+  const queues = QUEUES.filter(([id]) => id !== 'nurses' || nursesOn);
   const needle = q.trim().toLowerCase();
   const searched = useMemo(() => {
-    const base = [...(inTab[tab] || [])].sort(tab === 'positive' ? (a, b) => Number(b.task.state === 'active') - Number(a.task.state === 'active') || byDue(a, b) : byDue); // the Positive leads still to call come first
+    const base = [...inTab[tab]].sort((a, b) => (tab === 'followups' ? a.queueDay.localeCompare(b.queueDay) : b.queueDay.localeCompare(a.queueDay)) || b.task.lead_id - a.task.lead_id);
     if (!needle) return base;
-    return base.filter(r => `${r.lead?.['Full Name'] || ''} ${r.lead?.['Latest Comments'] || ''} ${r.lead?.References || ''} ${r.lead?.Position || ''}`.toLowerCase().includes(needle));
+    return base.filter(r => [r.lead?.['Full Name'], r.lead?.['Latest Comments'], r.lead?.References, r.lead?.Position, ...r.queueCalls.map(call => call.comment)].join(' ').toLowerCase().includes(needle));
   }, [inTab, tab, needle]);
   const chipCounts = useMemo(() => { const c = { all: searched.length, none: 0, nr: 0, dead: 0, pos: 0, other: 0 }; for (const r of searched) c[chipOf(r.lead)] += 1; return c; }, [searched]);
   const list = useMemo(() => (chip === 'all' ? searched : searched.filter(r => chipOf(r.lead) === chip)), [searched, chip]);
+  const totals = useMemo(() => queueTotals(list), [list]);
   useEffect(() => { setChip('all'); }, [tab, person, view]);
-  useEffect(() => { setSelected(new Set()); setMoveNote(''); }, [tab, person, view]);
-  useEffect(() => { if (tab === 'nurses' && data && !nursesOn) setTab('new'); }, [tab, data, nursesOn]);
+  useEffect(() => { setSelected(new Set()); setMoveNote(''); }, [tab, person, view, range, q, chip]);
+  useEffect(() => { if (tab === 'nurses' && !nursesOn) setTab('new'); }, [tab, nursesOn]);
 
-  // The numbers of the day leave the Nurses list out: it is a temporary list, not daily work.
-  // The day's numbers: New, Due (Existing leads are Due leads) and Assigned. Top priority leads are not counted; they are worked first from their own tab.
-  const work = useMemo(() => [...inTab.new, ...inTab.due, ...inTab.assigned, ...inTab.existing, ...inTab.positive.filter(r => r.task.state === 'active')].sort(byDue), [inTab]);
-  const startList = useMemo(() => [...[...inTab.priority].sort(byDue), ...work], [inTab, work]);
-  const overdueNow = work.filter(r => r.bucket === 'overdue').length;
-  const needMore = Boolean(data) && (tab === 'new' || tab === 'existing') && inTab.existing.length === 0 && data.queued > 0 && !skipMore;
-  useEffect(() => { setSkipMore(false); }, [person, tab, view]);
-  const addMore = async () => {
-    setMoreBusy(true);
-    try { await moreTasks(isAdmin ? person : undefined); await load(true); } catch (e) { setError(e.message); }
-    setMoreBusy(false);
-  };
   const toggleOne = (id) => setSelected(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const toggleAll = (ids) => setSelected(prev => (ids.every(id => prev.has(id)) ? new Set([...prev].filter(id => !ids.includes(id))) : new Set([...prev, ...ids])));
   const transferTargets = PEOPLE.filter(p => p !== (data?.person || me));
@@ -1273,13 +1213,12 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     } catch (e) { setError(e.message); }
     setMoveBusy(false);
   };
-  const startNext = () => { if (startList.length) setOpenId(startList[0].task.lead_id); };
 
   const openTaskRow = rows.find(r => r.task.lead_id === openId);
   const canEdit = Boolean(openTaskRow) && (isAdmin || openTaskRow.task.owner === me);
   const adminActing = isAdmin && Boolean(openTaskRow) && openTaskRow.task.owner !== me;
   const shownPerson = isAdmin ? person : me;
-  const queueLabel = (QUEUES.find(([key]) => key === tab) || [tab, tab])[1];
+  const queueLabel = QUEUE_LABELS[tab];
   const closeDrawer = useCallback(() => setOpenId(null), []);
   // A save or an assign changes the screen at once; the server answer only fills in the details, and the next refresh confirms.
   const patchTask = (leadId, task) => {
@@ -1287,20 +1226,21 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     const tasks = task && task.owner && task.owner !== data.person ? data.tasks.filter(t => t.lead_id !== leadId) : data.tasks.map(t => (t.lead_id === leadId ? { ...t, ...(task || {}) } : t));
     return tasks;
   };
-  const afterSave = (leadId, task, commentText) => {
+  const afterSave = (leadId, task, commentText, event) => {
     const becameCustomer = task?.closed_reason === 'converted';
     const i = list.findIndex(r => r.task.lead_id === leadId);
-    const next = autoNext && i >= 0 ? list[i + 1] : null;
-    const nurse = openTaskRow?.task.pool === 'nurses';
+    const next = autoNext && i >= 0 ? list.slice(i + 1).find(r => r.task.state === 'active' && !r.queueCalls.length) : null;
     if (data) {
-      const activity = (data.activity || []).map((a, n, all) => (n === all.length - 1 && !nurse ? { ...a, saves: a.saves + 1 } : a));
       const leads = data.leads?.[leadId] ? { ...data.leads, [leadId]: { ...data.leads[leadId], 'Latest Comments': commentText } } : data.leads;
-      const updated = { ...data, leads, tasks: patchTask(leadId, task), touched: [...(data.touched || []), leadId], priority: (data.priority || []).filter(id => id !== leadId), doneToday: (data.doneToday || 0) + (nurse ? 0 : 1), activity };
+      ++loadVersion.current;
+      setBusy(false);
+      const updated = { ...data, leads, tasks: patchTask(leadId, task), queueEvents: [...(data.queueEvents || []), ...(event ? [event] : [])] };
       cache.tasks[key] = updated;
       setData(updated);
     }
     setOpenId(!becameCustomer && next ? next.task.lead_id : null);
     setRev(n => n + 1);
+    if (!event) load(true);
     if (becameCustomer) setView('customers'); // Converted: straight to the Customers tab
   };
   const afterReopen = (leadId, task) => {
@@ -1309,6 +1249,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     cache.tasks[key] = updated;
     setData(updated);
     setRev(n => n + 1);
+    load(true);
   };
   const afterAssign = (leadId, task) => {
     if (!data) return;
@@ -1316,10 +1257,11 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     cache.tasks[key] = updated;
     setData(updated);
     setRev(n => n + 1);
+    load(true);
   };
   const noun = { numbers: 'reports', leads: 'leads', emails: 'emails', leave: 'leave', customers: 'customers', tasks: 'tasks' }[view] || 'tasks';
   const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'customers' ? 'Customers' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
-  const subtitle = view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off, the older leads and the Nurses list';
+  const subtitle = view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off and the Nurses list';
 
   return (
     <div className="st">
@@ -1348,7 +1290,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             <div className="st-group-title">Queues</div>
             {queues.map(([key, label, Icon]) => (
               <button key={key} role="tab" type="button" className="st-nav" aria-selected={tab === key} onClick={() => setTab(key)}>
-                <Icon size={16} />{label}<span className="st-nav-count">{nf.format(key === 'nurses' && !data?.includesNurses ? (data?.nursesCount || 0) : inTab[key].length)}</span>
+                <Icon size={16} />{label}<span className="st-nav-count">{nf.format(inTab[key].length)}</span>
               </button>
             ))}
           </div>
@@ -1375,7 +1317,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           {view === 'tasks' && (
             <div className="st-head-tools">
               <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, comment" aria-label="Search" /></label>
-              <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${today}`, queueSheet(list, today, queueLabel, shownPerson, holidays)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
+              <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${range.from}-${range.to}`, queueSheet(list, today, queueLabel, shownPerson, holidays, range)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
               <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
             </div>
           )}
@@ -1389,17 +1331,28 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={todayInIst()} person={shownPerson} isAdmin={isAdmin} />}
         {view === 'leave' && <LeavePage isAdmin={isAdmin} me={me} today={todayInIst()} />}
         {view === 'customers' && <CustomersView rev={rev} split={isAdmin} />}
-        {view === 'settings' && data && <Settings holidayRows={data.holidayRows} dripPerDay={data.dripPerDay} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
+        {view === 'settings' && data && <Settings holidayRows={data.holidayRows} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
         {view === 'tasks' && (
           <>
             {data && !data.live && <p className="st-note" style={{ marginBottom: 12 }}>The tasks are not switched on yet.</p>}
-            {needMore && <MoreOlder count={data.dripPerDay} left={data.queued} busy={moreBusy} onAdd={addMore} onSkip={() => setSkipMore(true)} />}
-            {data && tab !== 'nurses' && (
-              <>
-                {(tab === 'new' || tab === 'due' || tab === 'assigned' || tab === 'existing') && <TodayPanel dueNow={work.length} overdue={overdueNow} done={data.doneToday || 0} activity={data.activity || []} today={today} onStart={startNext} />}
-                <Strip items={[['Due today', nf.format(work.length - overdueNow), null, '', 'amber'], ['Overdue', nf.format(overdueNow), 'stay until you update them', overdueNow ? 'red' : '', 'red'], ['Upcoming followups', nf.format(inTab.upcoming.length), null, '', 'blue']]} />
-              </>
-            )}
+            <div className="st-row st-queue-filters">
+              <label className="st-label">Date filter <select className="st-input" value={preset} onChange={e => setPreset(e.target.value)}>{QUEUE_DATES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+              {preset === 'date' && <label className="st-label">Date <input className="st-input" type="date" value={dates.from} onChange={e => updateDate('from', e.target.value)} /></label>}
+              {preset === 'custom' && <>
+                <label className="st-label">Start date <input className="st-input" type="date" value={dates.from} onChange={e => updateDate('from', e.target.value)} /></label>
+                <label className="st-label">End date <input className="st-input" type="date" value={dates.to} onChange={e => updateDate('to', e.target.value)} /></label>
+              </>}
+              <span className="st-muted">{dayLabel(range.from)}{range.from !== range.to && ` to ${dayLabel(range.to)}`} · IST</span>
+            </div>
+            {data && <section aria-label={`${queueLabel} analytics`}>
+              <Strip items={[
+                ['Leads in this tab', nf.format(list.length), null, '', 'blue'],
+                ['Leads received', nf.format(totals.received), null, '', 'blue'],
+                ['Leads called', nf.format(totals.worked), null, '', 'green'],
+                ['Comments saved', nf.format(totals.saves), null, '', 'green']
+              ]} />
+              {totals.saves > 0 && <ul className="st-queue-outcomes" aria-label="Call outcomes">{Object.entries(totals.outcomes).map(([outcome, count]) => <li key={outcome}>{KINDS[outcome] || 'Other'} <b>{nf.format(count)}</b></li>)}</ul>}
+            </section>}
             {data && (
               <div className="st-chips" role="group" aria-label="Latest comment">
                 {CHIPS.map(([key, label]) => <button key={key} type="button" className="st-chip" aria-pressed={chip === key} onClick={() => setChip(key)}>{label}<small>{nf.format(chipCounts[key])}</small></button>)}
@@ -1407,13 +1360,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             )}
             {moveNote && <p className="st-note" role="status" style={{ marginBottom: 10 }}>{moveNote}</p>}
             {data && selected.size > 0 && <TransferBar count={selected.size} total={list.length} targets={transferTargets} busy={moveBusy} onTransfer={transfer} onSelectAll={() => setSelected(new Set(list.map(r => r.task.lead_id)))} onClear={() => setSelected(new Set())} />}
-            <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} priorityAt={data?.priorityAt} loading={(!data && !error) || (tab === 'nurses' && data && !data.includesNurses)} />
+            <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={!data && !error} />
           </>
         )}
       </main>
 
       {openTaskRow && (
-        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing} isAdmin={isAdmin} priorityMark={data.priorityAt?.[openId]}
+        <LeadDrawer key={openId} task={openTaskRow.task} lead={openTaskRow.lead} today={today} holidays={data.holidays} canEdit={canEdit} adminActing={adminActing} isAdmin={isAdmin}
           autoNext={autoNext} onAutoNext={changeAutoNext} onClose={closeDrawer} onSaved={afterSave} onAssigned={afterAssign} onReopened={afterReopen} />
       )}
     </div>

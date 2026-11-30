@@ -15,11 +15,11 @@ export const FOLLOWUP_GAP_DAYS = 2;
 export const DEFAULT_DRIP_PER_DAY = 10;
 export const NIGHT_START_MINUTE = 18 * 60 + 30; // 6:30 PM IST
 export const NIGHT_END_MINUTE = 9 * 60 + 30;    // 9:30 AM IST
-export const KINDS = { dead: 'Dead lead', not_responding: 'Followup - Not Responding', positive: 'Positive', converted: 'Converted', closed: 'Closed - not contacting' };
+export const KINDS = { dead: 'Dead lead', not_responding: 'Followup - Not Responding', positive: 'Positive', converted: 'Converted', closed: 'Closed - not contacting', meeting: 'Meeting scheduled with Shreya' };
 // Dead lead, Followup - Not Responding, Positive and Converted all take a note, and the comment is written "<Kind> - <note>" (the start decides how it is counted).
-export const NOTE_KINDS = ['dead', 'not_responding', 'positive', 'converted'];
+export const NOTE_KINDS = ['dead', 'not_responding', 'positive', 'converted', 'meeting'];
 // Converted is the only one where the note is optional, and it takes no followup date: the lead became a customer and the task ends.
-export const OPTIONAL_NOTE_KINDS = ['converted'];
+export const OPTIONAL_NOTE_KINDS = ['converted', 'meeting'];
 export const stripKindPrefix = (kind, text) => String(text ?? '').replace(new RegExp('^\\s*' + KINDS[kind].replace(/\s+/g, '\\s+') + '\\s*-?\\s*', 'i'), '').trim();
 export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', converted: 'Converted (customer)', closed: 'Closed, not contacting', finished: 'Finished (4 followups, no response)' };
 const IST_MS = 19_800_000;
@@ -95,7 +95,7 @@ export const onLeave = (leaves, person, day) => (leaves || []).some(l => l.perso
 // How a lead handed over for a leave is marked, so it can go back when the leave ends.
 export const leaveMark = (person) => `${person} (on leave)`;
 // A lead someone handed over by hand (Assign button, ATS Assigned To). A lead only covering for a leave is not one: it keeps its normal tab.
-export const isHandedOver = (task) => !!task.assigned_by && !String(task.assigned_by).endsWith(' (on leave)');
+export const isHandedOver = (task) => !!task.assigned_by && task.assigned_by !== POSITIVE_HANDOVER_MARK && !String(task.assigned_by).endsWith(' (on leave)');
 
 // What a handover changes. A Positive lead keeps its Positive state and only changes hands (it shows in the new owner's Positive tab);
 // any other closed lead is opened again for the new owner, and an open one is due the next working day.
@@ -116,6 +116,14 @@ export const commentTextFor = (kind, text) => {
   if (NOTE_KINDS.includes(kind) && t) return `${KINDS[kind]} - ${t}`;
   return KINDS[kind];
 };
+// Older saves stored only the outcome, while current saves include the note and due date.
+export function decodeCall(detail) {
+  if (detail?.startsWith('{')) {
+    try { return JSON.parse(detail); } catch { /* legacy detail */ }
+  }
+  return { outcome: detail || 'other' };
+}
+
 // The comment log keeps what was saved at each step of the contact cycle: step 0 is the first contact, steps 1 to 4 the followups.
 export const STEP_COLUMNS = ['first_contact', 'followup1', 'followup2', 'followup3', 'followup4'];
 export const stepColumn = (step) => STEP_COLUMNS[Math.min(Math.max(Number(step) || 0, 0), STEP_COLUMNS.length - 1)];
@@ -148,6 +156,7 @@ export function decide(task, input, { today, holidays = new Set() }) {
       if (count > MAX_FOLLOWUPS) return { state: 'closed', due_date: null, step: count, closed_reason: 'finished' }; // the 4th followup got no answer either
       return open(followupDate(today, holidays), count);
     }
+    case 'meeting': return open(task.due_date);
     case 'other': return open(later); // the followup date is optional: without one the lead stays open with no date
     default: throw new Error('Pick a comment.');
   }
@@ -157,10 +166,11 @@ export function decide(task, input, { today, holidays = new Set() }) {
 // Harry's own Positive leads, and every other person's, are not handed over.
 export const POSITIVE_FROM = 'Deeksha';
 export const POSITIVE_TO = 'Harry';
+export const POSITIVE_HANDOVER_MARK = 'Deeksha (positive handover)';
 export const isPositiveHandover = (task, kind) => kind === 'positive' && task?.owner === POSITIVE_FROM && task?.pool !== 'nurses';
 export function positiveHandover(next, { today, holidays = new Set() }) {
   const due = next.state === 'active' && next.due_date ? next.due_date : nextWorkingDay(today, holidays);
-  return { ...next, owner: POSITIVE_TO, pool: 'positive', state: 'active', closed_reason: null, assigned_by: null, due_date: due };
+  return { ...next, owner: POSITIVE_TO, pool: 'positive', state: 'active', closed_reason: null, assigned_by: POSITIVE_HANDOVER_MARK, due_date: due };
 }
 
 // Where a task shows: 'queued' (waiting to be fed in), 'closed', 'upcoming' (due later), 'today' (due today or no date), 'overdue'.
@@ -260,7 +270,8 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
         o.workedSet.add(String(e.lead_id));
         o.hours[Math.floor(((Date.parse(e.at) + IST_MS) % 86_400_000) / 3_600_000)] += 1;
         o.weekdays[weekdayOf(istDayOf(Date.parse(e.at)))] += 1;
-        const kind = e.detail && o.outcomes[e.detail] !== undefined ? e.detail : 'other';
+        const outcome = decodeCall(e.detail).outcome;
+        const kind = o.outcomes[outcome] !== undefined ? outcome : 'other';
         o.outcomes[kind] += 1;
         if (secs !== null) o.secondsToSave.push(secs);
       });

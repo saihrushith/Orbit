@@ -25,6 +25,8 @@ BEGIN
         VALUES (NEW.id, who, 'new', 'active', d, 0, 'ATS sheet', now()) ON CONFLICT (lead_id) DO NOTHING;
       INSERT INTO public.task_events (lead_id, person, kind, detail) VALUES (NEW.id, who, 'assigned', 'new task by ATS sheet');
     ELSIF t.owner <> who THEN
+      -- Ignore the sheet value written by the task trigger for an automatic Positive handover.
+      IF pg_trigger_depth() > 1 AND who = 'Deeksha' AND t.owner = 'Harry' AND t.assigned_by = 'Deeksha (positive handover)' THEN RETURN NULL; END IF;
       IF t.state = 'closed' AND t.closed_reason IN ('positive', 'converted') THEN
         UPDATE public.lead_tasks SET owner = who, assigned_by = 'ATS sheet', updated_at = now() WHERE lead_id = NEW.id;
       ELSIF t.state = 'closed' THEN

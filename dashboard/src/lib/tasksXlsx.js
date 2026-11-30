@@ -2,7 +2,7 @@
 // All times are India time.
 import { downloadBlob } from './download.js';
 import { formatDuration } from './phoneCopy.js';
-import { PEOPLE, daysOverdue, stepLabel } from './taskRules.js';
+import { KINDS, PEOPLE, daysOverdue, stepLabel } from './taskRules.js';
 
 const istDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short' });
 const dayText = (day) => (day ? istDay.format(new Date(`${day}T12:00:00+05:30`)) : '–');
@@ -105,7 +105,7 @@ export function personLeadsSheet(rows, person, from, to, text) {
     rows: rows.map(r => [r.name, r.reference, text.when(r.came), r.first ? text.when(r.first) : 'Not contacted', r.first ? text.gap(r.first, r.came) : '–', r.comment, r.last ? text.when(r.last) : '–', r.comments, text.status(r)]) }];
 }
 
-export function queueSheet(rows, today, label, person, holidays = new Set()) {
+export function queueSheet(rows, today, label, person, holidays = new Set(), range = { from: today, to: today }) {
   const dueText = (task) => {
     if (task.state === 'closed') return task.closed_reason === 'positive' ? 'Positive' : task.closed_reason === 'dead' ? 'Dead' : task.closed_reason === 'closed' ? 'Closed' : 'Finished';
     if (!task.due_date) return 'Any day';
@@ -117,9 +117,9 @@ export function queueSheet(rows, today, label, person, holidays = new Set()) {
   const drop = (cells) => (withPhone ? cells : cells.filter((_, i) => i !== 1));
   return [{
     name: label,
-    title: `${person} · ${label} · ${today} · ${TITLE_NOTE}`,
-    header: drop(['Lead', 'Phone', 'Reference', 'Position', 'Latest comment', 'Step', 'Due']),
-    rows: rows.map(r => drop([r.lead?.['Full Name'] || '–', r.lead?.PhoneNumber || '–', r.lead?.References || '–', r.lead?.Position || '–', r.lead?.['Latest Comments'] || 'No comment yet', stepLabel(r.task), dueText(r.task)]))
+    title: `${person} · ${label} · ${range.from === range.to ? range.from : `${range.from} to ${range.to}`} · ${TITLE_NOTE}`,
+    header: drop(['Lead', 'Phone', 'Reference', 'Position', 'Comments', 'Step', 'Scheduled for / Due']),
+    rows: rows.map(r => drop([r.lead?.['Full Name'] || '–', r.lead?.PhoneNumber || '–', r.lead?.References || '–', r.lead?.Position || '–', r.queueCalls?.map(e => e.comment || KINDS[e.outcome] || 'Comment saved').join(' | ') || r.lead?.['Latest Comments'] || 'No comment yet', stepLabel(r.task), r.followupDays?.map(dayText).join(', ') || dueText(r.task)]))
   }];
 }
 

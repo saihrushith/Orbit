@@ -7,13 +7,14 @@ import { DEFAULT_TEMPLATES, cleanTemplates, leadEmail, pickTemplate, renderEmail
 import { DEFAULT_SMTP, encryptSecret, parseSmtp, publicSmtp, sendSalesMail } from './_lib/salesMail.js';
 import { restrictedScope } from '../src/lib/portalAccess.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
+import { scheduledFollowup } from '../src/lib/taskQueues.js';
 import { parseLeadDate } from '../src/lib/leadAnalytics.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, arrivalDay, workDay, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decide, firstDueDay, isWorkingDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, assignNewLead, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
 // the edit log and the comment history (ats_lead_events) all see it, and every screen shows the same comment.
-//   load      the person's tasks (admins pick a person); also feeds in new leads and the day's older leads
+//   load      the person's tasks and queue activity (admins pick a person); also adopts new leads
 //   open      the person opened a lead (tracker) -> the comment history of the lead
 //   save      a comment: Dead lead / Followup - Not Responding / Positive / Converted / Other (+ date)
 //   assign    hand the lead to Vivek, Deeksha or Harry
@@ -62,13 +63,13 @@ export function validateTasksRequest(body) {
       return { action, leadId: body.leadId };
     case 'save': {
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
-      if (!['dead', 'not_responding', 'positive', 'converted', 'closed', 'other'].includes(body.kind)) throw new HttpError(400, 'Pick a comment');
+      if (!['dead', 'not_responding', 'positive', 'converted', 'closed', 'meeting', 'other'].includes(body.kind)) throw new HttpError(400, 'Pick a comment');
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (body.kind === 'other' && (!text || text.length > 2000)) throw new HttpError(400, 'Write the comment (up to 2000 characters)');
       if (body.kind === 'dead' && (!text || text.length > 2000)) throw new HttpError(400, 'Write why it is a dead lead (up to 2000 characters)');
       if (body.kind === 'not_responding' && (!text || text.length > 2000)) throw new HttpError(400, 'Write a note for Followup - Not Responding, for example what you tried (up to 2000 characters)');
       if (body.kind === 'positive' && (!text || text.length > 2000)) throw new HttpError(400, 'Write a note for Positive, for example what the lead said (up to 2000 characters)');
-      if (body.kind === 'converted' && text.length > 2000) throw new HttpError(400, 'The note can be up to 2000 characters');
+      if (['converted', 'meeting'].includes(body.kind) && text.length > 2000) throw new HttpError(400, 'The note can be up to 2000 characters');
       if (body.date !== undefined && body.date !== null && body.date !== '' && !isDay(body.date)) throw new HttpError(400, 'Invalid followup date');
       const current = typeof body.current === 'string' ? body.current : '';
       if (current.length > 50_000) throw new HttpError(400, 'Invalid current comment');
@@ -254,18 +255,6 @@ async function adoptNewLeads(holidays, last) {
   await setSetting(KEY_LAST_EVENT, events[events.length - 1].id, 'Sales tasks: the last "added" lead event that was turned into a task');
 }
 
-// When each Top Priority mark was set (the database writes a 'priority' event at that moment; marks set before that was recorded are worked out from the
-// messages and flagged `estimated`; a few older ones have no time at all). The latest event of a lead is its current mark.
-async function priorityTimes(ids) {
-  const out = {};
-  for (const part of chunks(ids, 500)) {
-    for (const e of await select('ats_lead_events', 'row_id,at,estimated,detail', [{ col: 'row_id', op: 'in', value: part }, { col: 'kind', op: 'eq', value: 'priority' }], [{ col: 'id', ascending: true }], PAGE)) {
-      out[e.row_id] = { at: e.at, estimated: Boolean(e.estimated), source: e.detail || '' };
-    }
-  }
-  return out;
-}
-
 // The comment log (table lead_followups): the comment saved at each step of the contact cycle, one column per step. Comments saved at the same step are joined with " | ".
 export async function appendFollowup(leadId, task, comment) {
   const column = stepColumn(task.step);
@@ -298,8 +287,6 @@ export async function pruneGhostTasks(nowMs = Date.now()) {
 //  - Top Priority (any text): the lead goes first, on its owner's Top priority tab. A lead with no task yet is given to the owner of its reference
 //    (Marketing -> Vivek, Migration Leads alternate Deeksha / Harry, the rest Harry); a lead that already has an owner keeps them, and a closed or waiting one is opened again.
 // Top Priority wins while it is set. When the comment changes the mark clears, and a Qualified Lead then goes to Positive.
-let lastSpecialSync = 0; // per server instance: the marks are looked at most every 30 seconds
-const SPECIAL_SYNC_MS = 30_000;
 const filled = (v) => String(v ?? '').trim() !== '';
 export const isQualifiedMark = (v) => { const s = String(v ?? '').trim(); return s.length > 2 || /^ql$/i.test(s); };
 export async function syncSpecialLeads(today) {
@@ -337,26 +324,6 @@ export async function syncSpecialLeads(today) {
   for (const part of chunks(reopen)) await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', closed_reason: null, due_date: today, step: 0, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: part }, { col: 'state', op: 'neq', value: 'active' }], returning: false });
   await logEvent([...make.filter(m => m.closed_reason === 'positive'), ...toPositive.map(id => ({ lead_id: id }))].map(m => ({ lead_id: m.lead_id, person: 'Harry', kind: 'special', detail: 'qualified' })));
   for (const part of chunks(toPositive)) await run({ op: 'update', table: 'lead_tasks', values: { owner: 'Harry', state: 'closed', closed_reason: 'positive', due_date: null, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: part }, { col: 'pool', op: 'neq', value: 'nurses' }], returning: false });
-}
-
-// Once per working day per person, the older leads are fed in (a few a day, newest first).
-async function feedOlderLeads(today, holidays, last) {
-  if (!isWorkingDay(today, holidays) || last === null) return;
-  const fed = new Set((await select('task_drip', 'person', [{ col: 'day', op: 'eq', value: today }])).map(r => r.person));
-  const todo = PEOPLE.filter(p => !fed.has(p));
-  if (!todo.length) return;
-  const setting = await getSetting(KEY_DRIP);
-  const perDay = setting === null ? DEFAULT_DRIP_PER_DAY : Number(setting);
-  await Promise.all(todo.map(async (person) => {
-    const won = await run({ op: 'upsert', table: 'task_drip', values: [{ person, day: today, count: 0 }], onConflict: 'person,day', ignoreDuplicates: true });
-    if (!won.length) return; // another request fed them first
-    const next = await select('lead_tasks', 'lead_id', [{ col: 'owner', op: 'eq', value: person }, { col: 'pool', op: 'eq', value: 'existing' }, { col: 'state', op: 'eq', value: 'queued' }], [{ col: 'lead_id', ascending: false }], perDay);
-    if (!next.length) return;
-    const ids = next.map(r => r.lead_id);
-    await run({ op: 'update', table: 'lead_tasks', values: { state: 'active', due_date: today, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'in', value: ids }, { col: 'state', op: 'eq', value: 'queued' }], returning: false });
-    await run({ op: 'update', table: 'task_drip', values: { count: ids.length }, filters: [{ col: 'person', op: 'eq', value: person }, { col: 'day', op: 'eq', value: today }], returning: false });
-    await logEvent([{ lead_id: ids[0], person, kind: 'fed', detail: String(ids.length) }]);
-  }));
 }
 
 // The Latest Comments cell, written the way every other edit is (sheet, database, edit log).
@@ -430,6 +397,8 @@ const writeLeaves = (list) => setSetting(KEY_LEAVES, JSON.stringify(list), 'Sale
 // While a person is on leave, the leads of their New, Due and Existing tabs are worked by the other one; when the leave is over the ones
 // that are still open go back. Top priority, Assigned, Upcoming, Nurses and closed leads (Positive, dead) stay where they are.
 // Nobody is covered while the cover is on leave too.
+let lastLeaveSync = 0;
+const LEAVE_SYNC_MS = 30_000;
 export async function syncLeaves(today, leaves) {
   const moved = [];
   for (const person of Object.keys(LEAVE_COVER)) {
@@ -507,46 +476,35 @@ export default async function handler(req, res) {
       const person = isAdmin ? (request.person || me) : me;
       if (!person) throw new HttpError(400, 'Pick a person');
       const [holidays, last] = await Promise.all([loadHolidays(), getSetting(KEY_LAST_EVENT)]);
-      await Promise.all([adoptNewLeads(holidays, last), feedOlderLeads(today, holidays, last)]);
-      if (last !== null && Date.now() - lastSpecialSync > SPECIAL_SYNC_MS) {
-        lastSpecialSync = Date.now();
-        try { await syncSpecialLeads(today); } catch (e) { lastSpecialSync = 0; console.error('syncSpecialLeads failed', e?.message); } // a failed sync must never take the Tasks screen down
-        try { await syncLeaves(today, await readLeaves()); } catch (e) { lastSpecialSync = 0; console.error('syncLeaves failed', e?.message); }
+      await adoptNewLeads(holidays, last);
+      if (last !== null && Date.now() - lastLeaveSync > LEAVE_SYNC_MS) {
+        lastLeaveSync = Date.now();
+        try { await syncLeaves(today, await readLeaves()); } catch (e) { lastLeaveSync = 0; console.error('syncLeaves failed', e?.message); }
       }
       if (last !== null && Date.now() - lastGhostPrune > GHOST_PRUNE_MS) {
         lastGhostPrune = Date.now();
         try { await pruneGhostTasks(); } catch (e) { lastGhostPrune = 0; console.error('pruneGhostTasks failed', e?.message); }
       }
-      const weekStart = addDays(today, -6);
-      const count = (filters) => callData({ op: 'query', request: { op: 'select', table: 'lead_tasks', columns: 'lead_id', filters, limit: 1, count: true } }).then(d => Number(d?.count || 0));
       const owner = { col: 'owner', op: 'eq', value: person };
-      const [taskRows, queued, nursesCount, dripSetting, nursesSetting, saves, holidayRows] = await Promise.all([
-        selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at,assigned_by', [owner, { col: 'state', op: 'neq', value: 'queued' }, ...(request.nurses ? [] : [{ col: 'pool', op: 'neq', value: 'nurses' }])], [{ col: 'lead_id', ascending: true }]),
-        count([owner, { col: 'state', op: 'eq', value: 'queued' }]),
-        count([owner, { col: 'pool', op: 'eq', value: 'nurses' }, { col: 'state', op: 'eq', value: 'active' }]),
-        getSetting(KEY_DRIP),
+      const withNurses = person === 'Deeksha' && request.nurses;
+      const [taskRows, nursesSetting, holidayRows] = await Promise.all([
+        selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at,updated_at,assigned_by', [owner, { col: 'state', op: 'neq', value: 'queued' }, ...(withNurses ? [] : [{ col: 'pool', op: 'neq', value: 'nurses' }])], [{ col: 'lead_id', ascending: true }]),
         getSetting(KEY_NURSES),
-        selectAll('task_events', 'at,lead_id,kind', [{ col: 'person', op: 'eq', value: person }, { col: 'kind', op: 'in', value: ['saved', 'priority'] }, { col: 'at', op: 'gte', value: `${weekStart}T00:00:00+05:30` }], [{ col: 'id', ascending: true }]),
         isAdmin ? select('work_holidays', 'day,name', [], [{ col: 'day', ascending: true }]) : Promise.resolve(undefined)
       ]);
-      const allLeads = await leadsOf(taskRows.map(t => t.lead_id));
-      const tasks = taskRows.filter(t => allLeads[t.lead_id]); // a task whose lead is gone from the ATS (merged into an older row, deleted) has nothing to show
-      const leads = Object.fromEntries(Object.entries(allLeads).map(([id, l]) => [id, withoutPhone(l)]));
-      const priority = tasks.filter(t => filled(allLeads[t.lead_id]?.['Top Priority'])).map(t => t.lead_id);
-      // What the person finished: comments saved per IST day over the last week (the Nurses list and the Top priority leads are not counted).
-      const savedEvents = withoutPriority(saves, new Set(priority.map(String)));
-      const savedLeads = [...new Set(savedEvents.map(e => e.lead_id))];
-      const nurseLeads = new Set(savedLeads.length ? (await select('lead_tasks', 'lead_id', [{ col: 'lead_id', op: 'in', value: savedLeads }, { col: 'pool', op: 'eq', value: 'nurses' }])).map(r => String(r.lead_id)) : []);
-      const perDay = new Map();
-      for (const e of savedEvents) if (!nurseLeads.has(String(e.lead_id))) { const d = istDayOf(Date.parse(e.at)); perDay.set(d, (perDay.get(d) || 0) + 1); }
-      const activity = Array.from({ length: 7 }, (_, i) => { const day = addDays(weekStart, i); return { day, saves: perDay.get(day) || 0 }; });
-      // New leads that arrived today and already have a comment: they are not "new" any more (they leave that tab for Due leads).
-      const arrivedToday = tasks.filter(t => t.pool === 'new' && arrivalDay(t, holidays) === workDay(today, holidays)).map(t => t.lead_id);
-      const touchedRows = arrivedToday.length ? (await Promise.all(chunks(arrivedToday).map(part => select('task_events', 'lead_id', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], undefined, PAGE)))).flat() : [];
-      const touched = [...new Set(touchedRows.map(r => r.lead_id))];
+      const ids = taskRows.map(t => t.lead_id);
+      const [allLeads, ...eventParts] = await Promise.all([
+        leadsOf(ids),
+        ...chunks(ids).map(part => selectAll('task_events', 'id,at,lead_id,person,kind,detail', [
+          { col: 'lead_id', op: 'in', value: part },
+          { col: 'kind', op: 'in', value: ['saved', 'assigned', 'reopened'] }
+        ], [{ col: 'id', ascending: true }]))
+      ]);
+      const tasks = taskRows.filter(t => allLeads[t.lead_id]);
+      const leads = Object.fromEntries(Object.entries(allLeads).map(([id, lead]) => [id, withoutPhone(lead)]));
+      const queueEvents = eventParts.flat().filter(e => allLeads[e.lead_id]);
       const times = isAdmin ? await timesOf(tasks) : undefined;
-      const priorityAt = priority.length ? await priorityTimes(priority) : {};
-      return res.status(200).json({ success: true, person, people: isAdmin ? PEOPLE : [person], today, tasks, leads, touched, priority, priorityAt, ...(isAdmin ? { times } : {}), queued, nursesCount, includesNurses: Boolean(request.nurses), holidays: [...holidays], holidayRows, dripPerDay: dripSetting === null ? DEFAULT_DRIP_PER_DAY : Number(dripSetting), nursesVisible: nursesSetting !== 'false', doneToday: activity[6].saves, activity, live: last !== null });
+      return res.status(200).json({ success: true, person, today, tasks, leads, queueEvents, times, holidays: [...holidays], holidayRows, nursesVisible: nursesSetting !== 'false', live: last !== null });
     }
 
     if (request.action === 'personLeads') {
@@ -701,23 +659,37 @@ export default async function handler(req, res) {
       if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       if (task.state !== 'active') throw new HttpError(409, 'This lead is not an open task');
       const holidays = await loadHolidays();
+      const handover = isPositiveHandover(task, request.kind);
+      const canSchedule = ['other', 'not_responding'].includes(request.kind) || handover;
       let next;
-      try { next = decide(task, { kind: request.kind, date: request.date }, { today, holidays }); } catch (e) { throw new HttpError(400, e.message); }
-      const handover = isPositiveHandover(task, request.kind); // Deeksha's Positive lead goes to Harry to call
+      try { next = decide(task, { kind: request.kind, date: canSchedule ? request.date : undefined }, { today, holidays }); } catch (e) { throw new HttpError(400, e.message); }
       if (handover) next = positiveHandover(next, { today, holidays });
-      const wasHot = filled((await select('ats', 'Top Priority', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0]?.['Top Priority']);
-      await writeComment(member, request.leadId, commentTextFor(request.kind, request.text), request.current);
-      const converted = request.kind === 'converted' ? { converted_at: istIso(), converted_by: actorOf(me, task) === 'Admin' ? (member.name || member.email) : actorOf(me, task), converted_note: request.text || null } : {};
-      const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, ...converted, updated_at: istIso() }, filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }] });
-      if (!saved.length) return res.status(200).json({ success: true, task: await taskOf(request.leadId), already: true });
       const actor = actorOf(me, task);
-      const opened = await select('task_events', 'at', [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1);
-      await appendFollowup(request.leadId, task, commentTextFor(request.kind, request.text)).catch(e => console.error('comment log failed', e?.message)); // the log must never stop a save
-      // A save on a Top priority lead is not counted in the numbers, so it is marked right next to the save.
-      await logEvent([{ lead_id: request.leadId, person: actor, kind: 'saved', detail: request.kind, opened_at: opened[0]?.at || null }, ...(wasHot ? [{ lead_id: request.leadId, person: actor, kind: 'priority', detail: 'saved' }] : []), ...(handover ? [{ lead_id: request.leadId, person: actor, kind: 'assigned', detail: `positive to ${POSITIVE_TO}` }] : [])]);
+      const leadFilter = { col: 'lead_id', op: 'eq', value: request.leadId };
+      const [ats, opened, previous] = await Promise.all([
+        select('ats', 'Top Priority', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1),
+        select('task_events', 'at', [leadFilter, { col: 'person', op: 'eq', value: actor }, { col: 'kind', op: 'eq', value: 'opened' }], [{ col: 'id', ascending: false }], 1),
+        select('task_events', 'kind,detail', [leadFilter, { col: 'kind', op: 'in', value: ['saved', 'reopened'] }], [{ col: 'id', ascending: false }], 1)
+      ]);
+      const comment = commentTextFor(request.kind, request.text);
+      await writeComment(member, request.leadId, comment, request.current);
+      const at = istIso();
+      const converted = request.kind === 'converted' ? { converted_at: at, converted_by: actor === 'Admin' ? (member.name || member.email) : actor, converted_note: request.text || null } : {};
+      const filters = [leadFilter, { col: 'owner', op: 'eq', value: task.owner }, { col: 'step', op: 'eq', value: task.step }, { col: 'state', op: 'eq', value: 'active' }];
+      if (task.updated_at) filters.push({ col: 'updated_at', op: 'eq', value: task.updated_at });
+      const saved = await run({ op: 'update', table: 'lead_tasks', values: { ...next, ...converted, updated_at: at }, filters });
+      if (!saved.length) throw new HttpError(409, 'This task changed. Refresh it before saving another comment.');
+      const preceding = previous[0]?.kind === 'reopened' ? { outcome: 'reopened' } : previous[0] && decodeCall(previous[0].detail);
+      const call = {
+        outcome: request.kind, comment, phase: preceding || task.step > 0 ? 'followup' : 'first',
+        dueDay: scheduledFollowup(task, preceding, today)
+      };
+      const event = { at, lead_id: request.leadId, person: actor, kind: 'saved', detail: JSON.stringify(call), opened_at: opened[0]?.at || null };
+      await logEvent([event, ...(filled(ats[0]?.['Top Priority']) ? [{ lead_id: request.leadId, person: actor, kind: 'priority', detail: 'saved' }] : []), ...(handover ? [{ lead_id: request.leadId, person: actor, kind: 'assigned', detail: `positive to ${POSITIVE_TO}` }] : [])]);
+      await appendFollowup(request.leadId, task, comment).catch(e => console.error('comment log failed', e?.message));
       // The lead has been worked: its Top Priority mark ends now, even when the comment text did not change (the database clears the mark only when it does).
       await run({ op: 'update', table: 'ats', values: { 'Top Priority': '' }, filters: [{ col: 'id', op: 'eq', value: request.leadId }, { col: 'Top Priority', op: 'neq', value: '' }], returning: false }).catch(() => {});
-      return res.status(200).json({ success: true, task: saved[0] });
+      return res.status(200).json({ success: true, task: saved[0], event });
     }
 
     // The customers: leads whose task ended with Converted. A sales person sees the customers of their own side (Marketing for Vivek, Migration for Deeksha and Harry), an admin sees all.
@@ -845,7 +817,7 @@ export default async function handler(req, res) {
       const nurse = new Set(tasks.filter(t => t.pool === 'nurses').map(t => String(t.lead_id)));
       const saved = withoutPriority(events.filter(e => !nurse.has(String(e.lead_id))), hot).filter(e => e.kind === 'saved').reverse();
       const latest = new Map();
-      for (const e of saved) if (!latest.has(e.lead_id)) latest.set(e.lead_id, { at: e.at, choice: e.detail || '', saves: 0 });
+      for (const e of saved) if (!latest.has(e.lead_id)) latest.set(e.lead_id, { at: e.at, choice: decodeCall(e.detail).outcome, saves: 0 });
       for (const e of saved) latest.get(e.lead_id).saves += 1;
       const ids = [...latest.keys()].slice(0, 3000);
       const taskOfLead = new Map(tasks.map(t => [t.lead_id, t]));

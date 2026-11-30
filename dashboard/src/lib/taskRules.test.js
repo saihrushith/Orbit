@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, assignValues, withoutPriority, istIso, assignNewLead, bucketOf, decide, isPositiveHandover, positiveHandover, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, assignValues, withoutPriority, istIso, assignNewLead, bucketOf, decide, isPositiveHandover, positiveHandover, POSITIVE_HANDOVER_MARK, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
 
@@ -76,7 +76,7 @@ describe('a Positive lead of Deeksha goes to Harry', () => {
   it('the lead stays open for Harry, due today or on the day Deeksha picked, and shows in his Positive tab', () => {
     const task = { owner: 'Deeksha', pool: 'new', step: 1 };
     const today = positiveHandover(decide(task, { kind: 'positive' }, ctx), ctx);
-    expect(today).toMatchObject({ owner: 'Harry', pool: 'positive', state: 'active', due_date: '2026-11-13', closed_reason: null, assigned_by: null, step: 1 });
+    expect(today).toMatchObject({ owner: 'Harry', pool: 'positive', state: 'active', due_date: '2026-11-13', closed_reason: null, assigned_by: POSITIVE_HANDOVER_MARK, step: 1 });
     const later = positiveHandover(decide(task, { kind: 'positive', date: '2026-11-18' }, ctx), ctx);
     expect(later).toMatchObject({ owner: 'Harry', state: 'active', due_date: '2026-11-18' });
     expect(queueOf({ lead_id: 1, ...today }, '2026-11-13')).toBe('positive');

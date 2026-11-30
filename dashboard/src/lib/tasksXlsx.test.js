@@ -39,7 +39,7 @@ describe('Excel sheets of the Sales team screens', () => {
       { task: { pool: 'new', state: 'active', due_date: '2026-11-13', step: 0 }, lead: { 'Full Name': 'Tom' } }
     ];
     const [sheet] = queueSheet(rows, '2026-11-13', 'New leads', 'Vivek');
-    expect(sheet.header).toEqual(['Lead', 'Phone', 'Reference', 'Position', 'Latest comment', 'Step', 'Due']);
+    expect(sheet.header).toEqual(['Lead', 'Phone', 'Reference', 'Position', 'Comments', 'Step', 'Scheduled for / Due']);
     expect(sheet.rows[0]).toEqual(['Rosa', '+61400000001', 'Marketing Leads', 'Radiographer', 'Not responding', 'Followup 2 of 4', '2d late · Wed 11 Nov']);
     expect(sheet.rows[1]).toEqual(['Tom', '–', '–', '–', 'No comment yet', 'First contact', 'Today']);
   });
