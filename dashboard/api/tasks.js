@@ -376,7 +376,7 @@ const withoutPhone = (lead) => { const { PhoneNumber, ...rest } = lead || {}; re
 // Their own numbers are counts only: how many, never how fast or when.
 const COUNT_FIELDS = ['person', 'saves', 'leadsWorked', 'outcomes', 'assigned'];
 const countsOnly = (o) => (o ? Object.fromEntries(COUNT_FIELDS.map(k => [k, o[k]])) : o);
-const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
+export const taskOf = async (leadId) => (await select('lead_tasks', undefined, [{ col: 'lead_id', op: 'eq', value: leadId }], undefined, 1))[0] || null;
 // ---- Emails: the template for a lead, who already got one, the mailbox -------------------------------------------------------------
 const ROWS_COLUMNS = 'id,Date,Full Name,Email,AlternateEmail,Region,Position,References,Status,Latest Comments,Screening Date,Candidate Follow-up Date,Qualified Lead,Sales Qualified Lead,Lead Relevancy,Top Priority,Category,Assigned To';
 const parseJson = (text) => { try { return JSON.parse(text); } catch { return {}; } };
@@ -400,6 +400,72 @@ async function emailPlan(leadId) {
 const canAct = (member, person, task) => task.state !== 'held' && (member.role === 'admin' || (person && task.owner === person));
 // looking at a lead (open, number): an admin may also look at a lead on hold, before assigning it
 const canSee = (member, person, task) => member.role === 'admin' || canAct(member, person, task);
+
+async function releaseHeldTask(task, { to, by, today, holidays }) {
+  const pool = task.pool === 'nurses' && to === 'Deeksha' ? 'nurses' : 'new';
+  const [done] = await run({
+    op: 'update', table: 'lead_tasks',
+    values: { owner: to, pool, state: 'active', assigned_by: by, due_date: pool === 'nurses' ? null : nextWorkingDay(today, holidays), updated_at: istIso() },
+    filters: [{ col: 'lead_id', op: 'eq', value: task.lead_id }, { col: 'state', op: 'eq', value: 'held' }]
+  });
+  if (!done) throw new HttpError(409, 'This lead has already been assigned. Refresh to see its current owner.');
+  await logEvent([{ lead_id: task.lead_id, person: to, kind: 'assigned', detail: `released by ${by}` }]);
+  return done;
+}
+
+async function handOverTask(task, { to, member, me, today, holidays }) {
+  const by = member.name || member.email;
+  const change = (t) => {
+    if (!canAct(member, me, t)) throw new HttpError(403, 'This lead belongs to someone else');
+    const filters = [
+      { col: 'lead_id', op: 'eq', value: t.lead_id }, { col: 'owner', op: 'eq', value: t.owner }, { col: 'state', op: 'eq', value: t.state }
+    ];
+    if (t.updated_at) filters.push({ col: 'updated_at', op: 'eq', value: t.updated_at });
+    return run({ op: 'update', table: 'lead_tasks', values: assignValues(t, { to, by, today, holidays }), filters });
+  };
+  let [done] = await change(task);
+  if (!done) {
+    task = await taskOf(task.lead_id);
+    if (!task) throw new HttpError(404, 'This lead has no task');
+    if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+    if (task.owner === to) return { task, already: true };
+    [done] = await change(task);
+    if (!done) throw new HttpError(409, 'This lead just changed. Open it again and try once more');
+  }
+  await logEvent([{ lead_id: task.lead_id, person: to, kind: 'assigned', detail: `from ${task.owner} by ${by}` }]);
+  return { task: done };
+}
+
+// An explicit admin assignment can also release a held lead or create its first Sales task.
+export async function assignAdminLead(lead, to, member) {
+  if (member.role !== 'admin') throw new HttpError(403, 'Only an admin can do this');
+  if (!isPerson(to)) throw new HttpError(400, 'Unknown person');
+  const leadId = Number(lead.id);
+  const [existing, holidays] = await Promise.all([taskOf(leadId), loadHolidays()]);
+  const today = salesDayOf();
+  const by = member.name || member.email;
+  let task = existing;
+  if (!task) {
+    const [arrival] = await select('ats_lead_events', 'at', [
+      { col: 'row_id', op: 'eq', value: leadId }, { col: 'kind', op: 'eq', value: 'added' }, { col: 'estimated', op: 'eq', value: false }
+    ], [{ col: 'at', ascending: true }], 1);
+    const pool = isSalesTeamReference(lead.References) && to === 'Deeksha' ? 'nurses' : arrival ? 'new' : 'existing';
+    const [created] = await run({
+      op: 'upsert', table: 'lead_tasks', onConflict: 'lead_id', ignoreDuplicates: true,
+      values: { lead_id: leadId, owner: to, pool, state: 'active', step: 0, assigned_by: by,
+        due_date: pool === 'nurses' ? null : nextWorkingDay(today, holidays), created_at: arrival?.at || istIso() }
+    });
+    if (created) {
+      await logEvent([{ lead_id: leadId, person: to, kind: 'assigned', detail: `new task by ${by}` }]);
+      return { task: created };
+    }
+    task = await taskOf(leadId);
+    if (!task) throw new HttpError(409, 'Could not create this Sales task. Open the lead again and retry.');
+  }
+  if (task.state === 'held') return { task: await releaseHeldTask(task, { to, by, today, holidays }) };
+  if (task.owner === to && task.state !== 'queued') return { task, already: true };
+  return handOverTask(task, { to, member, today, holidays });
+}
 
 // ---- Leave ---------------------------------------------------------------------------------------------------------------------
 const readLeaves = async () => {
@@ -504,16 +570,7 @@ export default async function handler(req, res) {
     if (request.action === 'releaseHeld') {
       const task = await taskOf(request.leadId);
       if (!task || task.state !== 'held') throw new HttpError(409, 'This lead is no longer waiting for assignment.');
-      const pool = task.pool === 'nurses' && request.to === 'Deeksha' ? 'nurses' : 'new';
-      const dueDate = pool === 'nurses' ? null : nextWorkingDay(today, await loadHolidays());
-      const by = member.name || member.email;
-      const done = await run({
-        op: 'update', table: 'lead_tasks',
-        values: { owner: request.to, pool, state: 'active', assigned_by: by, due_date: dueDate, updated_at: istIso() },
-        filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'state', op: 'eq', value: 'held' }]
-      });
-      if (!done.length) throw new HttpError(409, 'This lead has already been assigned.');
-      await logEvent([{ lead_id: request.leadId, person: request.to, kind: 'assigned', detail: `released by ${by}` }]);
+      await releaseHeldTask(task, { to: request.to, by: member.name || member.email, today, holidays: await loadHolidays() });
       return res.status(200).json({ success: true });
     }
 
@@ -774,19 +831,8 @@ export default async function handler(req, res) {
       if (!task) throw new HttpError(404, 'This lead has no task');
       if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       if (task.owner === request.to) throw new HttpError(400, `This lead is already with ${request.to}`);
-      const holidays = await loadHolidays();
-      // The handover is only applied to the task as it was read. If a save landed in between (Positive and assign at the same moment), it is worked out again from the saved task.
-      const handOver = (t) => run({ op: 'update', table: 'lead_tasks', values: assignValues(t, { to: request.to, by: member.name || member.email, today, holidays }), filters: [{ col: 'lead_id', op: 'eq', value: request.leadId }, { col: 'owner', op: 'eq', value: t.owner }, { col: 'state', op: 'eq', value: t.state }] });
-      let done = await handOver(task);
-      if (!done.length) {
-        const fresh = await taskOf(request.leadId);
-        if (!fresh) throw new HttpError(404, 'This lead has no task');
-        if (fresh.owner === request.to) return res.status(200).json({ success: true, task: fresh, already: true });
-        done = await handOver(fresh);
-        if (!done.length) throw new HttpError(409, 'This lead just changed. Open it again and try once more');
-      }
-      await logEvent([{ lead_id: request.leadId, person: request.to, kind: 'assigned', detail: `from ${task.owner} by ${member.name || member.email}` }]);
-      return res.status(200).json({ success: true, task: done[0] });
+      const result = await handOverTask(task, { to: request.to, member, me, today, holidays: await loadHolidays() });
+      return res.status(200).json({ success: true, ...result });
     }
 
     if (request.action === 'assignMany') {

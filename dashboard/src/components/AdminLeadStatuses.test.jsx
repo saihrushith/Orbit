@@ -19,13 +19,14 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  leadStatusRequest.mockImplementation(async (action, { section, offset }) => {
+  leadStatusRequest.mockImplementation(async (action, { section, offset, to }) => {
     const at = '2026-11-30T04:00:00Z';
     if (action === 'list') return { rows: [
       { id: 20, name: 'Sample Lead', status: 'Qualified Lead', at },
       { id: 21, name: 'Other Lead', status: 'Lead', at }
     ] };
     if (action === 'profile') return { lead: { Email: 'sample@example.invalid' }, status: 'Qualified Lead', notes: { first_contact: 'Asked about eligibility' } };
+    if (action === 'assign') return { task: { owner: to } };
     if (section === 'chat') return { rows: [offset ? { id: 2, body: 'Older message', created_at: at } : { id: 1, body: 'Latest message', created_at: at }], hasMore: !offset };
     return { rows: [{ id: 3, kind: 'saved', at, person: 'Deeksha', detail: JSON.stringify({ phase: 'followup', comment: 'Requested callback' }) }], hasMore: false };
   });
@@ -53,6 +54,15 @@ it('opens the selected lead above the filtered list and shows details, older cha
   const dialog = host.querySelector('dialog');
   expect(dialog.open).toBe(true);
   expect(dialog.textContent).toContain('sample@example.invalid');
+  const assignee = dialog.querySelector('select');
+  await act(async () => {
+    assignee.value = 'Harry';
+    assignee.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click(button(dialog, 'Assign'));
+  expect(leadStatusRequest).toHaveBeenCalledWith('assign', { rowId: 20, to: 'Harry' });
+  expect(dialog.textContent).toContain('Assigned to Harry in Sales.');
+  expect(dialog.textContent).toContain('Sales owner: Harry');
   expect(host.querySelector('.als-lead-row')).toBeTruthy();
   await click(button(dialog, 'WhatsApp chat'));
   expect(dialog.textContent).toContain('Latest message');
