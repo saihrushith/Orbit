@@ -15,7 +15,7 @@ import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
 import { phoneCountry } from '../lib/localTime';
 import LocalTime from './LocalTime';
-import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, stepLabel, stripKindPrefix } from '../lib/taskRules';
+import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, salesDayOf, salesDayStart, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { QUEUE_DATES, countLeadArrivals, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
@@ -1186,7 +1186,7 @@ function HeldLeads() {
       </table></div>}
       {openRow && (
         <LeadDrawer key={openRow.id} task={{ lead_id: openRow.id, owner: '', state: 'held', step: 0, due_date: null }}
-          lead={{ 'Full Name': openRow.name, References: openRow.reference }} today={todayInIst()} holidays={[]} canEdit={false} adminActing={false} isAdmin
+          lead={{ 'Full Name': openRow.name, References: openRow.reference }} today={salesDayOf()} holidays={[]} canEdit={false} adminActing={false} isAdmin
           autoNext={false} onAutoNext={() => {}} onClose={() => setOpenRow(null)} onSaved={() => {}} onAssigned={() => {}} onReopened={() => {}} />
       )}
     </section>
@@ -1216,8 +1216,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
 
   const [regularPreset, setRegularPreset] = useState('today');
   const [duePreset, setDuePreset] = useState('all');
-  const [dates, setDates] = useState(() => ({ from: todayInIst(), to: todayInIst() }));
-  const [dueDates, setDueDates] = useState(() => ({ from: todayInIst(), to: todayInIst() }));
+  const [dates, setDates] = useState(() => ({ from: salesDayOf(), to: salesDayOf() }));
+  const [dueDates, setDueDates] = useState(() => ({ from: salesDayOf(), to: salesDayOf() }));
   const showDue = tab === 'due';
   const preset = showDue ? duePreset : regularPreset;
   const setPreset = showDue ? setDuePreset : setRegularPreset;
@@ -1247,10 +1247,12 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   useEffect(() => {
     if (view !== 'tasks') return undefined;
     const t = setInterval(() => load(true), REFRESH_MS);
-    return () => clearInterval(t);
+    const nextShift = Date.parse(salesDayStart(addDays(salesDayOf(), 1)));
+    const shiftRefresh = setTimeout(() => load(true), Math.max(0, nextShift - Date.now()));
+    return () => { clearInterval(t); clearTimeout(shiftRefresh); };
   }, [load, view]);
 
-  const today = data?.today || todayInIst();
+  const today = data?.today || salesDayOf();
   const holidays = useMemo(() => new Set(data?.holidays || []), [data]);
   const rows = useMemo(() => (data?.tasks || []).map(task => ({ task, lead: atsById?.[task.lead_id] })), [data, atsById]);
   const regularRange = useMemo(() => queueRange(regularPreset, today, dates), [regularPreset, today, dates]);
@@ -1258,7 +1260,6 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const range = showDue ? dueRange : regularRange;
   const inTab = useMemo(() => taskQueues(rows, data?.queueEvents || [], regularRange, today, dueRange), [rows, data, regularRange, today, dueRange]);
   const arrivals = useMemo(() => countLeadArrivals(rows, regularRange), [rows, regularRange]);
-  const outcomeArrivals = Math.max(0, arrivals - inTab.new.length);
   const nursesOn = key === 'Deeksha' && data?.nursesVisible !== false;
   const queues = QUEUES.filter(([id]) => id !== 'nurses' || nursesOn);
   const needle = q.trim().toLowerCase();
@@ -1403,11 +1404,11 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {error && <p role="alert" className="st-alert">{error}</p>}
 
         {view === 'held' && isAdmin && <HeldLeads />}
-        {view === 'overview' && <MyNumbers key="All" today={todayInIst()} person="All" onPick={(p) => { setPerson(p); setView('numbers'); }} />}
-        {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={todayInIst()} person={shownPerson} counts={!isAdmin} />}
-        {view === 'tracking' && isAdmin && <Tracking today={todayInIst()} />}
+        {view === 'overview' && <MyNumbers key="All" today={salesDayOf()} person="All" onPick={(p) => { setPerson(p); setView('numbers'); }} />}
+        {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={salesDayOf()} person={shownPerson} counts={!isAdmin} />}
+        {view === 'tracking' && isAdmin && <Tracking today={salesDayOf()} />}
         {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} />}
-        {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={todayInIst()} person={shownPerson} isAdmin={isAdmin} />}
+        {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={salesDayOf()} person={shownPerson} isAdmin={isAdmin} />}
         {view === 'leave' && <LeavePage isAdmin={isAdmin} me={me} today={todayInIst()} />}
         {view === 'customers' && <CustomersView rev={rev} split={isAdmin} />}
         {view === 'settings' && data && <Settings holidayRows={data.holidayRows} nursesVisible={data.nursesVisible !== false} onChanged={() => load(true)} />}
@@ -1421,12 +1422,12 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
                 <label className="st-label">Start date <input className="st-input" type="date" value={filterDates.from} onChange={e => updateDate('from', e.target.value)} /></label>
                 <label className="st-label">End date <input className="st-input" type="date" value={filterDates.to} onChange={e => updateDate('to', e.target.value)} /></label>
               </>}
-              <span className="st-muted">{range.from ? `${dayLabel(range.from)}${range.from !== range.to ? ` to ${dayLabel(range.to)}` : ''}` : 'All due dates'} · IST</span>
+              <span className="st-muted">{range.from ? `${dayLabel(range.from)}${range.from !== range.to ? ` to ${dayLabel(range.to)}` : ''}` : 'All due dates'} · IST, day starts at 6:00 am</span>
             </div>
             {data && <section aria-label={`${queueLabel} analytics`}>
               <Strip items={[
                 ['Leads in this tab', nf.format(list.length), null, '', 'blue'],
-                ['Leads received', nf.format(tab === 'new' ? arrivals : totals.received), tab === 'new' && outcomeArrivals ? `${nf.format(outcomeArrivals)} moved to an outcome tab` : null, '', 'blue'],
+                ['Leads received', nf.format(tab === 'new' ? arrivals : totals.received), null, '', 'blue'],
                 ['Leads called', nf.format(totals.worked), null, '', 'green'],
                 ['Comments saved', nf.format(totals.saves), null, '', 'green']
               ]} />

@@ -1,6 +1,6 @@
 // Detailed numbers of one person's new leads (the rows of the "personLeads" action): how fast they were reached, where they stand,
 // how the days went and which references or positions answer. Pure and in India time; the screen and the Excel file both use it.
-import { istDayOf } from './leadAnalytics.js';
+import { salesDayOf } from './taskRules.js';
 
 const ms = (iso) => Date.parse(iso);
 const avg = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
@@ -31,7 +31,7 @@ export function personInsights(rows, now = Date.now()) {
   const status = STATUS_ORDER.map(label => ({ label, n: rows.filter(r => statusOf(r) === label).length }));
   const days = new Map();
   for (const r of rows) {
-    const day = istDayOf(ms(r.came));
+    const day = salesDayOf(ms(r.came));
     const d = days.get(day) || { day, came: 0, contacted: 0, gaps: [], comments: 0, positive: 0 };
     d.came += 1; d.comments += r.comments || 0;
     if (r.first) { d.contacted += 1; d.gaps.push(Math.max(0, ms(r.first) - ms(r.came))); }

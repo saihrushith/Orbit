@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { getCustomers } from '../lib/atsClient';
 import { rateText, summarizeCustomers } from '../lib/customers';
-import { todayInIst } from '../lib/leadAnalytics';
+import { daysBetween } from '../lib/leadAnalytics';
+import { salesDayOf } from '../lib/taskRules';
 import { scopeOfReference } from '../lib/atsScope';
 import { formatIstTime } from '../lib/phoneCopy';
 
@@ -47,7 +48,7 @@ export default function CustomersView({ rev = 0, split = false }) {
   };
   useEffect(() => { load(); }, [rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const today = data?.today || todayInIst();
+  const today = data?.today || salesDayOf();
   const sideRows = useMemo(() => (data?.rows || []).filter(r => side === 'all' || scopeOfReference(r.reference) === side), [data, side]);
   const sideLeads = useMemo(() => Object.fromEntries(Object.entries(data?.leadsByPerson || {}).filter(([p]) => side === 'all' || SIDE_PEOPLE[side].includes(p))), [data, side]);
   const s = useMemo(() => summarizeCustomers(sideRows, sideLeads, today), [sideRows, sideLeads, today]);
@@ -136,7 +137,5 @@ export default function CustomersView({ rev = 0, split = false }) {
 
 // Whole days from the day the lead came to the day it was converted (never negative).
 function daysFromCame(r) {
-  const to = new Date(r.converted_at);
-  const toDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(to);
-  return Math.max(0, Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${r.came}T00:00:00Z`)) / 86400000));
+  return Math.max(0, daysBetween(r.came, salesDayOf(Date.parse(r.converted_at))));
 }
