@@ -57,6 +57,32 @@ it('denies Marketing lead lists, histories and writes to a Sales login', async (
   expect(callData).not.toHaveBeenCalled();
 });
 
+it('limits every Marketing queue and direct lead access to the Migration Leads reference', async () => {
+  const atsRows = [
+    lead,
+    { ...lead, id: 21, References: 'Website Leads' },
+    { ...lead, id: 22, References: ' migration leads ' },
+    { ...lead, id: 23, References: 'Organic Leads Migration' },
+    { ...lead, id: 24 },
+    { ...lead, id: 25, References: '' }
+  ];
+  const reviewEvents = [22, 23, 24, 25].map((id, index) => ({
+    id: index + 1, lead_id: id, kind: 'marketing_review', person: 'Admin', at: dead.updated_at,
+    detail: JSON.stringify(id < 24 ? { operation: 'verify' } : { operation: 'followup', owner: 'Marketing', dueDay: '2026-12-03' })
+  }));
+  callData.mockImplementation(async ({ request }) => {
+    const exactId = request.filters.find(filter => filter.op === 'eq' && ['id', 'lead_id'].includes(filter.col))?.value;
+    const matching = exactId ? atsRows.filter(row => row.id === exactId) : atsRows;
+    if (request.table === 'ats') return { rows: matching };
+    if (request.table === 'lead_tasks') return { rows: matching.map(row => ({ ...dead, lead_id: row.id })) };
+    return { rows: reviewEvents.filter(event => matching.some(row => row.id === event.lead_id)) };
+  });
+  const result = await post({ action: 'marketingList' });
+  expect(result.payload.rows.map(row => [row.id, row.bucket]).sort()).toEqual([[20, 'pending'], [22, 'reviewed'], [24, 'followups']]);
+  expect((await post({ action: 'marketingProfile', leadId: 21 })).status).toBe(404);
+  expect((await post({ action: 'marketingReview', leadId: 23, operation: 'verify', note: 'Checked' })).status).toBe(404);
+});
+
 it('schedules a reviewed lead at the chosen follow-up step with a new owner', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-01T03:00:00Z'));

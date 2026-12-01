@@ -93,7 +93,6 @@ export default function MarketingReview({ today, onChanged }) {
   const [dueFilter, setDueFilter] = useState('');
   const [datePreset, setDatePreset] = useState('all');
   const [dates, setDates] = useState({ from: today, to: today });
-  const [source, setSource] = useState('');
   const [position, setPosition] = useState('');
   const [reviewer, setReviewer] = useState('');
   const [action, setAction] = useState('');
@@ -131,7 +130,7 @@ export default function MarketingReview({ today, onChanged }) {
     && (!reason || reasonOf(lead) === reason)
     && (!owner || (bucket === 'followups' ? lead.followupOwner : lead.owner) === owner)
     && (bucket !== 'followups' || !dueFilter || (dueFilter === 'today' ? lead.due === today : dueFilter === 'overdue' ? lead.due < today : lead.due > today))
-    && (!source || lead.source === source) && (!position || lead.position === position)
+    && (!position || lead.position === position)
     && (bucket === 'pending' || !reviewer || lead.review?.by === reviewer)
     && (bucket !== 'reviewed' || !action || lead.review?.operation === action)
     && (!needle || [lead.name, lead.source, lead.position, lead.comment, lead.review?.comment].some(value => String(value ?? '').toLowerCase().includes(needle))));
@@ -144,7 +143,6 @@ export default function MarketingReview({ today, onChanged }) {
     setReason('');
     setDatePreset('all');
     setDates({ from: today, to: today });
-    setSource('');
     setPosition('');
     setReviewer('');
     setAction('');
@@ -161,7 +159,7 @@ export default function MarketingReview({ today, onChanged }) {
   return <div className="st-marketing">
     <nav className="marketing-tabs" aria-label="Marketing queues">
       {TABS.map(([id, label]) => <button type="button" key={id} aria-pressed={bucket === id}
-        onClick={() => { setBucket(id); setOwner(''); setReason(''); setSource(''); setPosition(''); setReviewer(''); setAction(''); setNotice(''); }}>
+        onClick={() => { setBucket(id); setOwner(''); setReason(''); setPosition(''); setReviewer(''); setAction(''); setNotice(''); }}>
         {label}<span>{rows.filter(lead => bucketOf(lead) === id).length}</span>
       </button>)}
     </nav>
@@ -195,9 +193,6 @@ export default function MarketingReview({ today, onChanged }) {
     <details className="marketing-more-filters">
       <summary>More filters</summary>
       <div className="marketing-fields">
-        <label>Source<select className="st-input" value={source} onChange={event => setSource(event.target.value)}>
-          <option value="">All sources</option>{optionValues(lead => lead.source).map(item => <option key={item}>{item}</option>)}
-        </select></label>
         <label>Position<select className="st-input" value={position} onChange={event => setPosition(event.target.value)}>
           <option value="">All positions</option>{optionValues(lead => lead.position).map(item => <option key={item}>{item}</option>)}
         </select></label>
