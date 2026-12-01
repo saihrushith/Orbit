@@ -28,16 +28,24 @@ import { computeLeadIntelligenceScore } from '../lib/formatters';
 import CvParserModal from './CvParserModal';
 import { LEAD_STATUSES } from '../lib/leadStage';
 import { leadStatusRequest } from '../lib/leadStatusClient';
+import SalesAssignmentField from './SalesAssignmentField';
 
-function LeadStatusField({ conversationId }) {
+function LeadStatusField({ conversationId, canAssign }) {
   const [status, setStatus] = useState('');
+  const [salesOwner, setSalesOwner] = useState('');
+  const [assigning, setAssigning] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     leadStatusRequest('get', { conversationId }, controller.signal)
-      .then(result => setStatus(result.status))
+      .then(result => {
+        if (!controller.signal.aborted) {
+          setStatus(result.status);
+          setSalesOwner(result.salesOwner || '');
+        }
+      })
       .catch(err => { if (!controller.signal.aborted) setError(err.message); })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
@@ -50,13 +58,14 @@ function LeadStatusField({ conversationId }) {
     try {
       const result = await leadStatusRequest('set', { conversationId, status: next, previous: status });
       setStatus(result.status);
+      if (result.salesOwner !== undefined) setSalesOwner(result.salesOwner);
       setFeedback('Saved to ATS.');
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   };
-  return <div style={{ display: 'grid', gap: 4 }}>
+  return <><div style={{ display: 'grid', gap: 4 }}>
     <label htmlFor="crm-lead-status" style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--wa-text-secondary)' }}>Lead Status</label>
-    <select id="crm-lead-status" value={status} disabled={busy} onChange={e => save(e.target.value)}
+    <select id="crm-lead-status" value={status} disabled={busy || assigning} onChange={e => save(e.target.value)}
       style={{ backgroundColor: 'var(--input-bg)', border: '1px solid var(--wa-border)', borderRadius: 6, padding: '8px 10px', fontSize: 13, color: 'var(--wa-text-primary)' }}>
       <option value="" disabled>{busy && !status ? 'Loading status…' : 'Select a lead status'}</option>
       {LEAD_STATUSES.map(option => <option key={option}>{option}</option>)}
@@ -64,7 +73,10 @@ function LeadStatusField({ conversationId }) {
     {busy && status && <small role="status">Saving…</small>}
     {feedback && <small role="status">{feedback}</small>}
     {error && <small role="alert">{error}</small>}
-  </div>;
+  </div>
+    {canAssign && <SalesAssignmentField conversationId={conversationId} owner={salesOwner} disabled={busy}
+      onAssigned={task => setSalesOwner(task.owner)} onBusyChange={setAssigning} />}
+  </>;
 }
 
 export default function LeadDetailsDrawer({
@@ -76,6 +88,7 @@ export default function LeadDetailsDrawer({
   onToggleHandover,
   onDeleteLead,
   onUpdateLead,
+  canAssign = false,
   isMobile = false
 }) {
   const [formData, setFormData] = useState({});
@@ -574,7 +587,7 @@ export default function LeadDetailsDrawer({
         {/* SECTION 1: ATS & Salesforce Live Integration Fields */}
         {(
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <LeadStatusField key={conversation.id} conversationId={conversation.id} />
+            <LeadStatusField key={conversation.id} conversationId={conversation.id} canAssign={canAssign} />
             {/* Position / Profession */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <label style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--wa-text-secondary)' }}>

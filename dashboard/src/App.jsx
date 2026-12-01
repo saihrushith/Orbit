@@ -997,6 +997,7 @@ export default function App() {
               {isDrawerOpen && activeConversation && (
                 <LeadDetailsDrawer
                   isMobile={isMobile}
+                  canAssign={member?.role === 'admin'}
                   conversation={activeConversation}
                   isOpen={isDrawerOpen}
                   onClose={() => setIsDrawerOpen(false)}

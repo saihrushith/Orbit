@@ -3,6 +3,7 @@ import { ListChecks, RefreshCw, X } from 'lucide-react';
 import { LEAD_STATUSES } from '../lib/leadStage';
 import { leadStatusRequest } from '../lib/leadStatusClient';
 import { salesDayOf } from '../lib/taskRules';
+import SalesAssignmentField from './SalesAssignmentField';
 import './adminLeadStatuses.css';
 
 const day = at => salesDayOf(Date.parse(at));
@@ -134,7 +135,10 @@ function LeadDialog({ lead, onClose }) {
     </nav>
     <div className="als-dialog-content" key={section}>
       {section === 'profile' ? (
-        profile ? <LeadProfile profile={profile} /> : error ? <>
+        profile ? <>
+          <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} onAssigned={task => setProfile(current => ({ ...current, task }))} />
+          <LeadProfile profile={profile} />
+        </> : error ? <>
           <p role="alert">{error}</p>
           <button className="als-button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button>
         </> : <p role="status">Loading lead details…</p>
