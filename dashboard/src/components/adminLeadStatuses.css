@@ -10,3 +10,29 @@
 .als-badge{display:inline-block;background:var(--wa-active-bg);border-radius:20px;padding:4px 8px;white-space:nowrap}.als-history{list-style:none;padding:0;display:grid;gap:8px}.als-history p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0}.als-history li .als-muted{font-size:12px}
 .als-page [role=alert]{color:#b62636}
 .als-activity{margin:20px 0}.als-activity summary{cursor:pointer;font-weight:600}
+.als-lead-row{cursor:pointer}
+.als-lead-row:hover,.als-lead-row:focus-within{background:var(--wa-active-bg)}
+.als-lead-name{border:0;background:transparent;color:inherit;padding:0;text-align:left;white-space:normal;font:inherit;font-weight:700;cursor:pointer}
+.als-lead-name:hover{text-decoration:underline}
+.als-dialog{box-sizing:border-box;width:min(880px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 32px);padding:0;overflow:hidden;border:1px solid var(--wa-border);border-radius:16px;color:var(--wa-text-primary);background:var(--wa-header-bg);box-shadow:0 24px 80px #0005}
+.als-dialog[open]{display:flex;flex-direction:column}
+.als-dialog::backdrop{background:#101a27a6}
+.als-dialog-header{display:flex;justify-content:space-between;align-items:start;gap:12px;padding:clamp(14px,3vw,24px);overflow-wrap:anywhere}
+.als-dialog-header h2{margin:0 0 5px;font-size:clamp(20px,3vw,26px)}
+.als-dialog-header p{margin:0;color:var(--wa-text-secondary)}
+.als-dialog-header .als-button{flex:none}
+.als-dialog .als-sections{padding:0 clamp(14px,3vw,24px) 14px;gap:6px;margin:0;border-bottom:1px solid var(--wa-border)}
+.als-dialog-content{overflow:auto;overscroll-behavior:contain;padding:clamp(14px,3vw,24px);background:var(--wa-app-bg)}
+.als-dialog-content > :first-child{margin-top:0}
+.als-dialog-content > :last-child{margin-bottom:0}
+.als-detail-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:0 0 16px}
+.als-detail-fields:empty{display:none}
+.als-detail-fields > div,.als-call-notes{padding:12px;border:1px solid var(--wa-border);border-radius:10px;background:var(--wa-header-bg)}
+.als-detail-fields dt{font-size:12px;color:var(--wa-text-secondary);margin-bottom:4px}
+.als-detail-fields dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.als-call-notes summary{cursor:pointer;font-weight:600}
+.als-call-notes .als-detail-fields{margin:10px 0 0}
+@media(max-width:560px){
+  .als-dialog .als-sections{flex-wrap:nowrap;overflow-x:auto}
+  .als-dialog .als-sections button{white-space:nowrap}
+}
