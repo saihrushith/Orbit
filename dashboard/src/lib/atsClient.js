@@ -90,14 +90,18 @@ export const contentIdeas = (kind) => callSales({ action: 'content', op: 'ideas'
 export const contentFromTitles = (titles, kinds, notes) => callSales({ action: 'content', op: 'fromTitles', titles, kinds, notes });
 export const contentCaption = (title, content) => callSales({ action: 'content', op: 'caption', title, content });
 // Sales tasks (api/tasks.js): Vivek, Deeksha and Harry work their leads; admins see everyone's and the numbers.
-async function callTasks(body) {
+async function callTasks(body, signal) {
   const token = await getAccessToken();
   if (!token) throw new AtsError('Your session has expired. Please sign in again.', { status: 401 });
-  const res = await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const res = await fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), signal });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || !payload.success) throw new AtsError(payload.error || `Request failed (HTTP ${res.status}).`, { status: res.status, conflict: res.status === 409 });
   return payload;
 }
+export const getMarketingLeads = signal => callTasks({ action: 'marketingList' }, signal);
+export const getMarketingLead = (view, { rowId, ...params }, signal) =>
+  callTasks({ action: view === 'profile' ? 'marketingProfile' : 'marketingHistory', leadId: rowId, ...params }, signal);
+export const saveMarketingReview = (leadId, values) => callTasks({ action: 'marketingReview', leadId, ...values });
 export const loadTasks = (person, nurses) => callTasks({ action: 'load', person, nurses }); // nurses: also send the Nurses list rows
 export const loadHeldLeads = () => callTasks({ action: 'held' });
 export const releaseHeldLead = (leadId, to) => callTasks({ action: 'releaseHeld', leadId, to });

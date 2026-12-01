@@ -33,6 +33,7 @@ export function groupQueueActivity(events) {
       const call = decodeCall(event.detail);
       group.calls.push({ ...event, ...call, phase: call.phase || (group.calls.length ? 'followup' : 'first') });
     } else if (event.kind === 'reopened') group.reopened = event.at;
+    else if (event.kind === 'marketing_review' && decodeCall(event.detail).operation === 'followup') group.marketingFollowup = event.at;
     else if (event.kind === 'assigned' && !/^(positive to |leave cover for |back from leave cover)/.test(event.detail || '')) group.assignments.push(event);
     groups.set(id, group);
   }
@@ -67,7 +68,7 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
       continue;
     }
     // An uncalled lead is due at the start of the next IST calendar day.
-    if (task.pool === 'new' && task.state === 'active' && !calls.length && !group?.reopened && !task.step && receipt && receipt < today) {
+    if (task.pool === 'new' && task.state === 'active' && !calls.length && !group?.reopened && !group?.marketingFollowup && !task.step && receipt && receipt < today) {
       const dueDay = addDays(receipt, 1);
       if (matchesDay(dueDay, dueRange)) add('due', dueDay);
     }
@@ -77,7 +78,8 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
     if (followup.length) add('followupMade', taskDay(followup.at(-1).at), followup);
     const lastCall = calls.at(-1);
     const previousCall = group?.reopened && (!lastCall || Date.parse(group.reopened) > Date.parse(lastCall.at)) ? { outcome: 'reopened' } : lastCall;
-    const dueDay = scheduledFollowup(task, previousCall);
+    const customFollowup = group?.marketingFollowup && (!lastCall || Date.parse(group.marketingFollowup) > Date.parse(lastCall.at));
+    const dueDay = scheduledFollowup(task, customFollowup ? { outcome: 'reopened' } : previousCall);
     const dueCalls = calls.filter(e => e.phase === 'followup' && matchesDay(e.dueDay, range));
     const matchedDue = [...new Set([...(matchesDay(dueDay, range) ? [dueDay] : []), ...dueCalls.map(e => e.dueDay)])].sort();
     if (matchedDue.length) queues.followups.push({ ...row, queueDay: matchedDue[0], queueCalls: saved, arrived, followupDays: matchedDue });

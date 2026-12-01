@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   logPhoneCopy: vi.fn(async () => ({})),
   getPersonLeads: vi.fn(async () => ({ rows: [] })),
   getLeadComments: vi.fn(async () => ({ history: [] })),
+  getMarketingLeads: vi.fn(async () => ({ rows: [] })),
+  getMarketingLead: vi.fn(),
+  saveMarketingReview: vi.fn(async () => ({ success: true })),
   numberTask: vi.fn(async (id, step) => ({ success: true, phone: `+6140000000${id}` })),
   getTracking: vi.fn(async () => ({ rows: [] })),
   getEmailInfo: vi.fn(async () => ({ success: true, to: 'rosa@example.com', template: { id: 'health', name: 'Healthcare professionals', subject: 'S' }, sent: null, sameAddress: null })),
@@ -74,6 +77,34 @@ describe('TasksBoard', () => {
     });
   };
   const call = (leadId, day, detail) => ({ lead_id: leadId, at: `${day}T10:00:00+05:30`, kind: 'saved', person: 'Vivek', detail: JSON.stringify(detail) });
+
+  it('restricts Marketing to admins and lets them open the original chat and mark a lead reviewed', async () => {
+    await render();
+    expect(byText('button.st-nav', 'Marketing')).toBeUndefined();
+    act(() => root.unmount());
+    root = createRoot(host);
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true; } });
+    try {
+      mocks.getMarketingLeads.mockResolvedValueOnce({ rows: [{ id: 20, name: 'Review lead 20', owner: 'Harry', reason: 'Dead lead', at: '2026-12-01T04:00:00Z' }] });
+      mocks.getMarketingLead.mockImplementation(async view => view === 'profile'
+        ? { lead: { id: 20 }, task: { owner: 'Harry', step: 0 } }
+        : { rows: [{ id: 1, body: 'I would like to know my options', created_at: '2026-12-01T01:00:00Z' }], hasMore: false });
+      await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
+      await click(byText('button.st-nav', 'Marketing'));
+      await click(byText('button', 'Review lead 20'));
+      await click(byText('dialog button', 'WhatsApp chat'));
+      expect(host.querySelector('dialog').textContent).toContain('I would like to know my options');
+      await click(byText('dialog button', 'Details'));
+      await change(host.querySelector('dialog textarea'), 'Confirmed the lead cannot be reached.');
+      await click(byText('dialog button', 'Save review'));
+      expect(mocks.saveMarketingReview).toHaveBeenCalledWith(20, { operation: 'verify', note: 'Confirmed the lead cannot be reached.' });
+      expect(host.querySelector('dialog')).toBeNull();
+    } finally {
+      if (descriptor) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', descriptor);
+      else delete HTMLDialogElement.prototype.showModal;
+    }
+  });
 
   it('only shows Held Leads to admins and assigns to the selected person on click', async () => {
     await render();

@@ -9,6 +9,8 @@ import { restrictedScope } from '../src/lib/portalAccess.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
 import { scheduledFollowup } from '../src/lib/taskQueues.js';
 import { parseLeadDate } from '../src/lib/leadAnalytics.js';
+import { distributeMigrationBacklog, hasSalesCronSecret } from './_lib/migration-backlog.js';
+import { listMarketingReview, marketingLead, marketingProfile, readLeadHistory, recordMarketingReview } from './_lib/marketing-review.js';
 import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, salesDayOf, salesDayStart, assignNewLead, holdSalesArrival, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
@@ -43,6 +45,7 @@ const PAGE = 5000;
 const CHUNK = 500;
 const MAX_DRIP = 100;
 const MAX_RANGE_DAYS = 93;
+export const config = { maxDuration: 60 };
 
 const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && istDayOf(Date.parse(`${v}T12:00:00+05:30`)) === v;
 const MAX_LEAVE_DAYS = 120;
@@ -56,6 +59,21 @@ export const EDITABLE = ['Full Name', 'Email', 'AlternateEmail', 'Region', 'Posi
 export function validateTasksRequest(body) {
   const { action } = body || {};
   switch (action) {
+    case 'marketingList':
+      return { action };
+    case 'marketingProfile':
+    case 'marketingHistory':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      return { action, leadId: body.leadId, section: body.section, offset: body.offset };
+    case 'marketingReview': {
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      if (!['verify', 'assign', 'followup'].includes(body.operation)) throw new HttpError(400, 'Choose a review action');
+      if ((body.operation === 'assign' || body.to) && !isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
+      if (body.operation === 'followup' && (!isDay(body.date) || !Number.isInteger(body.step) || body.step < 0 || body.step > 4)) throw new HttpError(400, 'Choose a follow-up date and step');
+      const note = typeof body.note === 'string' ? body.note.trim() : '';
+      if (note.length > 2000 || (body.operation === 'verify' && !note)) throw new HttpError(400, 'Enter a review note (up to 2000 characters)');
+      return { action, leadId: body.leadId, operation: body.operation, to: body.to, date: body.date, step: body.step, note };
+    }
     case 'load':
       if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
       return { action, person: body.person, nurses: body.nurses === true };
@@ -538,6 +556,12 @@ export async function assignMany(ids, { to, member, me, today, holidays }) {
 const actorOf = (person, task) => (person && task.owner === person ? person : 'Admin');
 
 export default async function handler(req, res) {
+  if (req.method === 'GET' && req.query?.job === 'migration-backlog') {
+    try {
+      if (!hasSalesCronSecret(req)) throw new HttpError(401, 'Invalid scheduler credentials');
+      return res.status(200).json({ success: true, ...await distributeMigrationBacklog(salesDayOf(), await loadHolidays()) });
+    } catch (error) { return sendError(res, error); }
+  }
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ success: false, error: 'Method not allowed' });
@@ -554,6 +578,26 @@ export default async function handler(req, res) {
     if (!isAdmin && !me) throw new HttpError(403, 'Tasks are for Vivek, Deeksha and Harry');
     if (['holiday', 'settings', 'emailSettings', 'held', 'releaseHeld'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
     if (request.action === 'summary' && !isAdmin && request.person && request.person !== me) throw new HttpError(403, 'You can only see your own numbers');
+
+    if (request.action.startsWith('marketing')) {
+      if (!isAdmin) throw new HttpError(403, 'Marketing review is for admins only');
+      if (request.action === 'marketingList') return res.status(200).json({ success: true, rows: await listMarketingReview() });
+      const { lead, task, reason } = await marketingLead(request.leadId);
+      if (request.action === 'marketingProfile') return res.status(200).json({ success: true, ...await marketingProfile(lead), task, reason });
+      if (request.action === 'marketingHistory') return res.status(200).json({ success: true, ...await readLeadHistory(lead, request) });
+      let values = {};
+      if (request.operation === 'assign') {
+        values = assignValues(task, { to: request.to, by: member.name || member.email, today, holidays: await loadHolidays() });
+      }
+      if (request.operation === 'followup') {
+        if (request.date < today) throw new HttpError(400, 'The follow-up date cannot be in the past');
+        values = { state: 'active', closed_reason: null, step: request.step, due_date: nextWorkingDay(request.date, await loadHolidays()),
+          ...(task.pool === 'nurses' ? { pool: 'new' } : {}),
+          ...(request.to ? { owner: request.to, assigned_by: member.name || member.email } : {}) };
+      }
+      const saved = await recordMarketingReview({ task, values, member, operation: request.operation, note: request.note });
+      return res.status(200).json({ success: true, task: saved });
+    }
 
     if (request.action === 'held') {
       await adoptRecentLeads();
@@ -598,7 +642,7 @@ export default async function handler(req, res) {
         leadsOf(ids),
         ...chunks(ids).map(part => selectAll('task_events', 'id,at,lead_id,person,kind,detail', [
           { col: 'lead_id', op: 'in', value: part },
-          { col: 'kind', op: 'in', value: ['saved', 'assigned', 'reopened'] }
+          { col: 'kind', op: 'in', value: ['saved', 'assigned', 'reopened', 'marketing_review'] }
         ], [{ col: 'id', ascending: true }]))
       ]);
       const tasks = taskRows.filter(t => allLeads[t.lead_id]);
@@ -815,6 +859,7 @@ export default async function handler(req, res) {
     if (request.action === 'more') {
       const target = isAdmin ? (request.person || me) : me;
       if (!target) throw new HttpError(400, 'Pick a person');
+      if (['Deeksha', 'Harry'].includes(target)) throw new HttpError(409, 'Migration backlog leads are assigned automatically, up to 10 per working day.');
       const setting = await getSetting(KEY_DRIP);
       const perDay = setting === null ? DEFAULT_DRIP_PER_DAY : Number(setting);
       const next = await select('lead_tasks', 'lead_id', [{ col: 'owner', op: 'eq', value: target }, { col: 'pool', op: 'eq', value: 'existing' }, { col: 'state', op: 'eq', value: 'queued' }], [{ col: 'lead_id', ascending: false }], perDay);
