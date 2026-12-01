@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 const { requireTeamMember, callData } = vi.hoisted(() => ({ requireTeamMember: vi.fn(), callData: vi.fn() }));
 vi.mock('./_lib/server.js', async original => ({ ...await original(), requireTeamMember }));
 vi.mock('./_lib/orbitData.js', () => ({ callData, getDb: vi.fn() }));
-import handler, { matchLead } from './lead-status.js';
+import handler, { matchLead } from './_lib/lead-status.js';
 
 const chat = { id: '12345678-1234-1234-1234-123456789abc', phone: '61400000001', position: 'Visitor Visa', ats_references: 'Migration Leads' };
 const lead = { id: 20, PhoneNumber: '+61 400 000 001', Position: 'Visitor Visa', References: 'Migration Leads', 'Full Name': 'Test lead' };

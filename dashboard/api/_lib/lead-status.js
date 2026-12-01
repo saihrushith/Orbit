@@ -1,6 +1,6 @@
-import { assertSameOrigin, HttpError, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
-import { callData } from './_lib/orbitData.js';
-import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../src/lib/leadStage.js';
+import { assertSameOrigin, HttpError, rateLimit, requireTeamMember, sendError } from './server.js';
+import { callData } from './orbitData.js';
+import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../../src/lib/leadStage.js';
 
 const ATS_FIELDS = 'id,Full Name,PhoneNumber,Position,References,Date';
 const CHAT_FIELDS = 'id,name,phone,position,profession,ats_references,business_phone_label';
@@ -117,13 +117,12 @@ async function history({ rowId, section, offset = 0 }) {
   return { rows: rows.slice(0, size), hasMore: rows.length > size };
 }
 
-export default async function handler(req, res) {
+export default async function handler(req, res, body = req.body || {}) {
   try {
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     assertSameOrigin(req);
     const { member } = await requireTeamMember(req, ['admin']);
     rateLimit(`lead-status:${member.id}`, 100, 60_000);
-    const body = req.body || {};
     if (body.action === 'list') return res.json({ rows: await listLeads() });
     if (body.action === 'history') return res.json(await history(body));
     if (!['get', 'set'].includes(body.action)) throw new HttpError(400, 'Unknown action.');

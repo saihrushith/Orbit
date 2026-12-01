@@ -8,6 +8,7 @@ import {
 import { OUTREACH_MAILBOX, emailMailboxOf, emailTableAllowed, restrictedScope } from '../src/lib/portalAccess.js';
 import { prepareScopedRows, scopeRows } from '../src/lib/atsScope.js';
 import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../src/lib/leadStage.js';
+import handleLeadStatus from './_lib/lead-status.js';
 import { personOfMember } from '../src/lib/taskRules.js';
 
 // The ATS sheet: every approved team member can read it, edit cells and add rows.
@@ -153,6 +154,7 @@ export function scopeAppend(request, member) {
 }
 
 export default async function handler(req, res) {
+  if (req.body?.action === 'leadStatus') return handleLeadStatus(req, res, { ...req.body, action: req.body.operation });
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ success: false, error: 'Method not allowed' });
