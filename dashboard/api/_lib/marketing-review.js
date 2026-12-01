@@ -2,23 +2,37 @@ import { all, ATS_PROFILE_FIELDS, eq, inList, order, readLeadHistory, readLeadPr
 import { callData } from './orbitData.js';
 import { HttpError } from './server.js';
 import { marketingReason } from '../../src/lib/marketingReview.js';
-import { istIso, MAX_FOLLOWUPS } from '../../src/lib/taskRules.js';
+import { decodeCall, istIso, MAX_FOLLOWUPS } from '../../src/lib/taskRules.js';
 
 const taskFields = 'lead_id,owner,state,pool,step,due_date,closed_reason,updated_at';
-const eventsFor = ids => all('task_events', 'id,lead_id,kind,detail,at',
+const eventsFor = ids => all('task_events', 'id,lead_id,kind,detail,at,person',
   [inList('lead_id', ids), inList('kind', ['saved', 'reopened', 'marketing_review'])], [order('id', true)]);
 const write = request => callData({ op: 'query', request }).then(data => data?.rows || []);
 
+export function marketingEntry(task, lead, history) {
+  const event = history.findLast(entry => entry.kind === 'marketing_review');
+  const detail = event ? decodeCall(event.detail) : null;
+  const review = detail && { ...detail, at: event.at, by: event.person };
+  const reason = marketingReason(task, lead['Latest Comments'], history);
+  const due = review?.operation === 'followup'
+    ? (review.owner === 'Marketing' ? review.dueDay : task.state === 'active' ? task.due_date : null)
+    : null;
+  const bucket = due && review.owner === 'Marketing' ? 'followups'
+    : reason ? 'pending' : due ? 'followups' : review ? 'reviewed' : null;
+  return { bucket, reason, review, due, followupOwner: due && (review.owner === 'Marketing' ? 'Marketing' : task.owner) };
+}
+
 export async function listMarketingReview() {
-  const [concluded, fourth, dead, closed] = await Promise.all([
+  const [concluded, fourth, dead, closed, reviews] = await Promise.all([
     all('lead_tasks', taskFields, [inList('closed_reason', ['dead', 'closed', 'finished'])], [order('lead_id')]),
     all('lead_tasks', taskFields, [eq('state', 'active'), { col: 'step', op: 'gte', value: MAX_FOLLOWUPS }], [order('lead_id')]),
-    ...['dead lead%', 'closed%'].map(value => all('ats', 'id', [{ col: 'Latest Comments', op: 'ilike', value }]))
+    ...['dead lead%', 'closed%'].map(value => all('ats', 'id', [{ col: 'Latest Comments', op: 'ilike', value }])),
+    all('task_events', 'id,lead_id', [eq('kind', 'marketing_review')])
   ]);
   const candidates = new Map([...concluded, ...fourth].map(task => [Number(task.lead_id), task]));
-  const tagged = [...new Set([...dead, ...closed].map(row => Number(row.id)))].filter(id => !candidates.has(id));
+  const tagged = [...new Set([...dead, ...closed].map(row => Number(row.id)).concat(reviews.map(row => Number(row.lead_id))))].filter(id => !candidates.has(id));
   for (let i = 0; i < tagged.length; i += 200) {
-    const tasks = await all('lead_tasks', taskFields, [inList('lead_id', tagged.slice(i, i + 200)), eq('state', 'active')], [order('lead_id')]);
+    const tasks = await all('lead_tasks', taskFields, [inList('lead_id', tagged.slice(i, i + 200))], [order('lead_id')]);
     for (const task of tasks) candidates.set(Number(task.lead_id), task);
   }
   const ids = [...candidates.keys()];
@@ -37,9 +51,9 @@ export async function listMarketingReview() {
     for (const lead of leads) {
       const task = candidates.get(Number(lead.id));
       const history = byLead.get(Number(lead.id)) || [];
-      const reason = marketingReason(task, lead['Latest Comments'], history);
-      if (reason) rows.push({ id: Number(lead.id), name: lead['Full Name'], position: lead.Position, source: lead.References, owner: task.owner,
-        at: history.findLast(event => event.kind === 'saved')?.at || task.updated_at, comment: lead['Latest Comments'], reason });
+      const entry = marketingEntry(task, lead, history);
+      if (entry.bucket) rows.push({ id: Number(lead.id), name: lead['Full Name'], position: lead.Position, source: lead.References, owner: task.owner,
+        at: history.findLast(event => event.kind === 'saved')?.at || task.updated_at, comment: lead['Latest Comments'], ...entry });
     }
   }
   return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id - a.id);
@@ -51,9 +65,9 @@ export async function marketingLead(rowId) {
     select('lead_tasks', taskFields, [eq('lead_id', rowId)], [order('lead_id')], 1),
     eventsFor([rowId])
   ]);
-  const reason = task && lead && marketingReason(task, lead['Latest Comments'], events);
-  if (!reason) throw new HttpError(404, 'This lead is no longer in Marketing review.');
-  return { lead, task, reason };
+  const entry = task && lead && marketingEntry(task, lead, events);
+  if (!entry?.bucket) throw new HttpError(404, 'This lead is no longer in Marketing review.');
+  return { lead, task, ...entry };
 }
 
 export async function marketingProfile(lead) {
@@ -63,7 +77,7 @@ export async function marketingProfile(lead) {
 
 export { readLeadHistory };
 
-export async function recordMarketingReview({ task, values, member, operation, note }) {
+export async function recordMarketingReview({ task, values, member, operation, note, marketingFollowup, reason }) {
   const leadId = Number(task.lead_id);
   const at = istIso();
   const filters = [eq('lead_id', leadId), eq('updated_at', task.updated_at)];
@@ -71,7 +85,8 @@ export async function recordMarketingReview({ task, values, member, operation, n
   if (!saved) throw new HttpError(409, 'This lead changed during the review. Refresh and try again.');
   await write({ op: 'insert', table: 'task_events', returning: false, values: [{
     at, lead_id: leadId, person: member.name || member.email, kind: 'marketing_review',
-    detail: JSON.stringify({ operation, comment: note, owner: saved.owner, dueDay: saved.due_date })
+    detail: JSON.stringify({ operation, comment: note, reason, owner: marketingFollowup ? 'Marketing' : saved.owner,
+      dueDay: marketingFollowup?.date || saved.due_date, step: marketingFollowup?.step ?? saved.step })
   }, ...(values.owner ? [{ at, lead_id: leadId, person: saved.owner, kind: 'assigned', detail: `Marketing review by ${member.name || member.email}` }] : [])] });
   return saved;
 }

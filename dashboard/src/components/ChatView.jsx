@@ -57,7 +57,9 @@ export default function ChatView({
   onUpdateLead,
   senderName = 'Orbit Recruiter',
   onBackToList,
-  isMobile = false
+  isMobile = false,
+  readOnly = false,
+  transcriptTools
 }) {
   const [inputText, setInputText] = useState('');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -68,6 +70,7 @@ export default function ChatView({
   const [hoveredMessageId, setHoveredMessageId] = useState(null);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
   const messagesEndRef = useRef(null);
+  const transcriptPositioned = useRef(false);
 
   const countryInfo = conversation?.phone 
     ? getCandidateCountryInfo(conversation.phone, conversation.current_country) 
@@ -80,6 +83,7 @@ export default function ChatView({
   // Filter messages strictly to this active conversation with phone normalization & fallback
   const conversationMessages = useMemo(() => {
     if (!conversation) return [];
+    if (readOnly) return messages;
 
     const cleanConvPhone = conversation.phone ? String(conversation.phone).replace(/\D/g, '') : '';
 
@@ -105,12 +109,16 @@ export default function ChatView({
     }
 
     return list;
-  }, [messages, conversation]);
+  }, [messages, conversation, readOnly]);
 
   // Scroll to bottom on new messages
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [conversationMessages.length]);
+    if (readOnly) {
+      if (!conversationMessages.length || transcriptPositioned.current) return;
+      transcriptPositioned.current = true;
+    }
+    messagesEndRef.current?.scrollIntoView?.({ behavior: readOnly ? 'instant' : 'smooth' });
+  }, [conversationMessages.length, readOnly]);
 
   const handleSend = (e) => {
     e?.preventDefault();
@@ -352,7 +360,7 @@ export default function ChatView({
       position: 'relative'
     }}>
       {/* WhatsApp Chat Header */}
-      <div style={{
+      {!readOnly && <div style={{
         height: '60px',
         backgroundColor: 'var(--wa-header-bg)',
         borderBottom: '1px solid var(--wa-border)',
@@ -708,7 +716,7 @@ export default function ChatView({
             <Trash2 size={15} />
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* Messages Scroll Area with WhatsApp Wallpaper */}
       <div 
@@ -716,14 +724,14 @@ export default function ChatView({
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '16px 40px',
+          padding: readOnly ? '16px clamp(10px, 3vw, 40px)' : '16px 40px',
           display: 'flex',
           flexDirection: 'column',
           gap: '10px'
         }}
       >
         {/* Security / Encryption Notice */}
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '8px' }}>
+        {readOnly ? transcriptTools : <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '8px' }}>
           <div style={{
             backgroundColor: 'var(--card-bg)',
             color: 'var(--wa-text-secondary)',
@@ -738,10 +746,10 @@ export default function ChatView({
           }}>
             🔒 Messages between candidate, Shelly AI, and the recruitment team are automatically synced to Orbit DB & Sheets.
           </div>
-        </div>
+        </div>}
 
         {/* Empty Conversation Fallback */}
-        {conversationMessages.length === 0 && (
+        {!readOnly && conversationMessages.length === 0 && (
           <div style={{
             display: 'flex',
             flexDirection: 'column',
@@ -857,7 +865,7 @@ export default function ChatView({
                         borderRadius: '4px',
                         fontSize: '10px'
                       }}>
-                        <Bot size={11} /> Shelly Rose • AI Auto
+                        <Bot size={11} /> {readOnly ? (msg.sender_name || 'Shelly Rose') : 'Shelly Rose'} • AI Auto
                       </span>
                     ) : (
                       <span style={{ 
@@ -870,12 +878,12 @@ export default function ChatView({
                         borderRadius: '4px',
                         fontSize: '10px'
                       }}>
-                        <User size={11} /> Recruiter Agent (You)
+                        <User size={11} /> {readOnly ? (msg.sender_name || 'Recruiter') : 'Recruiter Agent (You)'}
                       </span>
                     )}
 
                     {/* Quick Floating Action Dock on Hover */}
-                    {hoveredMessageId === msg.id && (
+                    {!readOnly && hoveredMessageId === msg.id && (
                       <div style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -958,10 +966,10 @@ export default function ChatView({
                     fontSize: '10.5px',
                     color: isInternalNote ? '#d97706' : 'var(--wa-text-muted)'
                   }}>
-                    <span>{formatMessageTime(msg.created_at)}</span>
+                    <span title={msg.line || undefined}>{formatMessageTime(msg.created_at)}</span>
                     {isInternalNote ? (
                       <span style={{ fontSize: '9px', fontWeight: 600 }}>• Note</span>
-                    ) : !isCandidate && (
+                    ) : !isCandidate && (!readOnly || msg.status) && (
                       msg.status === 'failed' ? (
                         <span title="Delivery failed on WhatsApp" style={{ color: '#ef4444', display: 'flex', alignItems: 'center' }}>
                           <AlertTriangle size={13} />
@@ -1018,7 +1026,7 @@ export default function ChatView({
       )}
 
       {/* WhatsApp Message Input Footer */}
-      <form 
+      {!readOnly && <form
         onSubmit={handleSend}
         style={{
           height: '62px',
@@ -1110,7 +1118,7 @@ export default function ChatView({
         >
           <Send size={18} />
         </button>
-      </form>
+      </form>}
 
       {/* Delete Conversation Confirmation Modal */}
       {showDeleteModal && (

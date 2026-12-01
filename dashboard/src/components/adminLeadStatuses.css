@@ -23,6 +23,7 @@
 .als-dialog-header .als-button{flex:none}
 .als-dialog .als-sections{padding:0 clamp(14px,3vw,24px) 14px;gap:6px;margin:0;border-bottom:1px solid var(--wa-border)}
 .als-dialog-content{overflow:auto;overscroll-behavior:contain;padding:clamp(14px,3vw,24px);background:var(--wa-app-bg)}
+.als-dialog-body{display:contents}
 .als-dialog-content > :first-child{margin-top:0}
 .als-dialog-content > :last-child{margin-bottom:0}
 .als-detail-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:0 0 16px}

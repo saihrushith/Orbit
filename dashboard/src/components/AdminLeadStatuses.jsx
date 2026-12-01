@@ -4,6 +4,7 @@ import { LEAD_STATUSES } from '../lib/leadStage';
 import { leadStatusRequest } from '../lib/leadStatusClient';
 import { salesDayOf } from '../lib/taskRules';
 import SalesAssignmentField from './SalesAssignmentField';
+import ChatView from './ChatView';
 import './adminLeadStatuses.css';
 
 const day = at => salesDayOf(Date.parse(at));
@@ -33,6 +34,11 @@ function ActivityText({ entry }) {
     const label = parsed?.phase === 'first' ? 'First call comment saved' : parsed?.phase === 'followup' ? 'Follow-up comment saved' : 'Call comment saved';
     return <><strong>{label}</strong><p>{parsed?.comment || parsed?.outcome || entry.detail}</p>{parsed?.dueDay && <div className="als-muted">Scheduled follow-up {parsed.dueDay}</div>}</>;
   }
+  if (entry.kind === 'marketing_review' && parsed) {
+    const label = parsed.operation === 'followup' ? 'Marketing scheduled a follow-up' : parsed.operation === 'assign' ? 'Marketing reassigned the lead' : 'Marketing reviewed the lead';
+    return <><strong>{label}</strong>{parsed.comment && <p>{parsed.comment}</p>}
+      {parsed.operation !== 'verify' && <div className="als-muted">{[parsed.owner, parsed.operation === 'followup' && parsed.dueDay].filter(Boolean).join(' · ')}</div>}</>;
+  }
   const labels = { created: 'Lead added to Sales', assigned: 'Lead assigned', reopened: 'Lead reopened', emailed: 'Email sent', recycled: 'Assigned from the Migration backlog', marketing_review: 'Marketing review' };
   const detail = parsed?.subject || parsed?.comment || parsed?.outcome || entry.detail;
   return <><strong>{labels[entry.kind] || entry.kind}</strong>{detail && <p>{detail}</p>}</>;
@@ -58,7 +64,7 @@ function LeadProfile({ profile }) {
   </>;
 }
 
-function LeadHistory({ rowId, section, notes, requestLead }) {
+function LeadHistory({ rowId, section, notes, requestLead, chatLead }) {
   const [page, setPage] = useState({ rows: [], hasMore: false });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -80,6 +86,17 @@ function LeadHistory({ rowId, section, notes, requestLead }) {
     load();
     return () => request.current?.abort();
   }, [load]);
+
+  if (section === 'chat' && chatLead) {
+    return <ChatView readOnly conversation={chatLead} messages={[...page.rows].reverse()} transcriptTools={
+      <div className="marketing-transcript-tools">
+        {error ? <><p role="alert">{error}</p><button className="als-button" onClick={() => load(page.rows.length)}>Retry</button></>
+          : page.hasMore ? <button className="als-button" disabled={busy} onClick={() => load(page.rows.length)}>{busy ? 'Loading…' : 'Load older messages'}</button>
+          : busy ? <p role="status">Loading WhatsApp messages…</p>
+          : !page.rows.length ? <p>No WhatsApp messages are linked to this lead.</p> : null}
+      </div>
+    } />;
+  }
 
   return <>
     {section === 'activity' && notes && <details className="als-call-notes" open>
@@ -104,11 +121,11 @@ function LeadHistory({ rowId, section, notes, requestLead }) {
   </>;
 }
 
-export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions }) {
+export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions, fullScreen = false }) {
   const dialog = useRef(null);
   const titleId = useId();
   const rowId = Number(lead.id);
-  const [section, setSection] = useState('profile');
+  const [section, setSection] = useState(fullScreen ? 'chat' : 'profile');
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -125,7 +142,7 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
     return () => controller.abort();
   }, [rowId, retry, requestLead]);
 
-  return <dialog ref={dialog} className="als-dialog" aria-labelledby={titleId} onClose={onClose}>
+  return <dialog ref={dialog} className={`als-dialog${fullScreen ? ' marketing-lead-dialog' : ''}`} aria-labelledby={titleId} onClose={onClose}>
     <header className="als-dialog-header">
       <div><h2 id={titleId}>{lead.name || 'Unnamed lead'}</h2><p>{[profile?.reason || profile?.status || lead.status, lead.position, lead.source].filter(Boolean).join(' · ')}</p></div>
       <button type="button" className="als-button" aria-label="Close lead details" onClick={() => dialog.current.close()}><X size={18} /></button>
@@ -133,16 +150,20 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
     <nav className="als-sections" aria-label="Lead information">
       {SECTIONS.map(([id, label]) => <button type="button" className="als-button" aria-pressed={section === id} key={id} onClick={() => setSection(id)}>{label}</button>)}
     </nav>
-    <div className="als-dialog-content" key={section}>
-      {section === 'profile' ? (
-        profile ? <>
-          {reviewActions ? reviewActions(profile) : <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} onAssigned={task => setProfile(current => ({ ...current, task }))} />}
-          <LeadProfile profile={profile} />
-        </> : error ? <>
-          <p role="alert">{error}</p>
-          <button className="als-button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button>
-        </> : <p role="status">Loading lead details…</p>
-      ) : <LeadHistory rowId={rowId} section={section} notes={profile?.notes} requestLead={requestLead} />}
+    <div className="als-dialog-body">
+      <div className={`als-dialog-content${fullScreen && section === 'chat' ? ' marketing-transcript' : ''}`} key={section}>
+        {section === 'profile' ? (
+          profile ? <>
+            {!reviewActions && <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} onAssigned={task => setProfile(current => ({ ...current, task }))} />}
+            <LeadProfile profile={profile} />
+          </> : error ? <>
+            <p role="alert">{error}</p>
+            <button className="als-button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button>
+          </> : <p role="status">Loading lead details…</p>
+        ) : <LeadHistory rowId={rowId} section={section} notes={profile?.notes} requestLead={requestLead}
+          chatLead={fullScreen ? { name: lead.name } : undefined} />}
+      </div>
+      {reviewActions && profile && <aside className="marketing-review-aside" aria-label="Review and follow-up">{reviewActions(profile)}</aside>}
     </div>
   </dialog>;
 }
