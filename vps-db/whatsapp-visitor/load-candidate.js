@@ -22,6 +22,12 @@ if (!(saved && typeof saved === 'object' && saved.answers)) saved = null;
 let hasRow = false;
 try { const h = $('Read Chat State').first().json.has_row; hasRow = h === true || h === 't' || h === 'true'; } catch (e) { hasRow = false; }
 const returningLead = !isReset && !saved && hasRow;
+// Someone from the team messaged this person by hand from the dashboard (a 'human' message): the team runs this chat now,
+// so the bot never replies to them again (user 2026-12-01: "if a manual message is sent through the dashboard then ai
+// should not reply to that lead"). Their messages are still logged and show in the dashboard.
+let humanTookOver = false;
+try { const h = $('Read Chat State').first().json.human_took_over; humanTookOver = h === true || h === 't' || h === 'true'; } catch (e) { humanTookOver = false; }
+if (humanTookOver) return [{ json: { ...p, action: 'ignore', reason: 'team is handling this chat manually' } }];
 let lead = (!isReset && !returningLead) ? saved : null;
 const isNew = !lead;
 if (!lead) {
