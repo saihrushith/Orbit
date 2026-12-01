@@ -121,11 +121,11 @@ function LeadHistory({ rowId, section, notes, requestLead, chatLead }) {
   </>;
 }
 
-export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions, fullScreen = false }) {
+export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions }) {
   const dialog = useRef(null);
   const titleId = useId();
   const rowId = Number(lead.id);
-  const [section, setSection] = useState(fullScreen ? 'chat' : 'profile');
+  const [section, setSection] = useState(reviewActions ? 'chat' : 'profile');
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -142,7 +142,7 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
     return () => controller.abort();
   }, [rowId, retry, requestLead]);
 
-  return <dialog ref={dialog} className={`als-dialog${fullScreen ? ' marketing-lead-dialog' : ''}`} aria-labelledby={titleId} onClose={onClose}>
+  return <dialog ref={dialog} className={`als-dialog${reviewActions ? ' marketing-lead-dialog' : ''}`} aria-labelledby={titleId} onClose={onClose}>
     <header className="als-dialog-header">
       <div><h2 id={titleId}>{lead.name || 'Unnamed lead'}</h2><p>{[profile?.reason || profile?.status || lead.status, lead.position, lead.source].filter(Boolean).join(' · ')}</p></div>
       <button type="button" className="als-button" aria-label="Close lead details" onClick={() => dialog.current.close()}><X size={18} /></button>
@@ -151,7 +151,7 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
       {SECTIONS.map(([id, label]) => <button type="button" className="als-button" aria-pressed={section === id} key={id} onClick={() => setSection(id)}>{label}</button>)}
     </nav>
     <div className="als-dialog-body">
-      <div className={`als-dialog-content${fullScreen && section === 'chat' ? ' marketing-transcript' : ''}`} key={section}>
+      <div className={`als-dialog-content${reviewActions && section === 'chat' ? ' marketing-transcript' : ''}`} key={section}>
         {section === 'profile' ? (
           profile ? <>
             {!reviewActions && <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} onAssigned={task => setProfile(current => ({ ...current, task }))} />}
@@ -161,7 +161,7 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
             <button className="als-button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button>
           </> : <p role="status">Loading lead details…</p>
         ) : <LeadHistory rowId={rowId} section={section} notes={profile?.notes} requestLead={requestLead}
-          chatLead={fullScreen ? { name: lead.name } : undefined} />}
+          chatLead={reviewActions ? { name: lead.name } : undefined} />}
       </div>
       {reviewActions && profile && <aside className="marketing-review-aside" aria-label="Review and follow-up">{reviewActions(profile)}</aside>}
     </div>

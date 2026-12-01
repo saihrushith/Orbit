@@ -2,11 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { getMarketingLead, getMarketingLeads, saveMarketingReview } from '../lib/atsClient';
 import { formatIstTime } from '../lib/phoneCopy';
 import { MAX_FOLLOWUPS, PEOPLE } from '../lib/taskRules';
+import { matchesDay, QUEUE_DATES, queueRange, taskDay } from '../lib/taskQueues';
 import { LeadDialog } from './AdminLeadStatuses';
 import './marketingReview.css';
 
 const TABS = [['pending', 'To Review'], ['reviewed', 'Reviewed'], ['followups', 'Follow-ups']];
 const OWNERS = ['Marketing', ...PEOPLE];
+const REASONS = ['Dead lead', 'Closed', 'Four unanswered follow-ups'];
+const ACTIONS = [['verify', 'Marked reviewed'], ['assign', 'Reassigned'], ['followup', 'Follow-up scheduled']];
+const bucketOf = lead => lead.bucket || 'pending';
+const reasonOf = lead => lead.reason || lead.review?.reason;
 const dayLabel = day => day ? new Date(`${day}T00:00:00+05:30`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) : '–';
 
 function ReviewActions({ profile, today, onDone }) {
@@ -86,6 +91,12 @@ export default function MarketingReview({ today, onChanged }) {
   const [reason, setReason] = useState('');
   const [owner, setOwner] = useState('');
   const [dueFilter, setDueFilter] = useState('');
+  const [datePreset, setDatePreset] = useState('all');
+  const [dates, setDates] = useState({ from: today, to: today });
+  const [source, setSource] = useState('');
+  const [position, setPosition] = useState('');
+  const [reviewer, setReviewer] = useState('');
+  const [action, setAction] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -111,20 +122,37 @@ export default function MarketingReview({ today, onChanged }) {
   }, [refresh]);
 
   const needle = search.trim().toLowerCase();
-  const bucketOf = lead => lead.bucket || 'pending';
-  const filtered = rows.filter(lead => bucketOf(lead) === bucket
-    && (bucket !== 'pending' || !reason || lead.reason === reason)
+  const bucketRows = rows.filter(lead => bucketOf(lead) === bucket);
+  const optionValues = get => [...new Set(bucketRows.map(get).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const dateRange = datePreset === 'all' ? null : queueRange(datePreset, today, dates);
+  const dateField = bucket === 'followups' ? 'Follow-up due date' : bucket === 'reviewed' ? 'Review saved date' : 'Last updated date';
+  const rowDay = lead => bucket === 'followups' ? lead.due : taskDay(bucket === 'reviewed' ? lead.review?.at : lead.at);
+  const filtered = bucketRows.filter(lead => (!dateRange || matchesDay(rowDay(lead), dateRange))
+    && (!reason || reasonOf(lead) === reason)
     && (!owner || (bucket === 'followups' ? lead.followupOwner : lead.owner) === owner)
     && (bucket !== 'followups' || !dueFilter || (dueFilter === 'today' ? lead.due === today : dueFilter === 'overdue' ? lead.due < today : lead.due > today))
+    && (!source || lead.source === source) && (!position || lead.position === position)
+    && (bucket === 'pending' || !reviewer || lead.review?.by === reviewer)
+    && (bucket !== 'reviewed' || !action || lead.review?.operation === action)
     && (!needle || [lead.name, lead.source, lead.position, lead.comment, lead.review?.comment].some(value => String(value ?? '').toLowerCase().includes(needle))));
   if (bucket === 'followups') filtered.sort((a, b) => a.due.localeCompare(b.due) || b.id - a.id);
   if (bucket === 'reviewed') filtered.sort((a, b) => Date.parse(b.review?.at) - Date.parse(a.review?.at));
-  const reviewed = (next, message) => {
-    setSelected(null);
-    setBucket(next);
+  const resetFilters = () => {
     setOwner('');
     setDueFilter('');
     setSearch('');
+    setReason('');
+    setDatePreset('all');
+    setDates({ from: today, to: today });
+    setSource('');
+    setPosition('');
+    setReviewer('');
+    setAction('');
+  };
+  const reviewed = (next, message) => {
+    setSelected(null);
+    setBucket(next);
+    resetFilters();
     setNotice(message);
     onChanged();
     refresh();
@@ -133,36 +161,70 @@ export default function MarketingReview({ today, onChanged }) {
   return <div className="st-marketing">
     <nav className="marketing-tabs" aria-label="Marketing queues">
       {TABS.map(([id, label]) => <button type="button" key={id} aria-pressed={bucket === id}
-        onClick={() => { setBucket(id); setOwner(''); setNotice(''); }}>
+        onClick={() => { setBucket(id); setOwner(''); setReason(''); setSource(''); setPosition(''); setReviewer(''); setAction(''); setNotice(''); }}>
         {label}<span>{rows.filter(lead => bucketOf(lead) === id).length}</span>
       </button>)}
     </nav>
     <div className="marketing-fields marketing-filters">
+      <label>Date filter<select className="st-input" value={datePreset} onChange={event => setDatePreset(event.target.value)} aria-describedby="marketing-date-help">
+        <option value="all">All dates</option>
+        {QUEUE_DATES.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+      </select></label>
+      {(datePreset === 'date' || datePreset === 'custom') && <label>{datePreset === 'date' ? 'Date' : 'Start date'}
+        <input className="st-input" type="date" value={dates.from} onChange={event => setDates(current => ({ ...current, from: event.target.value }))} />
+      </label>}
+      {datePreset === 'custom' && <label>End date<input className="st-input" type="date" value={dates.to}
+        onChange={event => setDates(current => ({ ...current, to: event.target.value }))} /></label>}
       <label>Search<input className="st-input" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, position or comment" /></label>
-      {bucket === 'pending' && <label>Reason<select className="st-input" value={reason} onChange={event => setReason(event.target.value)}>
+      <label>Reason<select className="st-input" value={reason} onChange={event => setReason(event.target.value)}>
         <option value="">All reasons</option>
-        {['Dead lead', 'Closed', 'Four unanswered follow-ups'].map(item => <option key={item}>{item}</option>)}
-      </select></label>}
-      {bucket === 'followups' && <label>Due date<select className="st-input" value={dueFilter} onChange={event => setDueFilter(event.target.value)}>
-        <option value="">All dates</option><option value="today">Due today</option><option value="overdue">Overdue</option><option value="upcoming">Upcoming</option>
+        {REASONS.map(item => <option key={item}>{item}</option>)}
+      </select></label>
+      {bucket === 'followups' && <label>Due status<select className="st-input" value={dueFilter} onChange={event => setDueFilter(event.target.value)}>
+        <option value="">All statuses</option><option value="today">Due today</option><option value="overdue">Overdue</option><option value="upcoming">Upcoming</option>
       </select></label>}
       <label>{bucket === 'followups' ? 'Follow-up owner' : 'Sales owner'}<select className="st-input" value={owner} onChange={event => setOwner(event.target.value)}>
         <option value="">All owners</option>{(bucket === 'followups' ? OWNERS : PEOPLE).map(name => <option key={name}>{name}</option>)}
       </select></label>
+      <button className="st-btn" type="button" onClick={resetFilters}>Clear filters</button>
       <button className="st-btn" type="button" disabled={busy} onClick={() => refresh()}>Refresh</button>
     </div>
+    <p className="st-muted marketing-date-help" id="marketing-date-help">
+      {dateField} · {dateRange ? `${dayLabel(dateRange.from)}${dateRange.from === dateRange.to ? '' : ` to ${dayLabel(dateRange.to)}`}` : 'All dates'} · IST
+    </p>
+    <details className="marketing-more-filters">
+      <summary>More filters</summary>
+      <div className="marketing-fields">
+        <label>Source<select className="st-input" value={source} onChange={event => setSource(event.target.value)}>
+          <option value="">All sources</option>{optionValues(lead => lead.source).map(item => <option key={item}>{item}</option>)}
+        </select></label>
+        <label>Position<select className="st-input" value={position} onChange={event => setPosition(event.target.value)}>
+          <option value="">All positions</option>{optionValues(lead => lead.position).map(item => <option key={item}>{item}</option>)}
+        </select></label>
+        {bucket !== 'pending' && <label>Reviewer<select className="st-input" value={reviewer} onChange={event => setReviewer(event.target.value)}>
+          <option value="">All reviewers</option>{optionValues(lead => lead.review?.by).map(item => <option key={item}>{item}</option>)}
+        </select></label>}
+        {bucket === 'reviewed' && <label>Review action<select className="st-input" value={action} onChange={event => setAction(event.target.value)}>
+          <option value="">All actions</option>{ACTIONS.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+        </select></label>}
+      </div>
+    </details>
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className="st-alert">{error}</p>}
     <section className="st-panel marketing-list">
       <header><h3>{bucket === 'pending' ? 'Leads to verify' : bucket === 'reviewed' ? 'Reviewed leads' : 'Scheduled follow-ups'}</h3>
-        <p>{busy ? 'Loading…' : `${filtered.length} of ${rows.filter(lead => bucketOf(lead) === bucket).length} leads`}</p></header>
+        <p>{busy ? 'Loading…' : `${filtered.length} of ${bucketRows.length} leads`}</p></header>
       {!busy && !error && !filtered.length && <p className="st-body">No leads match these filters.</p>}
       {filtered.length > 0 && <div className="st-scroll">
         <table className="st-table">
           <thead><tr><th>Lead</th><th>{bucket === 'followups' ? 'Follow-up owner' : 'Sales owner'}</th>
             <th>{bucket === 'pending' ? 'Reason' : bucket === 'reviewed' ? 'Reviewed by' : 'Due'}</th>
             <th>{bucket === 'pending' ? 'Last updated' : 'Review saved'}</th><th>{bucket === 'pending' ? 'Latest comment' : 'Review note'}</th></tr></thead>
-          <tbody>{filtered.map(lead => <tr key={lead.id} onClick={() => { setNotice(''); setSelected(lead); }}>
+          <tbody>{filtered.map(lead => <tr key={lead.id} onClick={event => {
+            if (!event.target.closest('button')) event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
+            setNotice('');
+            setSelected(lead);
+          }}>
             <td><button className="marketing-lead-link" type="button" aria-haspopup="dialog">{lead.name || 'Unnamed lead'}</button><div className="st-muted">{lead.position || lead.source}</div></td>
             <td>{(bucket === 'followups' ? lead.followupOwner : lead.owner) || '–'}</td>
             <td>{bucket === 'pending' ? <span className="marketing-badge">{lead.reason}</span> : bucket === 'reviewed' ? lead.review?.by || '–'
@@ -174,7 +236,7 @@ export default function MarketingReview({ today, onChanged }) {
         </table>
       </div>}
     </section>
-    {selected && <LeadDialog fullScreen key={selected.id} lead={selected} onClose={() => setSelected(null)} requestLead={getMarketingLead}
+    {selected && <LeadDialog key={selected.id} lead={selected} onClose={() => setSelected(null)} requestLead={getMarketingLead}
       reviewActions={profile => <ReviewActions profile={profile} today={today} onDone={reviewed} />} />}
   </div>;
 }
