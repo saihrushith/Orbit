@@ -355,6 +355,10 @@ describe('TasksBoard', () => {
     await act(async () => {});
     expect(mocks.getTasksSummary).toHaveBeenCalledWith(expect.any(String), expect.any(String), undefined);
     expect(mocks.getPersonLeads).toHaveBeenCalledWith(expect.any(String), expect.any(String), 'All');
+    const headings = [...host.querySelectorAll('h3')].map(heading => heading.textContent);
+    const newLeads = headings.findIndex(heading => heading.startsWith('New leads that came'));
+    expect(newLeads).toBeGreaterThanOrEqual(0);
+    expect(headings[newLeads + 1]).toBe('Activity in the period');
     expect(host.textContent).toContain('Comments by weekday');
     expect(host.textContent).toContain('When comments get saved');
     expect(host.textContent).not.toContain('How fast a comment is saved');

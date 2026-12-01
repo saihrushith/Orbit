@@ -626,6 +626,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
   const best = o?.hours && o.saves ? o.hours.indexOf(Math.max(...o.hours)) : -1;
   const hh = (h) => `${String(h % 24).padStart(2, '0')}:00`;
   const rate = o && o.saves ? `${Math.round((o.outcomes.positive / o.saves) * 100)}%` : '–';
+  const newLeads = !counts && <PersonLeads rows={leadRows} error={leadError} from={from} to={to} person={label} today={today} />;
   return (
     <>
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
@@ -637,6 +638,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
       {o && (
         <>
           <Strip items={[['Comments saved', nf.format(o.saves), `${from} to ${to}`, '', 'green'], ['Leads worked', nf.format(o.leadsWorked), null, '', 'blue'], ['Assigned', nf.format(o.assigned || 0), 'open leads handed over', '', 'blue'], ['Positive rate', rate, `${o.outcomes.positive} positive`, '', 'green'], ...(counts ? [] : [['Average time to save', secs(o.avgSecondsToSave), `median ${secs(o.medianSecondsToSave)}`, '', 'amber']])]} />
+          {everyone && newLeads}
           {everyone && <PeopleTable summary={data.summary} from={from} to={to} onPick={onPick} />}
           <DailyChart daily={data.summary.daily} people={everyone ? PEOPLE : [person]} title="Comments saved each day" />
           <section className="st-panel">
@@ -679,7 +681,7 @@ function MyNumbers({ today, person, onPick, counts = false }) { // counts: a sal
             </div>
           </section>}
           {!counts && <PersonInsights o={o} ins={ins} from={from} to={to} />}
-          {!counts && <PersonLeads rows={leadRows} error={leadError} from={from} to={to} person={label} today={today} />}
+          {!everyone && newLeads}
         </>
       )}
     </>
