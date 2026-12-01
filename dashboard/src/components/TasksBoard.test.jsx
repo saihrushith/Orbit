@@ -87,19 +87,25 @@ describe('TasksBoard', () => {
     Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true; } });
     try {
       mocks.getMarketingLeads.mockResolvedValueOnce({ rows: [{ id: 20, name: 'Review lead 20', owner: 'Harry', reason: 'Dead lead', at: '2026-12-01T04:00:00Z' }] });
+      mocks.getMarketingLeads.mockResolvedValueOnce({ rows: [{
+        id: 20, name: 'Review lead 20', owner: 'Harry', bucket: 'reviewed',
+        review: { by: 'Admin', comment: 'Confirmed the lead cannot be reached.', at: '2026-12-01T05:00:00Z' }
+      }] });
       mocks.getMarketingLead.mockImplementation(async view => view === 'profile'
         ? { lead: { id: 20 }, task: { owner: 'Harry', step: 0 } }
-        : { rows: [{ id: 1, body: 'I would like to know my options', created_at: '2026-12-01T01:00:00Z' }], hasMore: false });
+        : { rows: [{ id: 1, sender_type: 'candidate', body: 'I would like to know my options', created_at: '2026-12-01T01:00:00Z' }], hasMore: false });
       await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
       await click(byText('button.st-nav', 'Marketing'));
       await click(byText('button', 'Review lead 20'));
-      await click(byText('dialog button', 'WhatsApp chat'));
-      expect(host.querySelector('dialog').textContent).toContain('I would like to know my options');
+      expect(host.querySelector('dialog.marketing-lead-dialog .bubble-incoming').textContent).toContain('I would like to know my options');
+      expect(host.querySelector('dialog #chat-send-btn')).toBeNull();
       await click(byText('dialog button', 'Details'));
       await change(host.querySelector('dialog textarea'), 'Confirmed the lead cannot be reached.');
       await click(byText('dialog button', 'Save review'));
       expect(mocks.saveMarketingReview).toHaveBeenCalledWith(20, { operation: 'verify', note: 'Confirmed the lead cannot be reached.' });
       expect(host.querySelector('dialog')).toBeNull();
+      expect(byText('.marketing-tabs button[aria-pressed="true"]', 'Reviewed')).toBeDefined();
+      expect(byText('td', 'Confirmed the lead cannot be reached.')).toBeDefined();
     } finally {
       if (descriptor) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', descriptor);
       else delete HTMLDialogElement.prototype.showModal;

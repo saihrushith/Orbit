@@ -76,7 +76,7 @@ export async function readLeadHistory(lead, { section, offset = 0 }) {
   } else {
     const chats = await linkedChats(lead, CHAT_FIELDS);
     const ids = chats.map(c => c.id);
-    rows = ids.length ? await select('messages', 'id,conversation_id,sender_type,sender_name,body,created_at', [inList('conversation_id', ids)], [order('created_at'), order('id')], size + 1, offset) : [];
+    rows = ids.length ? await select('messages', 'id,conversation_id,sender_type,sender_name,body,created_at,status', [inList('conversation_id', ids)], [order('created_at'), order('id')], size + 1, offset) : [];
     const label = new Map(chats.map(c => [c.id, c.business_phone_label]));
     rows = rows.map(r => ({ ...r, line: label.get(r.conversation_id) }));
   }

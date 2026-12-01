@@ -7,6 +7,7 @@ vi.mock('./_lib/orbitData.js', () => ({ callData, getDb: vi.fn() }));
 import handler from './tasks.js';
 import { buildMigrationPlan, distributeMigrationBacklog } from './_lib/migration-backlog.js';
 import { marketingReason } from '../src/lib/marketingReview.js';
+import { marketingEntry } from './_lib/marketing-review.js';
 
 const admin = { id: 'marketing-review-admin', role: 'admin', name: 'Admin' };
 const lead = { id: 20, 'Full Name': 'Sample', 'Latest Comments': 'Dead lead - no response', References: 'Migration Leads' };
@@ -77,6 +78,34 @@ it('schedules a reviewed lead at the chosen follow-up step with a new owner', as
   expect(task).toMatchObject({ owner: 'Harry', state: 'active', due_date: '2026-12-03', step: 2 });
   expect(events.some(item => item.kind === 'assigned' && item.person === 'Harry')).toBe(true);
   expect(marketingReason(task, lead['Latest Comments'], events)).toBeNull();
+});
+
+it('keeps a saved review visible and schedules Marketing follow-ups without changing Sales ownership', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-01T03:00:00Z'));
+  let task = dead;
+  const events = [event(1, 'dead')];
+  callData.mockImplementation(async ({ request }) => {
+    if (request.table === 'ats') return { rows: [lead] };
+    if (request.table === 'task_events') {
+      if (request.op === 'select') return { rows: events };
+      events.push(...request.values.map((value, i) => ({ ...value, id: events.length + i + 1 })));
+      return { rows: [] };
+    }
+    if (request.table !== 'lead_tasks') return { rows: [] };
+    if (request.op === 'update') task = { ...task, ...request.values };
+    return { rows: [task] };
+  });
+  expect((await post({ action: 'marketingReview', operation: 'verify', leadId: 20, note: 'Checked number' })).status).toBe(200);
+  const reviewed = await post({ action: 'marketingProfile', leadId: 20 });
+  expect(reviewed.payload.review).toMatchObject({ comment: 'Checked number', by: 'Admin' });
+  expect(marketingEntry(task, lead, events).bucket).toBe('reviewed');
+  const scheduled = await post({ action: 'marketingReview', operation: 'followup', leadId: 20, date: '2026-12-06', step: 1, to: 'Marketing', note: 'Try again on Sunday' });
+  expect(scheduled.status).toBe(200);
+  expect(task).toMatchObject({ owner: 'Deeksha', state: 'closed', closed_reason: 'dead' });
+  expect(marketingEntry(task, lead, events)).toMatchObject({ bucket: 'followups', due: '2026-12-06', followupOwner: 'Marketing' });
+  expect(events.filter(entry => entry.kind === 'marketing_review')).toHaveLength(2);
+  expect(events.some(entry => entry.kind === 'assigned')).toBe(false);
 });
 
 const oldLead = (id, extra) => ({ id, Date: '01/11/2026', References: 'Migration Leads', 'Latest Comments': '', ...extra });

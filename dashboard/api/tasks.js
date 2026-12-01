@@ -68,7 +68,8 @@ export function validateTasksRequest(body) {
     case 'marketingReview': {
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       if (!['verify', 'assign', 'followup'].includes(body.operation)) throw new HttpError(400, 'Choose a review action');
-      if ((body.operation === 'assign' || body.to) && !isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
+      const marketingOwner = body.operation === 'followup' && body.to === 'Marketing';
+      if ((body.operation === 'assign' || body.to) && !isPerson(body.to) && !marketingOwner) throw new HttpError(400, 'Pick a follow-up owner');
       if (body.operation === 'followup' && (!isDay(body.date) || !Number.isInteger(body.step) || body.step < 0 || body.step > 4)) throw new HttpError(400, 'Choose a follow-up date and step');
       const note = typeof body.note === 'string' ? body.note.trim() : '';
       if (note.length > 2000 || (body.operation === 'verify' && !note)) throw new HttpError(400, 'Enter a review note (up to 2000 characters)');
@@ -582,20 +583,25 @@ export default async function handler(req, res) {
     if (request.action.startsWith('marketing')) {
       if (!isAdmin) throw new HttpError(403, 'Marketing review is for admins only');
       if (request.action === 'marketingList') return res.status(200).json({ success: true, rows: await listMarketingReview() });
-      const { lead, task, reason } = await marketingLead(request.leadId);
-      if (request.action === 'marketingProfile') return res.status(200).json({ success: true, ...await marketingProfile(lead), task, reason });
+      const { lead, task, reason, review, due, followupOwner } = await marketingLead(request.leadId);
+      if (request.action === 'marketingProfile') return res.status(200).json({ success: true, ...await marketingProfile(lead), task, reason, review, due, followupOwner });
       if (request.action === 'marketingHistory') return res.status(200).json({ success: true, ...await readLeadHistory(lead, request) });
       let values = {};
+      let marketingFollowup;
       if (request.operation === 'assign') {
         values = assignValues(task, { to: request.to, by: member.name || member.email, today, holidays: await loadHolidays() });
       }
       if (request.operation === 'followup') {
         if (request.date < today) throw new HttpError(400, 'The follow-up date cannot be in the past');
-        values = { state: 'active', closed_reason: null, step: request.step, due_date: nextWorkingDay(request.date, await loadHolidays()),
-          ...(task.pool === 'nurses' ? { pool: 'new' } : {}),
-          ...(request.to ? { owner: request.to, assigned_by: member.name || member.email } : {}) };
+        if (request.to === 'Marketing') marketingFollowup = { date: request.date, step: request.step };
+        else {
+          if (task.closed_reason === 'converted') throw new HttpError(409, 'Choose Marketing to schedule a follow-up for a customer.');
+          values = { state: 'active', closed_reason: null, step: request.step, due_date: nextWorkingDay(request.date, await loadHolidays()),
+            ...(task.pool === 'nurses' ? { pool: 'new' } : {}),
+            ...(request.to ? { owner: request.to, assigned_by: member.name || member.email } : {}) };
+        }
       }
-      const saved = await recordMarketingReview({ task, values, member, operation: request.operation, note: request.note });
+      const saved = await recordMarketingReview({ task, values, member, operation: request.operation, note: request.note, marketingFollowup, reason: reason || review?.reason });
       return res.status(200).json({ success: true, task: saved });
     }
 
