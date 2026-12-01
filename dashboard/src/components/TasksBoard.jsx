@@ -1134,6 +1134,7 @@ function HeldLeads() {
   const [assigning, setAssigning] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [openRow, setOpenRow] = useState(null); // the lead on hold being looked at (read only until it is assigned)
   const load = useCallback(async () => {
     setError('');
     try { setRows((await loadHeldLeads()).rows); } catch (e) { setError(e.message); }
@@ -1163,10 +1164,10 @@ function HeldLeads() {
       </header>
       {error && <p className="st-alert" role="alert">{error}</p>}
       {notice && <p className="st-note" role="status">{notice}</p>}
-      {rows === null && !error && <p className="st-body" role="status">Loading held leads…</p>}
+      {rows === null && !error && <p className="st-body" role="status">Loading hold leads…</p>}
       {rows?.length === 0 && <p className="st-body">No leads are waiting for assignment.</p>}
       {rows?.length > 0 && <div className="st-scroll"><table className="st-table">
-        <thead><tr><th>Lead</th><th>Source</th><th>Received (IST)</th><th>Assign to</th></tr></thead>
+        <thead><tr><th>Lead</th><th>Source</th><th>Received (IST)</th><th>Assign to</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
         <tbody>{rows.map(row => {
           const assignee = choices[row.id] || row.suggested;
           return <tr key={row.id}>
@@ -1179,9 +1180,15 @@ function HeldLeads() {
               </select>
               <button type="button" className="st-btn primary" disabled={assigning !== null} onClick={() => assign(row, assignee)}>{assigning === row.id ? 'Assigning…' : 'Assign'}</button>
             </div></td>
+            <td className="r"><button type="button" className="st-btn sm ghost" onClick={() => setOpenRow(row)} aria-label={`Open ${row.name || 'lead'}`}>Open<ArrowRight size={16} /></button></td>
           </tr>;
         })}</tbody>
       </table></div>}
+      {openRow && (
+        <LeadDrawer key={openRow.id} task={{ lead_id: openRow.id, owner: '', state: 'held', step: 0, due_date: null }}
+          lead={{ 'Full Name': openRow.name, References: openRow.reference }} today={todayInIst()} holidays={[]} canEdit={false} adminActing={false} isAdmin
+          autoNext={false} onAutoNext={() => {}} onClose={() => setOpenRow(null)} onSaved={() => {}} onAssigned={() => {}} onReopened={() => {}} />
+      )}
     </section>
   );
 }
@@ -1330,7 +1337,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     load(true);
   };
   const noun = { numbers: 'reports', leads: 'leads', emails: 'emails', leave: 'leave', customers: 'customers', tasks: 'tasks' }[view] || 'tasks';
-  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'customers' ? 'Customers' : view === 'held' ? 'Held Leads' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
+  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'customers' ? 'Customers' : view === 'held' ? 'Hold Leads' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
   const subtitle = view === 'held' ? 'New arrivals awaiting an admin assignment' : view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off and the Nurses list';
 
   return (
@@ -1342,7 +1349,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           <div className="st-group">
             <div className="st-group-title">Team</div>
             <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
-            <button type="button" className="st-nav" aria-current={view === 'held'} onClick={() => setView('held')}><Inbox size={16} />Held Leads</button>
+            <button type="button" className="st-nav" aria-current={view === 'held'} onClick={() => setView('held')}><Inbox size={16} />Hold Leads</button>
             {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={['tasks', 'numbers', 'leads', 'emails'].includes(view) && person === p} onClick={() => { setPerson(p); setView(['numbers', 'leads', 'emails'].includes(view) ? view : 'tasks'); }}><UserRound size={16} />{p}</button>)}
             <button type="button" className="st-nav" aria-current={view === 'customers'} onClick={() => setView('customers')}><UsersRound size={16} />Customers</button>
             <button type="button" className="st-nav" aria-current={view === 'tracking'} onClick={() => setView('tracking')}><Activity size={16} />Tracking</button>

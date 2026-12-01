@@ -398,6 +398,8 @@ async function emailPlan(leadId) {
   return { lead, template, to, forLead, forAddress };
 }
 const canAct = (member, person, task) => task.state !== 'held' && (member.role === 'admin' || (person && task.owner === person));
+// looking at a lead (open, number): an admin may also look at a lead on hold, before assigning it
+const canSee = (member, person, task) => member.role === 'admin' || canAct(member, person, task);
 
 // ---- Leave ---------------------------------------------------------------------------------------------------------------------
 const readLeaves = async () => {
@@ -578,8 +580,9 @@ export default async function handler(req, res) {
     if (request.action === 'open') {
       const task = await taskOf(request.leadId);
       if (!task) throw new HttpError(404, 'This lead has no task');
-      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
-      await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'opened' }]);
+      if (!canSee(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      // a lead on hold is not anyone's task yet: looking at it is not call activity
+      if (task.state !== 'held') await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: 'opened' }]);
       const history = await select('ats_lead_events', 'at,by_name,detail', [{ col: 'kind', op: 'eq', value: 'comment' }, { col: 'row_id', op: 'eq', value: request.leadId }], [{ col: 'at', ascending: false }], 30);
       const lead = (await select('ats', ATS_ROW_COLUMNS, [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0] || {};
       const times = isAdmin ? (await timesOf([task]))[task.lead_id] || {} : undefined;
@@ -590,9 +593,9 @@ export default async function handler(req, res) {
     if (request.action === 'number') {
       const task = await taskOf(request.leadId);
       if (!task) throw new HttpError(404, 'This lead has no task');
-      if (!canAct(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
+      if (!canSee(member, me, task)) throw new HttpError(403, 'This lead belongs to someone else');
       const phone = (await select('ats', 'PhoneNumber', [{ col: 'id', op: 'eq', value: request.leadId }], undefined, 1))[0]?.PhoneNumber || '';
-      await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: request.step === 'copy' ? 'copied' : 'previewed' }]);
+      if (task.state !== 'held') await logEvent([{ lead_id: task.lead_id, person: actorOf(me, task), kind: request.step === 'copy' ? 'copied' : 'previewed' }]);
       return res.status(200).json({ success: true, phone: String(phone) });
     }
 

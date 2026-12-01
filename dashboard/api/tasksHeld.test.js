@@ -51,3 +51,18 @@ it('prevents releasing an ordinary existing follow-up from the hold action', asy
   expect((await post({ action: 'releaseHeld', leadId: 12, to: 'Harry' })).status).toBe(409);
   expect(callData).toHaveBeenCalledTimes(1);
 });
+
+it('lets an admin open a lead on hold and see its number without logging call activity; staff cannot', async () => {
+  callData.mockImplementation(async ({ request }) => {
+    if (request.table === 'lead_tasks') return { rows: [{ ...hold, created_at: '2026-12-01T01:06:03+05:30' }] };
+    if (request.table === 'ats') return { rows: [{ id: 12, 'Full Name': 'Janet', PhoneNumber: '+61412345678' }] };
+    return { rows: [] };
+  });
+  const opened = await post({ action: 'open', leadId: 12 });
+  expect(opened.status).toBe(200);
+  expect(opened.payload.lead['Full Name']).toBe('Janet');
+  expect((await post({ action: 'number', leadId: 12, step: 'preview' })).payload.phone).toBe('+61412345678');
+  expect(callData.mock.calls.filter(([x]) => x.request.table === 'task_events' && x.request.op !== 'select')).toHaveLength(0);
+  requireTeamMember.mockResolvedValue({ member: { id: 'held-test-staff', role: 'ats', name: 'Deeksha' } });
+  expect((await post({ action: 'open', leadId: 12 })).status).toBe(403);
+});

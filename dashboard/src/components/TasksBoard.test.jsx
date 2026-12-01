@@ -77,12 +77,12 @@ describe('TasksBoard', () => {
 
   it('only shows Held Leads to admins and assigns to the selected person on click', async () => {
     await render();
-    expect(byText('button.st-nav', 'Held Leads')).toBeUndefined();
+    expect(byText('button.st-nav', 'Hold Leads')).toBeUndefined();
     act(() => root.unmount());
     root = createRoot(host);
     mocks.loadHeldLeads.mockResolvedValue({ rows: [{ id: 21, name: 'Evening lead', reference: 'Migration Leads', at: '2026-11-30T18:05:00+05:30', suggested: 'Deeksha' }] });
     await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
-    await click(byText('button.st-nav', 'Held Leads'));
+    await click(byText('button.st-nav', 'Hold Leads'));
     expect(byText('tr', 'Evening lead')).toBeDefined();
     const recipient = host.querySelector('select[aria-label="Assign Evening lead to"]');
     expect(recipient.value).toBe('Deeksha');
