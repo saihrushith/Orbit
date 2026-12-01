@@ -21,7 +21,15 @@ async function all(table, columns, filters, sorting) {
     if (page.length < 500) return rows;
   }
 }
-const phoneVariants = raw => [...new Set([String(raw ?? '').trim(), DIGITS(raw), `+${DIGITS(raw)}`].filter(Boolean))];
+async function phoneRows(table, columns, column, raw) {
+  const digits = DIGITS(raw);
+  if (!digits) return [];
+  const filter = digits.length >= 7
+    ? { col: column, op: 'like', value: `%${[...digits].join('%')}%` }
+    : inList(column, [...new Set([String(raw).trim(), digits, `+${digits}`])]);
+  const rows = await all(table, columns, [filter]);
+  return rows.filter(row => DIGITS(row[column]) === digits);
+}
 
 export function matchLead(rows, chat) {
   const phone = DIGITS(chat.phone);
@@ -57,7 +65,7 @@ async function matchChat(conversationId) {
   const [chat] = await select('conversations', CHAT_FIELDS, [eq('id', conversationId)], [order('id')], 1);
   if (!chat) throw new HttpError(404, 'Conversation not found.');
   if (!DIGITS(chat.phone)) throw new HttpError(409, 'This conversation needs a phone number before it can be linked to the ATS.');
-  const candidates = await all('ats', ATS_FIELDS, [inList('PhoneNumber', phoneVariants(chat.phone))]);
+  const candidates = await phoneRows('ats', ATS_FIELDS, 'PhoneNumber', chat.phone);
   const lead = matchLead(candidates, chat);
   if (!lead && candidates.length > 1) throw new HttpError(409, 'Multiple ATS rows match this phone. Open the correct row in ATS and set its Lead Status there.');
   return { chat, lead };
@@ -100,9 +108,8 @@ async function history({ rowId, section, offset = 0 }) {
   else if (section === 'ats') rows = await select('ats_edit_log', AUDIT_FIELDS + ',column_name,action', [eq('table_name', 'ats'), eq('row_id', rowId)], [order('id')], size + 1, offset);
   else if (section === 'activity') rows = await select('task_events', 'id,at,person,kind,detail', [eq('lead_id', rowId), inList('kind', ['created', 'saved', 'assigned', 'reopened', 'emailed'])], [order('id')], size + 1, offset);
   else {
-    const variants = phoneVariants(lead.PhoneNumber);
-    const chats = DIGITS(lead.PhoneNumber) ? await all('conversations', CHAT_FIELDS, [inList('phone', variants)]) : [];
-    const ids = chats.filter(c => DIGITS(c.phone) === DIGITS(lead.PhoneNumber)).map(c => c.id);
+    const chats = await phoneRows('conversations', 'id,phone,business_phone_label', 'phone', lead.PhoneNumber);
+    const ids = chats.map(c => c.id);
     rows = ids.length ? await select('messages', 'id,conversation_id,sender_type,sender_name,body,created_at', [inList('conversation_id', ids)], [order('created_at'), order('id')], size + 1, offset) : [];
     const label = new Map(chats.map(c => [c.id, c.business_phone_label]));
     rows = rows.map(r => ({ ...r, line: label.get(r.conversation_id) }));
