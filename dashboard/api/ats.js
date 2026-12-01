@@ -167,7 +167,7 @@ export default async function handler(req, res) {
     const request = scopeAppend(validateAtsRequest(req.body), member);
     const updatesLeadStatus = request.table === 'ats' && request.action === 'update' && request.column === LEAD_STATUS_COLUMN;
     if (updatesLeadStatus && member.role !== 'admin') throw new HttpError(403, 'Only an admin can change Lead Status.');
-    if (updatesLeadStatus && !LEAD_STATUSES.includes(request.value)) throw new HttpError(400, 'Choose Lead, Qualified Lead, or Opportunity.');
+    if (updatesLeadStatus && !LEAD_STATUSES.includes(request.value)) throw new HttpError(400, 'Choose a valid Lead Status.');
     if (request.table === 'ats' && request.action === 'append' && request.rows.some(row => String(row[LEAD_STATUS_COLUMN] || '').trim())) {
       throw new HttpError(400, 'Add the lead first, then set its Lead Status.');
     }

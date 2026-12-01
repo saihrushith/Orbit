@@ -189,7 +189,7 @@ export default async function handler(req, res, body = req.body || {}) {
       return res.json(await assignAdminLead(lead || await ensureChatLead(member, chat), body.to, member));
     }
     if (!['get', 'set'].includes(body.action)) throw new HttpError(400, 'Unknown action.');
-    if (body.action === 'set' && !LEAD_STATUSES.includes(body.status)) throw new HttpError(400, 'Choose Lead, Qualified Lead, or Opportunity.');
+    if (body.action === 'set' && !LEAD_STATUSES.includes(body.status)) throw new HttpError(400, 'Choose a valid Lead Status.');
     const { chat, lead } = await matchChat(body.conversationId);
     if (body.action === 'get') {
       if (!lead) return res.json({ status: '', salesOwner: '' });

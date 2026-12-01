@@ -46,7 +46,7 @@ it('lists only leads with an explicit status audit and retains prior changes', a
     if (request.table === 'ats_edit_log') {
       expect(request.filters).toContainEqual({ col: 'column_name', op: 'eq', value: 'Lead Status' });
       return { rows: [
-        { row_id: 20, new_value: 'Opportunity', at: '2026-12-01T00:30:00Z' },
+        { row_id: 20, new_value: 'Not Qualified', at: '2026-12-01T00:30:00Z' },
         { row_id: 20, new_value: 'Lead', at: '2026-11-30T00:30:00Z' },
         { row_id: 21, new_value: null }
       ] };
@@ -56,24 +56,25 @@ it('lists only leads with an explicit status audit and retains prior changes', a
   });
   const result = await post({ action: 'list' });
   expect(result.data.rows).toHaveLength(1);
-  expect(result.data.rows[0]).toMatchObject({ status: 'Opportunity', changes: [{ status: 'Opportunity' }, { status: 'Lead' }] });
+  expect(result.data.rows[0]).toMatchObject({ status: 'Not Qualified', changes: [{ status: 'Not Qualified' }, { status: 'Lead' }] });
 });
 
-it('reads unclassified as blank and writes only the ATS Lead Status field', async () => {
+it('reads unclassified as blank and saves Not Qualified to the ATS Lead Status field', async () => {
   admin();
   vi.stubEnv('ORBIT_ATS_WEBHOOK_KEY', 'test');
   let saved = false;
   callData.mockImplementation(async ({ request }) => ({
-    rows: request.table === 'conversations' ? [chat] : request.table === 'ats' ? [lead] : saved ? [{ new_value: 'Qualified Lead' }] : []
+    rows: request.table === 'conversations' ? [chat] : request.table === 'ats' ? [lead] : saved ? [{ new_value: 'Not Qualified' }] : []
   }));
   const fetch = vi.fn(async (url, request) => {
-    expect(JSON.parse(request.body)).toMatchObject({ action: 'update', table: 'ats', id: 20, column: 'Lead Status', value: 'Qualified Lead', expected: '' });
+    expect(JSON.parse(request.body)).toMatchObject({ action: 'update', table: 'ats', id: 20, column: 'Lead Status', value: 'Not Qualified', expected: '' });
     saved = true;
     return { ok: true, json: async () => ({ success: true }) };
   });
   vi.stubGlobal('fetch', fetch);
   expect((await post({ action: 'get', conversationId: chat.id })).data.status).toBe('');
-  expect((await post({ action: 'set', conversationId: chat.id, status: 'Qualified Lead', previous: '' })).data.status).toBe('Qualified Lead');
+  expect((await post({ action: 'set', conversationId: chat.id, status: 'Not Qualified', previous: '' })).data.status).toBe('Not Qualified');
+  expect((await post({ action: 'get', conversationId: chat.id })).data.status).toBe('Not Qualified');
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
