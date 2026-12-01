@@ -4,6 +4,8 @@ import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../../src/lib/leadStage.js';
 
 const ATS_FIELDS = 'id,Full Name,PhoneNumber,Position,References,Date';
 const CHAT_FIELDS = 'id,name,phone,position,profession,ats_references,business_phone_label';
+const ATS_PROFILE_FIELDS = ATS_FIELDS + ',Email,AlternateEmail,Region,Status,Assigned To,Screening Date,Candidate Follow-up Date,Category,Lead Relevancy,Qualified Lead,Sales Qualified Lead,Latest Comments,New Comments';
+const CHAT_PROFILE_FIELDS = CHAT_FIELDS + ',email,alternate_email,region,current_country,current_city,qualification,experience_years,current_visa,visa_expiry,skills_assessment,registration_status,registration_eta,english_test_type,english_scores,english_eta,relocation_preference,meeting_time_melbourne,recruiter_notes,latest_comments,new_comments';
 const AUDIT_FIELDS = 'id,at,row_id,user_name,old_value,new_value';
 const DIGITS = value => String(value ?? '').replace(/\D/g, '');
 const key = value => String(value ?? '').trim().toLowerCase();
@@ -21,13 +23,13 @@ async function all(table, columns, filters, sorting) {
     if (page.length < 500) return rows;
   }
 }
-async function phoneRows(table, columns, column, raw) {
+async function phoneRows(table, columns, column, raw, filters = [], sorting) {
   const digits = DIGITS(raw);
   if (!digits) return [];
   const filter = digits.length >= 7
     ? { col: column, op: 'like', value: `%${[...digits].join('%')}%` }
     : inList(column, [...new Set([String(raw).trim(), digits, `+${digits}`])]);
-  const rows = await all(table, columns, [filter]);
+  const rows = await all(table, columns, [filter, ...filters], sorting);
   return rows.filter(row => DIGITS(row[column]) === digits);
 }
 
@@ -97,18 +99,49 @@ async function listLeads() {
   return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id - a.id);
 }
 
-async function history({ rowId, section, offset = 0 }) {
-  if (!Number.isSafeInteger(rowId) || rowId < 2 || !Number.isSafeInteger(offset) || offset < 0 || !['status', 'ats', 'activity', 'chat'].includes(section)) throw new HttpError(400, 'Invalid history request.');
-  const [lead] = await select('ats', ATS_FIELDS, [eq('id', rowId)], [order('id')], 1);
-  const [latest] = await select('ats_edit_log', AUDIT_FIELDS, [...statuses(), eq('row_id', rowId)], [order('id')], 1);
+async function classifiedLead(rowId, columns = ATS_FIELDS) {
+  if (!Number.isSafeInteger(rowId) || rowId < 2) throw new HttpError(400, 'Invalid lead.');
+  const [[lead], [latest]] = await Promise.all([
+    select('ats', columns, [eq('id', rowId)], [order('id')], 1),
+    select('ats_edit_log', AUDIT_FIELDS, [...statuses(), eq('row_id', rowId)], [order('id')], 1)
+  ]);
   if (!lead || !LEAD_STATUSES.includes(latest?.new_value)) throw new HttpError(404, 'This lead has no saved Lead Status.');
+  return { lead, latest };
+}
+
+async function linkedChats(lead, columns, sorting) {
+  const [candidates, chats] = await Promise.all([
+    phoneRows('ats', ATS_FIELDS, 'PhoneNumber', lead.PhoneNumber),
+    phoneRows('conversations', columns, 'phone', lead.PhoneNumber, [], sorting)
+  ]);
+  return chats.filter(chat => Number(matchLead(candidates, chat)?.id) === Number(lead.id));
+}
+
+async function profile(rowId) {
+  const { lead, latest } = await classifiedLead(rowId, ATS_PROFILE_FIELDS);
+  const [[task], [notes], chats] = await Promise.all([
+    select('lead_tasks', 'owner,due_date', [eq('lead_id', rowId)], [order('lead_id')], 1),
+    select('lead_followups', 'first_contact,followup1,followup2,followup3,followup4', [eq('lead_id', rowId)], [order('lead_id')], 1),
+    linkedChats(lead, CHAT_PROFILE_FIELDS, [order('updated_at'), order('id')])
+  ]);
+  return { lead, status: latest.new_value, task, notes, chat: chats[0] };
+}
+
+async function history({ rowId, section, offset = 0 }) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || !['status', 'ats', 'activity', 'calls', 'chat', 'comments'].includes(section)) throw new HttpError(400, 'Invalid history request.');
+  const { lead } = await classifiedLead(rowId);
   const size = 30;
   let rows;
   if (section === 'status') rows = await select('ats_edit_log', AUDIT_FIELDS, [...statuses(), eq('row_id', rowId)], [order('id')], size + 1, offset);
   else if (section === 'ats') rows = await select('ats_edit_log', AUDIT_FIELDS + ',column_name,action', [eq('table_name', 'ats'), eq('row_id', rowId)], [order('id')], size + 1, offset);
+  else if (section === 'comments') rows = await select('ats_lead_events', 'id,at,by_name,detail', [eq('row_id', rowId), eq('kind', 'comment')], [order('at'), order('id')], size + 1, offset);
   else if (section === 'activity') rows = await select('task_events', 'id,at,person,kind,detail', [eq('lead_id', rowId), inList('kind', ['created', 'saved', 'assigned', 'reopened', 'emailed'])], [order('id')], size + 1, offset);
-  else {
-    const chats = await phoneRows('conversations', 'id,phone,business_phone_label', 'phone', lead.PhoneNumber);
+  else if (section === 'calls') {
+    const calls = await phoneRows('track_events', 'id,phone,person_name,kind,direction,started_at,duration_sec,missed', 'phone', lead.PhoneNumber,
+      [eq('phone9', DIGITS(lead.PhoneNumber).slice(-9)), inList('kind', ['call', 'whatsapp_call'])], [order('started_at'), order('id')]);
+    rows = calls.slice(offset, offset + size + 1);
+  } else {
+    const chats = await linkedChats(lead, CHAT_FIELDS);
     const ids = chats.map(c => c.id);
     rows = ids.length ? await select('messages', 'id,conversation_id,sender_type,sender_name,body,created_at', [inList('conversation_id', ids)], [order('created_at'), order('id')], size + 1, offset) : [];
     const label = new Map(chats.map(c => [c.id, c.business_phone_label]));
@@ -124,6 +157,7 @@ export default async function handler(req, res, body = req.body || {}) {
     const { member } = await requireTeamMember(req, ['admin']);
     rateLimit(`lead-status:${member.id}`, 100, 60_000);
     if (body.action === 'list') return res.json({ rows: await listLeads() });
+    if (body.action === 'profile') return res.json(await profile(body.rowId));
     if (body.action === 'history') return res.json(await history(body));
     if (!['get', 'set'].includes(body.action)) throw new HttpError(400, 'Unknown action.');
     if (body.action === 'set' && !LEAD_STATUSES.includes(body.status)) throw new HttpError(400, 'Choose Lead, Qualified Lead, or Opportunity.');

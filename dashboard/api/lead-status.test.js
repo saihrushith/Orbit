@@ -74,3 +74,46 @@ it('reads unclassified as blank and writes only the ATS Lead Status field', asyn
   expect((await post({ action: 'set', conversationId: chat.id, status: 'Qualified Lead', previous: '' })).data.status).toBe('Qualified Lead');
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('returns the classified lead profile, saved follow-up notes, and only its linked chat', async () => {
+  admin();
+  const other = { ...lead, id: 21, Position: 'Nurse' };
+  const notes = { first_contact: 'Asked about requirements', followup1: 'Requested a callback' };
+  const linked = { ...chat, qualification: 'Bachelor degree' };
+  const unrelated = { ...chat, id: 'another-chat', position: 'Nurse' };
+  callData.mockImplementation(async ({ request }) => {
+    const rows = {
+      ats: request.filters[0].col === 'id' ? [lead] : [other, lead],
+      ats_edit_log: [{ new_value: 'Qualified Lead' }],
+      lead_tasks: [{ owner: 'Deeksha' }],
+      lead_followups: [notes],
+      conversations: [unrelated, linked],
+      messages: [{ id: 42, conversation_id: linked.id, body: 'Can you call me tomorrow?' }]
+    };
+    if (request.table === 'messages') expect(request.filters).toEqual([{ col: 'conversation_id', op: 'in', value: [linked.id] }]);
+    return { rows: rows[request.table] };
+  });
+  const result = await post({ action: 'profile', rowId: 20 });
+  expect(result.data).toMatchObject({ lead, notes, chat: linked, status: 'Qualified Lead', task: { owner: 'Deeksha' } });
+  expect((await post({ action: 'history', rowId: 20, section: 'chat' })).data.rows[0].body).toBe('Can you call me tomorrow?');
+});
+
+it('blocks unclassified profiles and reads tracked calls only for the same full phone number', async () => {
+  admin();
+  callData.mockImplementation(async ({ request }) => ({
+    rows: request.table === 'ats' ? [lead] : []
+  }));
+  expect((await post({ action: 'profile', rowId: 20 })).status).toBe(404);
+  expect(callData.mock.calls).toHaveLength(2);
+  callData.mockImplementation(async ({ request }) => {
+    if (request.table === 'ats') return { rows: [lead] };
+    if (request.table === 'ats_edit_log') return { rows: [{ new_value: 'Lead' }] };
+    expect(request.table).toBe('track_events');
+    expect(request.filters).toContainEqual({ col: 'kind', op: 'in', value: ['call', 'whatsapp_call'] });
+    return { rows: [
+      { id: 31, phone: '+61 400 000 001', kind: 'call' },
+      { id: 32, phone: '+961400000001', kind: 'call' }
+    ] };
+  });
+  expect((await post({ action: 'history', rowId: 20, section: 'calls' })).data.rows.map(row => row.id)).toEqual([31]);
+});

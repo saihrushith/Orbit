@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ListChecks, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ListChecks, RefreshCw, X } from 'lucide-react';
 import { LEAD_STATUSES } from '../lib/leadStage';
 import { leadStatusRequest } from '../lib/leadStatusClient';
 import { salesDayOf } from '../lib/taskRules';
@@ -7,69 +7,140 @@ import './adminLeadStatuses.css';
 
 const day = at => salesDayOf(Date.parse(at));
 const time = at => new Date(at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
-const SECTIONS = [['status', 'Status changes'], ['ats', 'ATS changes'], ['activity', 'Sales activity'], ['chat', 'Chat transcript']];
+const SECTIONS = [['profile', 'Details'], ['chat', 'WhatsApp chat'], ['activity', 'Call notes & sales activity'], ['calls', 'Tracked calls'], ['comments', 'ATS comments'], ['ats', 'ATS changes'], ['status', 'Status changes']];
+const PROFILE_FIELDS = [
+  ['Phone', 'PhoneNumber', 'phone'], ['Email', 'Email', 'email'], ['Alternate email', 'AlternateEmail', 'alternate_email'],
+  ['Position', 'Position', 'position'], ['Source', 'References', 'ats_references'], ['Date received', 'Date'],
+  ['Region', 'Region', 'region'], ['ATS pipeline status', 'Status'], ['Assigned to in ATS', 'Assigned To'],
+  ['Screening date', 'Screening Date'], ['Candidate follow-up date', 'Candidate Follow-up Date'],
+  ['Category', 'Category'], ['Lead relevancy', 'Lead Relevancy'], ['Qualified lead', 'Qualified Lead'], ['Sales qualified lead', 'Sales Qualified Lead'],
+  ['Profession', null, 'profession'], ['Current country', null, 'current_country'], ['Current city', null, 'current_city'],
+  ['Qualification', null, 'qualification'], ['Years of experience', null, 'experience_years'], ['Current visa', null, 'current_visa'],
+  ['Visa expiry', null, 'visa_expiry'], ['Skills assessment', null, 'skills_assessment'], ['Registration status', null, 'registration_status'],
+  ['Registration ETA', null, 'registration_eta'], ['English test', null, 'english_test_type'], ['English scores', null, 'english_scores'],
+  ['English test ETA', null, 'english_eta'], ['Relocation preference', null, 'relocation_preference'],
+  ['Meeting time (Melbourne)', null, 'meeting_time_melbourne']
+];
+const NOTE_FIELDS = [['First contact', 'first_contact'], ...[1, 2, 3, 4].map(step => [`Follow-up ${step}`, `followup${step}`])];
 const emptyFilters = { status: '', source: '', from: '', to: '', search: '' };
 const PAGE = 40;
 
 function ActivityText({ entry }) {
-  let detail = entry.detail;
-  if (detail?.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(detail);
-      detail = parsed.comment || parsed.subject || parsed.outcome || '';
-    } catch { /* Preserve historical plain text. */ }
+  let parsed;
+  try { parsed = JSON.parse(entry.detail); } catch { /* Older history can be plain text. */ }
+  if (entry.kind === 'saved') {
+    const label = parsed?.phase === 'first' ? 'First call comment saved' : parsed?.phase === 'followup' ? 'Follow-up comment saved' : 'Call comment saved';
+    return <><strong>{label}</strong><p>{parsed?.comment || parsed?.outcome || entry.detail}</p>{parsed?.dueDay && <div className="als-muted">Scheduled follow-up {parsed.dueDay}</div>}</>;
   }
-  return <>{entry.kind}{detail ? ` · ${detail}` : ''}</>;
+  const labels = { created: 'Lead added to Sales', assigned: 'Lead assigned', reopened: 'Lead reopened', emailed: 'Email sent' };
+  const detail = parsed?.subject || parsed?.comment || parsed?.outcome || entry.detail;
+  return <><strong>{labels[entry.kind] || entry.kind}</strong>{detail && <p>{detail}</p>}</>;
 }
 
-function LeadHistory({ lead, onBack }) {
-  const [section, setSection] = useState('status');
+function DetailFields({ fields }) {
+  return <dl className="als-detail-fields">{fields.filter(([, value]) => value != null && value !== '').map(([label, value]) => (
+    <div key={label}><dt>{label}</dt><dd>{typeof value === 'object' ? Object.entries(value).map(([key, part]) => `${key} ${part}`).join(', ') : String(value)}</dd></div>
+  ))}</dl>;
+}
+
+function LeadProfile({ profile }) {
+  const { lead, status, task, chat } = profile;
+  return <>
+    <DetailFields fields={[
+      ['Lead Status', status], ...PROFILE_FIELDS.map(([label, atsKey, chatKey]) => [label, lead[atsKey] || chat?.[chatKey]]),
+      ['Sales owner', task?.owner], ['Sales follow-up due', task?.due_date]
+    ]} />
+    <DetailFields fields={[
+      ['Latest ATS comments', lead['Latest Comments']], ['New ATS comments', lead['New Comments']],
+      ['WhatsApp recruiter notes', chat?.recruiter_notes], ['Latest WhatsApp comments', chat?.latest_comments], ['New WhatsApp comments', chat?.new_comments]
+    ]} />
+  </>;
+}
+
+function LeadHistory({ rowId, section, notes }) {
   const [page, setPage] = useState({ rows: [], hasMore: false });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const fetchPage = useCallback((offset, signal) => leadStatusRequest('history', { rowId: Number(lead.id), section, offset }, signal), [lead.id, section]);
-  useEffect(() => {
+  const request = useRef(null);
+  const load = useCallback(async (offset = 0) => {
     const controller = new AbortController();
-    setBusy(true);
-    setError('');
-    fetchPage(0, controller.signal).then(setPage).catch(e => {
-      if (!controller.signal.aborted) setError(e.message);
-    }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
-    return () => controller.abort();
-  }, [fetchPage]);
-
-  const more = async () => {
+    request.current = controller;
     setBusy(true);
     setError('');
     try {
-      const data = await fetchPage(page.rows.length);
-      setPage({ rows: [...page.rows, ...data.rows], hasMore: data.hasMore });
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
-  };
+      const data = await leadStatusRequest('history', { rowId, section, offset }, controller.signal);
+      if (!controller.signal.aborted) setPage(old => ({
+        rows: offset ? [...old.rows, ...data.rows] : data.rows, hasMore: data.hasMore
+      }));
+    } catch (e) { if (!controller.signal.aborted) setError(e.message); }
+    finally { if (!controller.signal.aborted) setBusy(false); }
+  }, [rowId, section]);
+  useEffect(() => {
+    load();
+    return () => request.current?.abort();
+  }, [load]);
 
   return <>
-    <button className="als-button" onClick={onBack}><ArrowLeft size={16} /> Back to leads</button>
-    <header className="als-page-header">
-      <div><h1>{lead.name || 'Unnamed lead'}</h1><p>{[lead.status, lead.position, lead.source].filter(Boolean).join(' · ')}</p></div>
-    </header>
-    <nav className="als-sections" aria-label="History views">
-      {SECTIONS.map(([id, label]) => <button type="button" className="als-button" aria-pressed={section === id} key={id} disabled={busy} onClick={() => { if (section !== id) { setPage({ rows: [], hasMore: false }); setSection(id); } }}>{label}</button>)}
-    </nav>
-    {error && <p role="alert">{error}</p>}
+    {section === 'activity' && notes && <details className="als-call-notes" open>
+      <summary>Comments by call step</summary>
+      <DetailFields fields={NOTE_FIELDS.map(([label, field]) => [label, notes[field]])} />
+    </details>}
+    {error && <><p role="alert">{error}</p><button className="als-button" onClick={() => load(page.rows.length)}>Retry</button></>}
     {busy && <p role="status">Loading history…</p>}
-    {!busy && !error && !page.rows.length && <p>No records found for this history view.</p>}
+    {!busy && !error && !page.rows.length && <p>{section === 'calls' ? 'No tracked calls for this phone number.' : section === 'chat' ? 'No WhatsApp messages are linked to this lead.' : 'No records found for this history view.'}</p>}
     <ol className="als-history">
       {page.rows.map(entry => <li key={entry.id}>
-        <div className="als-muted">{time(entry.created_at || entry.at)} IST · {entry.user_name || entry.person || entry.sender_name || entry.sender_type || 'System'}{entry.line ? ` · ${entry.line}` : ''}</div>
+        <div className="als-muted">{time(entry.created_at || entry.at || entry.started_at)} IST · {entry.user_name || entry.person || entry.person_name || entry.by_name || entry.sender_name || entry.sender_type || (section === 'comments' ? 'Source not recorded' : 'System')}{entry.line ? ` · ${entry.line}` : ''}</div>
         {section === 'status' && <strong>{entry.old_value || 'Unclassified'} → {entry.new_value}</strong>}
         {section === 'ats' && <><strong>{entry.column_name || entry.action}</strong><p>{entry.old_value || '–'} → {entry.new_value || '–'}</p></>}
         {section === 'chat' && <p>{entry.body || 'No message text'}</p>}
-        {section === 'activity' && <p><ActivityText entry={entry} /></p>}
+        {section === 'activity' && <ActivityText entry={entry} />}
+        {section === 'comments' && <p>{entry.detail || 'No comment text recorded'}</p>}
+        {section === 'calls' && <p>{entry.direction === 'in' ? 'Incoming' : 'Outgoing'} {entry.kind === 'whatsapp_call' ? 'WhatsApp call' : 'phone call'} · {entry.missed ? 'Missed' : `${entry.duration_sec ?? 0}s`}</p>}
       </li>)}
     </ol>
-    {page.hasMore && <button className="als-button" disabled={busy} onClick={more}>Load older records</button>}
+    {page.hasMore && !error && <button className="als-button" disabled={busy} onClick={() => load(page.rows.length)}>Load older records</button>}
   </>;
+}
+
+function LeadDialog({ lead, onClose }) {
+  const dialog = useRef(null);
+  const titleId = useId();
+  const rowId = Number(lead.id);
+  const [section, setSection] = useState('profile');
+  const [profile, setProfile] = useState(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element.open) element.showModal();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    leadStatusRequest('profile', { rowId }, controller.signal).then(data => {
+      if (!controller.signal.aborted) setProfile(data);
+    }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [rowId, retry]);
+
+  return <dialog ref={dialog} className="als-dialog" aria-labelledby={titleId} onClose={onClose}>
+    <header className="als-dialog-header">
+      <div><h2 id={titleId}>{lead.name || 'Unnamed lead'}</h2><p>{[profile?.status || lead.status, lead.position, lead.source].filter(Boolean).join(' · ')}</p></div>
+      <button type="button" className="als-button" aria-label="Close lead details" onClick={() => dialog.current.close()}><X size={18} /></button>
+    </header>
+    <nav className="als-sections" aria-label="Lead information">
+      {SECTIONS.map(([id, label]) => <button type="button" className="als-button" aria-pressed={section === id} key={id} onClick={() => setSection(id)}>{label}</button>)}
+    </nav>
+    <div className="als-dialog-content" key={section}>
+      {section === 'profile' ? (
+        profile ? <LeadProfile profile={profile} /> : error ? <>
+          <p role="alert">{error}</p>
+          <button className="als-button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button>
+        </> : <p role="status">Loading lead details…</p>
+      ) : <LeadHistory rowId={rowId} section={section} notes={profile?.notes} />}
+    </div>
+  </dialog>;
 }
 
 export default function AdminLeadStatuses() {
@@ -114,7 +185,6 @@ export default function AdminLeadStatuses() {
   }
   const change = (field, value) => { setFilter(old => ({ ...old, [field]: value })); setShown(PAGE); };
 
-  if (selected) return <main className="als-page"><LeadHistory key={selected.id} lead={selected} onBack={() => setSelected(null)} /></main>;
   return <main className="als-page">
     <header className="als-page-header">
       <div><h1><ListChecks size={24} /> Lead Status</h1><p>Leads and chats with a saved status.</p></div>
@@ -138,10 +208,13 @@ export default function AdminLeadStatuses() {
       <p className="als-muted">Status date filters use the Sales day beginning at 6:00 am IST.</p>
       {filtered.length ? <div className="als-table-wrap"><table className="als-table">
         <thead><tr><th>Lead</th><th>Status</th><th>Source</th><th>Last updated</th><th>Updated by</th><th>History</th></tr></thead>
-        <tbody>{filtered.slice(0, shown).map(lead => <tr key={lead.id}>
-          <td><strong>{lead.name || 'Unnamed lead'}</strong><div className="als-muted">{[lead.position, lead.phone].filter(Boolean).join(' · ')}</div></td>
+        <tbody>{filtered.slice(0, shown).map(lead => <tr key={lead.id} className="als-lead-row" onClick={event => {
+          if (!event.target.closest('button')) event.currentTarget.querySelector('button').focus({ preventScroll: true });
+          setSelected(lead);
+        }}>
+          <td><button type="button" className="als-lead-name" aria-haspopup="dialog">{lead.name || 'Unnamed lead'}</button><div className="als-muted">{[lead.position, lead.phone].filter(Boolean).join(' · ')}</div></td>
           <td><span className="als-badge">{lead.status}</span></td><td>{lead.source || '–'}</td><td>{time(lead.at)}</td><td>{lead.by || '–'}</td>
-          <td><button className="als-button" onClick={() => setSelected(lead)}>View history</button></td>
+          <td><button type="button" className="als-button" aria-haspopup="dialog">View details</button></td>
         </tr>)}</tbody>
       </table></div> : <p>{rows.length ? 'No leads match these filters.' : 'No leads have a saved Lead Status yet.'}</p>}
       {updates.size > 0 && <details className="als-activity">
@@ -155,5 +228,6 @@ export default function AdminLeadStatuses() {
       </details>}
       {shown < filtered.length && <button className="als-button" onClick={() => setShown(n => n + PAGE)}>Show more leads</button>}
     </>}
+    {selected && <LeadDialog key={selected.id} lead={selected} onClose={() => setSelected(null)} />}
   </main>;
 }
