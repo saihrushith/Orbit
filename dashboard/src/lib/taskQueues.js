@@ -66,7 +66,7 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
       if (task.state === 'active' && matchesDay(receivedOrAssigned, range)) add('nurses', receivedOrAssigned);
       continue;
     }
-    // An uncalled lead is due as soon as the next sales shift begins.
+    // An uncalled lead is due at the start of the next IST calendar day.
     if (task.pool === 'new' && task.state === 'active' && !calls.length && !group?.reopened && !task.step && receipt && receipt < today) {
       const dueDay = addDays(receipt, 1);
       if (matchesDay(dueDay, dueRange)) add('due', dueDay);
