@@ -1,4 +1,7 @@
 {
+  "crons": [
+    { "path": "/api/tasks?job=migration-backlog", "schedule": "30 0 * * *" }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/).*)",

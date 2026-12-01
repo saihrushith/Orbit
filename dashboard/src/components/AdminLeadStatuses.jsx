@@ -33,7 +33,7 @@ function ActivityText({ entry }) {
     const label = parsed?.phase === 'first' ? 'First call comment saved' : parsed?.phase === 'followup' ? 'Follow-up comment saved' : 'Call comment saved';
     return <><strong>{label}</strong><p>{parsed?.comment || parsed?.outcome || entry.detail}</p>{parsed?.dueDay && <div className="als-muted">Scheduled follow-up {parsed.dueDay}</div>}</>;
   }
-  const labels = { created: 'Lead added to Sales', assigned: 'Lead assigned', reopened: 'Lead reopened', emailed: 'Email sent' };
+  const labels = { created: 'Lead added to Sales', assigned: 'Lead assigned', reopened: 'Lead reopened', emailed: 'Email sent', recycled: 'Assigned from the Migration backlog', marketing_review: 'Marketing review' };
   const detail = parsed?.subject || parsed?.comment || parsed?.outcome || entry.detail;
   return <><strong>{labels[entry.kind] || entry.kind}</strong>{detail && <p>{detail}</p>}</>;
 }
@@ -58,7 +58,7 @@ function LeadProfile({ profile }) {
   </>;
 }
 
-function LeadHistory({ rowId, section, notes }) {
+function LeadHistory({ rowId, section, notes, requestLead }) {
   const [page, setPage] = useState({ rows: [], hasMore: false });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -69,13 +69,13 @@ function LeadHistory({ rowId, section, notes }) {
     setBusy(true);
     setError('');
     try {
-      const data = await leadStatusRequest('history', { rowId, section, offset }, controller.signal);
+      const data = await requestLead('history', { rowId, section, offset }, controller.signal);
       if (!controller.signal.aborted) setPage(old => ({
         rows: offset ? [...old.rows, ...data.rows] : data.rows, hasMore: data.hasMore
       }));
     } catch (e) { if (!controller.signal.aborted) setError(e.message); }
     finally { if (!controller.signal.aborted) setBusy(false); }
-  }, [rowId, section]);
+  }, [rowId, section, requestLead]);
   useEffect(() => {
     load();
     return () => request.current?.abort();
@@ -104,7 +104,7 @@ function LeadHistory({ rowId, section, notes }) {
   </>;
 }
 
-function LeadDialog({ lead, onClose }) {
+export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions }) {
   const dialog = useRef(null);
   const titleId = useId();
   const rowId = Number(lead.id);
@@ -119,15 +119,15 @@ function LeadDialog({ lead, onClose }) {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    leadStatusRequest('profile', { rowId }, controller.signal).then(data => {
+    requestLead('profile', { rowId }, controller.signal).then(data => {
       if (!controller.signal.aborted) setProfile(data);
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [rowId, retry]);
+  }, [rowId, retry, requestLead]);
 
   return <dialog ref={dialog} className="als-dialog" aria-labelledby={titleId} onClose={onClose}>
     <header className="als-dialog-header">
-      <div><h2 id={titleId}>{lead.name || 'Unnamed lead'}</h2><p>{[profile?.status || lead.status, lead.position, lead.source].filter(Boolean).join(' · ')}</p></div>
+      <div><h2 id={titleId}>{lead.name || 'Unnamed lead'}</h2><p>{[profile?.reason || profile?.status || lead.status, lead.position, lead.source].filter(Boolean).join(' · ')}</p></div>
       <button type="button" className="als-button" aria-label="Close lead details" onClick={() => dialog.current.close()}><X size={18} /></button>
     </header>
     <nav className="als-sections" aria-label="Lead information">
@@ -136,13 +136,13 @@ function LeadDialog({ lead, onClose }) {
     <div className="als-dialog-content" key={section}>
       {section === 'profile' ? (
         profile ? <>
-          <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} onAssigned={task => setProfile(current => ({ ...current, task }))} />
+          {reviewActions ? reviewActions(profile) : <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} onAssigned={task => setProfile(current => ({ ...current, task }))} />}
           <LeadProfile profile={profile} />
         </> : error ? <>
           <p role="alert">{error}</p>
           <button className="als-button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button>
         </> : <p role="status">Loading lead details…</p>
-      ) : <LeadHistory rowId={rowId} section={section} notes={profile?.notes} />}
+      ) : <LeadHistory rowId={rowId} section={section} notes={profile?.notes} requestLead={requestLead} />}
     </div>
   </dialog>;
 }

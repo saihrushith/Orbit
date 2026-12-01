@@ -19,6 +19,7 @@ import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, 
 import { QUEUE_DATES, countLeadArrivals, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
+import MarketingReview from './MarketingReview';
 import { AddRowsPanel, addedMessage } from './AtsSheetWorkspace';
 
 // The Sales team portal. Vivek, Deeksha and Harry see their own leads; an admin picks any of the three, sees the numbers and sets the holidays.
@@ -1340,8 +1341,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
     load(true);
   };
   const noun = { numbers: 'reports', leads: 'leads', emails: 'emails', leave: 'leave', customers: 'customers', tasks: 'tasks' }[view] || 'tasks';
-  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'customers' ? 'Customers' : view === 'held' ? 'Hold Leads' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
-  const subtitle = view === 'held' ? 'New arrivals awaiting an admin assignment' : view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off and the Nurses list';
+  const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'marketing' ? 'Marketing' : view === 'customers' ? 'Customers' : view === 'held' ? 'Hold Leads' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
+  const subtitle = view === 'marketing' ? 'Verify dead, closed, and unanswered leads' : view === 'held' ? 'New arrivals awaiting an admin assignment' : view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off and the Nurses list';
 
   return (
     <div className="st">
@@ -1353,6 +1354,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             <div className="st-group-title">Team</div>
             <button type="button" className="st-nav" aria-current={view === 'overview'} onClick={() => setView('overview')}><LayoutDashboard size={16} />Overview</button>
             <button type="button" className="st-nav" aria-current={view === 'held'} onClick={() => setView('held')}><Inbox size={16} />Hold Leads</button>
+            <button type="button" className="st-nav" aria-current={view === 'marketing'} onClick={() => setView('marketing')}><BadgeCheck size={16} />Marketing</button>
             {PEOPLE.map(p => <button key={p} type="button" className="st-nav" aria-current={['tasks', 'numbers', 'leads', 'emails'].includes(view) && person === p} onClick={() => { setPerson(p); setView(['numbers', 'leads', 'emails'].includes(view) ? view : 'tasks'); }}><UserRound size={16} />{p}</button>)}
             <button type="button" className="st-nav" aria-current={view === 'customers'} onClick={() => setView('customers')}><UsersRound size={16} />Customers</button>
             <button type="button" className="st-nav" aria-current={view === 'tracking'} onClick={() => setView('tracking')}><Activity size={16} />Tracking</button>
@@ -1406,6 +1408,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {error && <p role="alert" className="st-alert">{error}</p>}
 
         {view === 'held' && isAdmin && <HeldLeads />}
+        {view === 'marketing' && isAdmin && <MarketingReview today={salesDayOf()} onChanged={() => setRev(value => value + 1)} />}
         {view === 'overview' && <MyNumbers key="All" today={salesDayOf()} person="All" onPick={(p) => { setPerson(p); setView('numbers'); }} />}
         {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={salesDayOf()} person={shownPerson} counts={!isAdmin} />}
         {view === 'tracking' && isAdmin && <Tracking today={salesDayOf()} />}

@@ -1,0 +1,17 @@
+.st-marketing {
+  --wa-header-bg: var(--st-surface);
+  --wa-app-bg: var(--st-bg);
+  --wa-border: var(--st-line);
+  --wa-text-primary: var(--st-ink);
+  --wa-text-secondary: var(--st-ink-3);
+  --wa-green: var(--st-accent);
+}
+.st-marketing tbody tr { cursor: pointer; }
+.marketing-fields { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
+.marketing-filters, .marketing-actions { margin-bottom:16px; }
+.marketing-fields label, .marketing-actions label { display:grid; gap:5px; }
+.marketing-filters label { min-width:140px; }
+.marketing-actions fieldset { border:0; margin:0; display:grid; gap:12px; }
+.marketing-actions fieldset > button { justify-self:start; }
+.marketing-actions textarea { resize:vertical; min-height:64px; }
+.marketing-contact { display:flex; gap:6px; }
