@@ -115,11 +115,7 @@ const stopped = !!msg && (STOP_RE.test(msg) || ai.stop === true);
 // even without a "?": any line that opens like a question or asks about price / fees / cost
 const ASK_LINE = /^\s*(what|wt|how|why|where|which|can|could|is|are|r|do|does|will|would|tell me|i want to know|pls tell|please tell)\b|\b(price|pricing|fee|fees|cost|charges?|how much|how long|processing time)\b/i;
 const asksLine = String(rawMsg).replace(NON_TEXT, ' ').split(/\n+/).some(l => l.trim() && (/\?/.test(l) || ASK_LINE.test(l)));
-// the ad's pre-filled opener ("Hello! Can I get more info on this?") is a plain hello, not a question: it gets the greeting
-// and the first question only, never a hold-back line (user 2026-12-01)
-const AD_OPENER = /^\s*((hi|hello|hey)( there)?[\s!.,]*)?((can|could|may) i (get|have|know) (some )?(more )?(info|information|details)( on| about| for)? (this|it|that)|i (want|would like|d like) (to know )?(some )?(more )?(info|information|details)( on| about| for)? (this|it|that)|(tell me |send me )?more (info|information|details)( please| pls)?)[\s?.!]*$/i;
-const adOpener = AD_OPENER.test(String(rawMsg).trim());
-const isQuestion = !!msg && !adOpener && (ai.is_question === true || asksLine);
+const isQuestion = !!msg && (ai.is_question === true || asksLine);
 
 // ---- save what this message told us ----
 const a = lead.answers = lead.answers || {};
@@ -200,7 +196,7 @@ const blocked = (f) => pending.includes(f) && !answeredOther && !isQuestion;
 // 'before I explain' line because the AI kept flagging work from earlier in the chat). A message that answered a question
 // still gets it when it also asks something (is_question / a question line); only a stale wants_work flag is ignored then.
 const answeredNow = ORDER.some(f => !String(before[f] || '').trim() && String(a[f] || '').trim());
-const offTrack = isQuestion || (!answeredNow && !adOpener && ai.wants_work === true);
+const offTrack = isQuestion || (!answeredNow && ai.wants_work === true);
 // a question they skipped to ask us something is asked again, word for word; that repeat does not use up one of its two
 // tries (so the details still all get collected), up to three repeats per question
 lead.held = lead.held || {};
