@@ -2,7 +2,7 @@ import { all, ATS_PROFILE_FIELDS, eq, inList, order, readLeadHistory, readLeadPr
 import { callData } from './orbitData.js';
 import { HttpError } from './server.js';
 import { marketingReason } from '../../src/lib/marketingReview.js';
-import { decodeCall, istIso, MAX_FOLLOWUPS } from '../../src/lib/taskRules.js';
+import { decodeCall, isMigrationLeadsReference, istIso, MAX_FOLLOWUPS } from '../../src/lib/taskRules.js';
 
 const taskFields = 'lead_id,owner,state,pool,step,due_date,closed_reason,updated_at';
 const eventsFor = ids => all('task_events', 'id,lead_id,kind,detail,at,person',
@@ -10,6 +10,7 @@ const eventsFor = ids => all('task_events', 'id,lead_id,kind,detail,at,person',
 const write = request => callData({ op: 'query', request }).then(data => data?.rows || []);
 
 export function marketingEntry(task, lead, history) {
+  if (!isMigrationLeadsReference(lead.References)) return null;
   const event = history.findLast(entry => entry.kind === 'marketing_review');
   const detail = event ? decodeCall(event.detail) : null;
   const review = detail && { ...detail, at: event.at, by: event.person };
@@ -52,7 +53,7 @@ export async function listMarketingReview() {
       const task = candidates.get(Number(lead.id));
       const history = byLead.get(Number(lead.id)) || [];
       const entry = marketingEntry(task, lead, history);
-      if (entry.bucket) rows.push({ id: Number(lead.id), name: lead['Full Name'], position: lead.Position, source: lead.References, owner: task.owner,
+      if (entry?.bucket) rows.push({ id: Number(lead.id), name: lead['Full Name'], position: lead.Position, source: lead.References, owner: task.owner,
         at: history.findLast(event => event.kind === 'saved')?.at || task.updated_at, comment: lead['Latest Comments'], ...entry });
     }
   }

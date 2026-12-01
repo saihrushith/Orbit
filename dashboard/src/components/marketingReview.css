@@ -42,6 +42,7 @@
 .marketing-review-aside { min-height:0; overflow:auto; border-left:1px solid var(--st-line); padding:12px; background:var(--st-hover); }
 .marketing-actions { margin:0; }
 .marketing-actions .marketing-fields { display:grid; align-items:stretch; }
+.marketing-status-field { display:grid; gap:5px; padding-bottom:12px; border-bottom:1px solid var(--st-line); }
 .marketing-last-review { display:grid; gap:4px; padding:10px; border:1px solid var(--st-line); border-radius:8px; overflow-wrap:anywhere; }
 .marketing-last-review small { color:var(--st-ink-3); }
 .marketing-last-review p { margin:0; white-space:pre-wrap; }

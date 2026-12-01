@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getMarketingLead, getMarketingLeads, saveMarketingReview } from '../lib/atsClient';
+import { getMarketingLead, getMarketingLeads, saveMarketingReview, updateMarketingLeadStatus } from '../lib/atsClient';
 import { formatIstTime } from '../lib/phoneCopy';
 import { MAX_FOLLOWUPS, PEOPLE } from '../lib/taskRules';
 import { matchesDay, QUEUE_DATES, queueRange, taskDay } from '../lib/taskQueues';
+import { LEAD_STATUSES } from '../lib/leadStage';
 import { LeadDialog } from './AdminLeadStatuses';
 import './marketingReview.css';
 
@@ -14,7 +15,7 @@ const bucketOf = lead => lead.bucket || 'pending';
 const reasonOf = lead => lead.reason || lead.review?.reason;
 const dayLabel = day => day ? new Date(`${day}T00:00:00+05:30`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) : '–';
 
-function ReviewActions({ profile, today, onDone }) {
+function ReviewActions({ profile, today, onDone, onStatusSaved }) {
   const [operation, setOperation] = useState('verify');
   const [to, setTo] = useState(profile.followupOwner || 'Marketing');
   const [date, setDate] = useState(profile.due >= today ? profile.due : today);
@@ -22,7 +23,25 @@ function ReviewActions({ profile, today, onDone }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState('');
+  const [statusSaved, setStatusSaved] = useState(false);
   const phone = String(profile.lead.PhoneNumber || '').replace(/\D/g, '');
+
+  const changeStatus = async status => {
+    setStatusBusy(true);
+    setStatusError('');
+    setStatusSaved(false);
+    try {
+      const result = await updateMarketingLeadStatus(Number(profile.lead.id), status, profile.status || '');
+      onStatusSaved(result.status);
+      setStatusSaved(true);
+    } catch (err) {
+      setStatusError(err.message);
+    } finally {
+      setStatusBusy(false);
+    }
+  };
 
   const submit = async event => {
     event.preventDefault();
@@ -48,7 +67,16 @@ function ReviewActions({ profile, today, onDone }) {
         <a className="st-btn" href={`https://wa.me/${phone}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
       </div>}
     </header>
-    <fieldset className="st-body" disabled={busy}>
+    <fieldset className="st-body" disabled={busy || statusBusy}>
+      <div className="marketing-status-field">
+        <label>Lead Status<select className="st-input" value={LEAD_STATUSES.includes(profile.status) ? profile.status : ''}
+          onChange={event => changeStatus(event.target.value)}>
+          <option value="" disabled>{profile.status || 'Select a lead status'}</option>
+          {LEAD_STATUSES.map(status => <option key={status}>{status}</option>)}
+        </select></label>
+        {statusError && <small role="alert">{statusError}</small>}
+        {(statusBusy || statusSaved) && <small role="status">{statusBusy ? 'Saving status…' : 'Lead Status saved to ATS.'}</small>}
+      </div>
       {profile.review && <div className="marketing-last-review">
         <strong>Latest review</strong>
         <small>{[profile.review.by, profile.review.at && formatIstTime(profile.review.at)].filter(Boolean).join(' · ')}</small>
@@ -93,7 +121,6 @@ export default function MarketingReview({ today, onChanged }) {
   const [dueFilter, setDueFilter] = useState('');
   const [datePreset, setDatePreset] = useState('all');
   const [dates, setDates] = useState({ from: today, to: today });
-  const [source, setSource] = useState('');
   const [position, setPosition] = useState('');
   const [reviewer, setReviewer] = useState('');
   const [action, setAction] = useState('');
@@ -131,7 +158,7 @@ export default function MarketingReview({ today, onChanged }) {
     && (!reason || reasonOf(lead) === reason)
     && (!owner || (bucket === 'followups' ? lead.followupOwner : lead.owner) === owner)
     && (bucket !== 'followups' || !dueFilter || (dueFilter === 'today' ? lead.due === today : dueFilter === 'overdue' ? lead.due < today : lead.due > today))
-    && (!source || lead.source === source) && (!position || lead.position === position)
+    && (!position || lead.position === position)
     && (bucket === 'pending' || !reviewer || lead.review?.by === reviewer)
     && (bucket !== 'reviewed' || !action || lead.review?.operation === action)
     && (!needle || [lead.name, lead.source, lead.position, lead.comment, lead.review?.comment].some(value => String(value ?? '').toLowerCase().includes(needle))));
@@ -144,7 +171,6 @@ export default function MarketingReview({ today, onChanged }) {
     setReason('');
     setDatePreset('all');
     setDates({ from: today, to: today });
-    setSource('');
     setPosition('');
     setReviewer('');
     setAction('');
@@ -161,7 +187,7 @@ export default function MarketingReview({ today, onChanged }) {
   return <div className="st-marketing">
     <nav className="marketing-tabs" aria-label="Marketing queues">
       {TABS.map(([id, label]) => <button type="button" key={id} aria-pressed={bucket === id}
-        onClick={() => { setBucket(id); setOwner(''); setReason(''); setSource(''); setPosition(''); setReviewer(''); setAction(''); setNotice(''); }}>
+        onClick={() => { setBucket(id); setOwner(''); setReason(''); setPosition(''); setReviewer(''); setAction(''); setNotice(''); }}>
         {label}<span>{rows.filter(lead => bucketOf(lead) === id).length}</span>
       </button>)}
     </nav>
@@ -195,9 +221,6 @@ export default function MarketingReview({ today, onChanged }) {
     <details className="marketing-more-filters">
       <summary>More filters</summary>
       <div className="marketing-fields">
-        <label>Source<select className="st-input" value={source} onChange={event => setSource(event.target.value)}>
-          <option value="">All sources</option>{optionValues(lead => lead.source).map(item => <option key={item}>{item}</option>)}
-        </select></label>
         <label>Position<select className="st-input" value={position} onChange={event => setPosition(event.target.value)}>
           <option value="">All positions</option>{optionValues(lead => lead.position).map(item => <option key={item}>{item}</option>)}
         </select></label>
@@ -237,6 +260,6 @@ export default function MarketingReview({ today, onChanged }) {
       </div>}
     </section>
     {selected && <LeadDialog key={selected.id} lead={selected} onClose={() => setSelected(null)} requestLead={getMarketingLead}
-      reviewActions={profile => <ReviewActions profile={profile} today={today} onDone={reviewed} />} />}
+      reviewActions={(profile, onStatusSaved) => <ReviewActions profile={profile} today={today} onDone={reviewed} onStatusSaved={onStatusSaved} />} />}
   </div>;
 }
