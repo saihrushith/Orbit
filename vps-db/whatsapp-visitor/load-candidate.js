@@ -14,16 +14,14 @@ let saved = null;
 try { saved = $('Read Chat State').first().json.state; } catch (e) { saved = null; }
 if (typeof saved === 'string') { try { saved = JSON.parse(saved); } catch (e) { saved = null; } }
 if (!(saved && typeof saved === 'object' && saved.answers)) saved = null;
-// A returning lead (their chat had finished, and they write again at least 2 hours later) starts over as a NEW lead:
-// their old Visitor Visa and ATS rows stay, and the save node adds a new Visitor Visa row and a new ATS row at the
-// bottom (the ATS insert trigger gives it a new task). A quick "ok thanks" right after the closing message does not count.
-// Someone with no chat state who already has a Visitor Visa row (a lead from the old bot or a sheet) is returning too:
-// otherwise their first message here would overwrite that old row with blanks.
+// A chat that has finished (Completed / Ended) NEVER starts over, however long ago it finished (user 2026-12-01: "even
+// after finished the chat it is starting from the beginning, this should not happen"): the person gets the short
+// after-close reply and nothing is asked again. Only /reset starts the chat again.
+// Someone with no chat state who already has a Visitor Visa row (a lead from the old bot or a sheet) is a returning lead:
+// the save node adds a new Visitor Visa row for them, otherwise their first message here would overwrite the old row.
 let hasRow = false;
 try { const h = $('Read Chat State').first().json.has_row; hasRow = h === true || h === 't' || h === 'true'; } catch (e) { hasRow = false; }
-const finished = !!saved && (saved.status === 'Completed' || saved.status === 'Ended');
-const idleMs = saved && saved.last_active ? Date.now() - Date.parse(saved.last_active) : 0;
-const returningLead = !isReset && ((finished && idleMs >= 2 * 60 * 60 * 1000) || (!saved && hasRow));
+const returningLead = !isReset && !saved && hasRow;
 let lead = (!isReset && !returningLead) ? saved : null;
 const isNew = !lead;
 if (!lead) {
