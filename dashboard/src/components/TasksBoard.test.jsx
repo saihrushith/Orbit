@@ -175,7 +175,7 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Lead 8')).toBeDefined();
   });
 
-  it('keeps all three arrivals in the received total when the third moves to Dead Leads', async () => {
+  it('keeps all three arrivals in the received total when the third is marked Dead', async () => {
     const moreArrivals = [11, 12].map(lead_id => ({ ...tasks.tasks[0], lead_id }));
     mocks.loadTasks.mockResolvedValue({
       ...tasks,
@@ -188,11 +188,10 @@ describe('TasksBoard', () => {
     });
     await render();
     expect(tab('New Leads Received').textContent).toMatch(/3$/);
-    expect(host.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(3);
     expect(byText('dl div', 'Leads received').textContent).toContain('3');
-    expect(byText('tr', 'Lead 7')).toBeUndefined();
-    expect(host.textContent).toContain('1 moved to an outcome tab');
-    expect(tab('First Call Made').textContent).toMatch(/0$/);
+    expect(byText('tr', 'Lead 7')).toBeDefined();
+    expect(tab('First Call Made').textContent).toMatch(/2$/);
     await click(tab('Dead Leads'));
     expect(byText('tr', 'Lead 7')).toBeDefined();
     await click(tab('Customers Showing Interest'));

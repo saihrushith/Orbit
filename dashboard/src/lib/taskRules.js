@@ -23,6 +23,11 @@ export const OPTIONAL_NOTE_KINDS = ['converted', 'meeting'];
 export const stripKindPrefix = (kind, text) => String(text ?? '').replace(new RegExp('^\\s*' + KINDS[kind].replace(/\s+/g, '\\s+') + '\\s*-?\\s*', 'i'), '').trim();
 export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', converted: 'Converted (customer)', closed: 'Closed, not contacting', finished: 'Finished (4 followups, no response)' };
 const IST_MS = 19_800_000;
+const SALES_SHIFT_START_HOUR = 6;
+const SALES_SHIFT_OFFSET = SALES_SHIFT_START_HOUR * 3_600_000;
+export const salesDayOf = (ms = Date.now()) => Number.isFinite(ms) ? istDayOf(ms - SALES_SHIFT_OFFSET) : null;
+export const salesDayStart = (day) => `${day}T0${SALES_SHIFT_START_HOUR}:00:00+05:30`;
+
 
 // "Vivek Singh" -> 'Vivek'; anyone who is not one of the three has no tasks.
 export function personOfMember(member) {
@@ -236,7 +241,7 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
   const nurseLeads = new Set(allTasks.filter(t => t.pool === 'nurses').map(t => String(t.lead_id)));
   const tasks = allTasks.filter(t => t.pool !== 'nurses' && !priority.has(String(t.lead_id)));
   const events = withoutPriority(allEvents.filter(e => !nurseLeads.has(String(e.lead_id))), priority);
-  const inRange = (iso) => { const d = istDayOf(Date.parse(iso)); return d >= from && d <= to; };
+  const inRange = (iso) => { const d = salesDayOf(Date.parse(iso)); return d >= from && d <= to; };
   const people = [...PEOPLE, 'All'];
   const out = {};
   for (const p of people) {
@@ -273,13 +278,13 @@ export function summarizeTasks(allTasks, allEvents, { today, from, to, holidays 
         o.saves += 1;
         o.workedSet.add(String(e.lead_id));
         o.hours[Math.floor(((Date.parse(e.at) + IST_MS) % 86_400_000) / 3_600_000)] += 1;
-        o.weekdays[weekdayOf(istDayOf(Date.parse(e.at)))] += 1;
+        o.weekdays[weekdayOf(salesDayOf(Date.parse(e.at)))] += 1;
         const outcome = decodeCall(e.detail).outcome;
         const kind = o.outcomes[outcome] !== undefined ? outcome : 'other';
         o.outcomes[kind] += 1;
         if (secs !== null) o.secondsToSave.push(secs);
       });
-      const slot = dailyOf.get(istDayOf(Date.parse(e.at)));
+      const slot = dailyOf.get(salesDayOf(Date.parse(e.at)));
       if (slot) slot[e.person] += 1;
       if (!firstSave.has(String(e.lead_id))) firstSave.set(String(e.lead_id), e);
     } else if (e.kind === 'assigned') {

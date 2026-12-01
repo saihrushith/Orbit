@@ -9,7 +9,7 @@ import { restrictedScope } from '../src/lib/portalAccess.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
 import { scheduledFollowup } from '../src/lib/taskQueues.js';
 import { parseLeadDate } from '../src/lib/leadAnalytics.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, assignNewLead, holdSalesArrival, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, salesDayOf, salesDayStart, assignNewLead, holdSalesArrival, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -483,7 +483,8 @@ export default async function handler(req, res) {
     const request = validateTasksRequest(req.body);
     const isAdmin = member.role === 'admin';
     const me = personOfMember(member);
-    const today = todayInIst();
+    const calendarToday = todayInIst();
+    const today = salesDayOf();
     if (!isAdmin && !me) throw new HttpError(403, 'Tasks are for Vivek, Deeksha and Harry');
     if (['holiday', 'settings', 'emailSettings', 'held', 'releaseHeld'].includes(request.action) && !isAdmin) throw new HttpError(403, 'Only an admin can do this');
     if (request.action === 'summary' && !isAdmin && request.person && request.person !== me) throw new HttpError(403, 'You can only see your own numbers');
@@ -522,7 +523,7 @@ export default async function handler(req, res) {
       const { holidays, last } = await adoptRecentLeads();
       if (last !== null && Date.now() - lastLeaveSync > LEAVE_SYNC_MS) {
         lastLeaveSync = Date.now();
-        try { await syncLeaves(today, await readLeaves()); } catch (e) { lastLeaveSync = 0; console.error('syncLeaves failed', e?.message); }
+        try { await syncLeaves(calendarToday, await readLeaves()); } catch (e) { lastLeaveSync = 0; console.error('syncLeaves failed', e?.message); }
       }
       if (last !== null && Date.now() - lastGhostPrune > GHOST_PRUNE_MS) {
         lastGhostPrune = Date.now();
@@ -555,7 +556,7 @@ export default async function handler(req, res) {
       const who = request.person || me;
       if (!who) throw new HttpError(400, 'Pick a person');
       const tasks = await selectAll('lead_tasks', 'lead_id,state,due_date,step,closed_reason,created_at',
-        [...(who === 'All' ? [] : [{ col: 'owner', op: 'eq', value: who }]), { col: 'pool', op: 'eq', value: 'new' }, { col: 'state', op: 'neq', value: 'held' }, { col: 'created_at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'created_at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }],
+        [...(who === 'All' ? [] : [{ col: 'owner', op: 'eq', value: who }]), { col: 'pool', op: 'eq', value: 'new' }, { col: 'state', op: 'neq', value: 'held' }, { col: 'created_at', op: 'gte', value: salesDayStart(request.from) }, { col: 'created_at', op: 'lt', value: salesDayStart(addDays(request.to, 1)) }],
         [{ col: 'created_at', ascending: false }]);
       const ids = tasks.map(t => t.lead_id);
       const [leads, ...eventParts] = await Promise.all([leadsOf(ids), ...chunks(ids).map(part => select('task_events', 'lead_id,at', [{ col: 'kind', op: 'eq', value: 'saved' }, { col: 'lead_id', op: 'in', value: part }], [{ col: 'id', ascending: true }], PAGE))]);
@@ -601,7 +602,7 @@ export default async function handler(req, res) {
 
     if (request.action === 'tracking') {
       if (!isAdmin) throw new HttpError(403, 'Only an admin can see this');
-      const range = [{ col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }, { col: 'kind', op: 'in', value: ['opened', 'previewed', 'copied', 'saved'] }];
+      const range = [{ col: 'at', op: 'gte', value: salesDayStart(request.from) }, { col: 'at', op: 'lt', value: salesDayStart(addDays(request.to, 1)) }, { col: 'kind', op: 'in', value: ['opened', 'previewed', 'copied', 'saved'] }];
       const events = await selectAll('task_events', 'at,lead_id,person,kind,detail,opened_at', request.person ? [...range, { col: 'person', op: 'eq', value: request.person }] : range, [{ col: 'id', ascending: true }]);
       const visits = trackingVisits(events).slice(0, 3000);
       const leads = await leadsOf([...new Set(visits.map(v => v.lead_id))]);
@@ -676,7 +677,7 @@ export default async function handler(req, res) {
 
     if (request.action === 'emails') {
       const who = isAdmin ? request.person : me;
-      const filters = [{ col: 'kind', op: 'eq', value: 'emailed' }, { col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }, ...(who ? [{ col: 'person', op: 'eq', value: who }] : [])];
+      const filters = [{ col: 'kind', op: 'eq', value: 'emailed' }, { col: 'at', op: 'gte', value: salesDayStart(request.from) }, { col: 'at', op: 'lt', value: salesDayStart(addDays(request.to, 1)) }, ...(who ? [{ col: 'person', op: 'eq', value: who }] : [])];
       const events = await select('task_events', 'at,lead_id,person,detail', filters, [{ col: 'id', ascending: false }], 2000);
       const leads = await leadsOf([...new Set(events.map(e => e.lead_id))]);
       // The text of the message is kept with each send; sends from before that was kept show the template they used.
@@ -747,7 +748,7 @@ export default async function handler(req, res) {
       const rows = tasks.filter(t => leads[t.lead_id] && (!scope || scopeOfReference(leads[t.lead_id].References) === scope)).map(t => {
         const lead = leads[t.lead_id];
         // The day the lead came: a new lead's task starts at its arrival; for older leads the Date column is the best there is.
-        const came = (t.pool === 'new' ? istDayOf(Date.parse(t.created_at)) : parseLeadDate(lead.Date)) || null;
+        const came = (['new', 'positive'].includes(t.pool) ? salesDayOf(Date.parse(t.created_at)) : parseLeadDate(lead.Date)) || null;
         return { lead_id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', owner: t.owner, converted_by: t.converted_by || t.owner, converted_at: t.converted_at || t.updated_at, note: t.converted_note || '', came };
       });
       return res.status(200).json({ success: true, today, scope: scope || 'all', people, leadsByPerson: Object.fromEntries(people.map((p, i) => [p, totals[i]])), rows });
@@ -823,7 +824,7 @@ export default async function handler(req, res) {
         }
         leaves = leaves.filter(l => l.to >= addDays(today, -60)); // old leaves drop off
         await writeLeaves(leaves);
-        await syncLeaves(today, leaves); // takes effect at once
+        await syncLeaves(calendarToday, leaves); // takes effect at once
       }
       return res.status(200).json({ success: true, today, leaves: leaves.sort((a, b) => a.from.localeCompare(b.from)) });
     }
@@ -844,7 +845,7 @@ export default async function handler(req, res) {
     }
 
     // summary
-    const range = [{ col: 'at', op: 'gte', value: `${request.from}T00:00:00+05:30` }, { col: 'at', op: 'lt', value: `${addDays(request.to, 1)}T00:00:00+05:30` }];
+    const range = [{ col: 'at', op: 'gte', value: salesDayStart(request.from) }, { col: 'at', op: 'lt', value: salesDayStart(addDays(request.to, 1)) }];
     // Everyone's numbers for an admin; one person's (their own, or the one an admin picks) otherwise.
     const who = isAdmin ? request.person : me;
     const [tasks, events] = await Promise.all([

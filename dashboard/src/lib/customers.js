@@ -1,9 +1,11 @@
 // The numbers of the Customers tab: leads that were converted into customers (the Converted comment in the Tasks screen). Pure, IST days.
 // rows = [{ lead_id, name, reference, position, owner, converted_by, converted_at (ISO), note, came (IST day or null) }]
 // leadsByPerson = { Vivek: n, ... } = the leads each person has worked on (their tasks, the Nurses list left out), the base of the conversion rate.
-import { addDays, daysBetween, istDayOf } from './leadAnalytics.js';
+import { addDays, daysBetween } from './leadAnalytics.js';
 
-const dayOf = (iso) => istDayOf(Date.parse(iso));
+import { salesDayOf } from './taskRules.js';
+
+const dayOf = (iso) => salesDayOf(Date.parse(iso));
 const median = (list) => { if (!list.length) return null; const s = [...list].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const tally = (rows, key) => {
   const map = new Map();
