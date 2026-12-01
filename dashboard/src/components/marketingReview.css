@@ -11,6 +11,11 @@
 .marketing-filters, .marketing-actions { margin-bottom:16px; }
 .marketing-fields label, .marketing-actions label { display:grid; gap:5px; }
 .marketing-filters label { min-width:140px; }
+.marketing-filters { margin-bottom:6px; }
+.marketing-date-help { margin:0 0 8px; }
+.marketing-more-filters { margin:0 0 16px; }
+.marketing-more-filters summary { cursor:pointer; width:max-content; color:var(--st-accent); }
+.marketing-more-filters .marketing-fields { padding-top:8px; }
 .marketing-actions fieldset { border:0; margin:0; display:grid; gap:12px; }
 .marketing-actions fieldset > button { justify-self:start; }
 .marketing-actions textarea { resize:vertical; min-height:64px; }
@@ -26,7 +31,7 @@
 .marketing-lead-link:hover { text-decoration:underline; }
 .marketing-note { white-space:pre-wrap; overflow-wrap:anywhere; min-width:180px; }
 .marketing-note > span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-.als-dialog.marketing-lead-dialog { position:fixed; inset:0; width:100%; max-width:none; height:100dvh; max-height:none; margin:0; border:0; border-radius:0; }
+.als-dialog.marketing-lead-dialog { position:fixed; inset:0; width:min(1240px,calc(100% - 40px)); max-width:none; height:min(800px,calc(100dvh - 48px)); max-height:none; margin:auto; }
 .marketing-lead-dialog .als-dialog-header { border-bottom:1px solid var(--st-line); align-items:center; padding:14px clamp(12px,3vw,28px); }
 .marketing-lead-dialog .als-sections { padding:8px clamp(12px,3vw,28px); border-bottom:1px solid var(--st-line); overflow:auto; }
 .marketing-lead-dialog .als-dialog-body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,360px); }
@@ -41,6 +46,7 @@
 .marketing-last-review small { color:var(--st-ink-3); }
 .marketing-last-review p { margin:0; white-space:pre-wrap; }
 @media(max-width:760px) {
-  .marketing-lead-dialog .als-dialog-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,38dvh); }
+  .als-dialog.marketing-lead-dialog { width:calc(100% - 16px); height:calc(100dvh - 24px); }
+  .marketing-lead-dialog .als-dialog-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,34dvh); }
   .marketing-review-aside { border-left:0; border-top:1px solid var(--st-line); }
 }

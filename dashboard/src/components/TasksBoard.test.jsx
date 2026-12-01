@@ -40,6 +40,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../lib/atsClient', () => ({ ...mocks, setHoliday: vi.fn(), setTaskSettings: vi.fn() }));
 
 import TasksBoard, { resetTasksCache } from './TasksBoard';
+import { addDays } from '../lib/leadAnalytics';
+import { salesDayOf } from '../lib/taskRules';
 
 const tasks = {
   success: true, person: 'Vivek', people: ['Vivek'], today: '2026-11-13', holidays: [], queued: 40, dripPerDay: 10, live: true, nursesVisible: true, doneToday: 3, activity: [0, 1, 2, 3, 4, 5, 3].map((saves, i) => ({ day: `2026-11-${String(7 + i).padStart(2, '0')}`, saves })),
@@ -110,6 +112,41 @@ describe('TasksBoard', () => {
       if (descriptor) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', descriptor);
       else delete HTMLDialogElement.prototype.showModal;
     }
+  });
+
+  it('filters Marketing by the update, review, or due date for the selected queue', async () => {
+    const today = salesDayOf();
+    const yesterday = addDays(today, -1);
+    const tomorrow = addDays(today, 1);
+    const at = day => `${day}T00:00:00+05:30`;
+    mocks.getMarketingLeads.mockResolvedValueOnce({ rows: [
+      { id: 20, name: 'Updated today', at: at(today), reason: 'Dead lead', source: 'Migration' },
+      { id: 21, name: 'Updated yesterday', at: at(yesterday), reason: 'Closed', source: 'Marketing' },
+      { id: 22, name: 'Reviewed yesterday', at: at(today), bucket: 'reviewed', review: { at: at(yesterday), by: 'Admin' } },
+      { id: 23, name: 'Due tomorrow', at: at(today), due: tomorrow, bucket: 'followups', followupOwner: 'Marketing', review: { at: at(today) } }
+    ] });
+    await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
+    await click(byText('button.st-nav', 'Marketing'));
+    const preset = host.querySelector('select[aria-describedby="marketing-date-help"]');
+    expect([...preset.options].map(option => option.textContent)).toEqual(['All dates', 'Today', 'Yesterday', 'Last week', 'Last month', 'Pick a date', 'Custom range']);
+    await change(preset, 'today');
+    expect(byText('tr', 'Updated today')).toBeDefined();
+    expect(byText('tr', 'Updated yesterday')).toBeUndefined();
+    await click(byText('.marketing-tabs button', 'Reviewed'));
+    expect(byText('tr', 'Reviewed yesterday')).toBeUndefined();
+    await change(preset, 'yesterday');
+    expect(byText('tr', 'Reviewed yesterday')).toBeDefined();
+    await click(byText('.marketing-tabs button', 'Follow-ups'));
+    await change(preset, 'date');
+    await change(host.querySelector('.marketing-filters input[type="date"]'), tomorrow);
+    expect(byText('tr', 'Due tomorrow')).toBeDefined();
+    await change(preset, 'custom');
+    const [start, end] = host.querySelectorAll('.marketing-filters input[type="date"]');
+    await change(start, yesterday);
+    await change(end, today);
+    expect(byText('tr', 'Due tomorrow')).toBeUndefined();
+    await click(byText('button', 'Clear filters'));
+    expect(byText('tr', 'Due tomorrow')).toBeDefined();
   });
 
   it('only shows Held Leads to admins and assigns to the selected person on click', async () => {
