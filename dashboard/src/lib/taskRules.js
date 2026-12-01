@@ -23,10 +23,8 @@ export const OPTIONAL_NOTE_KINDS = ['converted', 'meeting'];
 export const stripKindPrefix = (kind, text) => String(text ?? '').replace(new RegExp('^\\s*' + KINDS[kind].replace(/\s+/g, '\\s+') + '\\s*-?\\s*', 'i'), '').trim();
 export const CLOSED_REASONS = { dead: 'Dead lead', positive: 'Positive', converted: 'Converted (customer)', closed: 'Closed, not contacting', finished: 'Finished (4 followups, no response)' };
 const IST_MS = 19_800_000;
-const SALES_SHIFT_START_HOUR = 6;
-const SALES_SHIFT_OFFSET = SALES_SHIFT_START_HOUR * 3_600_000;
-export const salesDayOf = (ms = Date.now()) => Number.isFinite(ms) ? istDayOf(ms - SALES_SHIFT_OFFSET) : null;
-export const salesDayStart = (day) => `${day}T0${SALES_SHIFT_START_HOUR}:00:00+05:30`;
+export const salesDayOf = (ms = Date.now()) => Number.isFinite(ms) ? istDayOf(ms) : null;
+export const salesDayStart = (day) => `${day}T00:00:00+05:30`;
 
 
 // "Vivek Singh" -> 'Vivek'; anyone who is not one of the three has no tasks.

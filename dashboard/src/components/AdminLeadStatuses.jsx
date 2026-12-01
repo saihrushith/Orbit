@@ -205,7 +205,7 @@ export default function AdminLeadStatuses() {
         <div><dt>Leads in view</dt><dd>{filtered.length}</dd></div>
         {LEAD_STATUSES.map(status => <div key={status}><dt>{status}</dt><dd>{counts[status]} <small>{filtered.length ? `${Math.round(100 * counts[status] / filtered.length)}%` : ''}</small></dd></div>)}
       </dl>
-      <p className="als-muted">Status date filters use the Sales day beginning at 6:00 am IST.</p>
+      <p className="als-muted">Status date filters use midnight to midnight IST.</p>
       {filtered.length ? <div className="als-table-wrap"><table className="als-table">
         <thead><tr><th>Lead</th><th>Status</th><th>Source</th><th>Last updated</th><th>Updated by</th><th>History</th></tr></thead>
         <tbody>{filtered.slice(0, shown).map(lead => <tr key={lead.id} className="als-lead-row" onClick={event => {

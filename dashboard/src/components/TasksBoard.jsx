@@ -1247,9 +1247,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   useEffect(() => {
     if (view !== 'tasks') return undefined;
     const t = setInterval(() => load(true), REFRESH_MS);
-    const nextShift = Date.parse(salesDayStart(addDays(salesDayOf(), 1)));
-    const shiftRefresh = setTimeout(() => load(true), Math.max(0, nextShift - Date.now()));
-    return () => { clearInterval(t); clearTimeout(shiftRefresh); };
+    const midnight = Date.parse(salesDayStart(addDays(salesDayOf(), 1)));
+    const midnightRefresh = setTimeout(() => load(true), Math.max(0, midnight - Date.now()));
+    return () => { clearInterval(t); clearTimeout(midnightRefresh); };
   }, [load, view]);
 
   const today = data?.today || salesDayOf();
@@ -1422,7 +1422,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
                 <label className="st-label">Start date <input className="st-input" type="date" value={filterDates.from} onChange={e => updateDate('from', e.target.value)} /></label>
                 <label className="st-label">End date <input className="st-input" type="date" value={filterDates.to} onChange={e => updateDate('to', e.target.value)} /></label>
               </>}
-              <span className="st-muted">{range.from ? `${dayLabel(range.from)}${range.from !== range.to ? ` to ${dayLabel(range.to)}` : ''}` : 'All due dates'} · IST, day starts at 6:00 am</span>
+              <span className="st-muted">{range.from ? `${dayLabel(range.from)}${range.from !== range.to ? ` to ${dayLabel(range.to)}` : ''}` : 'All due dates'} · Midnight to midnight IST</span>
             </div>
             {data && <section aria-label={`${queueLabel} analytics`}>
               <Strip items={[
