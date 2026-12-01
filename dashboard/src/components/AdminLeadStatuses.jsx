@@ -129,6 +129,7 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [statusRevision, setStatusRevision] = useState(0);
 
   useEffect(() => {
     const element = dialog.current;
@@ -160,10 +161,14 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
             <p role="alert">{error}</p>
             <button className="als-button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button>
           </> : <p role="status">Loading lead details…</p>
-        ) : <LeadHistory rowId={rowId} section={section} notes={profile?.notes} requestLead={requestLead}
+        ) : <LeadHistory key={section === 'status' || section === 'ats' ? statusRevision : 0}
+          rowId={rowId} section={section} notes={profile?.notes} requestLead={requestLead}
           chatLead={reviewActions ? { name: lead.name } : undefined} />}
       </div>
-      {reviewActions && profile && <aside className="marketing-review-aside" aria-label="Review and follow-up">{reviewActions(profile)}</aside>}
+      {reviewActions && profile && <aside className="marketing-review-aside" aria-label="Review and follow-up">{reviewActions(profile, status => {
+        setProfile(current => ({ ...current, status }));
+        setStatusRevision(revision => revision + 1);
+      })}</aside>}
     </div>
   </dialog>;
 }

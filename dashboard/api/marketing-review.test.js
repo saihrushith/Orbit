@@ -28,7 +28,7 @@ beforeEach(() => {
   requireTeamMember.mockResolvedValue({ member: admin });
   callData.mockReset();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 it('routes Dead and Closed immediately, but waits for the fourth unanswered follow-up', () => {
   expect(marketingReason(dead, lead['Latest Comments'], [event(1, 'dead', 'first')])).toBe('Dead lead');
@@ -51,6 +51,7 @@ it('keeps meetings, positive leads and reviewed outcomes out until a new qualify
 it('denies Marketing lead lists, histories and writes to a Sales login', async () => {
   requireTeamMember.mockResolvedValue({ member: { id: 'marketing-review-sales', role: 'ats', name: 'Vivek' } });
   for (const body of [{ action: 'marketingList' }, { action: 'marketingHistory', leadId: 20, section: 'chat' },
+    { action: 'marketingStatus', leadId: 20, status: 'Not Qualified', previous: '' },
     { action: 'marketingReview', leadId: 20, operation: 'assign', to: 'Harry' }]) {
     expect((await post(body)).status).toBe(403);
   }
@@ -81,6 +82,23 @@ it('limits every Marketing queue and direct lead access to the Migration Leads r
   expect(result.payload.rows.map(row => [row.id, row.bucket]).sort()).toEqual([[20, 'pending'], [22, 'reviewed'], [24, 'followups']]);
   expect((await post({ action: 'marketingProfile', leadId: 21 })).status).toBe(404);
   expect((await post({ action: 'marketingReview', leadId: 23, operation: 'verify', note: 'Checked' })).status).toBe(404);
+  expect((await post({ action: 'marketingStatus', leadId: 21, status: 'Not Qualified', previous: '' })).status).toBe(404);
+});
+
+it('updates the shared ATS Lead Status with the current value as a conflict check', async () => {
+  vi.stubEnv('ORBIT_ATS_WEBHOOK_KEY', 'marketing-test');
+  const webhook = vi.fn(async () => ({ ok: true, json: async () => ({ success: true }) }));
+  vi.stubGlobal('fetch', webhook);
+  callData.mockImplementation(async ({ request }) => ({
+    rows: request.table === 'ats' ? [lead] : request.table === 'lead_tasks' ? [dead] : []
+  }));
+  const result = await post({ action: 'marketingStatus', leadId: 20, status: 'Not Qualified', previous: 'Lead' });
+  expect(result.payload).toEqual({ success: true, status: 'Not Qualified' });
+  expect(JSON.parse(webhook.mock.calls[0][1].body)).toMatchObject({
+    action: 'update', table: 'ats', id: 20, column: 'Lead Status', value: 'Not Qualified', expected: 'Lead', user: { id: admin.id }
+  });
+  expect((await post({ action: 'marketingStatus', leadId: 20, status: 'Unknown', previous: 'Lead' })).status).toBe(400);
+  expect(webhook).toHaveBeenCalledTimes(1);
 });
 
 it('schedules a reviewed lead at the chosen follow-up step with a new owner', async () => {

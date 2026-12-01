@@ -9,6 +9,7 @@ import { restrictedScope } from '../src/lib/portalAccess.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
 import { scheduledFollowup } from '../src/lib/taskQueues.js';
 import { parseLeadDate } from '../src/lib/leadAnalytics.js';
+import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../src/lib/leadStage.js';
 import { distributeMigrationBacklog, hasSalesCronSecret } from './_lib/migration-backlog.js';
 import { listMarketingReview, marketingLead, marketingProfile, readLeadHistory, recordMarketingReview } from './_lib/marketing-review.js';
 import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, salesDayOf, salesDayStart, assignNewLead, holdSalesArrival, assignExistingLead, isSalesTeamReference, assignValues, isPositiveHandover, positiveHandover, POSITIVE_TO, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
@@ -65,6 +66,10 @@ export function validateTasksRequest(body) {
     case 'marketingHistory':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       return { action, leadId: body.leadId, section: body.section, offset: body.offset };
+    case 'marketingStatus':
+      if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
+      if (!LEAD_STATUSES.includes(body.status) || typeof body.previous !== 'string' || body.previous.length > 100) throw new HttpError(400, 'Choose a valid Lead Status');
+      return { action, leadId: body.leadId, status: body.status, previous: body.previous };
     case 'marketingReview': {
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
       if (!['verify', 'assign', 'followup'].includes(body.operation)) throw new HttpError(400, 'Choose a review action');
@@ -586,6 +591,10 @@ export default async function handler(req, res) {
       const { lead, task, reason, review, due, followupOwner } = await marketingLead(request.leadId);
       if (request.action === 'marketingProfile') return res.status(200).json({ success: true, ...await marketingProfile(lead), task, reason, review, due, followupOwner });
       if (request.action === 'marketingHistory') return res.status(200).json({ success: true, ...await readLeadHistory(lead, request) });
+      if (request.action === 'marketingStatus') {
+        await writeCell(member, request.leadId, LEAD_STATUS_COLUMN, request.status, request.previous);
+        return res.status(200).json({ success: true, status: request.status });
+      }
       let values = {};
       let marketingFollowup;
       if (request.operation === 'assign') {
