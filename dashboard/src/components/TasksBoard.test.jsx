@@ -95,7 +95,7 @@ describe('TasksBoard', () => {
         review: { by: 'Admin', comment: 'Confirmed the lead cannot be reached.', at: '2026-12-01T05:00:00Z' }
       }] });
       mocks.getMarketingLead.mockImplementation(async view => view === 'profile'
-        ? { lead: { id: 20 }, task: { owner: 'Harry', step: 0 }, status: 'Lead' }
+        ? { lead: { id: 20, PhoneNumber: '+880 0000 000000' }, task: { owner: 'Harry', step: 0, due_date: '2026-12-02' }, status: 'Lead' }
         : { rows: [{ id: 1, sender_type: 'candidate', body: 'I would like to know my options', created_at: '2026-12-01T01:00:00Z' }], hasMore: false });
       await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
       await click(byText('button.st-nav', 'Marketing'));
@@ -108,6 +108,10 @@ describe('TasksBoard', () => {
       expect(leadStatus.value).toBe('Not Qualified');
       expect(host.querySelector('dialog').textContent).toContain('Lead Status saved to ATS.');
       await click(byText('dialog button', 'Details'));
+      const fields = [...host.querySelectorAll('dialog .als-detail-fields:first-of-type dt')].map(field => field.textContent);
+      expect(fields.slice(-3)).toEqual(['Sales follow-up due', 'Country', 'Current local time']);
+      expect(byText('dialog dd', 'Bangladesh')).toBeDefined();
+      expect(byText('dialog dd', 'Dhaka')).toBeDefined();
       await change(host.querySelector('dialog textarea'), 'Confirmed the lead cannot be reached.');
       await click(byText('dialog button', 'Save review'));
       expect(mocks.saveMarketingReview).toHaveBeenCalledWith(20, { operation: 'verify', note: 'Confirmed the lead cannot be reached.' });
