@@ -11,6 +11,9 @@ it('holds arrivals only from 6 pm IST on the configured day', () => {
   expect(holdSalesArrival(ist('2026-12-01T00:00:00'), day)).toBe(false);
   expect(holdSalesArrival(ist('2026-12-01T18:30:00'), day)).toBe(false);
   expect(holdSalesArrival(ist('2026-11-30T18:30:00'), null)).toBe(false);
+  // 'on' holds every arrival, any time of day, until the setting is cleared
+  expect(holdSalesArrival(ist('2026-12-01T01:06:00'), 'on')).toBe(true);
+  expect(holdSalesArrival(ist('2026-12-01T11:00:00'), 'on')).toBe(true);
 });
 
 describe('working days and followup dates', () => {

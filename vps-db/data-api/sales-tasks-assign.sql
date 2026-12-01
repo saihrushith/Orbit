@@ -38,11 +38,14 @@ $fn$;
 -- A configured IST date holds only the leads received from 18:00 until midnight that day.
 CREATE OR REPLACE FUNCTION public.orbit_hold_sales_arrival(p_at timestamptz)
 RETURNS boolean LANGUAGE sql STABLE AS $fn$
-  SELECT (p_at AT TIME ZONE 'Asia/Kolkata')::time >= time '18:00'
-    AND EXISTS (
+  -- 'on' = every new arrival is held until the admin assigns it (until the setting is cleared, user 2026-12-01);
+  -- an IST date = only that evening from 18:00
+  SELECT EXISTS (
       SELECT 1 FROM public.app_settings
       WHERE key = 'sales_arrival_hold_day'
-        AND value = to_char(p_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
+        AND (value = 'on'
+             OR (value = to_char(p_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
+                 AND (p_at AT TIME ZONE 'Asia/Kolkata')::time >= time '18:00'))
     );
 $fn$;
 
