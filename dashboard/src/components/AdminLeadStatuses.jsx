@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ListChecks, RefreshCw, X } from 'lucide-react';
 import { LEAD_STATUSES } from '../lib/leadStage';
 import { leadStatusRequest } from '../lib/leadStatusClient';
 import { salesDayOf } from '../lib/taskRules';
+import { phoneCountry } from '../lib/localTime';
 import SalesAssignmentField from './SalesAssignmentField';
 import ChatView from './ChatView';
+import LocalTime from './LocalTime';
 import './adminLeadStatuses.css';
 
 const day = at => salesDayOf(Date.parse(at));
@@ -46,16 +48,21 @@ function ActivityText({ entry }) {
 
 function DetailFields({ fields }) {
   return <dl className="als-detail-fields">{fields.filter(([, value]) => value != null && value !== '').map(([label, value]) => (
-    <div key={label}><dt>{label}</dt><dd>{typeof value === 'object' ? Object.entries(value).map(([key, part]) => `${key} ${part}`).join(', ') : String(value)}</dd></div>
+    <div key={label}><dt>{label}</dt><dd>{isValidElement(value) ? value : typeof value === 'object' ? Object.entries(value).map(([key, part]) => `${key} ${part}`).join(', ') : String(value)}</dd></div>
   ))}</dl>;
 }
 
-function LeadProfile({ profile }) {
+function LeadProfile({ profile, showLocalTime }) {
   const { lead, status, task, chat } = profile;
+  const location = showLocalTime ? phoneCountry(lead.PhoneNumber) || phoneCountry(chat?.phone) : null;
   return <>
     <DetailFields fields={[
       ['Lead Status', status], ...PROFILE_FIELDS.map(([label, atsKey, chatKey]) => [label, lead[atsKey] || chat?.[chatKey]]),
-      ['Sales owner', task?.owner], ['Sales follow-up due', task?.due_date]
+      ['Sales owner', task?.owner], ['Sales follow-up due', task?.due_date],
+      ...(showLocalTime ? [
+        ['Country', <span title="Based on the lead’s phone number">{location?.country || 'Unknown'}</span>],
+        ['Current local time', <LocalTime info={location} showCountry={false} />]
+      ] : [])
     ]} />
     <DetailFields fields={[
       ['Latest ATS comments', lead['Latest Comments']], ['New ATS comments', lead['New Comments']],
@@ -156,7 +163,7 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
         {section === 'profile' ? (
           profile ? <>
             {!reviewActions && <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} onAssigned={task => setProfile(current => ({ ...current, task }))} />}
-            <LeadProfile profile={profile} />
+            <LeadProfile profile={profile} showLocalTime={Boolean(reviewActions)} />
           </> : error ? <>
             <p role="alert">{error}</p>
             <button className="als-button" onClick={() => { setError(''); setRetry(value => value + 1); }}>Retry</button>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { localClocks } from '../lib/localTime';
 
 // "Dubai 8:30 am · good time to call", ticking every 30 s. info = phoneCountry(...) (or the server's copy of it).
-export default function LocalTime({ info, compact = false }) {
+export default function LocalTime({ info, compact = false, showCountry = true }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30000);
@@ -21,11 +21,12 @@ export default function LocalTime({ info, compact = false }) {
       </span>
     );
   }
+  const locationNote = [showCountry && info.country, !anyCallable && 'Outside calling hours'].filter(Boolean).join(' · ');
   return (
     <span title={title} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
       {dot}
       <span>{clocks.map(label).join(' · ')}</span>
-      <span style={{ color: 'var(--st-muted, #6b7280)' }}>{info.country}{anyCallable ? '' : ' · outside calling hours'}</span>
+      {locationNote && <span style={{ color: 'var(--st-muted, #6b7280)' }}>{locationNote}</span>}
     </span>
   );
 }
