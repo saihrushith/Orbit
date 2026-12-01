@@ -7,6 +7,8 @@ import {
 } from './_lib/server.js';
 import { OUTREACH_MAILBOX, emailMailboxOf, emailTableAllowed, restrictedScope } from '../src/lib/portalAccess.js';
 import { prepareScopedRows, scopeRows } from '../src/lib/atsScope.js';
+import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../src/lib/leadStage.js';
+import handleLeadStatus from './_lib/lead-status.js';
 import { personOfMember } from '../src/lib/taskRules.js';
 
 // The ATS sheet: every approved team member can read it, edit cells and add rows.
@@ -152,6 +154,7 @@ export function scopeAppend(request, member) {
 }
 
 export default async function handler(req, res) {
+  if (req.body?.action === 'leadStatus') return handleLeadStatus(req, res, { ...req.body, action: req.body.operation });
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ success: false, error: 'Method not allowed' });
@@ -162,6 +165,12 @@ export default async function handler(req, res) {
     const { member } = await requireTeamMember(req);
     rateLimit(`ats:${member.id}`, 120, 60_000);
     const request = scopeAppend(validateAtsRequest(req.body), member);
+    const updatesLeadStatus = request.table === 'ats' && request.action === 'update' && request.column === LEAD_STATUS_COLUMN;
+    if (updatesLeadStatus && member.role !== 'admin') throw new HttpError(403, 'Only an admin can change Lead Status.');
+    if (updatesLeadStatus && !LEAD_STATUSES.includes(request.value)) throw new HttpError(400, 'Choose Lead, Qualified Lead, or Opportunity.');
+    if (request.table === 'ats' && request.action === 'append' && request.rows.some(row => String(row[LEAD_STATUS_COLUMN] || '').trim())) {
+      throw new HttpError(400, 'Add the lead first, then set its Lead Status.');
+    }
     if (!WEBHOOK_KEY) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
     if (request.action === 'analytics') return res.status(200).json(await trafficReport(request, member));
 

@@ -1,0 +1,12 @@
+.als-page{flex:1;min-width:0;overflow:auto;padding:clamp(16px,3vw,36px) clamp(16px,3vw,44px) 78px;color:var(--wa-text-primary);background:var(--wa-app-bg);font-size:14px}
+.als-page-header{display:flex;justify-content:space-between;align-items:start;gap:12px;margin:14px 0 26px}
+.als-page h1{display:flex;align-items:center;gap:10px;font-size:26px;margin:0 0 6px}.als-page-header p{margin:0;color:var(--wa-text-secondary)}
+.als-filters,.als-sections{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:18px}
+.als-filters label{display:grid;gap:5px;font-weight:600}.als-filters input,.als-filters select,.als-button{font:inherit;color:inherit;border:1px solid var(--wa-border);background:var(--wa-header-bg);border-radius:8px;padding:8px 10px}
+.als-button{cursor:pointer;display:inline-flex;align-items:center;gap:6px}.als-button:disabled{cursor:default;opacity:.6}.als-button[aria-pressed=true]{color:var(--wa-green);border-color:var(--wa-green)}
+.als-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:18px 0}
+.als-metrics div,.als-history li{border:1px solid var(--wa-border);background:var(--wa-header-bg);border-radius:10px;padding:14px}.als-metrics dt,.als-muted{color:var(--wa-text-secondary)}.als-metrics dd{margin:4px 0 0;font-size:24px;font-weight:700}.als-metrics small{font-size:12px;color:var(--wa-text-secondary);font-weight:400}
+.als-table-wrap{overflow:auto;margin:12px 0;border:1px solid var(--wa-border);border-radius:10px}.als-table{border-collapse:collapse;width:100%;text-align:left;background:var(--wa-header-bg)}.als-table td,.als-table th{padding:12px;border-bottom:1px solid var(--wa-border);vertical-align:top}.als-table td:last-child{white-space:nowrap}
+.als-badge{display:inline-block;background:var(--wa-active-bg);border-radius:20px;padding:4px 8px;white-space:nowrap}.als-history{list-style:none;padding:0;display:grid;gap:8px}.als-history p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0}.als-history li .als-muted{font-size:12px}
+.als-page [role=alert]{color:#b62636}
+.als-activity{margin:20px 0}.als-activity summary{cursor:pointer;font-weight:600}

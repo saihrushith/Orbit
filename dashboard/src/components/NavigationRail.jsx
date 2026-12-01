@@ -1,6 +1,7 @@
 import { 
   MessageSquare, 
-  BarChart3, 
+  BarChart3,
+  ListChecks,
   Flame, 
   Settings, 
   LogOut, 
@@ -100,6 +101,10 @@ export default function NavigationRail({
           <span style={{ fontSize: '10px', fontWeight: currentTab === 'hot' ? 700 : 500 }}>Hot</span>
         </button>
 
+        <button type="button" onClick={() => setCurrentTab('lead-status')} aria-current={currentTab === 'lead-status' ? 'page' : undefined}
+          style={{ background: 'none', border: 'none', display: 'grid', justifyItems: 'center', gap: 2, cursor: 'pointer', padding: '4px 8px', color: currentTab === 'lead-status' ? 'var(--wa-green)' : 'var(--wa-icon-default)' }}>
+          <ListChecks size={19} /><span style={{ fontSize: 10 }}>Lead Status</span>
+        </button>
         {/* Analytics Tab */}
         <button
           onClick={() => setCurrentTab('analytics')}
@@ -293,6 +298,12 @@ export default function NavigationRail({
           }}
         >
           <BarChart3 size={22} />
+        </button>
+
+        <button type="button" title="Lead Status" aria-label="Lead Status" aria-current={currentTab === 'lead-status' ? 'page' : undefined}
+          onClick={() => setCurrentTab('lead-status')} className="hover-scale"
+          style={{ width: 46, height: 46, display: 'grid', placeItems: 'center', borderRadius: 12, background: currentTab === 'lead-status' ? 'var(--wa-active-bg)' : 'transparent', color: currentTab === 'lead-status' ? 'var(--wa-green)' : 'var(--wa-icon-default)' }}>
+          <ListChecks size={22} />
         </button>
 
         {/* Hot Leads Quick Tab */}

@@ -19,6 +19,7 @@ import EmailAuthModal from './components/EmailAuthModal';
 // The largest views load on demand so each portal only downloads what it uses
 const ChatSidebar = lazy(() => import('./components/ChatSidebar'));
 const ChatView = lazy(() => import('./components/ChatView'));
+const AdminLeadStatuses = lazy(() => import('./components/AdminLeadStatuses'));
 const LeadDetailsDrawer = lazy(() => import('./components/LeadDetailsDrawer'));
 const AdminTeamApprovalsModal = lazy(() => import('./components/AdminTeamApprovalsModal'));
 const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
@@ -916,7 +917,7 @@ export default function App() {
         {/* Main Work Area */}
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
           {/* 1. Navigation Rail (Desktop: left rail. Mobile: bottom bar when browsing conversation list) */}
-          {(!isMobile || (!activeConversationId && currentTab !== 'analytics')) && (
+          {(!isMobile || currentTab === 'lead-status' || (!activeConversationId && currentTab !== 'analytics')) && (
             <NavigationRail
               isMobile={isMobile}
               currentTab={currentTab}
@@ -941,7 +942,9 @@ export default function App() {
           )}
 
           {/* Main Content Area based on Tab */}
-          {currentTab === 'analytics' ? (
+          {currentTab === 'lead-status' ? (
+            <Suspense fallback={<PortalLoading />}><AdminLeadStatuses /></Suspense>
+          ) : currentTab === 'analytics' ? (
             <Suspense fallback={<PortalLoading />}>
               <AnalyticsHub
                 conversations={conversations}
