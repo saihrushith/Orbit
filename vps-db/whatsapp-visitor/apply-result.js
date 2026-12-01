@@ -258,7 +258,9 @@ if (nonText && !inp.isFirst && status !== 'Completed' && status !== 'Ended') {
   respond();
 }
 lead.status = status;
-// texting style (user, 2026-11-28): only the first letter capital (and I), no punctuation except "?".
+// texting style (user, 2026-11-28): only the first letter of a message capital, no punctuation except "?". No capital
+// anywhere else, not even "i" (user 2026-12-01); the one exception is the greeting, which keeps its capitals because it
+// carries the names (Shelly Rose, Orbit Migration Advisory).
 // Full words only (user, 2026-11-30): no shortcuts. Any shortcut or squashed contraction (the AI's, or "won't" once the
 // apostrophe is stripped) is written out in full: u -> you, ur -> your, wt -> what, abt -> about, im -> I am, dont -> do not.
 // Only the numbered option lines ("1. Self") are sent exactly as written.
@@ -277,7 +279,6 @@ function texting(s) {
   t = t.replace(/['\u2019`]/g, '').replace(/[^\p{L}\p{N}\s?\u0000-\u0003]/gu, ' ');
   t = t.toLowerCase().replace(SHORT_RE, (m) => SHORT[m.replace(/\s+/g, ' ')] || m);
   t = t.replace(/\u0001/g, '.').replace(/\u0002/g, ',').replace(/\u0003/g, ':').replace(/\s*\?\s*/g, '? ').replace(/[ \t]+/g, ' ').replace(/ *\n */g, ' ').trim();
-  t = t.replace(/\bi\b/g, 'I');   // before the emails come back, so an address is never touched
   t = t.replace(/\u0000(\d+)\u0000/g, (m, i) => keep[Number(i)]);
   return t.replace(/^(\p{L})/u, (c) => c.toUpperCase());
 }
@@ -318,7 +319,10 @@ parts.forEach((p, i) => {
 const styled = (part) => {
   const lines = String(part).split('\n');
   const opts = lines.filter(l => /^\s*\d\.\s/.test(l)), text = lines.filter(l => !/^\s*\d\.\s/.test(l)).join('\n');
-  return [texting(text)].concat(opts).filter(Boolean).join('\n');
+  // the greeting keeps its capitals; whatever follows it in the same message stays lowercase
+  const body = text.startsWith(GREETING) ? (GREETING + ' ' + texting(text.slice(GREETING.length)).replace(/^\p{L}/u, c => c.toLowerCase())).trim() : texting(text);
+  const optLines = opts.map(l => l.replace(/^(\s*\d\.\s+)(\S)(.*)$/u, (m, n, c, rest) => n + c.toUpperCase() + rest.toLowerCase()));
+  return [body].concat(optLines).filter(Boolean).join('\n');
 };
 const reply = parts.filter(Boolean).flatMap(p => String(p).replace(/\n\s*\n(?=\s*\d\.\s)/g, '\n').split(/\n\s*\n/)).map(styled).filter(Boolean).join('\n\n').slice(0, 1000);
 
