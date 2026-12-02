@@ -259,6 +259,15 @@ export default function MarketingReview({ today, onChanged }) {
       {!busy && !error && !filtered.length && <p className="st-body">No leads match these filters.</p>}
       {filtered.length > 0 && <div className="st-scroll">
         <table className="st-table">
+          <colgroup>
+            <col className="marketing-col-lead" />
+            <col className="marketing-col-owner" />
+            <col className="marketing-col-outcome" />
+            <col className="marketing-col-updated" />
+            <col />
+            <col className="marketing-col-country" />
+            <col className="marketing-col-time" />
+          </colgroup>
           <thead><tr><th>Lead</th><th>{bucket === 'followups' ? 'Follow-up owner' : 'Sales owner'}</th>
             <th>{bucket === 'pending' ? 'Reason' : bucket === 'reviewed' ? 'Reviewed by' : 'Due'}</th>
             <th>{bucket === 'pending' ? 'Last updated' : 'Review saved'}</th><th>{bucket === 'pending' ? 'Latest comment' : 'Review note'}</th>
