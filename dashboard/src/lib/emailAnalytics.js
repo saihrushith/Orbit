@@ -14,6 +14,13 @@ export function outboundKind(m) {
   const headerStage = String(m.headers?.sequence_stage || '');
   const stage = String(m.sequence_stage || '');
   if (/direct reply/i.test(headerStage) || /direct reply/i.test(stage) || String(m.id || '').startsWith('msg_reply_')) return 'reply';
+  // The stage the automation saved with the mail (headers.sequence_stage / headers.followup_number) is the truth; the guess
+  // from the subject line below is only for older mails that were saved without it.
+  const savedN = Number(m.headers?.followup_number);
+  if (Number.isInteger(savedN) && savedN >= 0) return savedN >= 1 && savedN <= 4 ? savedN : 'fresh';
+  const savedStage = headerStage.match(/follow[- ]?up\s*(\d)/i);
+  if (savedStage) { const s = Number(savedStage[1]); return s >= 1 && s <= 4 ? s : 'fresh'; }
+  if (/fresh|outreach|main/i.test(headerStage)) return 'fresh';
   const n = Number(m.followup_number) || Number((stage.match(/follow[- ]?up\s*(\d)/i) || [])[1]) || 0;
   return n >= 1 && n <= 4 ? n : 'fresh';
 }

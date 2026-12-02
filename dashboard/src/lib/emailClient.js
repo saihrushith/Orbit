@@ -276,6 +276,12 @@ export function enrichEmailMessage(msg) {
   const comp = copy.company || 'your organisation';
 
   // Smart sequence stage detection from subject if not explicitly populated
+  // the stage the automation saved with the mail (headers) is used first; the subject guess below is only for older mails
+  if (!copy.sequence_stage && copy.headers && typeof copy.headers === 'object' && copy.headers.sequence_stage) {
+    copy.sequence_stage = String(copy.headers.sequence_stage);
+    if (copy.headers.followup_number !== undefined) copy.followup_number = Number(copy.headers.followup_number) || 0;
+    copy.is_followup = Number(copy.followup_number) >= 1;
+  }
   const subj = String(copy.subject || '').toLowerCase();
   if (!copy.sequence_stage || copy.sequence_stage === 'Fresh Outreach' || copy.sequence_stage === 'Outreach') {
     if (subj.includes('close the loop') || subj.includes('final follow-up') || subj.includes('final follow up')) {

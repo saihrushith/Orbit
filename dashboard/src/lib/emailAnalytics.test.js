@@ -12,6 +12,10 @@ describe('outboundKind', () => {
     expect(outboundKind(out({ sequence_stage: 'Follow-Up 4' }))).toBe(4);
     expect(outboundKind(out({ headers: { sequence_stage: 'Direct Reply' }, sequence_stage: 'Follow-Up 4', followup_number: 4 }))).toBe('reply');
     expect(outboundKind(out({ id: 'msg_reply_17', sequence_stage: 'Follow-Up 1' }))).toBe('reply');
+    // the stage the automation saved with the mail wins over the dashboard's own guess ("Fresh Outreach" from enrichEmailMessage)
+    expect(outboundKind(out({ headers: { sequence_stage: 'Follow-Up 1', followup_number: 1 }, sequence_stage: 'Fresh Outreach', followup_number: 0 }))).toBe(1);
+    expect(outboundKind(out({ headers: { sequence_stage: 'Follow-Up 3' } }))).toBe(3);
+    expect(outboundKind(out({ headers: { sequence_stage: 'Fresh Outreach', followup_number: 0 }, subject: 'Visa pathways', sequence_stage: 'Follow-Up 2', followup_number: 2 }))).toBe('fresh');
   });
 });
 
