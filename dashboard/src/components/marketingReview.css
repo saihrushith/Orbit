@@ -31,6 +31,9 @@
 .marketing-lead-link:hover { text-decoration:underline; }
 .marketing-note { white-space:pre-wrap; overflow-wrap:anywhere; min-width:180px; }
 .marketing-note > span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.marketing-local-clock { display:grid; gap:3px; white-space:nowrap; font-size:12px; }
+.marketing-local-clock span { color:var(--st-ink-3); margin-right:4px; }
+.marketing-local-clock time { font-variant-numeric:tabular-nums; }
 .als-dialog.marketing-lead-dialog { position:fixed; inset:0; width:min(1240px,calc(100% - 40px)); max-width:none; height:min(800px,calc(100dvh - 48px)); max-height:none; margin:auto; }
 .marketing-lead-dialog .als-dialog-header { border-bottom:1px solid var(--st-line); align-items:center; padding:14px clamp(12px,3vw,28px); }
 .marketing-lead-dialog .als-sections { padding:8px clamp(12px,3vw,28px); border-bottom:1px solid var(--st-line); overflow:auto; }

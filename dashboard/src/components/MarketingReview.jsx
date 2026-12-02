@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getMarketingLead, getMarketingLeads, saveMarketingReview, updateMarketingLeadStatus } from '../lib/atsClient';
 import { formatIstTime } from '../lib/phoneCopy';
 import { MAX_FOLLOWUPS, PEOPLE } from '../lib/taskRules';
@@ -14,6 +14,15 @@ const ACTIONS = [['verify', 'Marked reviewed'], ['assign', 'Reassigned'], ['foll
 const bucketOf = lead => lead.bucket || 'pending';
 const reasonOf = lead => lead.reason || lead.review?.reason;
 const dayLabel = day => day ? new Date(`${day}T00:00:00+05:30`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) : '–';
+
+function LeadLocalDateTime({ location, times, instant }) {
+  if (!location?.zones?.length) return '–';
+  return <div className="marketing-local-clock">
+    {location.zones.map(({ place, tz }) => (
+      <div key={tz}><span>{place}</span> <time dateTime={instant}>{times.get(tz)}</time></div>
+    ))}
+  </div>;
+}
 
 function ReviewActions({ profile, today, onDone, onStatusSaved }) {
   const [operation, setOperation] = useState('verify');
@@ -113,6 +122,7 @@ function ReviewActions({ profile, today, onDone, onStatusSaved }) {
 
 export default function MarketingReview({ today, onChanged }) {
   const [rows, setRows] = useState([]);
+  const [now, setNow] = useState(() => new Date());
   const [bucket, setBucket] = useState('pending');
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState('');
@@ -144,9 +154,18 @@ export default function MarketingReview({ today, onChanged }) {
   useEffect(() => {
     const controller = new AbortController();
     refresh(controller.signal);
-    const interval = setInterval(() => refresh(controller.signal), 60_000);
-    return () => { controller.abort(); clearInterval(interval); };
+    const refreshTimer = setInterval(() => refresh(controller.signal), 60_000);
+    const clockTimer = setInterval(() => setNow(new Date()), 30_000);
+    return () => { controller.abort(); clearInterval(refreshTimer); clearInterval(clockTimer); };
   }, [refresh]);
+
+  const localTimes = useMemo(() => {
+    const zones = new Set(rows.flatMap(lead => lead.location?.zones?.map(zone => zone.tz) || []));
+    return new Map([...zones].map(timeZone => [timeZone, new Intl.DateTimeFormat('en-GB', {
+      timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true
+    }).format(now)]));
+  }, [now, rows]);
+  const instant = now.toISOString();
 
   const needle = search.trim().toLowerCase();
   const bucketRows = rows.filter(lead => bucketOf(lead) === bucket);
@@ -242,7 +261,8 @@ export default function MarketingReview({ today, onChanged }) {
         <table className="st-table">
           <thead><tr><th>Lead</th><th>{bucket === 'followups' ? 'Follow-up owner' : 'Sales owner'}</th>
             <th>{bucket === 'pending' ? 'Reason' : bucket === 'reviewed' ? 'Reviewed by' : 'Due'}</th>
-            <th>{bucket === 'pending' ? 'Last updated' : 'Review saved'}</th><th>{bucket === 'pending' ? 'Latest comment' : 'Review note'}</th></tr></thead>
+            <th>{bucket === 'pending' ? 'Last updated' : 'Review saved'}</th><th>{bucket === 'pending' ? 'Latest comment' : 'Review note'}</th>
+            <th title="Based on the lead’s phone number">Country</th><th>Local date &amp; time</th></tr></thead>
           <tbody>{filtered.map(lead => <tr key={lead.id} onClick={event => {
             if (!event.target.closest('button')) event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
             setNotice('');
@@ -255,6 +275,8 @@ export default function MarketingReview({ today, onChanged }) {
             <td>{formatIstTime(bucket === 'pending' ? lead.at : lead.review?.at)}</td><td className="marketing-note">
               <span>{(bucket === 'pending' ? lead.comment : lead.review?.comment) || '–'}</span>
             </td>
+            <td>{lead.location?.country || 'Unknown'}</td>
+            <td><LeadLocalDateTime location={lead.location} times={localTimes} instant={instant} /></td>
           </tr>)}</tbody>
         </table>
       </div>}

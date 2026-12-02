@@ -60,7 +60,7 @@ it('denies Marketing lead lists, histories and writes to a Sales login', async (
 
 it('limits every Marketing queue and direct lead access to the Migration Leads reference', async () => {
   const atsRows = [
-    lead,
+    { ...lead, PhoneNumber: '+880 0000 000000' },
     { ...lead, id: 21, References: 'Website Leads' },
     { ...lead, id: 22, References: ' migration leads ' },
     { ...lead, id: 23, References: 'Organic Leads Migration' },
@@ -80,6 +80,10 @@ it('limits every Marketing queue and direct lead access to the Migration Leads r
   });
   const result = await post({ action: 'marketingList' });
   expect(result.payload.rows.map(row => [row.id, row.bucket]).sort()).toEqual([[20, 'pending'], [22, 'reviewed'], [24, 'followups']]);
+  const pending = result.payload.rows.find(row => row.id === 20);
+  expect(pending.location).toMatchObject({ country: 'Bangladesh', zones: [{ place: 'Dhaka', tz: 'Asia/Dhaka' }] });
+  expect(pending).not.toHaveProperty('PhoneNumber');
+  expect(result.payload.rows.find(row => row.id === 22).location).toBeNull();
   expect((await post({ action: 'marketingProfile', leadId: 21 })).status).toBe(404);
   expect((await post({ action: 'marketingReview', leadId: 23, operation: 'verify', note: 'Checked' })).status).toBe(404);
   expect((await post({ action: 'marketingStatus', leadId: 21, status: 'Not Qualified', previous: '' })).status).toBe(404);

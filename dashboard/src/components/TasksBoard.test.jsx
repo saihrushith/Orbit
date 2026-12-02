@@ -89,7 +89,12 @@ describe('TasksBoard', () => {
     const descriptor = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
     Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value() { this.open = true; } });
     try {
-      mocks.getMarketingLeads.mockResolvedValueOnce({ rows: [{ id: 20, name: 'Review lead 20', owner: 'Harry', reason: 'Dead lead', at: '2026-12-01T04:00:00Z' }] });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-01T20:00:00Z'));
+      mocks.getMarketingLeads.mockResolvedValueOnce({ rows: [{
+        id: 20, name: 'Review lead 20', owner: 'Harry', reason: 'Dead lead', at: '2026-12-01T04:00:00Z',
+        location: { country: 'Bangladesh', zones: [{ tz: 'Asia/Dhaka', place: 'Dhaka' }] }
+      }] });
       mocks.getMarketingLeads.mockResolvedValueOnce({ rows: [{
         id: 20, name: 'Review lead 20', owner: 'Harry', bucket: 'reviewed',
         review: { by: 'Admin', comment: 'Confirmed the lead cannot be reached.', at: '2026-12-01T05:00:00Z' }
@@ -99,6 +104,9 @@ describe('TasksBoard', () => {
         : { rows: [{ id: 1, sender_type: 'candidate', body: 'I would like to know my options', created_at: '2026-12-01T01:00:00Z' }], hasMore: false });
       await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
       await click(byText('button.st-nav', 'Marketing'));
+      expect([...host.querySelectorAll('.marketing-list th')].slice(-3).map(heading => heading.textContent)).toEqual(['Latest comment', 'Country', 'Local date & time']);
+      expect(byText('.marketing-list td', 'Bangladesh')).toBeDefined();
+      expect(host.querySelector('.marketing-local-clock time').textContent).toMatch(/2 Dec.*2:00 am/i);
       await click(byText('button', 'Review lead 20'));
       expect(host.querySelector('dialog.marketing-lead-dialog .bubble-incoming').textContent).toContain('I would like to know my options');
       expect(host.querySelector('dialog #chat-send-btn')).toBeNull();
@@ -119,6 +127,7 @@ describe('TasksBoard', () => {
       expect(byText('.marketing-tabs button[aria-pressed="true"]', 'Reviewed')).toBeDefined();
       expect(byText('td', 'Confirmed the lead cannot be reached.')).toBeDefined();
     } finally {
+      vi.useRealTimers();
       if (descriptor) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', descriptor);
       else delete HTMLDialogElement.prototype.showModal;
     }
