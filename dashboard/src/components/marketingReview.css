@@ -25,15 +25,22 @@
 .marketing-tabs button[aria-pressed="true"] { color:var(--st-accent); border-bottom-color:var(--st-accent); font-weight:700; }
 .marketing-tabs span, .marketing-badge { font-size:12px; padding:3px 7px; border-radius:999px; background:var(--st-raised); color:var(--st-ink); white-space:nowrap; }
 .marketing-badge-due { background:#fff1d7; color:#774d12; }
-.marketing-list .st-table td { padding-top:9px; padding-bottom:9px; }
+.marketing-list .st-table { table-layout:fixed; min-width:940px; }
+.marketing-col-lead { width:17%; }
+.marketing-col-owner { width:10%; }
+.marketing-col-outcome { width:13%; }
+.marketing-col-updated { width:12%; }
+.marketing-col-country { width:10%; }
+.marketing-col-time { width:195px; }
+.marketing-list .st-table td { padding-top:9px; padding-bottom:9px; white-space:normal; overflow-wrap:anywhere; }
+.marketing-list .marketing-badge { display:inline-block; white-space:normal; }
 .marketing-list .st-scroll { max-height:none; }
 .marketing-lead-link { display:block; border:0; background:none; color:var(--st-accent); text-align:left; padding:0; font:inherit; font-weight:700; cursor:pointer; }
 .marketing-lead-link:hover { text-decoration:underline; }
-.marketing-note { white-space:pre-wrap; overflow-wrap:anywhere; min-width:180px; }
-.marketing-note > span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-.marketing-local-clock { display:grid; gap:3px; white-space:nowrap; font-size:12px; }
+.marketing-note > span { white-space:pre-wrap; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.marketing-local-clock { display:grid; gap:3px; font-size:12px; }
 .marketing-local-clock span { color:var(--st-ink-3); margin-right:4px; }
-.marketing-local-clock time { font-variant-numeric:tabular-nums; }
+.marketing-local-clock time { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .als-dialog.marketing-lead-dialog { position:fixed; inset:0; width:min(1240px,calc(100% - 40px)); max-width:none; height:min(800px,calc(100dvh - 48px)); max-height:none; margin:auto; }
 .marketing-lead-dialog .als-dialog-header { border-bottom:1px solid var(--st-line); align-items:center; padding:14px clamp(12px,3vw,28px); }
 .marketing-lead-dialog .als-sections { padding:8px clamp(12px,3vw,28px); border-bottom:1px solid var(--st-line); overflow:auto; }
