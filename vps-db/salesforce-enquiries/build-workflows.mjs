@@ -60,7 +60,7 @@ function gatewayRequest() {
     return [{ json: { lookup: false, sql } }];
   }
   if (p?.op === 'save' && p.values && typeof p.values === 'object') {
-    return [{ json: { lookup: false, sql: 'SELECT public.orbit_enquiry_save(' + sqlJSON(p) + ') AS payload' } }];
+    return [{ json: { lookup: false, sql: 'SELECT public.orbit_enquiry_save(' + sqlJSON({ ...p, immediate: true }) + ') AS payload' } }];
   }
   return [{ json: { lookup: false, sql: "SELECT '{\"success\":false,\"status\":400,\"error\":\"Invalid request\"}'::jsonb AS payload" } }];
 }
@@ -82,6 +82,15 @@ function results() {
   return [{ json: { payload: { success: true, rows: ($json.records || []).map(r => ({ id: r.Id, name: r.Name })) } } }];
 }
 
+function saveResponse() {
+  const row = $json.payload?.row;
+  if (!$json.payload?.success || !row) return [{ json: $json }];
+  if (row.sync_state === 'synced') return [{ json: { payload: { success: true, row } } }];
+  const rejected = row.sync_state === 'failed' || row.sync_state === 'conflict';
+  return [{ json: { payload: { success: false, status: rejected ? 409 : 503, error: row.sync_error ||
+    'Salesforce has not confirmed this save. Refresh the enquiry before trying again.' } } }];
+}
+
 const gateway = emit('orbit-salesforce-enquiries', 'Orbit Salesforce Data gateway', {
   request: node('webhook', 2.1, 'Salesforce Data request', { httpMethod: 'POST', path: 'orbit-salesforce-enquiries', authentication: 'headerAuth', responseMode: 'responseNode', options: {} }, key, 'trigger'),
   plan: codeNode('Plan portal request', source(gatewayRequest, ['sqlJSON', sqlJSON.toString()], ['escapeSoql', escapeSoql.toString()])),
@@ -92,10 +101,26 @@ const gateway = emit('orbit-salesforce-enquiries', 'Orbit Salesforce Data gatewa
   opportunity: http('Find Opportunities', org + version + '/query', { sendQuery: true, queryParameters: { parameters: [{ name: 'q', value: '={{ $json.soql }}' }] } }),
   shape: codeNode('Shape Opportunities', source(results)),
   db: query('Read or queue enquiry', '={{ $json.sql }}'),
+  owned: check('Claimed immediate save', '={{ $json.payload?.claimed === true }}'),
+  planReads: codeNode('Plan CRM reads', source(planRead, ...literals, ['immediate', 'true'])),
+  readCRM: composite('Read current Salesforce enquiry'),
+  planWrites: codeNode('Plan CRM writes', source(planWrite, ...literals, ['immediate', 'true'])),
+  needsWrite: check('Ready to write to Salesforce', '={{ $json.needsWrite }}'),
+  writeCRM: composite('Write and verify Salesforce enquiry'),
+  settle: codeNode('Prepare immediate sync results', source(applyWrites, ...literals, ['sqlJSON', sqlJSON.toString()], ['immediate', 'true'])),
+  record: query('Save confirmed Salesforce result', '={{ $json.sql }}'),
+  finalRead: query('Read saved enquiry from PostgreSQL', `={{ "SELECT jsonb_build_object('success',true,'row',to_jsonb(e) - 'pending_values') AS payload FROM public.orbit_salesforce_enquiries e WHERE e.id = " + Number($('Read or queue enquiry').first().json.payload.row.id) }}`),
+  status: codeNode('Return confirmed save status', source(saveResponse)),
   reply: node('respondToWebhook', 1.4, 'Return enquiry result', {
     respondWith: 'json', responseBody: '={{ JSON.stringify($json.payload) }}', options: { responseCode: '={{ $json.payload.status || 200 }}' }
   })
-}, '.add(request.to(plan.to(sourceOnly.onTrue(sheet.to(sourceOutput.to(reply))).onFalse(lookup.onTrue(opportunity.to(shape.to(reply))).onFalse(db.to(reply))))))');
+}, `.add(request.to(plan.to(sourceOnly.onTrue(sheet.to(sourceOutput.to(reply))).onFalse(
+  lookup.onTrue(opportunity.to(shape.to(reply))).onFalse(
+    db.to(owned.onTrue(planReads.to(readCRM.to(planWrites.to(
+      needsWrite.onTrue(writeCRM.to(settle.to(record.to(finalRead.to(status.to(reply)))))).onFalse(settle)
+    )))).onFalse(status))
+  )
+))))`);
 
 const takeSql = `WITH picked AS (
   SELECT id FROM public.orbit_salesforce_enquiries WHERE sync_state = 'pending'
@@ -111,7 +136,8 @@ UNION ALL SELECT * FROM (
 ) linked`;
 
 function planRead() {
-  const rows = $input.all().map(item => item.json);
+  const rows = immediate ? [$json.payload.row].map(row => ({ ...row, values: row.pending_values || row.values }))
+    : $input.all().map(item => item.json);
   const keys = ['Id', 'LastModifiedDate', ...fields].join(',');
   const quoted = value => "'" + String(value || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
   const requests = rows.map((row, index) => {
@@ -146,7 +172,7 @@ function planWrite() {
       continue;
     }
     if (row.salesforce_id && row.remote_modified && Date.parse(row.remote_modified) !== Date.parse(result.body.LastModifiedDate)) {
-      changes.push({ id: row.id, status: 'conflict', error: 'The enquiry has changed in Salesforce. Review it in CRM before retrying.' });
+      changes.push({ ...pull(row, result.body, 'conflict'), error: 'The enquiry changed in Salesforce. Reopen it to review the latest fields before retrying.' });
       continue;
     }
     if (!row.salesforce_id && result.body.totalSize) {
@@ -157,6 +183,11 @@ function planWrite() {
       referenceId: 'w' + index, body: row.values };
     if (row.salesforce_id && result.body.LastModifiedDate) request.httpHeaders = { 'If-Unmodified-Since': new Date(result.body.LastModifiedDate).toUTCString() };
     requests.push(request);
+    if (immediate) {
+      const target = row.salesforce_id || '@{' + request.referenceId + '.id}';
+      requests.push({ method: 'GET', referenceId: 'v' + index,
+        url: object + '/' + target + '?fields=' + encodeURIComponent(['Id', 'LastModifiedDate', ...fields].join(',')) });
+    }
     pending.push({ id: row.id, salesforceId: row.salesforce_id, referenceId: request.referenceId });
   }
   return [{ json: { changes, pending, needsWrite: requests.length > 0, body: { allOrNone: false, compositeRequest: requests } } }];
@@ -170,24 +201,34 @@ function applyWrites() {
     if (!reply) continue;
     const status = reply.httpStatusCode;
     const salesforceId = row.salesforceId || reply.body?.id;
-    if (status >= 200 && status < 300 && salesforceId) plan.changes.push({ id: row.id, status: 'accepted', salesforceId });
+    const verified = immediate && replies.get('v' + row.referenceId.slice(1));
+    const isVerified = verified?.httpStatusCode === 200 && verified.body.Id === salesforceId;
+    if (status >= 200 && status < 300 && salesforceId) {
+      if (isVerified) {
+        plan.changes.push({ id: row.id, status: 'synced', salesforceId, modified: verified.body.LastModifiedDate,
+          values: Object.fromEntries(fields.map(key => [key, verified.body[key] ?? null])) });
+      } else plan.changes.push({ id: row.id, status: 'accepted', salesforceId });
+    }
     else if (status >= 400 && status < 500 && status !== 429) plan.changes.push({
-      id: row.id, status: status === 412 ? 'conflict' : 'failed', error: 'Salesforce rejected the save (' + (reply.body?.[0]?.errorCode || status) + ').'
+      id: row.id, status: status === 412 ? 'conflict' : 'failed',
+      ...(status === 412 && isVerified ? { modified: verified.body.LastModifiedDate,
+        values: Object.fromEntries(fields.map(key => [key, verified.body[key] ?? null])) } : {}),
+      error: 'Salesforce rejected the save (' + (reply.body?.[0]?.errorCode || status) + ').'
     });
     // Ambiguous results leave the row in "sending" for review to prevent a duplicate create.
   }
-  return [{ json: { sql: 'SELECT public.orbit_enquiry_sync_result(value) FROM jsonb_array_elements(' + sqlJSON(plan.changes) + ')' } }];
+  return [{ json: { sql: 'SELECT count(public.orbit_enquiry_sync_result(value)) AS applied FROM jsonb_array_elements(' + sqlJSON(plan.changes) + ')' } }];
 }
 
 const sync = emit('orbit-salesforce-sync', 'Orbit Salesforce Enquiries sync', {
   schedule: node('scheduleTrigger', 1.2, 'Every minute', { rule: { interval: [{ field: 'minutes', minutesInterval: 1 }] } }, null, 'trigger'),
   claim: query('Claim queued and linked enquiries', takeSql),
-  plan: codeNode('Plan CRM reads', source(planRead, ...literals)),
+  plan: codeNode('Plan CRM reads', source(planRead, ...literals, ['immediate', 'false'])),
   read: composite('Read Salesforce records'),
-  writePlan: codeNode('Plan CRM writes', source(planWrite, ...literals)),
+  writePlan: codeNode('Plan CRM writes', source(planWrite, ...literals, ['immediate', 'false'])),
   needsWrite: check('Enquiries to send', '={{ $json.needsWrite }}'),
   write: composite('Apply Salesforce creates and edits'),
-  settle: codeNode('Prepare sync results', source(applyWrites, ['sqlJSON', sqlJSON.toString()])),
+  settle: codeNode('Prepare sync results', source(applyWrites, ['sqlJSON', sqlJSON.toString()], ['immediate', 'false'])),
   db: query('Save verified sync result', '={{ $json.sql }}')
 }, '.add(schedule.to(claim.to(plan.to(read.to(writePlan.to(needsWrite.onTrue(write.to(settle.to(db))).onFalse(settle.to(db))))))))');
 

@@ -69,7 +69,8 @@ function EnquiryForm({ record, opportunity, close, saved }) {
       const unchanged = slot.day === originalSlot.day && slot.time === originalSlot.time;
       const followup = unchanged && existing ? new Date(existing).toISOString() : followupTimestamp(slot.day, slot.time);
       const values = { ...form, FollowupDate_Time__c: followup };
-      await request({ op: 'save', id: record?.id, revision: record?.revision, requestId, values });
+      const result = await request({ op: 'save', id: record?.id, revision: record?.revision, requestId, values });
+      if (result.row?.sync_state !== 'synced') throw new Error('Salesforce has not confirmed this save. Refresh before retrying.');
       saved();
     } catch (problem) {
       setError(problem.message);
@@ -110,7 +111,7 @@ function EnquiryForm({ record, opportunity, close, saved }) {
         })}
       </fieldset>
       {error && <p role="alert" className="sf-error">{error}</p>}
-      <footer><button type="button" disabled={busy} onClick={close}>Cancel</button><button className="sf-primary" disabled={busy}>{busy ? 'Saving…' : 'Save enquiry'}</button></footer>
+      <footer><button type="button" disabled={busy} onClick={close}>Cancel</button><button className="sf-primary" disabled={busy}>{busy ? 'Saving to Salesforce…' : 'Save enquiry'}</button></footer>
     </form>
   </dialog>;
 }
@@ -197,6 +198,6 @@ export default function SalesforcePortal({ onBack }) {
       {view === 'crm' && before && <button type="button" disabled={busy} onClick={() => { void load(before); }}>Load more</button>}
     </div>
     {selected !== undefined && <EnquiryForm record={selected} opportunity={opportunity} close={() => setSelected(undefined)}
-      saved={() => { setSelected(undefined); setNotice('Enquiry saved to the sync queue.'); void load(); }} />}
+      saved={() => { setSelected(undefined); setNotice('Enquiry saved in Salesforce.'); void load(); }} />}
   </main>;
 }

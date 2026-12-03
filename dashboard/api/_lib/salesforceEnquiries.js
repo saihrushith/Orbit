@@ -56,7 +56,7 @@ export async function handleSalesforceEnquiries(body) {
   let response;
   try {
     response = await fetch(url, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(request.op === 'save' ? 35_000 : 20_000),
       headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key },
       body: JSON.stringify(request)
     });
