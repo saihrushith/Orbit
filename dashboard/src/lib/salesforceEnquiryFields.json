@@ -1,0 +1,809 @@
+[
+  {
+    "label": "Enquiry Name",
+    "name": "Name",
+    "type": "string",
+    "length": 80,
+    "required": true,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Opportunity Name",
+    "name": "Opportunity_Name__c",
+    "type": "reference",
+    "length": 18,
+    "required": true,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Source",
+    "name": "Source__c",
+    "type": "picklist",
+    "length": 255,
+    "required": false,
+    "controllerName": null,
+    "options": [
+      {
+        "label": "Australia Presales",
+        "value": "Australia Presales",
+        "validFor": null
+      },
+      {
+        "label": "Europe Pre Sales",
+        "value": "Europe Pre Sales",
+        "validFor": null
+      },
+      {
+        "label": "Saudi Arabia Presales",
+        "value": "Saudi Arabia Presales",
+        "validFor": null
+      },
+      {
+        "label": "Middle East Presales",
+        "value": "Middle East Presales",
+        "validFor": null
+      },
+      {
+        "label": "Australia email marketing Healthcare",
+        "value": "Australia email marketing Healthcare",
+        "validFor": null
+      },
+      {
+        "label": "Australia Email marketing Automotive",
+        "value": "Australia Email marketing Automotive",
+        "validFor": null
+      },
+      {
+        "label": "Australia email marketing hospitality",
+        "value": "Australia email marketing hospitality",
+        "validFor": null
+      },
+      {
+        "label": "Australia others",
+        "value": "Australia others",
+        "validFor": null
+      },
+      {
+        "label": "Europe Email marketing -East Europe",
+        "value": "Europe Email marketing -East Europe",
+        "validFor": null
+      },
+      {
+        "label": "Europe Email marketing -Central Europe",
+        "value": "Europe Email marketing -Central Europe",
+        "validFor": null
+      },
+      {
+        "label": "Europe Email marketing -West Europe",
+        "value": "Europe Email marketing -West Europe",
+        "validFor": null
+      },
+      {
+        "label": "Europe Email marketing",
+        "value": "Europe Email marketing",
+        "validFor": null
+      },
+      {
+        "label": "Linked in marketing",
+        "value": "Linked in marketing",
+        "validFor": null
+      },
+      {
+        "label": "Facebook Marketing",
+        "value": "Facebook Marketing",
+        "validFor": null
+      },
+      {
+        "label": "Twitter Marketing",
+        "value": "Twitter Marketing",
+        "validFor": null
+      },
+      {
+        "label": "New Zealand",
+        "value": "New Zealand",
+        "validFor": null
+      },
+      {
+        "label": "New Zealand Presales",
+        "value": "New Zealand Presales",
+        "validFor": null
+      }
+    ]
+  },
+  {
+    "label": "Region",
+    "name": "Region__c",
+    "type": "picklist",
+    "length": 255,
+    "required": true,
+    "controllerName": null,
+    "options": [
+      {
+        "label": "Australia",
+        "value": "Australia",
+        "validFor": null
+      },
+      {
+        "label": "Europe",
+        "value": "Europe",
+        "validFor": null
+      },
+      {
+        "label": "Middle East",
+        "value": "Middle East",
+        "validFor": null
+      },
+      {
+        "label": "HealthCare",
+        "value": "HealthCare",
+        "validFor": null
+      },
+      {
+        "label": "New Zealand",
+        "value": "New Zealand",
+        "validFor": null
+      }
+    ]
+  },
+  {
+    "label": "Location",
+    "name": "Location__c",
+    "type": "picklist",
+    "length": 255,
+    "required": true,
+    "controllerName": null,
+    "options": [
+      {
+        "label": "Albania",
+        "value": "Albania",
+        "validFor": null
+      },
+      {
+        "label": "Andorra",
+        "value": "Andorra",
+        "validFor": null
+      },
+      {
+        "label": "Armenia",
+        "value": "Armenia",
+        "validFor": null
+      },
+      {
+        "label": "Australian Capital Territory (ACT)",
+        "value": "Australian Capital Territory (ACT)",
+        "validFor": null
+      },
+      {
+        "label": "Austria",
+        "value": "Austria",
+        "validFor": null
+      },
+      {
+        "label": "Azerbaijan",
+        "value": "Azerbaijan",
+        "validFor": null
+      },
+      {
+        "label": "Bahrain",
+        "value": "Bahrain",
+        "validFor": null
+      },
+      {
+        "label": "Belarus",
+        "value": "Belarus",
+        "validFor": null
+      },
+      {
+        "label": "Belgium",
+        "value": "Belgium",
+        "validFor": null
+      },
+      {
+        "label": "Bosnia and Herzegovina",
+        "value": "Bosnia and Herzegovina",
+        "validFor": null
+      },
+      {
+        "label": "Bulgaria",
+        "value": "Bulgaria",
+        "validFor": null
+      },
+      {
+        "label": "Croatia",
+        "value": "Croatia",
+        "validFor": null
+      },
+      {
+        "label": "Cyprus",
+        "value": "Cyprus",
+        "validFor": null
+      },
+      {
+        "label": "Czech Republic",
+        "value": "Czech Republic",
+        "validFor": null
+      },
+      {
+        "label": "Denmark",
+        "value": "Denmark",
+        "validFor": null
+      },
+      {
+        "label": "Estonia",
+        "value": "Estonia",
+        "validFor": null
+      },
+      {
+        "label": "Finland",
+        "value": "Finland",
+        "validFor": null
+      },
+      {
+        "label": "France",
+        "value": "France",
+        "validFor": null
+      },
+      {
+        "label": "Georgia",
+        "value": "Georgia",
+        "validFor": null
+      },
+      {
+        "label": "Germany",
+        "value": "Germany",
+        "validFor": null
+      },
+      {
+        "label": "Greece",
+        "value": "Greece",
+        "validFor": null
+      },
+      {
+        "label": "Hungary",
+        "value": "Hungary",
+        "validFor": null
+      },
+      {
+        "label": "Iceland",
+        "value": "Iceland",
+        "validFor": null
+      },
+      {
+        "label": "Ireland",
+        "value": "Ireland",
+        "validFor": null
+      },
+      {
+        "label": "Italy",
+        "value": "Italy",
+        "validFor": null
+      },
+      {
+        "label": "Kazakhstan",
+        "value": "Kazakhstan",
+        "validFor": null
+      },
+      {
+        "label": "Kosovo",
+        "value": "Kosovo",
+        "validFor": null
+      },
+      {
+        "label": "Kuwait",
+        "value": "Kuwait",
+        "validFor": null
+      },
+      {
+        "label": "Latvia",
+        "value": "Latvia",
+        "validFor": null
+      },
+      {
+        "label": "Liechtenstein",
+        "value": "Liechtenstein",
+        "validFor": null
+      },
+      {
+        "label": "Lithuania",
+        "value": "Lithuania",
+        "validFor": null
+      },
+      {
+        "label": "Luxembourg",
+        "value": "Luxembourg",
+        "validFor": null
+      },
+      {
+        "label": "Malta",
+        "value": "Malta",
+        "validFor": null
+      },
+      {
+        "label": "Moldova",
+        "value": "Moldova",
+        "validFor": null
+      },
+      {
+        "label": "Monaco",
+        "value": "Monaco",
+        "validFor": null
+      },
+      {
+        "label": "Montenegro",
+        "value": "Montenegro",
+        "validFor": null
+      },
+      {
+        "label": "Netherlands",
+        "value": "Netherlands",
+        "validFor": null
+      },
+      {
+        "label": "New South Wales (NSW)",
+        "value": "New South Wales (NSW)",
+        "validFor": null
+      },
+      {
+        "label": "New Zealand",
+        "value": "New Zealand",
+        "validFor": null
+      },
+      {
+        "label": "North Macedonia",
+        "value": "North Macedonia",
+        "validFor": null
+      },
+      {
+        "label": "Northern Territory (NT)",
+        "value": "Northern Territory (NT)",
+        "validFor": null
+      },
+      {
+        "label": "Norway",
+        "value": "Norway",
+        "validFor": null
+      },
+      {
+        "label": "Oman",
+        "value": "Oman",
+        "validFor": null
+      },
+      {
+        "label": "Poland",
+        "value": "Poland",
+        "validFor": null
+      },
+      {
+        "label": "Portugal",
+        "value": "Portugal",
+        "validFor": null
+      },
+      {
+        "label": "Qatar",
+        "value": "Qatar",
+        "validFor": null
+      },
+      {
+        "label": "Queensland (QLD)",
+        "value": "Queensland (QLD)",
+        "validFor": null
+      },
+      {
+        "label": "Romania",
+        "value": "Romania",
+        "validFor": null
+      },
+      {
+        "label": "Russia",
+        "value": "Russia",
+        "validFor": null
+      },
+      {
+        "label": "San Marino",
+        "value": "San Marino",
+        "validFor": null
+      },
+      {
+        "label": "Saudi Arabia",
+        "value": "Saudi Arabia",
+        "validFor": null
+      },
+      {
+        "label": "Serbia",
+        "value": "Serbia",
+        "validFor": null
+      },
+      {
+        "label": "Slovakia",
+        "value": "Slovakia",
+        "validFor": null
+      },
+      {
+        "label": "Slovenia",
+        "value": "Slovenia",
+        "validFor": null
+      },
+      {
+        "label": "South Australia (SA)",
+        "value": "South Australia (SA)",
+        "validFor": null
+      },
+      {
+        "label": "Spain",
+        "value": "Spain",
+        "validFor": null
+      },
+      {
+        "label": "Sweden",
+        "value": "Sweden",
+        "validFor": null
+      },
+      {
+        "label": "Switzerland",
+        "value": "Switzerland",
+        "validFor": null
+      },
+      {
+        "label": "Tasmania (TAS)",
+        "value": "Tasmania (TAS)",
+        "validFor": null
+      },
+      {
+        "label": "Turkey",
+        "value": "Turkey",
+        "validFor": null
+      },
+      {
+        "label": "Ukraine",
+        "value": "Ukraine",
+        "validFor": null
+      },
+      {
+        "label": "United Arab Emirates (UAE)",
+        "value": "United Arab Emirates (UAE)",
+        "validFor": null
+      },
+      {
+        "label": "United Kingdom (UK)",
+        "value": "United Kingdom (UK)",
+        "validFor": null
+      },
+      {
+        "label": "Vatican City",
+        "value": "Vatican City",
+        "validFor": null
+      },
+      {
+        "label": "Victoria (VIC)",
+        "value": "Victoria (VIC)",
+        "validFor": null
+      },
+      {
+        "label": "Western Australia (WA)",
+        "value": "Western Australia (WA)",
+        "validFor": null
+      }
+    ]
+  },
+  {
+    "label": "Status",
+    "name": "Status__c",
+    "type": "picklist",
+    "length": 255,
+    "required": false,
+    "controllerName": null,
+    "options": [
+      {
+        "label": "Call initiated",
+        "value": "Call initiated",
+        "validFor": null
+      },
+      {
+        "label": "1st follow up",
+        "value": "1st follow up",
+        "validFor": null
+      },
+      {
+        "label": "2nd follow up",
+        "value": "2nd follow up",
+        "validFor": null
+      },
+      {
+        "label": "3rd follow up",
+        "value": "3rd follow up",
+        "validFor": null
+      },
+      {
+        "label": "4th Follow up",
+        "value": "4th Follow up",
+        "validFor": null
+      },
+      {
+        "label": "Mail sent with details",
+        "value": "Mail sent with details",
+        "validFor": null
+      },
+      {
+        "label": "RPC",
+        "value": "RPC",
+        "validFor": null
+      },
+      {
+        "label": "RPC - 1st follow up",
+        "value": "RPC - 1st follow up",
+        "validFor": null
+      },
+      {
+        "label": "RPC - 2st follow up",
+        "value": "RPC - 2st follow up",
+        "validFor": null
+      },
+      {
+        "label": "RPC - 3rd follow up",
+        "value": "RPC - 3rd follow up",
+        "validFor": null
+      },
+      {
+        "label": "RPC - 4th Follow up",
+        "value": "RPC - 4th Follow up",
+        "validFor": null
+      },
+      {
+        "label": "Passive client (Negetive Client)",
+        "value": "Passive client (Negetive Client)",
+        "validFor": null
+      },
+      {
+        "label": "Virtual Appointment Fixed",
+        "value": "Virtual Appointment Fixed",
+        "validFor": null
+      },
+      {
+        "label": "F2F appointment fixed",
+        "value": "F2F appointment fixed",
+        "validFor": null
+      },
+      {
+        "label": "Follow up after appointment",
+        "value": "Follow up after appointment",
+        "validFor": null
+      },
+      {
+        "label": "After Appoinment - 1st follow up",
+        "value": "After Appoinment - 1st follow up",
+        "validFor": null
+      },
+      {
+        "label": "After Appoinment - 2st follow up",
+        "value": "After Appoinment - 2st follow up",
+        "validFor": null
+      },
+      {
+        "label": "After Appoinment - 3rd follow up",
+        "value": "After Appoinment - 3rd follow up",
+        "validFor": null
+      },
+      {
+        "label": "After Appoinment - 4th Follow up",
+        "value": "After Appoinment - 4th Follow up",
+        "validFor": null
+      },
+      {
+        "label": "client not responding after appointment",
+        "value": "client not responding after appointment",
+        "validFor": null
+      },
+      {
+        "label": "mandate awarded",
+        "value": "mandate awarded",
+        "validFor": null
+      },
+      {
+        "label": "Agreement signed",
+        "value": "Agreement signed",
+        "validFor": null
+      },
+      {
+        "label": "Lead converted to client",
+        "value": "Lead converted to client",
+        "validFor": null
+      }
+    ]
+  },
+  {
+    "label": "Enquiry Industry",
+    "name": "Prospect_Industry__c",
+    "type": "picklist",
+    "length": 255,
+    "required": false,
+    "controllerName": null,
+    "options": [
+      {
+        "label": "Automobile",
+        "value": "Automobile",
+        "validFor": null
+      },
+      {
+        "label": "Health Care",
+        "value": "Health Care",
+        "validFor": null
+      },
+      {
+        "label": "Others",
+        "value": "Others",
+        "validFor": null
+      }
+    ]
+  },
+  {
+    "label": "Enquiry Interest Area",
+    "name": "Prospect_Interest_Area__c",
+    "type": "picklist",
+    "length": 255,
+    "required": false,
+    "controllerName": "Prospect_Industry__c",
+    "options": [
+      {
+        "label": "Vehicle Sales",
+        "value": "Vehicle Sales",
+        "validFor": "gAAA"
+      },
+      {
+        "label": "Aftermarket Parts",
+        "value": "Aftermarket Parts",
+        "validFor": "gAAA"
+      },
+      {
+        "label": "Vehicle Maintenance",
+        "value": "Vehicle Maintenance",
+        "validFor": "gAAA"
+      },
+      {
+        "label": "Fleet Management",
+        "value": "Fleet Management",
+        "validFor": "gAAA"
+      },
+      {
+        "label": "Vehicle Financing",
+        "value": "Vehicle Financing",
+        "validFor": "gAAA"
+      },
+      {
+        "label": "Insurance Services",
+        "value": "Insurance Services",
+        "validFor": "gAAA"
+      },
+      {
+        "label": "Medical Equipment",
+        "value": "Medical Equipment",
+        "validFor": "QAAA"
+      },
+      {
+        "label": "Consultation Services",
+        "value": "Consultation Services",
+        "validFor": "QAAA"
+      },
+      {
+        "label": "Healthcare Software Solutions",
+        "value": "Healthcare Software Solutions",
+        "validFor": "QAAA"
+      },
+      {
+        "label": "Health Insurance",
+        "value": "Health Insurance",
+        "validFor": "QAAA"
+      },
+      {
+        "label": "Patient Care Services",
+        "value": "Patient Care Services",
+        "validFor": "QAAA"
+      },
+      {
+        "label": "Pharmaceutical Solutions",
+        "value": "Pharmaceutical Solutions",
+        "validFor": "QAAA"
+      }
+    ]
+  },
+  {
+    "label": "Other Enquiry Industry",
+    "name": "Other_Enquiry_Industry__c",
+    "type": "textarea",
+    "length": 255,
+    "required": false,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Website",
+    "name": "SCSCHAMPS__Website__c",
+    "type": "url",
+    "length": 255,
+    "required": false,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "URL",
+    "name": "SCSCHAMPS__URL__c",
+    "type": "url",
+    "length": 255,
+    "required": false,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Address",
+    "name": "SCSCHAMPS__Address__c",
+    "type": "textarea",
+    "length": 32768,
+    "required": false,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Followup DateTime",
+    "name": "FollowupDate_Time__c",
+    "type": "datetime",
+    "length": 0,
+    "required": false,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Remarks",
+    "name": "SCSCHAMPS__Remarks__c",
+    "type": "textarea",
+    "length": 255,
+    "required": false,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Contact Person",
+    "name": "SCSCHAMPS__Last_Name__c",
+    "type": "string",
+    "length": 100,
+    "required": true,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Mobile",
+    "name": "SCSCHAMPS__MobilePhone__c",
+    "type": "phone",
+    "length": 40,
+    "required": true,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Email",
+    "name": "SCSCHAMPS__Email__c",
+    "type": "email",
+    "length": 80,
+    "required": true,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Alternate Email",
+    "name": "SCSCHAMPS__Alternate_Email__c",
+    "type": "email",
+    "length": 80,
+    "required": false,
+    "controllerName": null,
+    "options": []
+  },
+  {
+    "label": "Designation",
+    "name": "SCSCHAMPS__Designation__c",
+    "type": "string",
+    "length": 255,
+    "required": false,
+    "controllerName": null,
+    "options": []
+  }
+]

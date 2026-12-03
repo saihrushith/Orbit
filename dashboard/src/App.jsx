@@ -26,6 +26,7 @@ const AnalyticsHub = lazy(() => import('./components/AnalyticsHub'));
 const EmailDashboard = lazy(() => import('./components/EmailDashboard'));
 const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
 const AnalyticsPortal = lazy(() => import('./components/AnalyticsPortal'));
+const SalesforcePortal = lazy(() => import('./components/SalesforcePortal'));
 const ContentPortal = lazy(() => import('./components/ContentPortal'));
 const MailBoard = lazy(() => import('./components/MailBoard'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
@@ -104,7 +105,7 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 // Every card of the gateway (an email account sees only its own email dashboard).
 // The sales@ mailbox as the email screen shows it (name in the side bar and on emails written from the dashboard).
 const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
-const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'email', 'email-sales'];
+const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales'];
 
 function PortalLoading() {
   return <p role="status" style={{ padding: '24px', color: 'var(--wa-text-muted)' }}>Loading workspace…</p>;
@@ -116,7 +117,7 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -676,9 +677,10 @@ export default function App() {
           emailSalesSession={emailSalesSession}
           analyticsSession={analyticsSession}
           contentSession={contentSession}
+          salesforceSession={adminSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
-          hiddenPortals={emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
+          hiddenPortals={emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !adminSession ? ['salesforce'] : []), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -730,6 +732,14 @@ export default function App() {
   // ============================================================================
   // RENDER 3d: CONTENT STUDIO (the social posts and blogs the automations make; admins only, signed in with the admin login)
   // ============================================================================
+  if (portalMode === 'salesforce') {
+    return adminSession ? (
+      <Suspense fallback={<PortalLoading />}>
+        <SalesforcePortal onBack={() => switchPortalMode('gateway')} />
+      </Suspense>
+    ) : <TeamAuthModal portal="admin" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />;
+  }
+
   if (portalMode === 'content') {
     return (
       <>
