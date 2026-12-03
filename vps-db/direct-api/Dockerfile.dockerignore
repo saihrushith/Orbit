@@ -1,0 +1,17 @@
+**
+!vps-db/
+vps-db/*
+!vps-db/ats-api-workflow.json
+!vps-db/check-request.sheets-api.js
+!vps-db/data-api/
+vps-db/data-api/*
+!vps-db/data-api/build.js
+!vps-db/data-api/query.js
+!vps-db/data-api/prepare.js
+!vps-db/direct-api/
+vps-db/direct-api/*
+!vps-db/direct-api/Dockerfile
+!vps-db/direct-api/package.json
+!vps-db/direct-api/package-lock.json
+!vps-db/direct-api/*.mjs
+vps-db/direct-api/*.test.mjs

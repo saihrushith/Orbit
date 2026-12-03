@@ -1,3 +1,4 @@
+import { fetchAts } from './_lib/atsTransport.js';
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
 import { addDays, daysBetween, istDayOf, todayInIst } from '../src/lib/leadAnalytics.js';
@@ -34,7 +35,6 @@ import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, salesDayOf, salesDayStart, assign
 //   emailInfo / emailSend   the first-contact email of a lead (template by Position and Reference, one click, once per lead and address)
 //   emails    the emails sent (a person sees their own; an admin picks)
 //   emailSettings  admin: the mailbox (password write-only) and the email templates
-const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
 const KEY_LAST_EVENT = 'tasks_last_event_id';
 const KEY_ARRIVAL_HOLD_DAY = 'sales_arrival_hold_day';
 const KEY_DRIP = 'tasks_drip_per_day';
@@ -367,17 +367,11 @@ export async function syncSpecialLeads(today) {
 // The Latest Comments cell, written the way every other edit is (sheet, database, edit log).
 const writeComment = (member, leadId, value, expected) => writeCell(member, leadId, 'Latest Comments', value, expected);
 async function writeCell(member, leadId, column, value, expected) {
-  const key = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
-  if (!key) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
   let upstream;
   try {
-    upstream = await fetch(WEBHOOK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': key },
-      body: JSON.stringify({ action: 'update', table: 'ats', id: leadId, column, value, expected, user: { id: member.id, email: member.email, name: member.name } }),
-      signal: AbortSignal.timeout(25_000)
-    });
-  } catch {
+    upstream = await fetchAts(member, { action: 'update', table: 'ats', id: leadId, column, value, expected });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
     throw new HttpError(502, 'Could not reach the ATS service. Please try again.');
   }
   const payload = await upstream.json().catch(() => null);

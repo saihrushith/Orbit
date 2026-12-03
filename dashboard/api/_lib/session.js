@@ -10,7 +10,7 @@ const unb64 = (s) => Buffer.from(s, 'base64url');
 function secret() {
   const own = (process.env.ORBIT_AUTH_SECRET || '').trim();
   if (own.length >= 32) return own;
-  const base = (process.env.ORBIT_DATA_WEBHOOK_KEY || process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
+  const base = (process.env.ORBIT_DATA_WEBHOOK_KEY || process.env.ORBIT_ATS_WEBHOOK_KEY || process.env.ORBIT_DIRECT_DB_KEY || '').trim();
   if (!base) throw new Error('Sign-in is not configured (no server key)');
   return crypto.createHash('sha256').update('orbit-session|' + base).digest('hex');
 }

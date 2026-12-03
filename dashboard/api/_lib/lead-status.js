@@ -1,3 +1,4 @@
+import { fetchAts } from './atsTransport.js';
 import { assertSameOrigin, HttpError, rateLimit, requireTeamMember, sendError } from './server.js';
 import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../../src/lib/leadStage.js';
 import { PEOPLE } from '../../src/lib/taskRules.js';
@@ -7,18 +8,11 @@ import { all, ATS_FIELDS, ATS_PROFILE_FIELDS, AUDIT_FIELDS, CHAT_FIELDS, DIGITS,
 export { matchLead } from './lead-history.js';
 
 async function ats(member, request) {
-  const url = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
-  const secret = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
-  if (!secret) throw new HttpError(503, 'The ATS connection is not configured.');
   let response;
   try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': secret },
-      body: JSON.stringify({ ...request, table: 'ats', user: { id: member.id, email: member.email, name: member.name } }),
-      signal: AbortSignal.timeout(25_000)
-    });
-  } catch {
+    response = await fetchAts(member, { ...request, table: 'ats' });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
     throw new HttpError(502, 'The ATS did not respond. Refresh the lead before trying again.');
   }
   const data = await response.json().catch(() => null);

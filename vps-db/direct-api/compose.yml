@@ -1,0 +1,24 @@
+services:
+  orbit-direct-api:
+    build:
+      context: ../..
+      dockerfile: vps-db/direct-api/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    networks: [n8n]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${ORBIT_DOCKER_NETWORK:-n8n_default}"
+      traefik.http.routers.orbit-direct-api.rule: "Host(`${ORBIT_DIRECT_DB_HOSTNAME:?Set the direct database service hostname}`)"
+      traefik.http.routers.orbit-direct-api.entrypoints: websecure
+      traefik.http.routers.orbit-direct-api.tls.certresolver: "${ORBIT_TRAEFIK_CERT_RESOLVER:?Set the HTTPS certificate resolver}"
+      traefik.http.services.orbit-direct-api.loadbalancer.server.port: "8080"
+networks:
+  n8n:
+    external: true
+    name: "${ORBIT_DOCKER_NETWORK:-n8n_default}"

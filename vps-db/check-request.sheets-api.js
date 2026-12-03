@@ -5,6 +5,6 @@ const user = body.user || {};
 if (!user.id || !user.email) throw new Error('Missing user');
 if (!['tables', 'load', 'version', 'update', 'append', 'delete', 'saveView'].includes(body.action)) throw new Error('Unknown action');
 const table = body.table || 'ats';
-if (!SHEET_MAP[table]) throw new Error('Unknown sheet');
+if (!Object.hasOwn(SHEET_MAP, table)) throw new Error('Unknown sheet');
 return [{ json: { action: body.action, table, sheet: SHEET_MAP[table], user, body,
   sheets: ORDER.map(t => ({ table: t, label: SHEET_MAP[t].label })) } }];

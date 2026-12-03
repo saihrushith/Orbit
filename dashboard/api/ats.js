@@ -1,3 +1,5 @@
+import { fetchAts } from './_lib/atsTransport.js';
+import { usesDirectDatabase } from './_lib/directDatabase.js';
 import {
   HttpError,
   assertSameOrigin,
@@ -12,9 +14,7 @@ import handleLeadStatus from './_lib/lead-status.js';
 import { personOfMember } from '../src/lib/taskRules.js';
 
 // The ATS sheet: every approved team member can read it, edit cells and add rows.
-// Requests are checked here, then forwarded to the private n8n "Orbit ATS API" workflow, which
-// writes to the Google Sheet first and then to the Orbit database (see vps-db/build-ats-api-workflow.js).
-const WEBHOOK_URL = (process.env.ORBIT_ATS_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-ats';
+// The selected ATS transport uses the same planners for Postgres and Sheet-first tabs.
 // Trimmed: a pasted value often carries a trailing space or newline, which n8n would reject.
 const WEBHOOK_KEY = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
 
@@ -171,19 +171,13 @@ export default async function handler(req, res) {
     if (request.table === 'ats' && request.action === 'append' && request.rows.some(row => String(row[LEAD_STATUS_COLUMN] || '').trim())) {
       throw new HttpError(400, 'Add the lead first, then set its Lead Status.');
     }
-    if (!WEBHOOK_KEY) throw new HttpError(500, 'The ATS sheet is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
     if (request.action === 'analytics') return res.status(200).json(await trafficReport(request, member));
 
     let upstream;
     try {
-      upstream = await fetch(WEBHOOK_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Orbit-Key': WEBHOOK_KEY },
-        // The user comes from the verified session, never from the browser.
-        body: JSON.stringify({ ...request, user: { id: member.id, email: member.email, name: member.name } }),
-        signal: AbortSignal.timeout(25_000)
-      });
+      upstream = await fetchAts(member, request);
     } catch (netErr) {
+      if (netErr instanceof HttpError) throw netErr;
       console.error('ATS service unreachable:', netErr);
       throw new HttpError(502, 'Could not reach the ATS service. Please try again.');
     }
@@ -196,6 +190,8 @@ export default async function handler(req, res) {
       return res.status(409).json({ success: false, conflict: true, error: payload.error });
     }
     if (upstream.status === 400 && payload?.error) throw new HttpError(400, payload.error);
+    if (usesDirectDatabase() && [401, 403, 404].includes(upstream.status)) throw new HttpError(502, 'Could not reach the configured ATS database service.');
+    if (usesDirectDatabase() && upstream.status === 503) throw new HttpError(503, payload?.error || 'The ATS database service is unavailable.');
     if (upstream.status === 401 || upstream.status === 403) {
       console.error(`ATS service rejected the key (HTTP ${upstream.status})`);
       throw new HttpError(502, 'The ATS service rejected the dashboard\'s key. ORBIT_ATS_WEBHOOK_KEY in Vercel must match the "Orbit ATS key" credential in n8n.');

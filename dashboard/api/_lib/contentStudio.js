@@ -1,7 +1,7 @@
-// Content studio (admins only). Posts and blogs live in the database table content_items, reached through the private n8n webhook
-// "Orbit Content DB API". Picture previews (Drive) and AI captions still go through "Orbit Content Studio API".
+// Content Studio stores posts and blogs in content_items. Picture previews (Drive) and AI captions use the n8n Content Studio API.
 import { CONTENT_SHEETS, MAX_CELL, approvedPromotionLine } from '../../src/lib/contentSpec.js';
 import { toColumns, toRow } from '../../src/lib/contentRows.js';
+import { directRequest, usesDirectDatabase } from './directDatabase.js';
 import { HttpError } from './errors.js';
 
 const DB_URL = (process.env.ORBIT_CONTENT_DB_WEBHOOK_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-content-db';
@@ -110,7 +110,21 @@ async function post(url, request, what, startOnly = false) {
   return payload;
 }
 export const callContent = (request) => post(STUDIO_URL, request, 'the content service');
-const callDb = (request) => post(DB_URL, request, 'the content database');
+async function callDb(request) {
+  if (!usesDirectDatabase()) return post(DB_URL, request, 'the content database');
+  let res;
+  try {
+    res = await directRequest('content', request);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(502, 'Could not reach the content database. Please try again.');
+  }
+  const payload = await res.json().catch(() => null);
+  if (!res.ok || !payload?.success) {
+    throw new HttpError([400, 409].includes(res.status) ? res.status : 502, payload?.error || 'The content database could not confirm the request.');
+  }
+  return payload;
+}
 
 export async function handleContent(body) {
   const request = validateContentRequest(body);
