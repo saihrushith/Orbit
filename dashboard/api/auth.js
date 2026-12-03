@@ -3,6 +3,7 @@
 import { HttpError } from './_lib/errors.js';
 import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
+import { verifySalesforceLogin } from './_lib/salesforceEnquiries.js';
 import { SESSION_SECONDS, issueToken } from './_lib/session.js';
 
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/;
@@ -31,7 +32,8 @@ export default async function handler(req, res) {
       if (!email || !password) throw new HttpError(400, 'Please enter your email address and password.');
       rateLimit(`login:${clientIp(req)}`, 30, 60_000);
       rateLimit(`login:${email}`, 8, 60_000);
-      const member = await callData({ op: 'auth_verify', email, password });
+      const member = await callData({ op: 'auth_verify', email, password })
+        || (body.portal === 'salesforce' ? await verifySalesforceLogin(email, password) : null);
       if (!member) return res.status(401).json({ success: false, code: 'invalid_credentials', error: 'Invalid email or password.' });
       return res.status(200).json({ success: true, session: session(member) });
     }
@@ -67,7 +69,7 @@ export default async function handler(req, res) {
     }
 
     // everything below needs a signed-in member
-    const { member } = await requireTeamMember(req);
+    const { member } = await requireTeamMember(req, undefined, { allowSalesforceOnly: true });
     if (action === 'refresh') return res.status(200).json({ success: true, session: session(member) });
     if (action === 'touch') {
       await callData({ op: 'touch', id: member.id });

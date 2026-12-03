@@ -2,6 +2,8 @@
 //   Vivek   works the Marketing leads: ATS • Marketing only
 //   Deeksha and Harry work the Migration leads: ATS • Migration only
 // The Sales team portal is open to all three whatever their ATS access is.
+export const SALESFORCE_ONLY_ROLE = 'salesforce_only';
+
 const firstName = (member) => String(member?.name ?? '').trim().split(/\s+/)[0].toLowerCase();
 
 // The email automation (Deeksha's mailbox) is for Deeksha and admins.

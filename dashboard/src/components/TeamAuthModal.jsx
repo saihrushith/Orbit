@@ -43,6 +43,7 @@ export default function TeamAuthModal({
   const [isLoading, setIsLoading] = useState(false);
 
   const isAdmin = portal === 'admin';
+  const isSalesforce = portal === 'salesforce';
   const isAts = portal === 'ats' || portal === 'ats-marketing';
   const atsName = portal === 'ats-marketing' ? 'ATS Sheet • Marketing' : 'ATS Sheet';
 
@@ -220,7 +221,7 @@ export default function TeamAuthModal({
               color: 'var(--wa-text-primary)',
               margin: '0 0 6px 0'
             }}>
-              {isAdmin ? 'Admin Command Center' : isAts ? atsName : 'Sales Team Workspace'}
+              {isAdmin ? 'Admin Command Center' : isSalesforce ? 'Salesforce Data' : isAts ? atsName : 'Sales Team Workspace'}
             </h2>
 
             <p style={{
@@ -231,6 +232,7 @@ export default function TeamAuthModal({
             }}>
               {isAdmin
                 ? 'Sign in with your executive credentials to access all branches and user approvals.'
+                : isSalesforce ? 'Sign in to manage Salesforce enquiries.'
                 : isAts
                   ? 'Sign in with your team account, or register for ATS Sheet access.'
                   : 'Sign in to your assigned branch or register a new sales rep account.'}
@@ -238,7 +240,7 @@ export default function TeamAuthModal({
           </div>
 
           {/* Mode Switcher Tabs for Sales and ATS Sheet (Sign In vs Register) */}
-          {!isAdmin && (
+          {!isAdmin && !isSalesforce && (
             <div style={{
               display: 'flex',
               backgroundColor: 'var(--wa-active-bg)',
@@ -438,7 +440,7 @@ export default function TeamAuthModal({
                   boxShadow: `0 4px 14px ${isAdmin ? 'rgba(0, 168, 132, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`
                 }}
               >
-                <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : isAts ? atsName : 'Sales Workspace'}`}</span>
+                <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : isSalesforce ? 'Salesforce Data' : isAts ? atsName : 'Sales Workspace'}`}</span>
                 <ArrowRight size={16} />
               </button>
               <button

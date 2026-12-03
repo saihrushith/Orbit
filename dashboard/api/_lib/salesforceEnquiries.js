@@ -48,8 +48,15 @@ export function validateEnquiryRequest(body) {
   }
 }
 
-export async function handleSalesforceEnquiries(body) {
-  const request = validateEnquiryRequest(body);
+export function handleSalesforceEnquiries(body) {
+  return requestGateway(validateEnquiryRequest(body));
+}
+
+export async function verifySalesforceLogin(email, password) {
+  return (await requestGateway({ op: 'verify_login', email, password })).member;
+}
+
+async function requestGateway(request) {
   const key = process.env.ORBIT_ATS_WEBHOOK_KEY?.trim();
   const url = process.env.ORBIT_SALESFORCE_ENQUIRIES_URL?.trim();
   if (!key || !url) throw new HttpError(503, 'Salesforce Data has not been connected on this deployment.');

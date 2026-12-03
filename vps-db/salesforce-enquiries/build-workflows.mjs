@@ -49,6 +49,11 @@ function gatewayRequest() {
     const term = typeof p.term === 'string' ? p.term.trim() : '';
     return [{ json: { lookup: true, soql: 'SELECT Id, Name FROM Opportunity__c WHERE Name LIKE \'%' + escapeSoql(term.slice(0, 80)) + '%\' ORDER BY Name LIMIT 20' } }];
   }
+  if (p?.op === 'verify_login' && typeof p.email === 'string' && p.email.length <= 254
+    && typeof p.password === 'string' && p.password.length <= 200) {
+    const args = sqlJSON({ email: p.email, password: p.password });
+    return [{ json: { lookup: false, sql: "SELECT jsonb_build_object('success',true,'member',public.orbit_auth_verify_salesforce(value->>'email',value->>'password')) AS payload FROM (VALUES (" + args + ")) request(value)" } }];
+  }
   if (p?.op === 'source') return [{ json: { source: true } }];
   if (p?.op === 'list') {
     const before = Number.isSafeInteger(p.before) && p.before > 0 ? p.before : null;

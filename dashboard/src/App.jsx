@@ -6,7 +6,7 @@ import useIsMobile from './hooks/useIsMobile';
 
 // Enterprise Multi-Portal & Production Components
 import PortalGateway from './components/PortalGateway';
-import { blockedPortals, emailMailboxOf } from './lib/portalAccess';
+import { SALESFORCE_ONLY_ROLE, blockedPortals, emailMailboxOf } from './lib/portalAccess';
 import TeamAuthModal from './components/TeamAuthModal';
 import AutoFollowupModal from './components/AutoFollowupModal';
 import CookieConsentBanner from './components/CookieConsentBanner';
@@ -126,6 +126,8 @@ export default function App() {
   const [member, setMember] = useState(() => getCachedMember());
   const [authChecked, setAuthChecked] = useState(() => !!getCachedMember());
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
+  const salesforceSession = canAccessPortal(member, 'salesforce') ? { user: member, portal: 'salesforce' } : null;
+  const salesforceOnly = member?.role === SALESFORCE_ONLY_ROLE;
   const chatMemberId = portalMode === 'admin' ? adminSession?.user.id : undefined;
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const mailSession = useMemo(() => (canAccessPortal(member, 'mail') ? { user: member, portal: 'mail' } : null), [member]);
@@ -665,7 +667,7 @@ export default function App() {
     return <PortalLoading />;
   }
 
-  if (portalMode === 'gateway') {
+  if (portalMode === 'gateway' || (salesforceOnly && portalMode !== 'salesforce')) {
     return (
       <>
         <PortalGateway
@@ -677,10 +679,10 @@ export default function App() {
           emailSalesSession={emailSalesSession}
           analyticsSession={analyticsSession}
           contentSession={contentSession}
-          salesforceSession={adminSession}
+          salesforceSession={salesforceSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
-          hiddenPortals={emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !adminSession ? ['salesforce'] : []), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
+          hiddenPortals={salesforceOnly || emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !adminSession ? ['salesforce'] : []), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -733,11 +735,11 @@ export default function App() {
   // RENDER 3d: CONTENT STUDIO (the social posts and blogs the automations make; admins only, signed in with the admin login)
   // ============================================================================
   if (portalMode === 'salesforce') {
-    return adminSession ? (
+    return salesforceSession ? (
       <Suspense fallback={<PortalLoading />}>
-        <SalesforcePortal member={adminSession.user} onBack={() => switchPortalMode('gateway')} onLogout={handleLogout} />
+        <SalesforcePortal member={salesforceSession.user} onBack={() => switchPortalMode('gateway')} onLogout={handleLogout} />
       </Suspense>
-    ) : <TeamAuthModal portal="admin" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />;
+    ) : <TeamAuthModal portal="salesforce" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />;
   }
 
   if (portalMode === 'content') {

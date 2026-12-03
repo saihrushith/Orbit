@@ -3,6 +3,7 @@
 import { HttpError } from './errors.js';
 import { callData, getDb } from './orbitData.js';
 import { readToken } from './session.js';
+import { SALESFORCE_ONLY_ROLE } from '../../src/lib/portalAccess.js';
 
 export { HttpError };
 
@@ -52,7 +53,7 @@ async function loadMember(id) {
  * Returns the member plus the database client for server code.
  * @param {string[]} allowedRoles roles permitted to use the endpoint
  */
-export async function requireTeamMember(req, allowedRoles) {
+export async function requireTeamMember(req, allowedRoles, { allowSalesforceOnly = false } = {}) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!token) throw new HttpError(401, 'Not signed in');
@@ -73,7 +74,9 @@ export async function requireTeamMember(req, allowedRoles) {
     throw new HttpError(500, 'Could not load team profile');
   }
   if (!member || member.status !== 'approved' || member.is_active === false) throw new HttpError(403, 'Account is not approved');
-  if (allowedRoles && !allowedRoles.includes(member.role)) {
+  const scoped = member.role === SALESFORCE_ONLY_ROLE;
+  if (Boolean(session.salesforceOnly) !== scoped) throw new HttpError(401, 'Sign in again to refresh your access');
+  if ((allowedRoles && !allowedRoles.includes(member.role)) || (scoped && !allowSalesforceOnly && !allowedRoles?.includes(SALESFORCE_ONLY_ROLE))) {
     throw new HttpError(403, 'Your role is not allowed to perform this action');
   }
   return { member, db: getDb() };

@@ -62,8 +62,8 @@ export function createOrbitClient() {
       listeners.add(cb);
       return { data: { subscription: { unsubscribe: () => listeners.delete(cb) } } };
     },
-    async signInWithPassword({ email, password }) {
-      const { status, payload } = await post('/api/auth', { action: 'login', email, password });
+    async signInWithPassword({ email, password, portal }) {
+      const { status, payload } = await post('/api/auth', { action: 'login', email, password, portal });
       if (!payload?.success) {
         const error = { message: payload?.error || 'Sign-in failed', code: payload?.code, status, name: status ? 'AuthApiError' : 'AuthRetryableFetchError' };
         return { data: { user: null, session: null }, error };

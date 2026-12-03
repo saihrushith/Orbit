@@ -261,7 +261,7 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
         </button>)}
       </div>
       <div className="st-side-foot">
-        <div className="st-me"><span className="st-avatar">{initials(member?.name || 'Admin')}</span><div><b>{member?.name || 'Admin'}</b><span>Admin</span></div></div>
+        <div className="st-me"><span className="st-avatar">{initials(member?.name || 'Admin')}</span><div><b>{member?.name || 'Admin'}</b><span>{member?.role === 'admin' ? 'Admin' : 'Salesforce Data'}</span></div></div>
         <button type="button" className="st-nav" onClick={onBack}><ArrowLeft size={16} /> Portals</button>
         {onLogout && <button type="button" className="st-nav" onClick={onLogout}><LogOut size={16} /> Sign out</button>}
       </div>

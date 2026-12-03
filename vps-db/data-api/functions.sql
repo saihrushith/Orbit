@@ -75,7 +75,13 @@ CREATE TABLE IF NOT EXISTS public.auth_setup_codes (email text PRIMARY KEY, code
 
 CREATE OR REPLACE FUNCTION public.orbit_auth_verify(p_email text, p_password text) RETURNS jsonb LANGUAGE sql AS '
   SELECT to_jsonb(t) FROM (SELECT id, email, name, role, branch, status, is_active FROM public.team_members
-    WHERE lower(email) = lower(trim(p_email)) AND password_hash IS NOT NULL AND password_hash = crypt(p_password, password_hash)) t';
+    WHERE lower(email) = lower(trim(p_email)) AND role <> ''salesforce_only''
+      AND password_hash IS NOT NULL AND password_hash = crypt(p_password, password_hash)) t';
+
+CREATE OR REPLACE FUNCTION public.orbit_auth_verify_salesforce(p_email text, p_password text) RETURNS jsonb LANGUAGE sql AS '
+  SELECT to_jsonb(t) FROM (SELECT id, email, name, role, branch, status, is_active FROM public.team_members
+    WHERE lower(email) = lower(trim(p_email)) AND role = ''salesforce_only''
+      AND password_hash IS NOT NULL AND password_hash = crypt(p_password, password_hash)) t';
 
 CREATE OR REPLACE FUNCTION public.orbit_auth_signup(p_email text, p_name text, p_password text, p_role text, p_branch text) RETURNS jsonb LANGUAGE plpgsql AS '
 DECLARE v jsonb;

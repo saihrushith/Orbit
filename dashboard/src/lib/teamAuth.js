@@ -8,7 +8,7 @@
 
 import { getDb, getAccessToken } from './dbClient.js';
 import { BRANCHES, determineLeadBranch } from './branches.js';
-import { OUTREACH_MAILBOX, blockedPortals, canUseMail, emailMailboxOf } from './portalAccess.js';
+import { SALESFORCE_ONLY_ROLE, OUTREACH_MAILBOX, blockedPortals, canUseMail, emailMailboxOf } from './portalAccess.js';
 
 export { BRANCHES, determineLeadBranch, getAccessToken };
 
@@ -31,6 +31,7 @@ const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
+  if (member.role === SALESFORCE_ONLY_ROLE) return portal === 'salesforce';
   // Email accounts (Rahul, Srikanth) open their own email dashboard and nothing else.
   const mailbox = emailMailboxOf(member);
   if (mailbox) return portal === OUTREACH_MAILBOX[mailbox].portal;
@@ -163,7 +164,7 @@ export async function loginTeamMember({ email, password, portal = 'sales' }) {
   }
 
   const client = requireClient();
-  const { data, error } = await client.auth.signInWithPassword({ email: trimmedEmail, password });
+  const { data, error } = await client.auth.signInWithPassword({ email: trimmedEmail, password, portal });
   if (error || !data?.user) {
     const msg = error?.message || '';
     let reason;

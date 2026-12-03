@@ -3,6 +3,7 @@ import { callData } from './_lib/orbitData.js';
 import { handleSalesforceEnquiries } from './_lib/salesforceEnquiries.js';
 import { handleContent } from './_lib/contentStudio.js';
 import { COUNTED_REFERENCES } from '../src/lib/salesReferences.js';
+import { SALESFORCE_ONLY_ROLE } from '../src/lib/portalAccess.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
 
 // Sales analytics (admins only). The events come from a database trigger on the ATS table (vps-db/data-api/ats-lead-events.sql):
@@ -83,12 +84,12 @@ export default async function handler(req, res) {
   }
   try {
     assertSameOrigin(req);
-    const { member } = await requireTeamMember(req);
-    if (member.role !== 'admin') throw new HttpError(403, 'Only an admin can see this');
+    const salesforce = req.body?.action === 'salesforce';
+    const { member } = await requireTeamMember(req, salesforce ? ['admin', SALESFORCE_ONLY_ROLE] : ['admin']);
     rateLimit(`sales:${member.id}`, 120, 60_000);
     // The Content studio (social posts and blogs) shares this admin-only endpoint: the API folder is at the host's limit of 12 functions.
     if (req.body?.action === 'content') return res.status(200).json(await handleContent(req.body));
-    if (req.body?.action === 'salesforce') return res.status(200).json(await handleSalesforceEnquiries(req.body));
+    if (salesforce) return res.status(200).json(await handleSalesforceEnquiries(req.body));
     const request = validateSalesRequest(req.body);
 
     const counted = await countedLeads(request.scope);

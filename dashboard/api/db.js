@@ -4,7 +4,7 @@ import { HttpError } from './_lib/errors.js';
 import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
 
-import { OUTREACH_MAILBOX, emailMailboxOf, emailTableAllowed } from '../src/lib/portalAccess.js';
+import { OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed } from '../src/lib/portalAccess.js';
 
 const WHATSAPP_TOKEN_KEY = 'whatsapp_access_token';
 // a read filtered to exactly one settings key
@@ -15,6 +15,12 @@ const SECRET_SETTINGS = new Set([WHATSAPP_TOKEN_KEY, 'master_password']);
 export function denied(member, request) {
   const write = request.op !== 'select';
   const admin = member.role === 'admin';
+  if (member.role === SALESFORCE_ONLY_ROLE) {
+    const [filter] = Array.isArray(request.filters) ? request.filters : [];
+    const self = request.table === 'team_members' && !write && request.filters?.length === 1
+      && filter?.col === 'id' && filter.op === 'eq' && filter.value === member.id;
+    return self ? null : 'Not available';
+  }
   // Email accounts (Rahul, Srikanth) reach only their own mailbox's tables and its drafts setting.
   const mailbox = emailMailboxOf(member);
   if (mailbox) {
@@ -64,12 +70,13 @@ export default async function handler(req, res) {
   }
   try {
     assertSameOrigin(req);
-    const { member } = await requireTeamMember(req);
+    const { member } = await requireTeamMember(req, undefined, { allowSalesforceOnly: true });
     rateLimit(`db:${member.id}`, 900, 60_000);
     const request = req.body?.request;
     if (!request || typeof request !== 'object') throw new HttpError(400, 'Invalid request');
     const reason = denied(member, request);
     if (reason) throw new HttpError(403, reason);
+    if (member.role === SALESFORCE_ONLY_ROLE) return res.status(200).json({ success: true, data: { rows: [member] } });
     // Saving an empty placeholder over the real token would lock the WhatsApp line out.
     if (request.table === 'app_settings' && request.op !== 'select') {
       const rows = Array.isArray(request.values) ? request.values : request.values ? [request.values] : [];
