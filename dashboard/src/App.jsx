@@ -735,7 +735,7 @@ export default function App() {
   if (portalMode === 'salesforce') {
     return adminSession ? (
       <Suspense fallback={<PortalLoading />}>
-        <SalesforcePortal onBack={() => switchPortalMode('gateway')} />
+        <SalesforcePortal member={adminSession.user} onBack={() => switchPortalMode('gateway')} onLogout={handleLogout} />
       </Suspense>
     ) : <TeamAuthModal portal="admin" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />;
   }

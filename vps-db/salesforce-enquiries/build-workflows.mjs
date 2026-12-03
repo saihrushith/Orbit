@@ -56,7 +56,13 @@ function gatewayRequest() {
       (before ? 'WHERE id < ' + before + ' ' : '') + "ORDER BY id DESC LIMIT 100) " +
       "SELECT jsonb_build_object('success',true,'rows',coalesce(jsonb_agg(to_jsonb(page) ORDER BY id DESC),'[]'::jsonb)," +
       "'nextBefore',CASE WHEN count(*) = 100 THEN min(id) END,'defaultOpportunity'," +
-      "(SELECT value FROM public.orbit_salesforce_enquiry_config WHERE key = 'default_opportunity')) AS payload FROM page";
+      "(SELECT value FROM public.orbit_salesforce_enquiry_config WHERE key = 'default_opportunity'), 'analytics', (" +
+      "SELECT jsonb_build_object('total',count(*), 'synced',count(*) FILTER (WHERE sync_state='synced'), " +
+      "'working',count(*) FILTER (WHERE sync_state IN ('pending','sending')), 'review',count(*) FILTER (WHERE sync_state IN ('failed','conflict')), " +
+      "'followups',count(*) FILTER (WHERE NULLIF(values->>'FollowupDate_Time__c','')::timestamptz >= now() AND NULLIF(values->>'FollowupDate_Time__c','')::timestamptz < now() + interval '7 days'), " +
+      "'statuses',(SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.total DESC,s.label),'[]'::jsonb) FROM (SELECT coalesce(NULLIF(values->>'Status__c',''),'Unspecified') AS label,count(*) AS total FROM public.orbit_salesforce_enquiries GROUP BY 1) s), " +
+      "'regions',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.total DESC,r.label),'[]'::jsonb) FROM (SELECT coalesce(NULLIF(values->>'Region__c',''),'Unspecified') AS label,count(*) AS total FROM public.orbit_salesforce_enquiries GROUP BY 1) r)) " +
+      "FROM public.orbit_salesforce_enquiries)) AS payload FROM page";
     return [{ json: { lookup: false, sql } }];
   }
   if (p?.op === 'save' && p.values && typeof p.values === 'object') {
