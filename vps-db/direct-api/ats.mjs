@@ -67,6 +67,7 @@ async function edit(db, sheets, request) {
   const row = await first(db, plan('Edit SQL', {}, checked).sql);
   let editPlan = confirmed(plan('Plan edit', row, checked));
   if (!editPlan.synced) {
+    if (!sheets) throw new RequestError(424, 'This tab writes to Google Sheets first.', 'SHEETS_FIRST');
     const live = await sheets('GET', editPlan.url);
     editPlan = confirmed(plan('Check sheet row', live, { ...checked, 'Plan edit': editPlan }));
     await sheets('PUT', editPlan.url, editPlan.payload);
@@ -81,6 +82,7 @@ async function append(db, sheets, request) {
   if (!columns?.columns?.length) throw new RequestError(400, 'Unknown sheet');
   let addPlan = confirmed(plan('Plan new row', columns, checked));
   if (!addPlan.synced) {
+    if (!sheets) throw new RequestError(424, 'This tab writes to Google Sheets first.', 'SHEETS_FIRST');
     const dependencies = { ...checked, 'Plan new row': addPlan };
     const header = await sheets('GET', addPlan.url);
     const write = confirmed(plan('Check header', header, dependencies));

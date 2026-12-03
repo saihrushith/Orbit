@@ -9,7 +9,7 @@ This service replaces the three n8n database API webhooks for a configured dashb
 | Content Studio list, create, update, approve and reject | `/content` reads and writes `content_items`. It preserves the expected-status and approval checks. |
 | Google Analytics, content generation and publishing, email sends, Google Drive assets, webinars and integration jobs | Continue using their existing integrations. Meta Ads reporting reads the existing PostgreSQL data through `/data`. |
 
-The branch has no credentials. Keep the current production Vercel configuration during preview testing. With `ORBIT_DIRECT_DB_URL` configured, all three database endpoints use the new service. A failed direct write is never automatically sent through n8n.
+The branch has no credentials. Keep the current production Vercel configuration during preview testing. With `ORBIT_DIRECT_DB_URL` configured, all three database endpoints use the new service. When no Google credential is mounted, the service delegates Sheet-first edits and appends back to the existing n8n webhook before attempting any write. An ambiguous or failed write is never replayed automatically.
 
 ## Preview setup
 

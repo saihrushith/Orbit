@@ -193,7 +193,12 @@ test('dashboard reads and writes through HTTP to PostgreSQL without n8n', { skip
   assert.equal(review.status, 200, JSON.stringify(review.body));
   assert.equal((await invoke('/api/tasks', { action: 'marketingList' })).body.rows[0].bucket, 'reviewed');
 
+  const noGoogle = await listen(createOrbitServer({ key, pool, sheets: null }), t);
   const legacy = { action: 'update', table: 'email_summary', id: 2, column: 'Note', expected: 'Before', value: 'After', user };
+  const delegation = await post(noGoogle, '/ats', legacy, key);
+  assert.equal(delegation.status, 424);
+  assert.equal(delegation.body.code, 'SHEETS_FIRST');
+  assert.equal((await pool.query('SELECT "Note" FROM email_summary WHERE id = 2')).rows[0].Note, 'Before');
   failSheetWrite = true;
   assert.equal((await post(direct, '/ats', legacy, key)).status, 502);
   assert.equal((await pool.query('SELECT "Note" FROM email_summary WHERE id = 2')).rows[0].Note, 'Before');

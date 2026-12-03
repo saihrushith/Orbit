@@ -2,12 +2,12 @@ import { GoogleAuth } from 'google-auth-library';
 import { RequestError } from './errors.mjs';
 
 export function createSheetsClient(credentialsFile = process.env.GOOGLE_APPLICATION_CREDENTIALS) {
-  const auth = credentialsFile ? new GoogleAuth({
+  if (!credentialsFile) return null;
+  const auth = new GoogleAuth({
     keyFilename: credentialsFile,
     scopes: ['https://www.googleapis.com/auth/spreadsheets']
-  }) : null;
+  });
   return async (method, url, body) => {
-    if (!auth) throw new RequestError(503, 'Google Sheets credentials are required for this tab.');
     if (!url?.startsWith('https://sheets.googleapis.com/v4/spreadsheets/')) {
       throw new RequestError(503, 'This tab has no Google Sheets mapping.');
     }

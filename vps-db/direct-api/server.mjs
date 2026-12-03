@@ -73,7 +73,7 @@ export function createOrbitServer({ pool, key, sheets = createSheetsClient() }) 
       return send(res, 200, await operation(body));
     } catch (error) {
       if (error instanceof RequestError) {
-        return send(res, error.status, { success: false, ...(error.status === 409 ? { conflict: true } : {}), error: error.message });
+        return send(res, error.status, { success: false, conflict: error.status === 409, code: error.code, error: error.message });
       }
       console.error('Orbit database operation failed', req.url, error.code ?? error.name);
       return send(res, 502, { success: false, error: 'The database could not confirm the request. Please try again.' });
