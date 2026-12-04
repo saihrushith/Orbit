@@ -11,7 +11,7 @@ import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { formatIstTime } from '../lib/phoneCopy';
 import { downloadTasksWorkbook } from '../lib/tasksXlsx';
 import { TASKS_CSS } from './tasksStyles';
-import { OUTREACH_MAILBOX } from '../lib/portalAccess';
+import { OUTREACH_MAILBOX, emailAddableTables } from '../lib/portalAccess';
 
 // The email dashboard. One screen for both mailboxes: Maria's (the office mailbox, email_* tables) and Deeksha's (dk_email_* tables, her own sender).
 // Which one is open is set by the `mailbox` prop; the data, the sender and the signature follow it.
@@ -469,7 +469,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         {extras.find(x => x.key === view) ? extras.find(x => x.key === view).node : view === 'drafts' && outreach ? (
           <Suspense fallback={<Loading />}><OutreachDrafts mailbox={outreach} /></Suspense>
         ) : view === 'sheet' && outreach ? (
-          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX[outreach].sheets} addableTables={OUTREACH_MAILBOX[outreach].addable} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
+          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX[outreach].sheets} addableTables={emailAddableTables(member)} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
         ) : view === 'sheet' && mailbox ? (
           <div style={{ maxWidth: 640 }}>
             <p style={{ margin: '0 0 16px', color: 'var(--st-ink-2)', lineHeight: '24px' }}>The contacts of this mailbox live in a Google Sheet with the tabs Sheet6 (everyone, with the automation columns), Contact Pool (paste new contacts here), Completed Contact and Summary. New rows are picked up every few minutes, and the automation writes the status back into the same rows.</p>

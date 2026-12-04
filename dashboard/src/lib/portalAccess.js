@@ -29,6 +29,14 @@ export function emailMailboxOf(member) {
   return firstName(member) === 'srikanth' ? 'sales' : 'maria';
 }
 
+// Rahul can paste directly into Maria's active contacts list.
+export function emailAddableTables(member) {
+  const box = emailMailboxOf(member);
+  if (!box) return [];
+  const tables = OUTREACH_MAILBOX[box].addable;
+  return box === 'maria' && firstName(member) === 'rahul' ? [...tables, 'email_contacts'] : tables;
+}
+
 // May this member read or change this database table (api/db.js) or sheet (api/ats.js)? Only email accounts are limited.
 export function emailTableAllowed(member, table, kind) {
   const box = emailMailboxOf(member);

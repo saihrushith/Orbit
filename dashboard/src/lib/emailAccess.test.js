@@ -56,7 +56,10 @@ describe('api/ats.js for email accounts', () => {
     expect(() => scopeAppend({ action: 'append', table: 'email_universities', rows }, srikanth)).toThrow();
     expect(() => scopeAppend({ action: 'load', table: 'ats' }, rahul)).toThrow();
     expect(scopeAppend({ action: 'load', table: 'email_contacts' }, rahul).table).toBe('email_contacts');
-    expect(() => scopeAppend({ action: 'append', table: 'email_contacts', rows }, rahul)).toThrow();
+    expect(scopeAppend({ action: 'append', table: 'email_contacts', rows }, rahul).rows).toEqual(rows);
+    expect(() => scopeAppend({ action: 'append', table: 'email_contacts', rows }, { ...rahul, name: 'Other' })).toThrow();
+    expect(() => scopeAppend({ action: 'append', table: 'email_contacts', rows }, srikanth)).toThrow();
+    expect(() => scopeAppend({ action: 'delete', table: 'email_contacts', ids: [3] }, rahul)).toThrow();
     expect(() => scopeAppend({ action: 'delete', table: 'email_universities', ids: [3] }, rahul)).toThrow();
     expect(scopeAppend({ action: 'tables' }, rahul).action).toBe('tables');
   });
