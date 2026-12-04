@@ -3,7 +3,7 @@ import {
   Activity, AlarmClock, Archive, ArrowLeft, BadgeCheck, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, Check, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
   Mail, PencilLine, PhoneOff, Plus, RefreshCw, Search, Send, SlidersHorizontal, Stethoscope, Table2, ThumbsUp, UserCheck, UserRound, UsersRound, X
 } from 'lucide-react';
-import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadHeldLeads, loadTasks, logPhoneCopy, numberTask, openTask, releaseHeldLead, saveEmailSettings, saveTask, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
+import { addLeave, assignManyTasks, assignTask, getLeaves, reopenTask, removeLeave, editLeadCell, getEmailInfo, getEmailSettings, getLeadComments, getLeadRows, getPersonLeads, getSentEmails, getTasksSummary, getTracking, loadHeldLeads, loadTasks, logPhoneCopy, numberTask, openTask, releaseHeldLead, saveEmailSettings, saveTask, searchTaskContacts, sendLeadEmail, setHoliday, setTaskSettings } from '../lib/atsClient';
 import { DEFAULT_TEMPLATES } from '../lib/salesEmail';
 import { downloadCsv } from '../lib/download';
 import { HeaderFilter, RF_STYLE, applyRowFilters, columnOptions } from './RowFilters';
@@ -319,7 +319,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
   if (!rows.length) {
-    const [title, text] = q ? ['No lead matches your search', 'Try another name or comment.'] : queue === 'due' ? ['No due leads for these dates', 'Uncalled leads appear here when they’re due.'] : ['No leads for these dates', 'Choose a different date range.'];
+    const [title, text] = q ? ['No lead matches your search', 'Try another name, phone number, email or comment.'] : queue === 'due' ? ['No due leads for these dates', 'Uncalled leads appear here when they’re due.'] : ['No leads for these dates', 'Choose a different date range.'];
     return <div className="st-listwrap"><div className="st-empty"><ListChecks size={26} /><b>{title}</b><p>{text}</p></div></div>;
   }
   return (
@@ -1266,11 +1266,27 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const nursesOn = key === 'Deeksha' && data?.nursesVisible !== false;
   const queues = QUEUES.filter(([id]) => id !== 'nurses' || nursesOn);
   const needle = q.trim().toLowerCase();
+  const [contactSearch, setContactSearch] = useState(null);
+  const contactQuery = needle.length >= 3 && needle.length <= 254 && (needle.includes('@') || /^\+?[\d(). -]+$/.test(needle));
+  useEffect(() => {
+    if (view !== 'tasks' || !contactQuery) return undefined;
+    let canceled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const result = await searchTaskContacts(key, withNurses, needle);
+        if (!canceled) setContactSearch({ key, needle, ids: new Set(result.ids.map(String)) });
+      } catch (problem) {
+        if (!canceled) setContactSearch({ key, needle, error: problem.message });
+      }
+    }, 250);
+    return () => { canceled = true; clearTimeout(timer); };
+  }, [view, contactQuery, key, withNurses, needle]);
+  const currentContactSearch = contactQuery && contactSearch?.key === key && contactSearch.needle === needle ? contactSearch : null;
   const searched = useMemo(() => {
     const base = [...inTab[tab]].sort((a, b) => (['followups', 'due'].includes(tab) ? a.queueDay.localeCompare(b.queueDay) : b.queueDay.localeCompare(a.queueDay)) || b.task.lead_id - a.task.lead_id);
     if (!needle) return base;
-    return base.filter(r => [r.lead?.['Full Name'], r.lead?.['Latest Comments'], r.lead?.References, r.lead?.Position, ...r.queueCalls.map(call => call.comment)].join(' ').toLowerCase().includes(needle));
-  }, [inTab, tab, needle]);
+    return base.filter(r => currentContactSearch?.ids?.has(String(r.task.lead_id)) || [r.lead?.['Full Name'], r.lead?.['Latest Comments'], r.lead?.References, r.lead?.Position, ...r.queueCalls.map(call => call.comment)].join(' ').toLowerCase().includes(needle));
+  }, [inTab, tab, needle, currentContactSearch]);
   const chipCounts = useMemo(() => { const c = { all: searched.length, none: 0, nr: 0, dead: 0, pos: 0, other: 0 }; for (const r of searched) c[chipOf(r.lead)] += 1; return c; }, [searched]);
   const list = useMemo(() => (chip === 'all' ? searched : searched.filter(r => chipOf(r.lead) === chip)), [searched, chip]);
   const totals = useMemo(() => queueTotals(list), [list]);
@@ -1399,7 +1415,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           )}
           {view === 'tasks' && (
             <div className="st-head-tools">
-              <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, comment" aria-label="Search" /></label>
+              <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, phone, email, comment" aria-label="Search name, phone, email or comment" /></label>
               <button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${shownPerson}-${queueLabel}-${range.from || 'all'}-${range.to}`, queueSheet(list, today, queueLabel, shownPerson, holidays, range)).catch(e => setError(e.message))} disabled={!data || !list.length}><Download size={16} />Download Excel</button>
               <button type="button" className="st-btn" onClick={() => load()} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
             </div>
@@ -1445,7 +1461,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             )}
             {moveNote && <p className="st-note" role="status" style={{ marginBottom: 10 }}>{moveNote}</p>}
             {data && selected.size > 0 && <TransferBar count={selected.size} total={list.length} targets={transferTargets} busy={moveBusy} onTransfer={transfer} onSelectAll={() => setSelected(new Set(list.map(r => r.task.lead_id)))} onClear={() => setSelected(new Set())} />}
-            {(data || !error) && <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={!data} />}
+            {currentContactSearch?.error && <p role="alert">Contact search failed. {currentContactSearch.error}</p>}
+            {(data || !error) && <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={!data || (contactQuery && !currentContactSearch)} />}
           </>
         )}
       </main>

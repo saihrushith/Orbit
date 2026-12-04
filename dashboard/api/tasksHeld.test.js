@@ -66,3 +66,20 @@ it('lets an admin open a lead on hold and see its number without logging call ac
   requireTeamMember.mockResolvedValue({ member: { id: 'held-test-staff', role: 'ats', name: 'Deeksha' } });
   expect((await post({ action: 'open', leadId: 12 })).status).toBe(403);
 });
+
+it('searches formatted phones and alternate emails within the signed-in agent’s leads', async () => {
+  requireTeamMember.mockResolvedValue({ member: { id: 'search-staff', role: 'ats', name: 'Deeksha' } });
+  callData.mockImplementation(async ({ request }) => {
+    if (request.table === 'lead_tasks') {
+      expect(request.filters).toContainEqual({ col: 'owner', op: 'eq', value: 'Deeksha' });
+      return { rows: [{ lead_id: 12 }] };
+    }
+    expect(request.filters).toEqual([{ col: 'id', op: 'in', value: [12] }]);
+    return { rows: [{ id: 12, PhoneNumber: '+61 (412) 345-678', AlternateEmail: 'Alt@Example.invalid' }] };
+  });
+  for (const query of ['0412 345 678', '+61 412-345-678', 'ALT@EXAMPLE.INVALID']) {
+    expect(await post({ action: 'contactSearch', person: 'Harry', query })).toEqual({
+      status: 200, payload: { success: true, ids: [12] }
+    });
+  }
+});

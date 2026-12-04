@@ -103,6 +103,7 @@ export const getMarketingLead = (view, { rowId, ...params }, signal) =>
   callTasks({ action: view === 'profile' ? 'marketingProfile' : 'marketingHistory', leadId: rowId, ...params }, signal);
 export const saveMarketingReview = (leadId, values) => callTasks({ action: 'marketingReview', leadId, ...values });
 export const updateMarketingLeadStatus = (leadId, status, previous) => callTasks({ action: 'marketingStatus', leadId, status, previous });
+export const searchTaskContacts = (person, nurses, query) => callTasks({ action: 'contactSearch', person, nurses, query });
 export const loadTasks = (person, nurses) => callTasks({ action: 'load', person, nurses }); // nurses: also send the Nurses list rows
 export const loadHeldLeads = () => callTasks({ action: 'held' });
 export const releaseHeldLead = (leadId, to) => callTasks({ action: 'releaseHeld', leadId, to });

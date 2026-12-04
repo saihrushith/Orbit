@@ -83,6 +83,12 @@ export function validateTasksRequest(body) {
     case 'load':
       if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
       return { action, person: body.person, nurses: body.nurses === true };
+    case 'contactSearch': {
+      const query = typeof body.query === 'string' ? body.query.trim().toLowerCase() : '';
+      if (query.length < 3 || query.length > 254 || (!query.includes('@') && !/^\+?[\d(). -]+$/.test(query))) throw new HttpError(400, 'Enter a phone number or email');
+      if (body.person !== undefined && !isPerson(body.person)) throw new HttpError(400, 'Unknown person');
+      return { action, person: body.person, query, nurses: body.nurses === true };
+    }
     case 'held':
       return { action };
     case 'releaseHeld':
@@ -625,6 +631,28 @@ export default async function handler(req, res) {
       if (!task || task.state !== 'held') throw new HttpError(409, 'This lead is no longer waiting for assignment.');
       await releaseHeldTask(task, { to: request.to, by: member.name || member.email, today, holidays: await loadHolidays() });
       return res.status(200).json({ success: true });
+    }
+
+    if (request.action === 'contactSearch') {
+      const person = isAdmin ? (request.person || me) : me;
+      if (!person) throw new HttpError(400, 'Pick a person');
+      const tasks = await selectAll('lead_tasks', 'lead_id', [
+        { col: 'owner', op: 'eq', value: person },
+        { col: 'state', op: 'neq', value: 'queued' },
+        ...(person === 'Deeksha' && request.nurses ? [] : [{ col: 'pool', op: 'neq', value: 'nurses' }])
+      ], [{ col: 'lead_id', ascending: true }]);
+      const matches = await Promise.all(chunks(tasks.map(task => task.lead_id), 1000).map(ids =>
+        select('ats', 'id,PhoneNumber,Email,AlternateEmail', [{ col: 'id', op: 'in', value: ids }], undefined, PAGE)));
+      const digits = value => String(value ?? '').replace(/\D/g, '');
+      const queryPhone = digits(request.query).replace(/^00/, '');
+      const ids = matches.flat().filter(lead => {
+        if (request.query.includes('@')) return [lead.Email, lead.AlternateEmail].some(email => String(email ?? '').toLowerCase().includes(request.query));
+        const phone = digits(lead.PhoneNumber).replace(/^00/, '');
+        if (queryPhone.length < 3) return false;
+        const local = queryPhone.replace(/^0/, '');
+        return phone.includes(queryPhone) || (local.length >= 7 && phone.endsWith(local));
+      }).map(lead => lead.id);
+      return res.status(200).json({ success: true, ids });
     }
 
     if (request.action === 'load') {
