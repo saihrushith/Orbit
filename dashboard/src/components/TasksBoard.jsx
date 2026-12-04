@@ -319,7 +319,7 @@ function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, 
   useEffect(() => setShown(SHOWN), [q, rows.length]);
   if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
   if (!rows.length) {
-    const [title, text] = q ? ['No lead matches your search', 'Try another name, phone number, email or comment.'] : queue === 'due' ? ['No due leads for these dates', 'Uncalled leads appear here when they’re due.'] : ['No leads for these dates', 'Choose a different date range.'];
+    const [title, text] = q ? ['No lead matches your search', 'Try another name, phone number, email or comment.'] : queue === 'due' ? ['No due leads for these dates', 'First calls and overdue follow-ups appear here.'] : ['No leads for these dates', 'Choose a different date range.'];
     return <div className="st-listwrap"><div className="st-empty"><ListChecks size={26} /><b>{title}</b><p>{text}</p></div></div>;
   }
   return (

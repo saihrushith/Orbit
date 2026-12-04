@@ -80,6 +80,7 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
     const previousCall = group?.reopened && (!lastCall || Date.parse(group.reopened) > Date.parse(lastCall.at)) ? { outcome: 'reopened' } : lastCall;
     const customFollowup = group?.marketingFollowup && (!lastCall || Date.parse(group.marketingFollowup) > Date.parse(lastCall.at));
     const dueDay = scheduledFollowup(task, customFollowup ? { outcome: 'reopened' } : previousCall);
+    if (dueDay && dueDay < today && matchesDay(dueDay, dueRange)) add('due', dueDay);
     const dueCalls = calls.filter(e => e.phase === 'followup' && matchesDay(e.dueDay, range));
     const matchedDue = [...new Set([...(matchesDay(dueDay, range) ? [dueDay] : []), ...dueCalls.map(e => e.dueDay)])].sort();
     if (matchedDue.length) queues.followups.push({ ...row, queueDay: matchedDue[0], queueCalls: saved, arrived, followupDays: matchedDue });

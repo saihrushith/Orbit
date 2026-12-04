@@ -36,3 +36,20 @@ it('preserves earlier outcomes and call activity when a lead is reopened', () =>
   expect(called.first).toHaveLength(1);
   expect(called.due).toHaveLength(0);
 });
+
+it('keeps overdue follow-ups in Due Leads until resolved or rescheduled', () => {
+  const row = incoming(12092, '2026-11-30T17:16:00+05:30', { step: 1, due_date: '2026-12-02' });
+  const events = [{ lead_id: 12092, kind: 'saved', at: '2026-12-01T08:45:00+05:30',
+    detail: JSON.stringify({ outcome: 'not_responding', phase: 'first', dueDay: null }) }];
+  const scheduled = forDay([row], events, '2026-12-02');
+  expect(scheduled.followups).toHaveLength(1);
+  expect(scheduled.due).toHaveLength(0);
+  const missed = forDay([row], events, '2026-12-04');
+  expect(missed.due.map(r => [r.task.lead_id, r.queueDay])).toEqual([[12092, '2026-12-02']]);
+  expect(missed.followups).toHaveLength(0);
+  const today = queueRange('today', '2026-12-04');
+  expect(taskQueues([row], events, today, '2026-12-04', today).due).toHaveLength(0);
+  for (const changes of [{ state: 'closed' }, { due_date: '2026-12-05' }]) {
+    expect(forDay([{ task: { ...row.task, ...changes } }], events, '2026-12-04').due).toHaveLength(0);
+  }
+});
