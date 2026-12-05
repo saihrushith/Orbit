@@ -88,8 +88,8 @@ const toolbarButton = {
 // allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
 // scope: 'marketing' | 'migration' shows only that dashboard's ATS rows (by Reference) and its own analytics; none shows every row.
 // addableTables: sheets where this person may paste new rows even without being an admin (an email dashboard's contact lists).
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [] }) {
-  const [sheet, setSheet] = useState(() => { const last = rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet }) {
+  const [sheet, setSheet] = useState(() => { const last = initialSheet || rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
   const [salesOpen, setSalesOpen] = useState(false); // the admin-only Sales analytics tab is open instead of a sheet
@@ -714,8 +714,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const editingIndex = editing ? rowIndexById.get(editing.rowId) : undefined;
   const editingCol = editing ? columns.indexOf(editing.column) : -1;
 
+  const addRowsButton = canAdd && (
+    <button style={{ ...toolbarButton, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#ffffff', flexShrink: 0 }}
+      onClick={() => setAddPanel({ paste: '' })}>
+      <Plus size={14} />Add rows
+    </button>
+  );
+
   return (
-    <Shell {...shellProps}>
+    <Shell {...shellProps} headerAction={embedded ? addRowsButton : null}>
       {/* Toolbar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 16px', borderBottom: '1px solid var(--wa-border)', flexWrap: 'wrap', backgroundColor: 'var(--wa-header-bg)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: 'var(--wa-sidebar-bg)', border: '1px solid var(--wa-border)', borderRadius: '8px', padding: '6px 10px', minWidth: '220px', flex: '0 1 320px' }}>
@@ -762,11 +769,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         <button style={toolbarButton} onClick={() => refresh()} disabled={isRefreshing} title="Refresh now">
           <RefreshCw size={14} style={isRefreshing ? { animation: 'spin 1s linear infinite' } : undefined} />Refresh
         </button>
-        {canAdd && (
-          <button style={{ ...toolbarButton, backgroundColor: 'var(--wa-green)', borderColor: 'var(--wa-green)', color: '#ffffff' }} onClick={() => setAddPanel({ paste: '' })}>
-            <Plus size={14} />Add rows
-          </button>
-        )}
+        {!embedded && addRowsButton}
       </div>
 
       {sheetStale && (
@@ -983,7 +986,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   );
 }
 
-function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, embedded, analytics, sales, report, migration, calls, scope, children }) {
+function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, embedded, analytics, sales, report, migration, calls, scope, headerAction, children }) {
   const isMobile = useIsMobile();
   return (
     <div style={{ width: embedded ? '100%' : '100vw', height: embedded ? '100%' : '100vh', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: 'var(--wa-app-bg)' }}>
@@ -997,6 +1000,7 @@ function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, e
             {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{DB_ONLY_SHEETS.includes(sheet) ? 'Saved in Orbit DB' : 'Synced with Google Sheets'}</div>}
           </div>
         </div>
+        {headerAction}
         {!embedded && member?.name && !isMobile && <span style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)', whiteSpace: 'nowrap' }}>{member.name}</span>}
         {!embedded && <button style={toolbarButton} onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={14} />{!isMobile && 'Sign out'}</button>}
       </div>

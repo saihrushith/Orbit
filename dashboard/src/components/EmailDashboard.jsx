@@ -437,7 +437,8 @@ const SUB = { drafts: 'The emails of every list, the footer, and a preview of ea
 // outreach: the cold-email mailbox this screen belongs to ('maria' | 'sales'): adds the Drafts page and the list sheets.
 export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailbox = '', account = null, sheetUrl = '', extras = [], hide = [], single = false, outreach = '' }) {
   setMailbox(mailbox, account); // before any load below reads the mailbox's tables
-  const [view, setView] = useState('overview');
+  const openEmailContacts = outreach === 'maria' && new URLSearchParams(window.location.search).get('sheet') === 'email_contacts';
+  const [view, setView] = useState(openEmailContacts ? 'sheet' : 'overview');
   const [messages, setMessages] = useState(null);
   const [leads, setLeads] = useState([]);
   const [error, setError] = useState('');
@@ -469,14 +470,14 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         {extras.find(x => x.key === view) ? extras.find(x => x.key === view).node : view === 'drafts' && outreach ? (
           <Suspense fallback={<Loading />}><OutreachDrafts mailbox={outreach} /></Suspense>
         ) : view === 'sheet' && outreach ? (
-          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX[outreach].sheets} addableTables={emailAddableTables(member)} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
+          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX[outreach].sheets} initialSheet={openEmailContacts ? 'email_contacts' : undefined} addableTables={emailAddableTables(member)} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
         ) : view === 'sheet' && mailbox ? (
           <div style={{ maxWidth: 640 }}>
             <p style={{ margin: '0 0 16px', color: 'var(--st-ink-2)', lineHeight: '24px' }}>The contacts of this mailbox live in a Google Sheet with the tabs Sheet6 (everyone, with the automation columns), Contact Pool (paste new contacts here), Completed Contact and Summary. New rows are picked up every few minutes, and the automation writes the status back into the same rows.</p>
             {sheetUrl && <a className="st-btn primary" href={sheetUrl} target="_blank" rel="noopener noreferrer"><Table2 size={16} />Open the Google Sheet</a>}
           </div>
         ) : view === 'sheet' ? (
-          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX.maria.sheets} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
+          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX.maria.sheets} addableTables={emailAddableTables(member)} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
         ) : !messages ? <Loading /> : (
           <>
             {view === 'overview' && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}
