@@ -246,6 +246,29 @@ describe('TasksBoard', () => {
     expect(host.querySelector('.st-queue-filters select').value).toBe('today');
   });
 
+  it('stacks Customers Showing Interest across dates by default with its own filter', async () => {
+    mocks.loadTasks.mockResolvedValue({
+      ...tasks,
+      queueEvents: [
+        call(7, '2026-11-12', { phase: 'first', outcome: 'positive' }),
+        call(8, '2026-11-13', { phase: 'first', outcome: 'positive' })
+      ]
+    });
+    await render();
+    await click(tab('Customers Showing Interest'));
+    const filter = () => host.querySelector('.st-queue-filters select');
+    expect(filter().value).toBe('all');
+    expect(byText('tr', 'Lead 7')).toBeDefined();
+    expect(byText('tr', 'Lead 8')).toBeDefined();
+    await change(filter(), 'yesterday');
+    expect(byText('tr', 'Lead 7')).toBeDefined();
+    expect(byText('tr', 'Lead 8')).toBeUndefined();
+    await click(tab('New Leads Received'));
+    expect(filter().value).toBe('today');
+    await click(tab('Customers Showing Interest'));
+    expect(filter().value).toBe('yesterday');
+  });
+
   it('reflects comments in the completed tabs and keeps the original received and due rows', async () => {
     const events = [
       call(7, '2026-11-13', { phase: 'first', outcome: 'other', comment: 'Spoke about their options' }),

@@ -42,7 +42,7 @@ export function groupQueueActivity(events) {
   return groups;
 }
 
-export function taskQueues(rows, events, range, today, dueRange = range) {
+export function taskQueues(rows, events, range, today, dueRange = range, positiveRange = range) {
   const activity = groupQueueActivity(events);
   const queues = { new: [], due: [], first: [], followups: [], followupMade: [], positive: [], dead: [], closed: [], meeting: [], assigned: [], nurses: [] };
   for (const row of rows) {
@@ -52,11 +52,16 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
     const saved = calls.filter(e => matchesDay(taskDay(e.at), range));
     const receipt = taskDay(task.created_at);
     const arrived = isReceipt(task) && matchesDay(receipt, range);
-    const add = (key, day, queueCalls = saved) => queues[key].push({ ...row, queueDay: day, queueCalls, arrived });
-    const addOutcome = (key, outcome, fallback) => {
-      const matching = saved.filter(e => e.outcome === outcome);
-      if (matching.length) add(key, taskDay(matching.at(-1).at), matching);
-      else if (fallback && !calls.some(e => e.outcome === outcome) && matchesDay(taskDay(task.updated_at), range)) add(key, taskDay(task.updated_at));
+    const add = (key, day, queueCalls = saved, queueRange = range) => {
+      queues[key].push({ ...row, queueDay: day, queueCalls, arrived: isReceipt(task) && matchesDay(receipt, queueRange) });
+    };
+    const addOutcome = (key, outcome, fallback, outcomeRange = range) => {
+      const matching = calls.filter(e => e.outcome === outcome && matchesDay(taskDay(e.at), outcomeRange));
+      const day = matching.length ? taskDay(matching.at(-1).at)
+        : fallback && !calls.some(e => e.outcome === outcome) ? taskDay(task.updated_at) : null;
+      if (matchesDay(day, outcomeRange)) {
+        add(key, day, matching.length ? matching : calls.filter(e => matchesDay(taskDay(e.at), outcomeRange)), outcomeRange);
+      }
     };
     const assignments = group?.assignments.filter(e => e.person === task.owner) || [];
     const lastAssignment = assignments.at(-1);
@@ -67,12 +72,15 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
     if (arrived) add('new', receipt);
     else if (assignmentTab === 'new' && matchesDay(assignedDay, range)) add('new', assignedDay);
     addOutcome('dead', 'dead', task.closed_reason === 'dead');
-    addOutcome('positive', 'positive', task.closed_reason === 'positive' || (task.pool === 'positive' && task.state === 'active'));
+    addOutcome('positive', 'positive', task.closed_reason === 'positive' || (task.pool === 'positive' && task.state === 'active'), positiveRange);
     addOutcome('meeting', 'meeting', false);
     addOutcome('closed', 'closed', task.state === 'closed' && ['closed', 'finished'].includes(task.closed_reason));
-    if (['first', 'followupMade', 'positive', 'dead', 'closed', 'meeting'].includes(assignmentTab) && matchesDay(assignedDay, range)
+    const assignmentRange = assignmentTab === 'positive' ? positiveRange : range;
+    if (['first', 'followupMade', 'positive', 'dead', 'closed', 'meeting'].includes(assignmentTab) && matchesDay(assignedDay, assignmentRange)
       && !saved.some(call => (assignmentTab === 'first' && call.phase === 'first') || (assignmentTab === 'followupMade' && call.phase === 'followup'))
-      && queues[assignmentTab].at(-1)?.task.lead_id !== task.lead_id) add(assignmentTab, assignedDay, []);
+      && queues[assignmentTab].at(-1)?.task.lead_id !== task.lead_id) {
+      add(assignmentTab, assignedDay, [], assignmentRange);
+    }
     if (task.pool === 'nurses') {
       const receivedOrAssigned = taskDay(lastAssignment?.at) || receipt;
       if (task.state === 'active' && matchesDay(receivedOrAssigned, range)) add('nurses', receivedOrAssigned);

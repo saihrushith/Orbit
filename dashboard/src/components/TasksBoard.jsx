@@ -1261,11 +1261,15 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const [duePreset, setDuePreset] = useState('all');
   const [dates, setDates] = useState(() => ({ from: salesDayOf(), to: salesDayOf() }));
   const [dueDates, setDueDates] = useState(() => ({ from: salesDayOf(), to: salesDayOf() }));
+  const [positivePreset, setPositivePreset] = useState('all');
+  const [positiveDates, setPositiveDates] = useState(() => ({ from: salesDayOf(), to: salesDayOf() }));
   const showDue = tab === 'due';
-  const preset = showDue ? duePreset : regularPreset;
-  const setPreset = showDue ? setDuePreset : setRegularPreset;
-  const filterDates = showDue ? dueDates : dates;
-  const setFilterDates = showDue ? setDueDates : setDates;
+  const showPositive = tab === 'positive';
+  const [preset, setPreset, filterDates, setFilterDates] = showDue
+    ? [duePreset, setDuePreset, dueDates, setDueDates]
+    : showPositive
+      ? [positivePreset, setPositivePreset, positiveDates, setPositiveDates]
+      : [regularPreset, setRegularPreset, dates, setDates];
   const updateDate = (field, value) => setFilterDates(prev => ({ ...prev, [field]: value }));
   const withNurses = key === 'Deeksha';
   const loadVersion = useRef(0);
@@ -1300,8 +1304,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const rows = useMemo(() => (data?.tasks || []).map(task => ({ task, lead: atsById?.[task.lead_id] })), [data, atsById]);
   const regularRange = useMemo(() => queueRange(regularPreset, today, dates), [regularPreset, today, dates]);
   const dueRange = useMemo(() => queueRange(duePreset, today, dueDates), [duePreset, today, dueDates]);
-  const range = showDue ? dueRange : regularRange;
-  const inTab = useMemo(() => taskQueues(rows, data?.queueEvents || [], regularRange, today, dueRange), [rows, data, regularRange, today, dueRange]);
+  const positiveRange = useMemo(() => queueRange(positivePreset, today, positiveDates), [positivePreset, today, positiveDates]);
+  const range = showDue ? dueRange : showPositive ? positiveRange : regularRange;
+  const inTab = useMemo(() => taskQueues(rows, data?.queueEvents || [], regularRange, today, dueRange, positiveRange), [rows, data, regularRange, today, dueRange, positiveRange]);
   const arrivals = useMemo(() => countLeadArrivals(rows, regularRange), [rows, regularRange]);
   const nursesOn = key === 'Deeksha' && data?.nursesVisible !== false;
   const queues = QUEUES.filter(([id]) => id !== 'nurses' || nursesOn);
@@ -1482,13 +1487,13 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
           <>
             {data && !data.live && <p className="st-note" style={{ marginBottom: 12 }}>The tasks are not switched on yet.</p>}
             <div className="st-row st-queue-filters">
-              <label className="st-label">Date filter <select className="st-input" value={preset} onChange={e => setPreset(e.target.value)}>{showDue && <option value="all">All</option>}{QUEUE_DATES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+              <label className="st-label">Date filter <select className="st-input" value={preset} onChange={e => setPreset(e.target.value)}>{(showDue || showPositive) && <option value="all">{showDue ? 'All' : 'All dates'}</option>}{QUEUE_DATES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
               {preset === 'date' && <label className="st-label">Date <input className="st-input" type="date" value={filterDates.from} onChange={e => updateDate('from', e.target.value)} /></label>}
               {preset === 'custom' && <>
                 <label className="st-label">Start date <input className="st-input" type="date" value={filterDates.from} onChange={e => updateDate('from', e.target.value)} /></label>
                 <label className="st-label">End date <input className="st-input" type="date" value={filterDates.to} onChange={e => updateDate('to', e.target.value)} /></label>
               </>}
-              <span className="st-muted">{range.from ? `${dayLabel(range.from)}${range.from !== range.to ? ` to ${dayLabel(range.to)}` : ''}` : 'All due dates'} · Midnight to midnight IST</span>
+              <span className="st-muted">{range.from ? `${dayLabel(range.from)}${range.from !== range.to ? ` to ${dayLabel(range.to)}` : ''}` : showDue ? 'All due dates' : 'All dates'} · Midnight to midnight IST</span>
             </div>
             {data && <section aria-label={`${queueLabel} analytics`}>
               <Strip items={[
