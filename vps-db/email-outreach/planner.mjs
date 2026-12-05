@@ -1,13 +1,10 @@
+import { outreachSchedule } from '../../dashboard/src/lib/outreachAutomation.js';
+
 // Read-only planner for shadowing the Maria and sales@ n8n workflows.
 const POLICIES = {
-  maria: { cadenceSeconds: 100, lists: { healthcare: 4, universities: 4, teaching: 5 } },
-  sales: { cadenceSeconds: 240, lists: { it_companies: 6, construction: 6, hospitality: 6 } }
+  maria: { lists: { healthcare: 4, universities: 4, teaching: 5 } },
+  sales: { lists: { it_companies: 6, construction: 6, hospitality: 6 } }
 };
-const FOLLOWUP_DAYS = [3, 6, 9, 12, 15];
-const HOLIDAYS = new Set([
-  '2026-01-01', '2026-01-26', '2026-03-09', '2026-04-03', '2026-04-04', '2026-04-06', '2026-04-25',
-  '2026-06-08', '2026-11-03', '2026-12-25', '2026-12-26'
-]);
 const timeZone = 'Asia/Kolkata';
 const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
 const hourFormat = new Intl.DateTimeFormat('en-GB', { timeZone, hour: 'numeric', hourCycle: 'h23' });
@@ -17,24 +14,27 @@ const dayOf = value => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : dayFormat.format(date);
 };
-const working = date => date.getUTCDay() % 6 !== 0 && !HOLIDAYS.has(date.toISOString().slice(0, 10));
 
-function eligibleDay(firstDay, step) {
+function eligibleDay(firstDay, gap, working) {
   const date = new Date(firstDay + 'T00:00:00Z');
-  for (let count = 1; count < FOLLOWUP_DAYS[step - 1]; ) {
+  for (let count = 0; count < gap; ) {
     date.setUTCDate(date.getUTCDate() + 1);
     if (working(date)) count++;
   }
   return date.toISOString().slice(0, 10);
 }
 
-export function planOutreach({ mailbox, rows, drafts, now = new Date() }) {
+export function planOutreach({ mailbox, rows, drafts, automation, now = new Date() }) {
   const policy = POLICIES[mailbox];
   if (!Object.hasOwn(POLICIES, mailbox)) throw new Error('Unknown outreach mailbox');
   const today = dayOf(now);
   if (!today) throw new Error('Invalid planning date');
-  const canSend = working(new Date(today + 'T00:00:00Z')) && Number(hourFormat.format(now)) >= 1;
-  if (!canSend) return { today, cadenceSeconds: policy.cadenceSeconds, canSend, decisions: [] };
+  const schedule = outreachSchedule(mailbox, automation);
+  const holidays = new Set(schedule.holidays);
+  const working = day => schedule.weekdays.includes(day.getUTCDay()) && !holidays.has(day.toISOString().slice(0, 10));
+  const hour = Number(hourFormat.format(now));
+  const canSend = !schedule.paused && working(new Date(today + 'T00:00:00Z')) && hour >= schedule.startHour && hour < schedule.endHour;
+  if (!canSend) return { today, cadenceSeconds: schedule.cadenceSeconds, canSend, decisions: [] };
   if (!drafts?.lists) throw new Error('Missing outreach drafts');
 
   const firstRow = new Map();
@@ -53,7 +53,7 @@ export function planOutreach({ mailbox, rows, drafts, now = new Date() }) {
     const draft = drafts.lists[list];
     const steps = draft?.steps ?? [];
     const gap = steps.findIndex(step => !clean(step?.subject) || !(clean(step?.body) || clean(step?.html)));
-    const budget = Number(draft?.perDay);
+    const budget = Number(schedule.dailyLimits[list] ?? draft?.perDay);
     const dailyLimit = Number.isInteger(budget) && budget >= 0 ? budget : 100;
     return [list, { ready: Math.min(gap < 0 ? steps.length : gap, maxSteps), remaining: dailyLimit - (sentToday.get(list) ?? 0) }];
   }));
@@ -72,7 +72,7 @@ export function planOutreach({ mailbox, rows, drafts, now = new Date() }) {
       step = 1;
       while (step < policy.lists[row._list] && clean(row[`Follow-up ${step} Sent Date`])) step++;
       const mainDay = dayOf(mainSent);
-      due = mainDay && step < policy.lists[row._list] ? eligibleDay(mainDay, step) : null;
+      due = mainDay && step < policy.lists[row._list] ? eligibleDay(mainDay, schedule.gaps.slice(0, step).reduce((sum, gap) => sum + gap, 0), working) : null;
       if (status !== 'not responded') reason = 'stopped';
       else if (step >= policy.lists[row._list]) reason = 'sequence_complete';
       else if (!mainDay) reason = 'invalid_sent_date';
@@ -90,5 +90,5 @@ export function planOutreach({ mailbox, rows, drafts, now = new Date() }) {
     }
     decisions.push({ list: row._list, table: row._table, row: row.row_number, step, due, reason: reason ?? 'eligible' });
   }
-  return { today, cadenceSeconds: policy.cadenceSeconds, canSend, decisions };
+  return { today, cadenceSeconds: schedule.cadenceSeconds, canSend, decisions };
 }

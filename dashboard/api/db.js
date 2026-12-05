@@ -6,6 +6,8 @@ import { callData } from './_lib/orbitData.js';
 
 import { OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed } from '../src/lib/portalAccess.js';
 
+import { automationKey, outreachSchedule } from '../src/lib/outreachAutomation.js';
+
 const WHATSAPP_TOKEN_KEY = 'whatsapp_access_token';
 // a read filtered to exactly one settings key
 const onlyKey = (filters, key) => Array.isArray(filters) && filters.length === 1 && filters[0].col === 'key' && filters[0].op === 'eq' && filters[0].value === key;
@@ -27,10 +29,10 @@ export function denied(member, request) {
     if (!emailTableAllowed(member, request.table, 'db')) return 'Not available';
     if (request.table === 'team_members' && write) return 'Only an admin can change team members';
     if (request.table === 'app_settings') {
-      const key = OUTREACH_MAILBOX[mailbox].draftsKey;
-      if (!write) return onlyKey(request.filters, key) ? null : 'Not available';
+      const keys = [OUTREACH_MAILBOX[mailbox].draftsKey, automationKey(mailbox)];
+      if (!write) return keys.some(key => onlyKey(request.filters, key)) ? null : 'Not available';
       const rows = Array.isArray(request.values) ? request.values : [request.values];
-      return request.op === 'upsert' && rows.length && rows.every(r => r && r.key === key) ? null : 'Only an admin can change settings';
+      return request.op === 'upsert' && rows.length && rows.every(r => r && keys.includes(r.key)) ? null : 'Only an admin can change settings';
     }
     return null;
   }
@@ -80,6 +82,15 @@ export default async function handler(req, res) {
     // Saving an empty placeholder over the real token would lock the WhatsApp line out.
     if (request.table === 'app_settings' && request.op !== 'select') {
       const rows = Array.isArray(request.values) ? request.values : request.values ? [request.values] : [];
+      for (const row of rows) {
+        const mailbox = ['maria', 'sales'].find(name => automationKey(name) === row?.key);
+        if (!mailbox) continue;
+        try {
+          row.value = JSON.stringify(outreachSchedule(mailbox, JSON.parse(row.value)));
+        } catch (error) {
+          throw new HttpError(400, error.message || 'Invalid outreach settings');
+        }
+      }
       if (rows.some(r => SECRET_SETTINGS.has(r?.key) && /^•+$/.test(String(r.value || '')))) {
         request.values = rows.filter(r => !(SECRET_SETTINGS.has(r?.key) && /^•+$/.test(String(r.value || ''))));
         if (!request.values.length) return res.status(200).json({ success: true, data: { rows: [] } });

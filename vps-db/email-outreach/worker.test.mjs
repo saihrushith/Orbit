@@ -82,3 +82,15 @@ test('calls the model only for human replies and parses the response', async () 
   const failure = await classifyReply({ kind: 'reply' }, { ...config, fetchReply: async () => new Response(null, { status: 503 }) });
   assert.equal(failure.needsReview, true);
 });
+
+test('mailbox settings change eligibility and support pausing', async () => {
+  const { outreachScheduleDefaults } = await import('../../dashboard/src/lib/outreachAutomation.js');
+  const automation = { ...outreachScheduleDefaults('maria'), gaps: [1, 1, 3, 3, 3], cadenceSeconds: 180 };
+  const input = { mailbox: 'maria', rows: [contacted], drafts, now: date('2026-12-04'), automation };
+  const result = planOutreach(input);
+  assert.equal(result.cadenceSeconds, 180);
+  assert.equal(result.decisions[0].due, '2026-12-02');
+  assert.equal(result.decisions[0].reason, 'eligible');
+  assert.equal(planOutreach({ ...input, automation: { ...automation, paused: true } }).canSend, false);
+  assert.throws(() => planOutreach({ ...input, automation: { ...automation, gaps: [0] } }), /gap/);
+});
