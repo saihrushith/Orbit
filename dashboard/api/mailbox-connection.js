@@ -1,0 +1,31 @@
+import { assertSameOrigin, rateLimit, requireTeamMember, sendError, HttpError } from './_lib/server.js';
+import { callData } from './_lib/orbitData.js';
+import { connectionKey, publicConnection, updateConnection } from './_lib/outreachConnections.mjs';
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
+  try {
+    assertSameOrigin(req);
+    const { member } = await requireTeamMember(req, ['admin']);
+    rateLimit(`mailbox-connection:${member.id}`, 20, 60_000);
+    const { mailbox, action, connection } = req.body ?? {};
+    if (!['maria', 'sales'].includes(mailbox) || !['read', 'save'].includes(action)) throw new HttpError(400, 'Invalid mailbox request.');
+    const key = connectionKey(mailbox);
+    const result = await callData({ op: 'query', request: {
+      op: 'select', table: 'app_settings', columns: 'value', filters: [{ col: 'key', op: 'eq', value: key }], limit: 1
+    } });
+    let saved = JSON.parse(result?.rows?.[0]?.value ?? '{}');
+    if (action === 'save') {
+      if (!connection || typeof connection !== 'object' || Array.isArray(connection)) throw new HttpError(400, 'Enter the mailbox settings.');
+      try { saved = updateConnection(mailbox, saved, connection); }
+      catch (e) { throw new HttpError(e instanceof TypeError ? 400 : 503, e.message); }
+      await callData({ op: 'query', request: {
+        op: 'upsert', table: 'app_settings', onConflict: 'key', values: [{ key, value: JSON.stringify(saved) }]
+      } });
+    }
+    return res.status(200).json({ success: true, connection: publicConnection(mailbox, saved) });
+  } catch (error) {
+    return sendError(res, error);
+  }
+}

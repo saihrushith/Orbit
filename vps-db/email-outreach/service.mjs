@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { connectionKey, decryptPassword } from '../../dashboard/api/_lib/outreachConnections.mjs';
 import nodemailer from 'nodemailer';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
@@ -25,16 +26,31 @@ const port = (key, fallback) => {
   if (!Number.isInteger(value) || value < 1 || value > 65535) throw new Error(`Invalid ${key}`);
   return value;
 };
-const smtpPort = port('ORBIT_OUTREACH_SMTP_PORT', 465);
+const pool = new pg.Pool({ max: 2, connectionTimeoutMillis: 10000 });
+let saved;
+try {
+  const { rows } = await pool.query('SELECT value FROM public.app_settings WHERE key = $1', [connectionKey(mailbox)]);
+  saved = JSON.parse(rows[0]?.value ?? '{}');
+} catch (error) {
+  await pool.end();
+  throw error;
+}
+const smtpPort = saved.smtpPort ?? port('ORBIT_OUTREACH_SMTP_PORT', 465);
 const smtp = nodemailer.createTransport({
-  host: required('ORBIT_OUTREACH_SMTP_HOST'), port: smtpPort, secure: smtpPort === 465,
+  host: saved.smtpHost || required('ORBIT_OUTREACH_SMTP_HOST'), port: smtpPort, secure: smtpPort === 465,
   requireTLS: smtpPort !== 465,
-  auth: { user: process.env.ORBIT_OUTREACH_SMTP_USER || address, pass: required('ORBIT_OUTREACH_SMTP_PASSWORD') },
+  auth: {
+    user: saved.smtpUser || process.env.ORBIT_OUTREACH_SMTP_USER || address,
+    pass: saved.smtpEncrypted ? decryptPassword(saved.smtpEncrypted, `${mailbox}:smtp`) : required('ORBIT_OUTREACH_SMTP_PASSWORD')
+  },
   connectionTimeout: 20000, greetingTimeout: 20000, socketTimeout: 60000
 });
 const imapOptions = {
-  host: required('ORBIT_OUTREACH_IMAP_HOST'), port: port('ORBIT_OUTREACH_IMAP_PORT', 993), secure: true,
-  auth: { user: process.env.ORBIT_OUTREACH_IMAP_USER || address, pass: required('ORBIT_OUTREACH_IMAP_PASSWORD') },
+  host: saved.imapHost || required('ORBIT_OUTREACH_IMAP_HOST'), port: saved.imapPort ?? port('ORBIT_OUTREACH_IMAP_PORT', 993), secure: true,
+  auth: {
+    user: saved.imapUser || process.env.ORBIT_OUTREACH_IMAP_USER || address,
+    pass: saved.imapEncrypted ? decryptPassword(saved.imapEncrypted, `${mailbox}:imap`) : required('ORBIT_OUTREACH_IMAP_PASSWORD')
+  },
   logger: false, connectionTimeout: 20000, socketTimeout: 60000
 };
 
@@ -80,7 +96,6 @@ const config = {
   mailbox, address, syncSince,
   classifier: { apiKey: process.env.OPENAI_API_KEY, model: process.env.ORBIT_OUTREACH_OPENAI_MODEL }
 };
-const pool = new pg.Pool({ max: 2, connectionTimeoutMillis: 10000 });
 const server = !verifying && process.env.ORBIT_OUTREACH_MANUAL_API_KEY ? startManualApi({
   pool, config, send, key: process.env.ORBIT_OUTREACH_MANUAL_API_KEY,
   port: port('ORBIT_OUTREACH_MANUAL_PORT', 8080)

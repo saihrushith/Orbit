@@ -28,3 +28,7 @@ Build from the repository root with `docker build -f vps-db/email-outreach/Docke
 On an uncertain SMTP outcome, reconcile the ledger Message-ID against the mailbox/provider logs before taking any action. The two ledger tables retain the envelope, state and claim time. A stopped process can leave an attempt in `sending`, which also blocks re-sending that attempt. The worker updates the dashboard's Sent records in the same database transaction as confirmed delivery and campaign progress.
 
 The worker includes Maria pool refill, completed-list processing and summary writes. These jobs and any existing Google Sheet mirrors still require parity checks against the production database before replacing the live workflows. The worker stores attachment metadata for sent mail. The dashboard displays recent attempts and held deliveries. Confirm outcomes with the mailbox provider before any operator recovery.
+
+## Enter mailbox credentials in Orbit
+
+Set the same 32-byte, hex-encoded `ORBIT_OUTREACH_CREDENTIAL_KEY` in the Vercel server environment and both Hostinger workers. Admins can then use **Mailbox connection** in Maria and sales@ to enter or rotate SMTP and IMAP credentials. The dashboard only returns connection metadata and a flag indicating whether a credential exists. Workers load encrypted connection settings at startup. Restart the relevant worker after a change and run `node service.mjs --verify` before enabling campaign sending. The environment-file credentials are available for bootstrap.

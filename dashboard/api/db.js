@@ -11,7 +11,8 @@ import { automationKey, outreachSchedule } from '../src/lib/outreachAutomation.j
 const WHATSAPP_TOKEN_KEY = 'whatsapp_access_token';
 // a read filtered to exactly one settings key
 const onlyKey = (filters, key) => Array.isArray(filters) && filters.length === 1 && filters[0].col === 'key' && filters[0].op === 'eq' && filters[0].value === key;
-const SECRET_SETTINGS = new Set([WHATSAPP_TOKEN_KEY, 'master_password']);
+const MAIL_CONNECTION_KEYS = new Set(['email_worker_connection_maria', 'email_worker_connection_sales']);
+const SECRET_SETTINGS = new Set([WHATSAPP_TOKEN_KEY, 'master_password', ...MAIL_CONNECTION_KEYS]);
 
 // Returns a message when this member may not run this request.
 export function denied(member, request) {
@@ -43,6 +44,13 @@ export function denied(member, request) {
       if (request.op === 'delete' && (request.filters || []).some(f => f.col === 'id' && f.op === 'eq' && f.value === member.id)) return 'You cannot remove your own account';
       return null;
     case 'app_settings':
+      if (write) {
+        const values = Array.isArray(request.values) ? request.values : [request.values];
+        if (values.some(row => MAIL_CONNECTION_KEYS.has(row?.key))
+          || (request.filters || []).some(filter => filter.col === 'key' && MAIL_CONNECTION_KEYS.has(filter.value))) {
+          return 'Use Mailbox connection to change these settings';
+        }
+      }
       if (write && !admin) return 'Only an admin can change settings';
       return null;
     // Phone-copy tracking and the ATS edit log are only ever read by the server (api/phone-copy.js), never through this open path.
@@ -95,6 +103,9 @@ export default async function handler(req, res) {
         request.values = rows.filter(r => !(SECRET_SETTINGS.has(r?.key) && /^•+$/.test(String(r.value || ''))));
         if (!request.values.length) return res.status(200).json({ success: true, data: { rows: [] } });
       }
+    }
+    if (request.table === 'app_settings' && ['select', 'update', 'delete'].includes(request.op)) {
+      request.filters = [...(request.filters || []), ...[...MAIL_CONNECTION_KEYS].map(value => ({ col: 'key', op: 'neq', value }))];
     }
     const data = await callData({ op: 'query', request });
     return res.status(200).json({ success: true, data: redact(request, data) });
