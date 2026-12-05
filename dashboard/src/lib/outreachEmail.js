@@ -194,7 +194,8 @@ export const OUTREACH_MAILBOXES = {
     key: 'email_drafts_maria',
     lists: [
       { key: 'healthcare', label: 'Healthcare', table: 'email_contacts', steps: 6 },
-      { key: 'universities', label: 'Universities', table: 'email_universities', steps: 6 }
+      { key: 'universities', label: 'Universities', table: 'email_universities', steps: 6 },
+      { key: 'teaching', label: 'Teaching', table: 'email_teaching', steps: 4 }
     ]
   },
   sales: {
