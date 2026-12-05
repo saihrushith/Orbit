@@ -28,3 +28,13 @@ CREATE TABLE IF NOT EXISTS public.orbit_outreach_manual_delivery (
   finished_at timestamptz,
   PRIMARY KEY (mailbox, request_id)
 );
+
+ALTER TABLE public.orbit_outreach_delivery ADD COLUMN IF NOT EXISTS verification_code text;
+ALTER TABLE public.orbit_outreach_manual_delivery ADD COLUMN IF NOT EXISTS error_code text;
+CREATE TABLE IF NOT EXISTS public.orbit_outreach_run_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  mailbox text NOT NULL CHECK (mailbox IN ('maria','sales')),
+  event_at timestamptz NOT NULL DEFAULT now(),
+  event_code text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS orbit_outreach_run_events_mailbox_time ON public.orbit_outreach_run_events (mailbox, id DESC);

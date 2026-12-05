@@ -143,7 +143,10 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
   const { list, table, row, step } = candidates[Math.floor(Math.random() * candidates.length)];
   const contact = index.get(`${table}:${row}`);
   const recipient = normalizeEmail(contact.Email);
-  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient)) return 'invalid_recipient';
+  const verification = config.verifyRecipient ? await config.verifyRecipient(recipient, {
+    skip: /^skip check$/i.test(String(contact['Valid/Invalid'] ?? '').trim())
+  }) : (/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient) ? null : 'INVALID_ADDRESS');
+  const rejected = ['INVALID_ADDRESS', 'DOMAIN_NOT_FOUND', 'DOMAIN_REFUSES_MAIL'].includes(verification);
 
   const rendered = renderOutreach(drafts, list, step, contact, Array.from({ length: step }, (_, i) => contact[sentColumn(i)]));
   if (!rendered) return 'draft_missing';
@@ -162,11 +165,16 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
   if (!currentPlan.decisions.some(item => item.table === table && item.row === row && item.step === step && item.reason === 'eligible')
     || normalizeEmail(latestContacts.find(item => item._table === table && item.row_number === row)?.Email) !== recipient
     || JSON.stringify(currentSettings.drafts) !== JSON.stringify(drafts)) return 'changed_before_send';
-  const claim = await db.query(`INSERT INTO public.orbit_outreach_delivery (mailbox,recipient,step,list_table,list_row,message_id,state,envelope)
-    VALUES ($1,$2,$3,$4,$5,$6,'sending',$7::jsonb) ON CONFLICT DO NOTHING RETURNING 1`, [mailbox, recipient, step, table, row, messageId, JSON.stringify(envelope)]);
+  const claim = await db.query(`INSERT INTO public.orbit_outreach_delivery (mailbox,recipient,step,list_table,list_row,message_id,state,envelope,verification_code)
+    VALUES ($1,$2,$3,$4,$5,$6,'sending',$7::jsonb,$8) ON CONFLICT DO NOTHING RETURNING 1`, [mailbox, recipient, step, table, row, messageId, JSON.stringify(envelope), verification]);
   if (!claim.rowCount) return 'already_claimed';
+  if (rejected) {
+    await db.query("UPDATE public.orbit_outreach_delivery SET state = 'needs_review', error_code = $2 WHERE message_id = $1", [messageId, verification]);
+    return 'invalid_recipient';
+  }
+  let result;
   try {
-    await send(envelope);
+    result = await send(envelope);
   } catch (error) {
     const code = String(error.code || 'SMTP_OUTCOME_UNKNOWN').slice(0, 80);
     await db.query(`UPDATE public.orbit_outreach_delivery SET state = 'needs_review', error_code = $2 WHERE message_id = $1`, [messageId, code]);
@@ -184,7 +192,7 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
     });
     await updateCampaignLead(db, tables[mailbox].contacts, recipient,
       step ? { status: 'Follow Up Sent', followup_sent_date: at } : { status: 'Main Sent', main_sent_date: at });
-    await db.query(`UPDATE public.orbit_outreach_delivery SET state = 'sent', finished_at = $2 WHERE message_id = $1`, [messageId, at]);
+    await db.query(`UPDATE public.orbit_outreach_delivery SET state = 'sent', finished_at = $2, error_code = $3 WHERE message_id = $1`, [messageId, at, result?.archiveError ?? null]);
   });
   return 'sent';
 }
@@ -226,10 +234,11 @@ export async function sendManualMessage(db, config, send, request) {
     ON CONFLICT DO NOTHING RETURNING 1`, [mailbox, id, actor, messageId, JSON.stringify(envelope)]);
   const table = tables[mailbox].messages;
   if (claim.rowCount) {
+    let result;
     try {
-      await send({ ...envelope, attachments });
+      result = await send({ ...envelope, attachments });
     } catch {
-      await db.query(`UPDATE public.orbit_outreach_manual_delivery SET state = 'needs_review' WHERE message_id = $1`, [messageId]);
+      await db.query(`UPDATE public.orbit_outreach_manual_delivery SET state = 'needs_review', error_code = 'SMTP_OUTCOME_UNKNOWN' WHERE message_id = $1`, [messageId]);
       return { state: 'needs_review', messageId };
     }
     const thread = await getThread(db, mailbox, to, inReplyTo ? [inReplyTo.replace(/[<>]/g, '').toLowerCase()] : []);
@@ -239,7 +248,7 @@ export async function sendManualMessage(db, config, send, request) {
         subject, body_html: html, body_text: text, message_id: messageId, is_read: true,
         headers: JSON.stringify({ cc, attachments: envelope.attachments.map(file => ({ name: file.filename, size: file.size })) })
       });
-      await db.query(`UPDATE public.orbit_outreach_manual_delivery SET state = 'sent', finished_at = now() WHERE message_id = $1`, [messageId]);
+      await db.query(`UPDATE public.orbit_outreach_manual_delivery SET state = 'sent', finished_at = now(), error_code = $2 WHERE message_id = $1`, [messageId, result?.archiveError ?? null]);
     });
   }
   const { rows: [delivery] } = await db.query('SELECT state,actor FROM public.orbit_outreach_manual_delivery WHERE message_id = $1', [messageId]);

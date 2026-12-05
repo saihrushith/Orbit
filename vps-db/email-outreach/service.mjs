@@ -6,6 +6,7 @@ import { simpleParser } from 'mailparser';
 import { setTimeout as wait } from 'node:timers/promises';
 import { automationKey, outreachSchedule } from '../../dashboard/src/lib/outreachAutomation.js';
 import { startManualApi } from './manual-api.mjs';
+import { checkRecipient } from './recipient.mjs';
 import { runMailbox } from './runner.mjs';
 
 const mailbox = process.env.ORBIT_OUTREACH_MAILBOX;
@@ -86,14 +87,32 @@ async function inbox({ cursor, since }) {
   }
 }
 
+const archiveFolder = process.env.ORBIT_OUTREACH_SENT_FOLDER?.trim() || 'INBOX.Sent.automation';
+const mime = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+
 async function send(message) {
-  const result = await smtp.sendMail({ ...message, from: { address, name: process.env.ORBIT_OUTREACH_FROM_NAME || '' },
-    disableFileAccess: true, disableUrlAccess: true });
+  const envelope = { ...message, from: { address, name: process.env.ORBIT_OUTREACH_FROM_NAME || '' },
+    disableFileAccess: true, disableUrlAccess: true };
+  const result = await smtp.sendMail(envelope);
   if (!result.accepted?.length) throw Object.assign(new Error('No accepted recipient'), { code: 'SMTP_NOT_ACCEPTED' });
+  // Once SMTP accepts delivery, an archive failure is recorded separately.
+  const client = new ImapFlow(imapOptions);
+  client.on('error', () => {});
+  try {
+    await client.connect();
+    const raw = await mime.sendMail(envelope);
+    await client.append(archiveFolder, raw.message, ['\\Seen']);
+    return {};
+  } catch {
+    return { archiveError: 'SENT_FOLDER_APPEND_FAILED' };
+  } finally {
+    if (client.usable) await client.logout().catch(() => client.close());
+    else client.close();
+  }
 }
 
 const config = {
-  mailbox, address, syncSince,
+  mailbox, address, syncSince, verifyRecipient: checkRecipient,
   classifier: { apiKey: process.env.OPENAI_API_KEY, model: process.env.ORBIT_OUTREACH_OPENAI_MODEL }
 };
 const server = !verifying && process.env.ORBIT_OUTREACH_MANUAL_API_KEY ? startManualApi({
@@ -114,6 +133,8 @@ try {
       await client.connect();
       const lock = await client.getMailboxLock('INBOX', { readOnly: true });
       lock.release();
+      const archiveLock = await client.getMailboxLock(archiveFolder, { readOnly: true });
+      archiveLock.release();
     } finally {
       if (client.usable) await client.logout().catch(() => client.close());
       else client.close();
@@ -129,7 +150,9 @@ try {
       const status = await runMailbox(pool, config, { inbox, send });
       console.info(mailbox, status);
     } catch (error) {
-      console.error(mailbox, 'worker_run_failed', error.code || error.name);
+      const code = String(error.code || error.name || 'UNKNOWN').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 40);
+      console.error(mailbox, 'worker_run_failed', code);
+      await pool.query('INSERT INTO public.orbit_outreach_run_events (mailbox,event_code) VALUES ($1,$2)', [mailbox, code]).catch(() => {});
     }
     await wait(interval * 1000, undefined, { signal: shutdown.signal }).catch(error => {
       if (error.name !== 'AbortError') throw error;

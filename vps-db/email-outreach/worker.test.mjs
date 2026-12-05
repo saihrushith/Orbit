@@ -94,3 +94,13 @@ test('mailbox settings change eligibility and support pausing', async () => {
   assert.equal(planOutreach({ ...input, automation: { ...automation, paused: true } }).canSend, false);
   assert.throws(() => planOutreach({ ...input, automation: { ...automation, gaps: [0] } }), /gap/);
 });
+
+test('recipient verification distinguishes invalid addresses, DNS failures and null MX', async () => {
+  const { checkRecipient } = await import('./recipient.mjs');
+  assert.equal(await checkRecipient('malformed'), 'INVALID_ADDRESS');
+  assert.equal(await checkRecipient('lead@example.test', { skip: true }), 'CHECK_SKIPPED');
+  const address = 'lead@example.test';
+  assert.equal(await checkRecipient(address, { lookup: async () => [{ exchange: '.', priority: 0 }] }), 'DOMAIN_REFUSES_MAIL');
+  assert.equal(await checkRecipient(address, { lookup: async () => [{ exchange: 'mx.example.test', priority: 10 }] }), 'DOMAIN_ACCEPTS_MAIL');
+  assert.equal(await checkRecipient(address, { lookup: async () => { throw Object.assign(new Error(), { code: 'ETIMEOUT' }); } }), 'DOMAIN_UNCONFIRMED');
+});

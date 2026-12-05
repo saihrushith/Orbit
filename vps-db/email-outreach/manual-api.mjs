@@ -32,13 +32,15 @@ export function startManualApi({ pool, config, send, key, port }) {
     if (!timingSafeEqual(hash(String(req.headers['x-orbit-mail-key'] ?? '')), keyHash)) return respond(res, 401, {});
     if (req.method === 'GET' && req.url === '/activity') {
       try {
-        const result = await pool.query(`SELECT recipient, step, state, claimed_at, finished_at, error_code
+        const result = await pool.query(`SELECT recipient, step, state, claimed_at, finished_at, error_code, verification_code
           FROM public.orbit_outreach_delivery WHERE mailbox = $1
           UNION ALL
-          SELECT envelope->>'to', NULL, state, claimed_at, finished_at, NULL
+          SELECT envelope->>'to', NULL, state, claimed_at, finished_at, error_code, NULL
           FROM public.orbit_outreach_manual_delivery WHERE mailbox = $1
           ORDER BY claimed_at DESC LIMIT 50`, [config.mailbox]);
-        return respond(res, 200, { success: true, deliveries: result.rows });
+        const errors = await pool.query(`SELECT event_at, event_code FROM public.orbit_outreach_run_events
+          WHERE mailbox = $1 ORDER BY id DESC LIMIT 20`, [config.mailbox]);
+        return respond(res, 200, { success: true, deliveries: result.rows, errors: errors.rows });
       } catch {
         return respond(res, 503, { error: 'Delivery history unavailable' });
       }

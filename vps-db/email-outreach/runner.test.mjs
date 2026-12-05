@@ -107,3 +107,19 @@ test('replaying the same manual request returns the recorded Sent item without a
     await db.close();
   }
 });
+
+test('records Sent-folder failures as an archived-copy issue and never re-sends the email', async () => {
+  const db = await fixture();
+  try {
+    await db.query('INSERT INTO contacts VALUES (1, $1)', [lead]);
+    let calls = 0;
+    const send = async () => { calls++; return { archiveError: 'SENT_FOLDER_APPEND_FAILED' }; };
+    assert.equal(await sendCampaignStep(db, config, send, date), 'sent');
+    assert.equal(await sendCampaignStep(db, config, send, date), 'idle');
+    assert.equal(calls, 1);
+    assert.deepEqual((await db.query('SELECT state,error_code FROM orbit_outreach_delivery')).rows,
+      [{ state: 'sent', error_code: 'SENT_FOLDER_APPEND_FAILED' }]);
+  } finally {
+    await db.close();
+  }
+});
