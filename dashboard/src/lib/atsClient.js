@@ -115,7 +115,7 @@ export const reopenTask = (leadId) => callTasks({ action: 'reopen', leadId }); /
 export const getLeaves = () => callTasks({ action: 'leaves', op: 'list' }); // { leaves: [{ id, person, from, to, by }] }
 export const addLeave = (person, from, to) => callTasks({ action: 'leaves', op: 'add', person, from, to });
 export const removeLeave = (id) => callTasks({ action: 'leaves', op: 'remove', id });
-export const assignManyTasks = (leadIds, to) => callTasks({ action: 'assignMany', leadIds, to }); // many leads to one person (someone is on leave): { moved, skipped }
+export const assignManyTasks = (leadIds, to, tab) => callTasks({ action: 'assignMany', leadIds, to, tab }); // many leads to one person (someone is on leave): { moved, skipped }
 export const moreTasks = (person) => callTasks({ action: 'more', person }); // another batch of older leads once today's are done
 export const setHoliday = (op, day, name) => callTasks({ action: 'holiday', op, day, name });
 export const setTaskSettings = (settings) => callTasks({ action: 'settings', ...settings }); // { dripPerDay?, nursesVisible? }

@@ -83,3 +83,23 @@ it('searches formatted phones and alternate emails within the signed-in agent’
     });
   }
 });
+
+it('allows only admins to route bulk assignments, including to the current owner', async () => {
+  const request = { action: 'assignMany', leadIds: [12], to: 'Deeksha', tab: 'followups' };
+  requireTeamMember.mockResolvedValue({ member: { id: 'assign-staff', role: 'ats', name: 'Deeksha' } });
+  expect((await post(request)).status).toBe(403);
+  expect(callData).not.toHaveBeenCalled();
+  requireTeamMember.mockResolvedValue({ member: admin });
+  callData.mockImplementation(async ({ request: query }) => {
+    if (query.table === 'work_holidays') return { rows: [] };
+    if (query.table === 'lead_tasks' && query.op === 'select') return { rows: [{ lead_id: 12, owner: 'Deeksha', pool: 'new', state: 'active', step: 2 }] };
+    if (query.table === 'lead_tasks' && query.op === 'update') {
+      expect(query.values).toMatchObject({ owner: 'Deeksha', state: 'active', step: 2 });
+      expect(query.filters).toContainEqual({ col: 'owner', op: 'eq', value: 'Deeksha' });
+      return { rows: [{ lead_id: 12 }] };
+    }
+    if (query.table === 'task_events') expect(JSON.parse(query.values[0].detail).tab).toBe('followups');
+    return { rows: [] };
+  });
+  expect((await post(request)).payload).toMatchObject({ success: true, moved: 1, skipped: 0 });
+});

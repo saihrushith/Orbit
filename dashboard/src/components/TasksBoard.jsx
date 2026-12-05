@@ -872,7 +872,11 @@ const leadsColumns = (isAdmin) => [
 // The Numbers page lists the leads a person saved a comment on with the same columns as the Leads tab, after the lead's name: when it was saved and what was chosen.
 const workedColumns = (when) => { const [lead, ...rest] = leadsColumns(false); return [lead, { label: 'Saved', get: r => when(r.at) }, { label: 'Choice', get: r => CHOICE_LABELS[r.choice] || r.choice || '' }, ...rest]; };
 
-function LeadsPage({ person, isAdmin, rev, onOpen }) {
+function LeadsPage({ person, isAdmin, rev, onOpen, onAssigned, nursesVisible }) {
+  const [picked, setPicked] = useState(() => new Set());
+  const [assignee, setAssignee] = useState('');
+  const [targetTab, setTargetTab] = useState('assigned');
+  const [assigning, setAssigning] = useState(false);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
@@ -892,6 +896,27 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
   const table = useMemo(() => (rows || []).map((r, i) => Object.assign(columns.map(c => c.get(r)), { i })), [rows, columns]);
   const list = useMemo(() => applyRowFilters(table, sel, q).map(c => rows[c.i]), [table, sel, q, rows]);
   useEffect(() => setShown(SHOWN), [sel, q, rows]);
+  const visibleIds = list.slice(0, shown).map(row => row.task.lead_id);
+  const selectedIds = list.map(row => row.task.lead_id).filter(id => picked.has(id));
+  const allVisiblePicked = visibleIds.length > 0 && visibleIds.every(id => picked.has(id));
+  const togglePicked = ids => setPicked(previous => {
+    const next = new Set(previous);
+    const remove = ids.every(id => next.has(id));
+    for (const id of ids) remove ? next.delete(id) : next.add(id);
+    return next;
+  });
+  async function assignSelected() {
+    if (!assignee || !selectedIds.length || selectedIds.length > 2000 || assigning) return;
+    setAssigning(true); setError(''); setAddedNote('');
+    try {
+      const result = await assignManyTasks(selectedIds, assignee, targetTab);
+      const note = `${result.moved} assigned to ${assignee} · ${QUEUE_LABELS[targetTab]}${result.skipped ? ` · ${result.skipped} skipped` : ''}`;
+      setPicked(new Set());
+      if (result.moved) onAssigned(assignee, targetTab, note);
+      else setAddedNote(note);
+    } catch (problem) { setError(problem.message); }
+    finally { setAssigning(false); }
+  }
   const active = Object.values(sel).filter(v => v && v.length).length;
   const save = async (leadId, column, value) => {
     const before = String(rows.find(r => r.task.lead_id === leadId)?.lead[column] ?? '');
@@ -910,6 +935,20 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
         {rows && rows.length > 0 && <button type="button" className="st-btn sm" onClick={() => downloadCsv(`leads${isAdmin && person ? `-${person}` : ''}`, columns.map(c => c.label), list.map(r => columns.map(c => c.get(r))))}><Download size={16} />Download CSV</button>}
         <span className="st-hint">{rows ? `${nf.format(list.length)} of ${nf.format(rows.length)} lead${rows.length === 1 ? '' : 's'} · click a cell to change it. A change is saved to the ATS dashboard and sheet` : ''}</span>
       </div>
+      {isAdmin && rows?.length > 0 && <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
+        <span className="st-hint">{selectedIds.length} selected</span>
+        <label>Assign to <select className="st-input" value={assignee} disabled={assigning} onChange={event => {
+          setAssignee(event.target.value);
+          if (event.target.value !== 'Deeksha' && targetTab === 'nurses') setTargetTab('assigned');
+        }}><option value="">Choose person</option>{PEOPLE.map(name => <option key={name}>{name}</option>)}</select></label>
+        <label>Assign tab <select className="st-input" value={targetTab} disabled={assigning} onChange={event => setTargetTab(event.target.value)}>
+          {['assigned', 'new', 'due', 'followups', ...(assignee === 'Deeksha' && nursesVisible ? ['nurses'] : [])].map(id => <option key={id} value={id}>{QUEUE_LABELS[id]}</option>)}
+        </select></label>
+        <button type="button" className="st-btn primary sm" disabled={!assignee || !selectedIds.length || selectedIds.length > 2000 || assigning} onClick={assignSelected}>
+          {assigning ? 'Assigning…' : 'Assign'}
+        </button>
+        {selectedIds.length > 2000 && <span role="alert">Select at most 2,000 leads per assignment.</span>}
+      </div>}
       {error && <p role="alert" className="st-alert">{error}</p>}
       {!rows && !error && <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>}
       {addedNote && <p className="st-note" role="status" style={{ marginBottom: 10 }}>{addedNote}</p>}
@@ -918,13 +957,14 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
         <section className="st-panel">
           <div className="st-gridwrap">
             <table className="st-grid">
-              <thead><tr>{columns.map((c, i) => (
+              <thead><tr>{isAdmin && <th><input type="checkbox" aria-label="Select displayed leads" checked={allVisiblePicked} disabled={!visibleIds.length || assigning} onChange={() => togglePicked(visibleIds)} /></th>}{columns.map((c, i) => (
                 <th key={c.label} className={i === 0 ? 'stick' : c.adm ? 'adm' : undefined}>
                   <span className="rf-h">{c.label}<HeaderFilter label={c.label} getOptions={() => columnOptions(table, sel, q, i)} selected={sel[i]} onChange={(v) => setSel(s => ({ ...s, [i]: v }))} /></span>
                 </th>))}</tr></thead>
               <tbody>
                 {list.slice(0, shown).map(r => (
                   <tr key={r.task.lead_id}>
+                    {isAdmin && <td><input type="checkbox" aria-label={`Select ${r.lead['Full Name'] || 'lead'} ${r.task.lead_id}`} checked={picked.has(r.task.lead_id)} disabled={assigning} onChange={() => togglePicked([r.task.lead_id])} /></td>}
                     <td className="stick"><button type="button" className="st-link" onClick={() => onOpen(r.task.lead_id)}>{r.lead['Full Name'] || 'No name'}</button></td>
                     {plain(stageOf(r.task))}
                     {plain(r.task.assigned_by ? String(r.task.assigned_by).split(' ')[0] : '')}
@@ -937,7 +977,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen }) {
                     {isAdmin && TRACK_COLS.map(([k]) => <td key={k} className="adm">{exactText(r.track?.[k])}</td>)}
                   </tr>
                 ))}
-                {!list.length && <tr><td colSpan={columns.length} className="st-muted">No lead matches the filters</td></tr>}
+                {!list.length && <tr><td colSpan={columns.length + Number(isAdmin)} className="st-muted">No lead matches the filters</td></tr>}
               </tbody>
             </table>
           </div>
@@ -1428,7 +1468,12 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'overview' && <MyNumbers key="All" today={salesDayOf()} person="All" onPick={(p) => { setPerson(p); setView('numbers'); }} />}
         {view === 'numbers' && shownPerson && <MyNumbers key={shownPerson} today={salesDayOf()} person={shownPerson} counts={!isAdmin} />}
         {view === 'tracking' && isAdmin && <Tracking today={salesDayOf()} />}
-        {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} />}
+        {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} nursesVisible={data?.nursesVisible !== false} onAssigned={(to, queue, note) => {
+          delete cache.tasks[to]; delete cache.tasks[shownPerson];
+          setPerson(to); setTab(queue); setRegularPreset('today'); setDuePreset('all'); setQ(''); setView('tasks');
+          setRev(n => n + 1);
+          setTimeout(() => setMoveNote(note), 0);
+        }} />}
         {view === 'emails' && shownPerson && <EmailsPage key={shownPerson} today={salesDayOf()} person={shownPerson} isAdmin={isAdmin} />}
         {view === 'leave' && <LeavePage isAdmin={isAdmin} me={me} today={todayInIst()} />}
         {view === 'customers' && <CustomersView rev={rev} split={isAdmin} />}

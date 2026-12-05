@@ -58,7 +58,12 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
     };
     const assignments = group?.assignments.filter(e => e.person === task.owner) || [];
     const lastAssignment = assignments.at(-1);
+    const assignedDay = taskDay(lastAssignment?.at);
+    const assignmentTab = decodeCall(lastAssignment?.detail).tab;
+    const pendingAssignment = task.state === 'active' && lastAssignment &&
+      (!calls.length || Date.parse(lastAssignment.at) > Date.parse(calls.at(-1).at));
     if (arrived) add('new', receipt);
+    else if (assignmentTab === 'new' && matchesDay(assignedDay, range)) add('new', assignedDay);
     addOutcome('dead', 'dead', task.closed_reason === 'dead');
     addOutcome('positive', 'positive', task.closed_reason === 'positive' || (task.pool === 'positive' && task.state === 'active'));
     addOutcome('meeting', 'meeting', false);
@@ -72,6 +77,9 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
       const dueDay = addDays(receipt, 1);
       if (matchesDay(dueDay, dueRange)) add('due', dueDay);
     }
+    const assignedDue = pendingAssignment && assignedDay && (assignmentTab === 'due' ? assignedDay
+      : assignmentTab === 'new' && assignedDay < today ? addDays(assignedDay, 1) : null);
+    if (matchesDay(assignedDue, dueRange)) add('due', assignedDue);
     const first = saved.filter(e => e.phase === 'first');
     if (first.length) add('first', taskDay(first[0].at), first);
     const followup = saved.filter(e => e.phase === 'followup');

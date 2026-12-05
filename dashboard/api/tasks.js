@@ -185,7 +185,9 @@ export function validateTasksRequest(body) {
       const ids = Array.isArray(body.leadIds) ? [...new Set(body.leadIds)] : [];
       if (!ids.length || ids.length > MAX_BULK || !ids.every(isId)) throw new HttpError(400, `Pick between 1 and ${MAX_BULK} leads`);
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
-      return { action, leadIds: ids, to: body.to };
+      if (body.tab !== undefined && !['assigned', 'new', 'due', 'followups', 'nurses'].includes(body.tab)) throw new HttpError(400, 'Pick an assignment tab');
+      if (body.tab === 'nurses' && body.to !== 'Deeksha') throw new HttpError(400, 'Nurses is available for Deeksha only');
+      return { action, leadIds: ids, to: body.to, tab: body.tab };
     }
     case 'customers':
       return { action };
@@ -534,28 +536,36 @@ export async function syncLeaves(today, leaves) {
 // Moves many leads to one person (someone is on leave). Each lead is handed over exactly like a single assign (src/lib/taskRules.js assignValues):
 // a Positive lead stays Positive, a closed one is opened again, an open one is due the next working day. Leads that belong to someone else
 // (for a sales person), that are already with the person, or that changed meanwhile are skipped and counted.
-export async function assignMany(ids, { to, member, me, today, holidays }) {
+export async function assignMany(ids, { to, member, me, today, holidays, tab }) {
   const by = member.name || member.email;
   const movedIds = [];
   for (const part of chunks(ids, 500)) {
-    const tasks = await select('lead_tasks', 'lead_id,owner,pool,state,closed_reason', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE);
+    const tasks = await select('lead_tasks', 'lead_id,owner,pool,state,closed_reason,step,updated_at', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE);
     const groups = new Map();
     for (const t of tasks) {
-      if (t.owner === to || !canAct(member, me, t)) continue;
+      if ((!tab && t.owner === to) || !canAct(member, me, t)) continue;
+      if (tab && (t.state === 'held' || (tab !== 'assigned' && t.closed_reason === 'converted'))) continue;
       const values = assignValues(t, { to, by, today, holidays });
-      const key = JSON.stringify([t.state, t.pool, t.closed_reason ?? null, values.state ?? null, values.pool ?? null]);
+      if (tab && tab !== 'assigned') Object.assign(values, {
+        pool: tab === 'nurses' ? 'nurses' : 'existing',
+        state: 'active', closed_reason: null,
+        due_date: tab === 'followups' ? today : null,
+        ...(tab === 'followups' ? { step: Math.max(1, t.step || 0) } : {})
+      });
+      const key = JSON.stringify([t.owner, t.state, t.pool, t.closed_reason ?? null, t.updated_at, values.state ?? null, values.pool ?? null, values.step]);
       const g = groups.get(key) || { t, values, ids: [] };
       g.ids.push(t.lead_id);
       groups.set(key, g);
     }
     for (const g of groups.values()) {
-      const filters = [{ col: 'lead_id', op: 'in', value: g.ids }, { col: 'state', op: 'eq', value: g.t.state }, { col: 'pool', op: 'eq', value: g.t.pool }, { col: 'owner', op: 'neq', value: to }];
+      const filters = [{ col: 'lead_id', op: 'in', value: g.ids }, { col: 'state', op: 'eq', value: g.t.state }, { col: 'pool', op: 'eq', value: g.t.pool }, { col: 'owner', op: 'eq', value: g.t.owner }];
+      if (g.t.updated_at) filters.push({ col: 'updated_at', op: 'eq', value: g.t.updated_at });
       if (g.t.closed_reason) filters.push({ col: 'closed_reason', op: 'eq', value: g.t.closed_reason });
       const done = await run({ op: 'update', table: 'lead_tasks', values: g.values, filters });
       movedIds.push(...done.map(r => r.lead_id));
     }
   }
-  await logEvent(movedIds.map(id => ({ lead_id: id, person: to, kind: 'assigned', detail: `bulk by ${by}` })));
+  await logEvent(movedIds.map(id => ({ lead_id: id, person: to, kind: 'assigned', detail: tab ? JSON.stringify({ tab, by }) : `bulk by ${by}` })));
   return { moved: movedIds.length, skipped: ids.length - movedIds.length };
 }
 // Who the tracker records: the owner, or 'Admin' when an admin works someone else's lead (so the owner's numbers stay their own).
@@ -918,8 +928,9 @@ export default async function handler(req, res) {
     }
 
     if (request.action === 'assignMany') {
+      if (request.tab && !isAdmin) throw new HttpError(403, 'Only admins can choose an assignment tab');
       const holidays = await loadHolidays();
-      const result = await assignMany(request.leadIds, { to: request.to, member, me, today, holidays });
+      const result = await assignMany(request.leadIds, { to: request.to, member, me, today, holidays, tab: request.tab });
       return res.status(200).json({ success: true, ...result });
     }
 

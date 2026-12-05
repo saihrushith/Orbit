@@ -53,3 +53,18 @@ it('keeps overdue follow-ups in Due Leads until resolved or rescheduled', () => 
     expect(forDay([{ task: { ...row.task, ...changes } }], events, '2026-12-04').due).toHaveLength(0);
   }
 });
+
+it('routes admin assignments to the chosen actionable queue without creating a call', () => {
+  const day = '2026-12-05';
+  for (const tab of ['new', 'due', 'followups', 'assigned', 'nurses']) {
+    const row = incoming(8, '2026-11-01T10:00:00+05:30', {
+      pool: tab === 'nurses' ? 'nurses' : 'existing',
+      due_date: tab === 'followups' ? day : null, step: tab === 'followups' ? 2 : 0
+    });
+    const event = { lead_id: 8, kind: 'assigned', person: 'Deeksha', at: day + 'T11:00:00+05:30', detail: JSON.stringify({ tab }) };
+    const result = forDay([row], [event], day);
+    expect(result[tab].map(r => r.task.lead_id)).toEqual([8]);
+    expect(result.first).toEqual([]);
+    expect(result.followupMade).toEqual([]);
+  }
+});
