@@ -16,7 +16,7 @@ import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy'
 import { phoneCountry } from '../lib/localTime';
 import LocalTime from './LocalTime';
 import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, salesDayOf, salesDayStart, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, stepLabel, stripKindPrefix } from '../lib/taskRules';
-import { QUEUE_DATES, countLeadArrivals, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
+import { ASSIGNMENT_TABS, QUEUE_DATES, countLeadArrivals, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
 import MarketingReview from './MarketingReview';
@@ -58,6 +58,7 @@ const QUEUES = [
   ['followupMade', 'Follow Up Calls Made', History],
   ['positive', 'Customers Showing Interest', ThumbsUp],
   ['dead', 'Dead Leads', Ban],
+  ['closed', 'Closed Leads', Archive],
   ['meeting', 'Meeting with Shreya', CalendarCheck],
   ['assigned', 'Assigned Leads', UserCheck],
   ['nurses', 'Nurses', Stethoscope]
@@ -942,7 +943,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen, onAssigned, nursesVisible }) 
           if (event.target.value !== 'Deeksha' && targetTab === 'nurses') setTargetTab('assigned');
         }}><option value="">Choose person</option>{PEOPLE.map(name => <option key={name}>{name}</option>)}</select></label>
         <label>Assign tab <select className="st-input" value={targetTab} disabled={assigning} onChange={event => setTargetTab(event.target.value)}>
-          {['assigned', 'new', 'due', 'followups', ...(assignee === 'Deeksha' && nursesVisible ? ['nurses'] : [])].map(id => <option key={id} value={id}>{QUEUE_LABELS[id]}</option>)}
+          {ASSIGNMENT_TABS.filter(id => id !== 'nurses' || (assignee === 'Deeksha' && nursesVisible)).map(id => <option key={id} value={id}>{QUEUE_LABELS[id]}</option>)}
         </select></label>
         <button type="button" className="st-btn primary sm" disabled={!assignee || !selectedIds.length || selectedIds.length > 2000 || assigning} onClick={assignSelected}>
           {assigning ? 'Assigning…' : 'Assign'}

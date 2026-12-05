@@ -68,3 +68,13 @@ it('routes admin assignments to the chosen actionable queue without creating a c
     expect(result.followupMade).toEqual([]);
   }
 });
+
+it('shows manually routed outcomes and history queues without synthesizing calls', () => {
+  const day = '2026-12-05';
+  for (const tab of ['first', 'followupMade', 'positive', 'dead', 'closed', 'meeting']) {
+    const row = incoming(8, '2026-11-01T10:00:00+05:30', { pool: 'existing' });
+    const event = { lead_id: 8, kind: 'assigned', person: 'Deeksha', at: day + 'T11:00:00+05:30', detail: JSON.stringify({ tab }) };
+    const result = forDay([row], [event], day);
+    expect(result[tab].map(r => [r.task.lead_id, r.queueCalls.length])).toEqual([[8, 0]]);
+  }
+});

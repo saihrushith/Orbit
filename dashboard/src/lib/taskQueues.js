@@ -1,6 +1,8 @@
 import { addDays, rangeFor, weekdayOf } from './leadAnalytics.js';
 import { decodeCall, isHandedOver, salesDayOf } from './taskRules.js';
 
+export const ASSIGNMENT_TABS = ['assigned', 'new', 'due', 'first', 'followups', 'followupMade', 'positive', 'dead', 'closed', 'meeting', 'nurses'];
+
 export const QUEUE_DATES = [
   ['today', 'Today'], ['yesterday', 'Yesterday'], ['lastWeek', 'Last week'],
   ['lastMonth', 'Last month'], ['date', 'Pick a date'], ['custom', 'Custom range']
@@ -42,7 +44,7 @@ export function groupQueueActivity(events) {
 
 export function taskQueues(rows, events, range, today, dueRange = range) {
   const activity = groupQueueActivity(events);
-  const queues = { new: [], due: [], first: [], followups: [], followupMade: [], positive: [], dead: [], meeting: [], assigned: [], nurses: [] };
+  const queues = { new: [], due: [], first: [], followups: [], followupMade: [], positive: [], dead: [], closed: [], meeting: [], assigned: [], nurses: [] };
   for (const row of rows) {
     const { task } = row;
     const group = activity.get(task.lead_id);
@@ -67,6 +69,10 @@ export function taskQueues(rows, events, range, today, dueRange = range) {
     addOutcome('dead', 'dead', task.closed_reason === 'dead');
     addOutcome('positive', 'positive', task.closed_reason === 'positive' || (task.pool === 'positive' && task.state === 'active'));
     addOutcome('meeting', 'meeting', false);
+    addOutcome('closed', 'closed', task.state === 'closed' && ['closed', 'finished'].includes(task.closed_reason));
+    if (['first', 'followupMade', 'positive', 'dead', 'closed', 'meeting'].includes(assignmentTab) && matchesDay(assignedDay, range)
+      && !saved.some(call => (assignmentTab === 'first' && call.phase === 'first') || (assignmentTab === 'followupMade' && call.phase === 'followup'))
+      && queues[assignmentTab].at(-1)?.task.lead_id !== task.lead_id) add(assignmentTab, assignedDay, []);
     if (task.pool === 'nurses') {
       const receivedOrAssigned = taskDay(lastAssignment?.at) || receipt;
       if (task.state === 'active' && matchesDay(receivedOrAssigned, range)) add('nurses', receivedOrAssigned);

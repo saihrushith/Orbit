@@ -1,3 +1,4 @@
+import { ASSIGNMENT_TABS } from '../src/lib/taskQueues.js';
 import { fetchAts } from './_lib/atsTransport.js';
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
 import { callData } from './_lib/orbitData.js';
@@ -185,7 +186,7 @@ export function validateTasksRequest(body) {
       const ids = Array.isArray(body.leadIds) ? [...new Set(body.leadIds)] : [];
       if (!ids.length || ids.length > MAX_BULK || !ids.every(isId)) throw new HttpError(400, `Pick between 1 and ${MAX_BULK} leads`);
       if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
-      if (body.tab !== undefined && !['assigned', 'new', 'due', 'followups', 'nurses'].includes(body.tab)) throw new HttpError(400, 'Pick an assignment tab');
+      if (body.tab !== undefined && !ASSIGNMENT_TABS.includes(body.tab)) throw new HttpError(400, 'Pick an assignment tab');
       if (body.tab === 'nurses' && body.to !== 'Deeksha') throw new HttpError(400, 'Nurses is available for Deeksha only');
       return { action, leadIds: ids, to: body.to, tab: body.tab };
     }
@@ -540,19 +541,26 @@ export async function assignMany(ids, { to, member, me, today, holidays, tab }) 
   const by = member.name || member.email;
   const movedIds = [];
   for (const part of chunks(ids, 500)) {
-    const tasks = await select('lead_tasks', 'lead_id,owner,pool,state,closed_reason,step,updated_at', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE);
+    const tasks = await select('lead_tasks', 'lead_id,owner,pool,state,closed_reason,step,due_date,updated_at', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE);
     const groups = new Map();
     for (const t of tasks) {
       if ((!tab && t.owner === to) || !canAct(member, me, t)) continue;
       if (tab && (t.state === 'held' || (tab !== 'assigned' && t.closed_reason === 'converted'))) continue;
       const values = assignValues(t, { to, by, today, holidays });
-      if (tab && tab !== 'assigned') Object.assign(values, {
+      if (['positive', 'dead', 'closed'].includes(tab)) Object.assign(values, {
+        pool: 'existing', state: 'closed', closed_reason: tab, due_date: null
+      });
+      else if (['first', 'followupMade', 'meeting'].includes(tab)) {
+        Object.assign(values, { pool: t.pool === 'nurses' && to !== 'Deeksha' ? 'existing' : t.pool,
+          state: t.state, due_date: t.due_date ?? null, closed_reason: t.closed_reason ?? null });
+      }
+      else if (tab && tab !== 'assigned') Object.assign(values, {
         pool: tab === 'nurses' ? 'nurses' : 'existing',
         state: 'active', closed_reason: null,
         due_date: tab === 'followups' ? today : null,
         ...(tab === 'followups' ? { step: Math.max(1, t.step || 0) } : {})
       });
-      const key = JSON.stringify([t.owner, t.state, t.pool, t.closed_reason ?? null, t.updated_at, values.state ?? null, values.pool ?? null, values.step]);
+      const key = JSON.stringify([t.owner, t.state, t.pool, t.closed_reason ?? null, t.updated_at, values.state ?? null, values.pool ?? null, values.step, values.due_date, values.closed_reason]);
       const g = groups.get(key) || { t, values, ids: [] };
       g.ids.push(t.lead_id);
       groups.set(key, g);
