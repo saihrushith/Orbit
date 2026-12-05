@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import handler from './mailbox-connection.js';
+import handler from './_lib/mailboxConnection.js';
 import { HttpError } from './_lib/errors.js';
 import { callData } from './_lib/orbitData.js';
 import { requireTeamMember } from './_lib/server.js';
@@ -32,7 +32,7 @@ async function request(body) {
     status(code) { this.code = code; return this; },
     json(data) { this.data = data; return this; }
   };
-  await handler({ method: 'POST', body }, response);
+  await handler({ method: 'POST', body: { mailboxConnection: body } }, response);
   return response;
 }
 

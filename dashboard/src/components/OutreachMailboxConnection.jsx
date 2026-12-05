@@ -4,9 +4,9 @@ import { getAccessToken } from '../lib/dbClient';
 async function request(mailbox, action, connection) {
   const token = await getAccessToken();
   if (!token) throw new Error('Sign in as an admin to change mailbox settings.');
-  const response = await fetch('/api/mailbox-connection', {
+  const response = await fetch('/api/db', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ mailbox, action, connection })
+    body: JSON.stringify({ mailboxConnection: { mailbox, action, connection } })
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.success) throw new Error(data.error || 'Mailbox settings unavailable.');

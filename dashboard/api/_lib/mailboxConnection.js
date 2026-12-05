@@ -1,6 +1,6 @@
-import { assertSameOrigin, rateLimit, requireTeamMember, sendError, HttpError } from './_lib/server.js';
-import { callData } from './_lib/orbitData.js';
-import { connectionKey, publicConnection, updateConnection } from './_lib/outreachConnections.mjs';
+import { assertSameOrigin, rateLimit, requireTeamMember, sendError, HttpError } from './server.js';
+import { callData } from './orbitData.js';
+import { connectionKey, publicConnection, updateConnection } from './outreachConnections.mjs';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -9,7 +9,7 @@ export default async function handler(req, res) {
     assertSameOrigin(req);
     const { member } = await requireTeamMember(req, ['admin']);
     rateLimit(`mailbox-connection:${member.id}`, 20, 60_000);
-    const { mailbox, action, connection } = req.body ?? {};
+    const { mailbox, action, connection } = req.body?.mailboxConnection ?? {};
     if (!['maria', 'sales'].includes(mailbox) || !['read', 'save'].includes(action)) throw new HttpError(400, 'Invalid mailbox request.');
     const key = connectionKey(mailbox);
     const result = await callData({ op: 'query', request: {

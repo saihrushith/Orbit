@@ -2,6 +2,7 @@
 // which tables each person may change. The query itself is checked again by the private n8n data API.
 import { HttpError } from './_lib/errors.js';
 import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
+import mailboxConnection from './_lib/mailboxConnection.js';
 import { callData } from './_lib/orbitData.js';
 
 import { OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed } from '../src/lib/portalAccess.js';
@@ -74,6 +75,7 @@ export function redact(request, data) {
 }
 
 export default async function handler(req, res) {
+  if (req.body?.mailboxConnection) return mailboxConnection(req, res);
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ success: false, error: 'Method not allowed' });
