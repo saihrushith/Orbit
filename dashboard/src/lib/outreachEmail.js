@@ -195,7 +195,7 @@ export const OUTREACH_MAILBOXES = {
     lists: [
       { key: 'healthcare', label: 'Healthcare', table: 'email_contacts', steps: 6 },
       { key: 'universities', label: 'Universities', table: 'email_universities', steps: 6 },
-      { key: 'teaching', label: 'Teaching', table: 'email_teaching', steps: 4 }
+      { key: 'teaching', label: 'Teaching', table: 'email_teaching', steps: 5, defaultSteps: 4 }
     ]
   },
   sales: {
@@ -301,7 +301,7 @@ export function defaultDrafts(mailbox) {
   const box = OUTREACH_MAILBOXES[mailbox];
   const lists = Object.fromEntries(box.lists.map(l => [l.key, {
     perDay: DEFAULT_PER_DAY,
-    steps: l.key === 'healthcare' ? HEALTHCARE_STEPS.map(s => ({ ...s })) : emptySteps(l.steps)
+    steps: l.key === 'healthcare' ? HEALTHCARE_STEPS.map(s => ({ ...s })) : emptySteps(l.defaultSteps ?? l.steps)
   }]));
   return mailbox === 'maria'
     ? { sender: 'Maria', footer: { signature: MARIA_SIGNATURE, logo: LOGO, disclaimer: DISCLAIMER }, lists }

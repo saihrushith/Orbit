@@ -130,6 +130,7 @@ export default function OutreachDrafts({ mailbox }) {
           <div className="st-chips" role="group" aria-label="Email">
             {Array.from({ length: stepCount }, (_, i) => <button key={i} type="button" className="st-chip" aria-pressed={step === i} onClick={() => setStep(i)}>{outreachStepName(i)}{i < ready ? null : <small>empty</small>}</button>)}
             {stepCount < meta.steps && <button type="button" className="st-chip" onClick={addFollowup} title={`Up to ${meta.steps - 1} follow-ups for ${meta.label}`}>+ Add follow-up</button>}
+            {step > 0 && <button type="button" className="st-chip" disabled={busy} onClick={deleteFollowup} style={{ color: '#b42318' }}>Delete this follow-up</button>}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))', gap: 16, alignItems: 'start' }}>
             <section className="st-panel">
@@ -145,8 +146,7 @@ export default function OutreachDrafts({ mailbox }) {
                 <label className="st-label" style={{ display: 'grid', gap: 4, maxWidth: 220 }}>First emails a day ({meta.label})<input className="st-input" type="number" min={0} max={1000} value={drafts.lists[list].perDay} onChange={setPerDay} /></label>
                 <div className="st-row" style={{ gap: 8 }}>
                   <button type="button" className="st-btn primary" disabled={busy || !dirty} onClick={save}>Save drafts</button>
-                  {dirty && <button type="button" className="st-btn" disabled={busy} onClick={() => setDrafts(JSON.parse(saved))}>Undo changes</button>}
-                  {step > 0 && <button type="button" className="st-btn" disabled={busy} onClick={deleteFollowup} style={{ marginLeft: 'auto', color: '#b42318' }}>Delete this follow-up</button>}
+                  {dirty && <button type="button" className="st-btn" disabled={busy} onClick={() => { setDrafts(JSON.parse(saved)); setStep(0); }}>Undo changes</button>}
                 </div>
               </div>
             </section>
@@ -186,7 +186,7 @@ export default function OutreachDrafts({ mailbox }) {
             <label className="st-label" style={{ display: 'grid', gap: 4 }}>Disclaimer<textarea className="st-input" rows={4} value={drafts.footer.disclaimer} onChange={setFooter('disclaimer')} /></label>
             <div className="st-row" style={{ gap: 8 }}>
               <button type="button" className="st-btn primary" disabled={busy || !dirty} onClick={save}>Save drafts</button>
-              {dirty && <button type="button" className="st-btn" disabled={busy} onClick={() => setDrafts(JSON.parse(saved))}>Undo changes</button>}
+              {dirty && <button type="button" className="st-btn" disabled={busy} onClick={() => { setDrafts(JSON.parse(saved)); setStep(0); }}>Undo changes</button>}
             </div>
           </div>
         </section>
