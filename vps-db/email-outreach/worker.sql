@@ -38,3 +38,9 @@ CREATE TABLE IF NOT EXISTS public.orbit_outreach_run_events (
   event_code text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orbit_outreach_run_events_mailbox_time ON public.orbit_outreach_run_events (mailbox, id DESC);
+
+CREATE TABLE IF NOT EXISTS public.orbit_outreach_classifier_config (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  model text NOT NULL,
+  encrypted_api_key text NOT NULL
+);

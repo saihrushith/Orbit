@@ -113,9 +113,21 @@ async function send(message) {
   }
 }
 
+async function getClassifier() {
+  if (process.env.OPENAI_API_KEY && process.env.ORBIT_OUTREACH_OPENAI_MODEL) {
+    return { apiKey: process.env.OPENAI_API_KEY, model: process.env.ORBIT_OUTREACH_OPENAI_MODEL };
+  }
+  const { rows } = await pool.query('SELECT model, encrypted_api_key FROM public.orbit_outreach_classifier_config WHERE id = true');
+  if (!rows.length) {
+    if (campaignEnabled) throw new Error('Reply classifier is not configured.');
+    return {};
+  }
+  return { apiKey: decryptPassword(rows[0].encrypted_api_key, 'outreach:classifier'), model: rows[0].model };
+}
+
 const config = {
   mailbox, address, syncSince, campaignEnabled, verifyRecipient: checkRecipient,
-  classifier: { apiKey: process.env.OPENAI_API_KEY, model: process.env.ORBIT_OUTREACH_OPENAI_MODEL }
+  classifier: await getClassifier()
 };
 const server = !verifying && process.env.ORBIT_OUTREACH_MANUAL_API_KEY ? startManualApi({
   pool, config, send, key: process.env.ORBIT_OUTREACH_MANUAL_API_KEY,
