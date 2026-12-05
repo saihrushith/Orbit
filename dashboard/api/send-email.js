@@ -66,6 +66,25 @@ export default async function handler(req, res) {
     if (own && own !== (viaSales ? 'sales' : viaDeeksha ? 'deeksha' : 'maria')) throw new HttpError(403, 'You can only send from your own mailbox');
     rateLimit(`email:${member.id}`, 20, 60_000);
 
+    // Use the configured Orbit worker for migrated mailboxes.
+    const workerUrl = viaDeeksha ? '' : process.env[viaSales ? 'ORBIT_MAIL_WORKER_SALES_URL' : 'ORBIT_MAIL_WORKER_MARIA_URL']?.trim();
+    const workerKey = viaDeeksha ? '' : process.env[viaSales ? 'ORBIT_MAIL_WORKER_SALES_KEY' : 'ORBIT_MAIL_WORKER_MARIA_KEY']?.trim();
+    if (req.body?.action === 'deliveryActivity') {
+      if (!workerUrl) return res.status(200).json({ success: true, active: false, deliveries: [] });
+      if (!workerKey || !workerUrl.startsWith('https://')) throw new HttpError(503, 'The Orbit mail worker is not configured.');
+      let result;
+      try {
+        const response = await fetch(new URL('/activity', workerUrl), {
+          headers: { 'X-Orbit-Mail-Key': workerKey }, redirect: 'error', signal: AbortSignal.timeout(10000)
+        });
+        if (response.ok) result = await response.json();
+      } catch {
+        // Surface a temporary status without exposing the worker address.
+      }
+      if (!result?.success) throw new HttpError(502, 'Delivery history unavailable.');
+      return res.status(200).json({ ...result, active: true });
+    }
+
     const { to, subject, html, text, inReplyTo, cc } = req.body || {};
     let attachments;
     try { attachments = decodeAttachments(req.body?.attachments); } catch (e) { throw new HttpError(e.status || 400, e.message); }
@@ -82,6 +101,29 @@ export default async function handler(req, res) {
 
     // Only forward real RFC 5322 Message-IDs; internal row IDs are not valid here.
     const threadRef = typeof inReplyTo === 'string' && /^<[^<>\s]+@[^<>\s]+>$/.test(inReplyTo) ? inReplyTo : undefined;
+
+    if (workerUrl) {
+      if (!workerKey || !workerUrl.startsWith('https://')) throw new HttpError(503, 'The Orbit mail worker is not configured.');
+      const requestId = req.body?.requestId;
+      if (typeof requestId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(requestId)) {
+        throw new HttpError(400, 'Missing mail request identifier.');
+      }
+      let response;
+      try {
+        response = await fetch(new URL('/send', workerUrl), {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(40000),
+          headers: { 'Content-Type': 'application/json', 'X-Orbit-Mail-Key': workerKey },
+          body: JSON.stringify({ requestId, actor: String(member.id), to: toList[0], cc: ccList,
+            subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef,
+            attachments: req.body.attachments })
+        });
+      } catch {
+        throw new HttpError(502, 'Delivery could not be confirmed. Check Sent before retrying.');
+      }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) throw new HttpError(response.status === 409 ? 409 : 502, result.error || 'The Orbit mail worker could not confirm delivery.');
+      return res.status(200).json({ success: true, messageId: result.messageId, message: result.message });
+    }
 
     if (viaSales) {
       if (attachments.length) throw new HttpError(400, 'Files cannot be attached from the sales@ mailbox yet. Send it without files.');

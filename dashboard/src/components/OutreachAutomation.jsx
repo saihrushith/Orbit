@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import OutreachDeliveryHistory from './OutreachDeliveryHistory';
 import { getDb } from '../lib/dbClient';
 import { automationKey, outreachSchedule } from '../lib/outreachAutomation';
 import { OUTREACH_MAILBOXES } from '../lib/outreachEmail';
@@ -115,6 +116,7 @@ export default function OutreachAutomation({ mailbox }) {
       <button className="st-btn primary" disabled={busy}>Save automation settings</button>
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
+      <div style={{ marginTop: 16 }}><OutreachDeliveryHistory mailbox={mailbox} /></div>
     </form>
   );
 }

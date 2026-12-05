@@ -717,23 +717,55 @@ const attachmentNames = (attachments) => (attachments || []).map(({ name, size }
  * and checks that the caller is a signed-in admin or email lead.
  * Throws if the message was not accepted by the mail server.
  */
+export async function fetchOutreachDeliveryActivity(mailbox) {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Your session has expired. Please sign in again.');
+  const response = await fetch('/api/send-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ mailbox, action: 'deliveryActivity' })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success) throw new Error(result.error || 'Delivery history unavailable.');
+  return result;
+}
+
+// Keep the same request ID if a network error prevents the browser from learning the outcome.
+const pendingSendIds = new Map();
+async function mailAttempt(message) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(message)));
+  const key = 'orbit-mail-attempt-' + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+  let id = pendingSendIds.get(key);
+  try { id ||= sessionStorage.getItem(key); } catch { /* private mode */ }
+  id ||= crypto.randomUUID();
+  pendingSendIds.set(key, id);
+  try { sessionStorage.setItem(key, id); } catch { /* private mode */ }
+  return { id, clear: () => {
+    pendingSendIds.delete(key);
+    try { sessionStorage.removeItem(key); } catch { /* private mode */ }
+  } };
+}
+
 // A test of a cold-email draft (Drafts page): sent from the mailbox exactly like the automation sends it (bare sender
 // address, same subject and HTML, nothing marked as a test) and not saved in the mailbox's Sent folder.
 export async function sendOutreachTest({ mailbox, to, subject, html }) {
   const token = await getAccessToken();
   if (!token) throw new Error('Your session has expired. Please sign in again.');
+  const message = { to, subject, html, exact: true, mailbox: mailbox === 'sales' ? 'sales' : undefined };
+  const attempt = await mailAttempt(message);
   let res;
   try {
     res = await fetch('/api/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ to, subject, html, exact: true, mailbox: mailbox === 'sales' ? 'sales' : undefined })
+      body: JSON.stringify({ ...message, requestId: attempt.id })
     });
   } catch (netErr) {
     throw new Error(`Could not reach the server. The email was not sent. (${netErr.message})`);
   }
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || !payload.success) throw new Error(payload.error || `Email was not sent (HTTP ${res.status}).`);
+  attempt.clear();
   return payload;
 }
 
@@ -741,12 +773,15 @@ async function dispatchEmail({ to, subject, html, text, inReplyTo, cc, attachmen
   const token = await getAccessToken();
   if (!token) throw new Error('Your session has expired. Please sign in again.');
 
+  const message = { to, subject, html, text, inReplyTo, cc: cc || undefined,
+    attachments: attachments.length ? attachments : undefined, mailbox: MAILBOX_NAMES[MAILBOX] };
+  const attempt = await mailAttempt(message);
   let res;
   try {
     res = await fetch('/api/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ to, subject, html, text, inReplyTo, cc: cc || undefined, attachments: attachments.length ? attachments : undefined, mailbox: MAILBOX_NAMES[MAILBOX] })
+      body: JSON.stringify({ ...message, requestId: attempt.id })
     });
   } catch (netErr) {
     throw new Error(`Could not reach the server. The email was not sent. (${netErr.message})`);
@@ -756,6 +791,7 @@ async function dispatchEmail({ to, subject, html, text, inReplyTo, cc, attachmen
   if (!res.ok || !payload.success) {
     throw new Error(payload.error || `Email was not sent (HTTP ${res.status}).`);
   }
+  attempt.clear();
   return payload;
 }
 
@@ -825,6 +861,11 @@ export async function sendEmailReply({
     cc,
     attachments
   });
+  if (smtpDeliveryResult.message) {
+    const recorded = smtpDeliveryResult.message;
+    saveLocalEmailMessages([recorded, ...currentMessages.filter(message => message.id !== recorded.id)]);
+    return recorded;
+  }
   newMsg.message_id = smtpDeliveryResult.messageId;
 
   // 2. Save message to local storage
@@ -966,6 +1007,11 @@ export async function composeNewEmail({
     text: newMsg.body_text,
     attachments
   });
+  if (smtpDeliveryResult.message) {
+    const recorded = smtpDeliveryResult.message;
+    saveLocalEmailMessages([recorded, ...currentMessages.filter(message => message.id !== recorded.id)]);
+    return recorded;
+  }
   newMsg.message_id = smtpDeliveryResult.messageId;
 
   const updated = [newMsg, ...currentMessages];

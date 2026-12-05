@@ -1,3 +1,4 @@
+import EmailWritingEditor from './EmailWritingEditor';
 import React, { useEffect, useMemo, useState } from 'react';
 import { getDb } from '../lib/dbClient';
 import { OUTREACH_MAILBOXES, normalizeDrafts, outreachBodyOfFull, outreachFullHtml, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from '../lib/outreachEmail';
@@ -19,6 +20,7 @@ export default function OutreachDrafts({ mailbox }) {
   const [list, setList] = useState(box.lists[0].key);
   const [step, setStep] = useState(0);
   const [tab, setTab] = useState('email');
+  const [visual, setVisual] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -137,8 +139,13 @@ export default function OutreachDrafts({ mailbox }) {
               <header><h3>{meta.label} · {outreachStepName(step)}</h3><p>{dirty ? 'Changes not saved yet' : 'Saved'} · {step === 0 ? 'sent when a contact is first picked' : `sent on working day ${[3, 6, 9, 12, 15][step - 1]} after the first email if there is no reply`}</p></header>
               <div className="st-body" style={{ display: 'grid', gap: 10, padding: 16 }}>
                 <label className="st-label" style={{ display: 'grid', gap: 4 }}>Subject<input className="st-input" value={current.subject} onChange={setStepField('subject')} /></label>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={htmlMode} onChange={(e) => setHtmlMode(e.target.checked)} />Write this email in HTML</label>
-                {htmlMode
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={htmlMode} onChange={(e) => { setVisual(false); setHtmlMode(e.target.checked); }} />Write this email in HTML</label>
+                <button type="button" className="st-btn" aria-pressed={visual} onClick={() => setVisual(!visual)}>{visual ? 'Close writing tools' : 'Open writing tools'}</button>
+                {visual
+                  ? <EmailWritingEditor html={htmlMode ? outreachBodyOfFull(drafts, step, current.html).trimEnd() : outreachTextToHtml(current.body)} disabled={busy} onChange={html => {
+                    setStepField('html')({ target: { value: html ? outreachFullHtml(drafts, step, html) : '' } });
+                  }} />
+                  : htmlMode
                   ? <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email (HTML)<textarea className="st-input" rows={16} spellCheck={false} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} value={current.html} onChange={setStepField('html')} /></label>
                   : <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email<textarea className="st-input" rows={16} value={current.body} onChange={setStepField('body')} /></label>}
                 <p className="st-hint" style={{ margin: 0 }}>Any column of the list in curly brackets, like {'{First Name}'}, {'{Company Name}'} or {'{Industry}'}, is filled in with that contact's value from that column. {htmlMode ? 'This is the whole email, footer included, and it is sent exactly as it is here. Changes to the mailbox footer later do not change it. Untick to go back to plain text with the mailbox footer.' : 'A blank line starts a new paragraph; lines starting with "- " or "* " become bullet points. The footer is added below.'}</p>

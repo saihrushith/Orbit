@@ -127,3 +127,29 @@ describe('OutreachDrafts', () => {
     act(() => root.unmount());
   });
 });
+
+it('saves rich writing edits and keeps the campaign footer', async () => {
+  store.value = JSON.stringify(defaultDrafts('maria'));
+  upsert.mockImplementation(async rows => { store.value = rows[0].value; return { error: null }; });
+  const el = document.createElement('div');
+  document.body.append(el);
+  const root = createRoot(el);
+  try {
+    await act(async () => root.render(<OutreachDrafts mailbox="maria" />));
+    await flush();
+    await act(async () => button(el, /^Open writing tools$/).click());
+    const editor = el.querySelector('[contenteditable="true"]');
+    await act(async () => {
+      editor.innerHTML = '<p><strong>Clinical hiring update</strong></p>';
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => button(el, /^Save drafts$/).click());
+    const draft = JSON.parse(store.value).lists.healthcare.steps[0];
+    expect(draft.body).toBe('Clinical hiring update');
+    expect(draft.html).toContain('<strong>Clinical hiring update</strong>');
+    expect(draft.html).toContain('Kind regards');
+  } finally {
+    await act(async () => root.unmount());
+    el.remove();
+  }
+});

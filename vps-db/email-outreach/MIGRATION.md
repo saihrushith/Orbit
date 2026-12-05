@@ -1,6 +1,6 @@
 # Maria and sales@ migration
 
-The new modules run scheduling and reply processing outside n8n. The shadow CLI reads a JSON snapshot from standard input and prints counts. It has no mailbox or database connections.
+The worker can schedule messages, sync the inbox, and record sends and replies in the Orbit database. Production must use one live campaign sender per mailbox. The shadow CLI reads a JSON snapshot from standard input and prints counts. It has no mailbox or database connections.
 
 ```sh
 node --test vps-db/email-outreach/worker.test.mjs
@@ -13,9 +13,18 @@ The snapshot accepts the mailbox key (`maria` or `sales`), a timestamp (`now`), 
 | --- | --- |
 | Timer, working day, read drafts, read contacts, find eligible rows | `planner.mjs` computes the date in IST and accounts for holidays, recorded send dates, draft gaps and first-send budgets. Compare dry runs against captured executions. |
 | Contact pool replenishment and completed-list processing | Preserve existing pool replenishment and completion rules per mailbox. Compare active and completed row counts before enabling writes. |
-| Route, validate recipient, render, claim, send, append Sent, record | Reuse the shared outreach renderer and existing contact IDs. A Hostinger sender needs durable claims, SMTP verification and reconciliation against Sent before retrying uncertain sends. |
-| IMAP trigger, extract sender, match replies | `incoming.mjs` normalizes messages and determines row updates. Persist inbox messages and IMAP checkpoints, and write matched reply status before calling the classifier. |
+| Route, validate recipient, render, claim, send, append Sent, record | Reuse the shared outreach renderer and existing contact IDs. The worker claims a database delivery row before SMTP. An unknown result is held for reconciliation and is never retried automatically. |
+| IMAP trigger, extract sender, match replies | `incoming.mjs` normalizes messages and determines row updates. The worker persists inbox messages and IMAP checkpoints, and writes matched reply status before calling the classifier. |
 | Classify lead and parse output | `classifier.mjs` uses the current classification criteria with an explicitly configured OpenAI model. Verify model availability and permissions with the deployment credential. |
 | Inbox, activity, list writes, summaries | Connect the worker to the existing Hostinger database and preserve dashboard records, lead fields, tracking IDs and any sheet mirror feeds. Verify both directions of synchronization. |
 
 Before cutover, verify SMTP and IMAP with controlled recipients and check idempotency across timeouts, crashes and overlapping worker runs. Each mailbox needs its existing SMTP and IMAP credentials provisioned as Hostinger secrets. Verify that the chosen OpenAI credential supports the configured model. Leave the existing sender active while running shadow comparisons. Switch one mailbox at a time after the legacy sender has drained, and reconcile the last sends before rolling back.
+
+
+## Controlled verification
+
+Build from the repository root with `docker build -f vps-db/email-outreach/Dockerfile -t orbit-email-outreach .`. Apply `worker.sql` using the database migration account. Provision `maria.env` and `sales.env` on Hostinger using `.env.example`, and attach the compose services to the existing database network. The supplied compose file exposes no public ports. Configure authenticated HTTPS ingress per mailbox before setting the dashboard URLs. Run `node service.mjs --verify` inside the container with that environment. This authenticates to SMTP and opens the IMAP Inbox in read-only mode without sending an email. Set the Vercel mail worker URL and key for each mailbox only once its HTTPS endpoint and credential are verified. The environment variables are `ORBIT_MAIL_WORKER_MARIA_URL`, `ORBIT_MAIL_WORKER_MARIA_KEY`, `ORBIT_MAIL_WORKER_SALES_URL` and `ORBIT_MAIL_WORKER_SALES_KEY`.
+
+On an uncertain SMTP outcome, reconcile the ledger Message-ID against the mailbox/provider logs before taking any action. The two ledger tables retain the envelope, state and claim time. A stopped process can leave an attempt in `sending`, which also blocks re-sending that attempt. The worker updates the dashboard's Sent records in the same database transaction as confirmed delivery and campaign progress.
+
+The worker includes Maria pool refill, completed-list processing and summary writes. These jobs and any existing Google Sheet mirrors still require parity checks against the production database before replacing the live workflows. The worker stores attachment metadata for sent mail. The dashboard displays recent attempts and held deliveries. Confirm outcomes with the mailbox provider before any operator recovery.

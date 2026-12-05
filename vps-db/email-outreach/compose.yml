@@ -1,0 +1,24 @@
+services:
+  outreach-maria:
+    build:
+      context: ../..
+      dockerfile: vps-db/email-outreach/Dockerfile
+    env_file: maria.env
+    environment:
+      ORBIT_OUTREACH_MAILBOX: maria
+    restart: unless-stopped
+    networks: [orbit]
+  outreach-sales:
+    build:
+      context: ../..
+      dockerfile: vps-db/email-outreach/Dockerfile
+    env_file: sales.env
+    environment:
+      ORBIT_OUTREACH_MAILBOX: sales
+    restart: unless-stopped
+    networks: [orbit]
+
+networks:
+  orbit:
+    external: true
+    name: "${ORBIT_DOCKER_NETWORK:-n8n_default}"

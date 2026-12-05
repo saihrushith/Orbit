@@ -1,3 +1,4 @@
+import EmailWritingEditor from './EmailWritingEditor';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, BarChart3, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Settings, Table2, Trash2, Users, X } from 'lucide-react';
 import {
@@ -47,7 +48,7 @@ const CLASS_TONE = { Hot: 'green', Warm: 'blue', Cold: '' };
 const signature = () => `<p style="margin:16px 0 2px 0;">Kind regards,<br><strong>${nameOf()}</strong> | Business Development Executive,<br>Orbit Migration Advisory Pty Ltd - Australia.</p>
 <p style="margin:4px 0 16px 0;"><img src="https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7" alt="Orbit Migration Advisory" width="200" style="display:block;border:0;width:200px;max-width:100%;height:auto;"></p>
 <p style="font-size:11px;color:#777;line-height:1.4;border-top:1px solid #e1dfdd;padding-top:10px;margin-top:16px;">Disclaimer: The contents of this message are confidential and proprietary to Orbit Migration Advisory.</p>`;
-const letter = (text) => `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;"><p style="margin:0 0 14px 0;">${escapeHtml(text).replace(/\n/g, '<br/>')}</p>${signature()}</div>`;
+const letter = (text, richHtml) => `<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.6;color:#222;max-width:680px;">${richHtml ? sanitizeEmailHtml(richHtml) : `<p style="margin:0 0 14px 0;">${escapeHtml(text).replace(/\n/g, '<br/>')}</p>`}${signature()}</div>`;
 
 // What a mail looks like on screen. Inbound mails come from strangers: HTML is cleaned, plain text is escaped.
 function bodyHtml(m) {
@@ -257,6 +258,7 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
   const thread = useMemo(() => all.filter(m => m.thread_id && m.thread_id === mail.thread_id && m.id !== mail.id).sort((a, b) => String(a.date).localeCompare(String(b.date))), [all, mail]);
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
+  const [replyHtml, setReplyHtml] = useState('');
   const [files, setFiles] = useState([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -266,8 +268,8 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
   const run = async (fn, done) => { setBusy(true); setMsg(''); try { await fn(); if (done) done(); } catch (e) { setMsg(e.message); } setBusy(false); };
   const send = () => run(async () => {
     const subject = /^re:/i.test(mail.subject || '') ? mail.subject : `Re: ${mail.subject || ''}`;
-    const sent = await sendEmailReply({ threadId: mail.thread_id, recipientEmail: String(to).toLowerCase(), recipientName: toName || to, subject, bodyHtml: letter(text), bodyText: text, leadClass: mail.lead_class || 'Neutral', company: mail.company || '', contactName: toName || '', inReplyTo: mail.id, sequenceStage: 'Direct Reply', attachments: files });
-    onSent(sent); setText(''); setFiles([]); setReplying(false); setMsg(`Sent to ${to}`);
+    const sent = await sendEmailReply({ threadId: mail.thread_id, recipientEmail: String(to).toLowerCase(), recipientName: toName || to, subject, bodyHtml: letter(text, replyHtml), bodyText: text, leadClass: mail.lead_class || 'Neutral', company: mail.company || '', contactName: toName || '', inReplyTo: mail.message_id || mail.id, sequenceStage: 'Direct Reply', attachments: files });
+    onSent(sent); setText(''); setReplyHtml(''); setFiles([]); setReplying(false); setMsg(`Sent to ${to}`);
   });
   const classify = (cls) => run(async () => { await updateMessageClassification(mail.id, cls, `Sorted as ${cls} by ${nameOf()}`); onChanged({ ...mail, lead_class: cls }); });
   const read = (isRead) => run(async () => { await markEmailReadStatus(mail.id, isRead, mail.thread_id); onChanged({ ...mail, is_read: isRead }); });
@@ -294,7 +296,7 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
           )}
           {replying && (
             <section className="st-sec"><h3>Reply to {to}</h3>
-              <textarea className="st-input" rows={8} value={text} onChange={e => setText(e.target.value)} aria-label="Reply" placeholder={`Write your reply. ${nameOf()}'s signature is added when it is sent`} />
+              <EmailWritingEditor label="Reply" html={replyHtml} disabled={busy} onChange={(html, value) => { setReplyHtml(html); setText(value); }} />
               <div style={{ marginTop: 8 }}><AttachFiles files={files} onChange={setFiles} disabled={busy} /></div>
             </section>
           )}
@@ -404,7 +406,7 @@ function ContactsView({ leads }) {
 
 // ---- Compose ----------------------------------------------------------------------------------------------------------------------------
 function ComposeView({ onSent }) {
-  const [form, setForm] = useState({ to: '', company: '', subject: '', body: '' });
+  const [form, setForm] = useState({ to: '', company: '', subject: '', body: '', bodyHtml: '' });
   const [files, setFiles] = useState([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -414,8 +416,8 @@ function ComposeView({ onSent }) {
   const send = async () => {
     setBusy(true); setMsg('');
     try {
-      const sent = await composeNewEmail({ recipientEmail: to, recipientName: to.split('@')[0], subject: form.subject.trim(), bodyHtml: letter(form.body), bodyText: form.body, company: form.company.trim(), attachments: files });
-      onSent(sent); setForm({ to: '', company: '', subject: '', body: '' }); setFiles([]); setMsg(`Sent to ${to}`);
+      const sent = await composeNewEmail({ recipientEmail: to, recipientName: to.split('@')[0], subject: form.subject.trim(), bodyHtml: letter(form.body, form.bodyHtml), bodyText: form.body, company: form.company.trim(), attachments: files });
+      onSent(sent); setForm({ to: '', company: '', subject: '', body: '', bodyHtml: '' }); setFiles([]); setMsg(`Sent to ${to}`);
     } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
@@ -424,7 +426,7 @@ function ComposeView({ onSent }) {
       <label className="st-label">To <input className="st-input" type="email" value={form.to} onChange={set('to')} placeholder="name@company.com.au" /></label>
       <label className="st-label">Company <input className="st-input" value={form.company} onChange={set('company')} /></label>
       <label className="st-label">Subject <input className="st-input" value={form.subject} onChange={set('subject')} /></label>
-      <label className="st-label">Email <textarea className="st-input" value={form.body} onChange={set('body')} placeholder={`${nameOf()}'s signature is added when it is sent`} /></label>
+      <EmailWritingEditor html={form.bodyHtml} disabled={busy} onChange={(bodyHtml, body) => setForm(previous => ({ ...previous, body, bodyHtml }))} />
       <AttachFiles files={files} onChange={setFiles} disabled={busy} />
       <div className="st-row"><button type="button" className="st-btn primary" disabled={!ok || busy} onClick={send}>Send email</button>{msg && <span role="status" className="st-hint">{msg}</span>}</div>
     </div>
