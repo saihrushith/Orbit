@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+import { loadMariaSmtp, mariaSmtpError } from './_lib/mariaSmtp.js';
 import { canUseMail, emailMailboxOf } from '../src/lib/portalAccess.js';
 import { decodeAttachments } from '../src/lib/attachments.js';
 import { loadSmtp, sendSalesMail } from './_lib/salesMail.js';
@@ -29,24 +29,6 @@ async function sendViaDeeksha(message, url = DEEKSHA_WEBHOOK) {
   const payload = await upstream.json().catch(() => null);
   if (!upstream.ok || !payload?.success) throw new HttpError(502, payload?.error || 'The mail server rejected the message. Please try again later.');
   return payload;
-}
-
-// Built-in mailbox credentials (owner decision: kept in code, not rotated).
-// This file only runs on the server, so they are not shipped to browsers.
-// Environment variables override them if set.
-const SMTP_USER = process.env.HOSTINGER_SMTP_USER || 'maria@orbitmigrationadvisory.com';
-const SMTP_PASSWORD = process.env.HOSTINGER_SMTP_PASSWORD || process.env.MARIA_EMAIL_PASSWORD || '~@IY5/Fn2zA#';
-
-let transporter = null;
-function getTransporter() {
-  if (transporter) return transporter;
-  transporter = nodemailer.createTransport({
-    host: process.env.HOSTINGER_SMTP_HOST || 'smtp.hostinger.com',
-    port: 465,
-    secure: true,
-    auth: { user: SMTP_USER, pass: SMTP_PASSWORD }
-  });
-  return transporter;
 }
 
 export default async function handler(req, res) {
@@ -144,25 +126,25 @@ export default async function handler(req, res) {
 
     const fromName = (process.env.HOSTINGER_SMTP_FROM_NAME || 'Maria • Orbit Migration Advisory').replace(/["\r\n]/g, '');
 
-    const info = await getTransporter().sendMail({
-      // exact: a cold-email test from the Drafts page goes out like the automation's own emails (bare sender address)
-      from: req.body?.exact === true ? SMTP_USER : `"${fromName}" <${SMTP_USER}>`,
-      to: toList,
-      cc: ccList.length ? ccList : undefined,
-      subject: subject.replace(/[\r\n]+/g, ' '),
-      html: html || undefined,
-      text: text || undefined,
-      inReplyTo: threadRef,
-      references: threadRef,
-      attachments: attachments.length ? attachments : undefined
-    });
-
-    console.log(`Email sent by ${member.email} to ${toList[0]}: ${info.messageId}`);
-    return res.status(200).json({ success: true, messageId: info.messageId });
+    const { user, transport } = await loadMariaSmtp();
+    try {
+      const info = await transport.sendMail({
+        from: req.body?.exact === true ? user : { name: fromName, address: user },
+        to: toList, cc: ccList.length ? ccList : undefined,
+        subject: subject.replace(/[\r\n]+/g, ' '), html: html || undefined, text: text || undefined,
+        inReplyTo: threadRef, references: threadRef, attachments: attachments.length ? attachments : undefined
+      });
+      return res.status(200).json({ success: true, messageId: info.messageId });
+    } catch (error) {
+      console.error('Maria SMTP delivery error', { code: error.code, responseCode: error.responseCode, command: error.command });
+      throw new HttpError(502, mariaSmtpError(error));
+    } finally {
+      transport.close();
+    }
   } catch (err) {
     if (!(err instanceof HttpError)) {
       // SMTP failures: report a clean message without leaking server details.
-      console.error('SMTP delivery error:', err);
+      console.error('Mail request failed', { code: err.code, name: err.name });
       return res.status(502).json({ success: false, error: 'The mail server rejected the message. Please try again later.' });
     }
     return sendError(res, err);

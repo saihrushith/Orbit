@@ -24,6 +24,19 @@ export default function OutreachMailboxConnection({ mailbox }) {
       .catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [mailbox]);
+  const testSmtp = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(mailbox, 'testSmtp');
+      setNotice('Maria’s SMTP login verified. No email was sent.');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const change = (key, value) => setFields(previous => ({ ...previous, [key]: value }));
   const save = async event => {
     event.preventDefault();
@@ -64,7 +77,11 @@ export default function OutreachMailboxConnection({ mailbox }) {
                 </fieldset>;
               })}
             </div>
-            <button className="st-btn primary" disabled={busy}>Save mailbox connection</button>
+            <div className="st-row">
+              <button className="st-btn primary" disabled={busy}>Save mailbox connection</button>
+              {mailbox === 'maria' && <button type="button" className="st-btn" onClick={testSmtp}
+                disabled={busy || !fields.smtpConfigured || Boolean(fields.smtpPassword)}>Test saved SMTP login</button>}
+            </div>
           </>
         )}
         {!fields && !error && <p role="status">Loading mailbox connection…</p>}
