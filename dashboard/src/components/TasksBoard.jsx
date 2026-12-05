@@ -15,7 +15,7 @@ import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
 import { phoneCountry } from '../lib/localTime';
 import LocalTime from './LocalTime';
-import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, POSITIVE_TO, salesDayOf, salesDayStart, commentTextFor, daysOverdue, decide, isPositiveHandover, personOfMember, positiveHandover, stepLabel, stripKindPrefix } from '../lib/taskRules';
+import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, salesDayOf, salesDayStart, commentTextFor, daysOverdue, decide, keepsPositiveOpen, personOfMember, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { ASSIGNMENT_TABS, QUEUE_DATES, countLeadArrivals, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
@@ -127,13 +127,12 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
   }, [onClose]);
 
   const holidaySet = useMemo(() => new Set(holidays), [holidays]);
-  const canSchedule = kind === 'other' || kind === 'not_responding' || isPositiveHandover(task, kind);
+  const canSchedule = kind === 'other' || kind === 'not_responding' || keepsPositiveOpen(task, kind);
   let preview = '';
   if (kind) {
     try {
       const d = decide(task, { kind, date: canSchedule ? date || undefined : undefined }, { today, holidays: holidaySet });
-      const h = isPositiveHandover(task, kind) ? positiveHandover(d, { today, holidays: holidaySet }) : null;
-      if (h) preview = `The lead goes to ${POSITIVE_TO}'s Customers Showing Interest tab: ${h.due_date === today ? 'today' : dayLabel(h.due_date)}`;
+      if (keepsPositiveOpen(task, kind)) preview = `The lead stays in Deeksha’s Customers Showing Interest tab. Follow-up: ${d.due_date === today ? 'today' : dayLabel(d.due_date)}.`;
       else if (kind === 'meeting') preview = 'This lead will appear in Meeting with Shreya.';
       else preview = d.closed_reason === 'converted' ? 'The lead becomes a customer and moves to the Customers tab' : d.state === 'closed' ? (d.closed_reason === 'finished' ? 'This was the last followup. The lead stops here' : `The lead moves to ${d.closed_reason === 'positive' ? 'Customers Showing Interest' : d.closed_reason === 'dead' ? 'Dead Leads' : 'Closed'}`)
         : d.due_date ? `Next followup: ${dayLabel(d.due_date)}` : 'No followup date.';
@@ -258,14 +257,14 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
                   <label key={k} className="st-opt" data-kind={k}>
                     <input type="radio" name="kind" checked={kind === k} onChange={() => pickKind(k)} />
                     <span className="st-opt-ico"><Icon size={16} /></span>
-                    <span><b>{label}</b><span className="h">{k === 'positive' && isPositiveHandover(task, 'positive') ? `The lead goes to ${POSITIVE_TO} to call` : hint}</span></span>
+                    <span><b>{label}</b><span className="h">{hint}</span></span>
                   </label>
                 ))}
                 {(kind === 'other' || hasNote) && (
                   <div className="st-other">
                     <textarea className="st-input" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder={hasNote ? `${KINDS[kind]} - add the note${OPTIONAL_NOTE_KINDS.includes(kind) ? ' (optional)' : ''}` : 'Write the comment'} aria-label={hasNote ? 'Note' : 'Comment'} />
                     {canSchedule && <label className="st-row st-label">Followup date (optional) <input type="date" className="st-input" min={today} value={date} onChange={e => setDate(e.target.value)} /></label>}
-                    {canSchedule && kind !== 'other' && <p className="st-hint">{kind === 'not_responding' ? 'Leave the date empty for the automatic followup (2 working days later).' : `Pick a date to have ${POSITIVE_TO} call on that day instead of today.`}</p>}
+                    {canSchedule && kind !== 'other' && <p className="st-hint">{kind === 'not_responding' ? 'Leave the date empty for the automatic followup (2 working days later).' : 'Pick a date for Deeksha to follow up.'}</p>}
                   </div>
                 )}
                 {preview && <p className="st-preview"><CalendarCheck size={16} />{preview}</p>}

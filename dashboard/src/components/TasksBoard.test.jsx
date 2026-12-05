@@ -356,14 +356,13 @@ describe('TasksBoard', () => {
     expect(byText('button', 'Save comment').disabled).toBe(false);
   });
 
-  it("a Positive lead of Deeksha can be scheduled for Harry, while Dead closes it", async () => {
+  it("a Positive lead stays with Deeksha and can be scheduled, while Dead closes it", async () => {
     mocks.loadTasks.mockResolvedValue({ ...tasks, person: 'Deeksha', people: ['Deeksha'], tasks: tasks.tasks.map(t => ({ ...t, owner: 'Deeksha' })) });
     await act(async () => { root.render(<TasksBoard member={{ name: 'Deeksha Divakar', role: 'ats' }} />); });
     await act(async () => {});
     await click(byText('tr', 'Lead 7').querySelector('button.primary'));
     await click(byText('label', 'Positive').querySelector('input'));
-    expect(host.textContent).toContain('The lead goes to Harry to call');
-    expect(host.textContent).toContain("goes to Harry's Customers Showing Interest tab: today");
+    expect(host.textContent).toContain('The lead stays in Deeksha’s Customers Showing Interest tab. Follow-up: today.');
     expect(host.querySelector('.st-other input[type="date"]')).toBeTruthy();
     await click(byText('label', 'Dead lead').querySelector('input'));
     expect(host.querySelector('.st-other input[type="date"]')).toBeFalsy();

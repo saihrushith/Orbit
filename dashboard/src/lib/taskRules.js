@@ -102,6 +102,7 @@ export const onLeave = (leaves, person, day) => (leaves || []).some(l => l.perso
 // How a lead handed over for a leave is marked, so it can go back when the leave ends.
 export const leaveMark = (person) => `${person} (on leave)`;
 // A lead someone handed over by hand (Assign button, ATS Assigned To). A lead only covering for a leave is not one: it keeps its normal tab.
+const POSITIVE_HANDOVER_MARK = 'Deeksha (positive handover)';
 export const isHandedOver = (task) => !!task.assigned_by && task.assigned_by !== POSITIVE_HANDOVER_MARK && !String(task.assigned_by).endsWith(' (on leave)');
 
 // What a handover changes. A Positive lead keeps its Positive state and only changes hands (it shows in the new owner's Positive tab);
@@ -139,6 +140,8 @@ export const stepColumn = (step) => STEP_COLUMNS[Math.min(Math.max(Number(step) 
 // Every option can carry a followup date the person picks: the lead then stays open and comes back on that day (moved to the next working day).
 // Without a date: Dead lead and Positive finish the lead, Not responding schedules the automatic followup, Other keeps it open with no date.
 // Returns { state, due_date, step, closed_reason } or throws an Error with a message for the person.
+export const keepsPositiveOpen = (task, kind) => kind === 'positive' && task?.owner === 'Deeksha' && task?.pool !== 'nurses';
+
 export function decide(task, input, { today, holidays = new Set() }) {
   const step = Number(task?.step) || 0;
   const nurses = task?.pool === 'nurses';
@@ -152,7 +155,9 @@ export function decide(task, input, { today, holidays = new Set() }) {
   const open = (due, s = step) => ({ state: 'active', due_date: due, step: s, closed_reason: null });
   switch (input?.kind) {
     case 'dead': return later ? open(later) : { state: 'closed', due_date: null, step, closed_reason: 'dead' };
-    case 'positive': return later ? open(later) : { state: 'closed', due_date: null, step, closed_reason: 'positive' };
+    case 'positive':
+      if (keepsPositiveOpen(task, input.kind)) return { ...open(later || nextWorkingDay(today, holidays)), pool: 'positive' };
+      return later ? open(later) : { state: 'closed', due_date: null, step, closed_reason: 'positive' };
     case 'converted': return { state: 'closed', due_date: null, step, closed_reason: 'converted' }; // a customer: no followup, whatever date was picked
     case 'closed':
       return { state: 'closed', due_date: null, step, closed_reason: 'closed' };
@@ -167,17 +172,6 @@ export function decide(task, input, { today, holidays = new Set() }) {
     case 'other': return open(later); // the followup date is optional: without one the lead stays open with no date
     default: throw new Error('Pick a comment.');
   }
-}
-
-// Deeksha's Positive leads go to Harry, who calls them: the task changes hands and stays open in his Positive tab (due today, or the followup date Deeksha picked).
-// Harry's own Positive leads, and every other person's, are not handed over.
-export const POSITIVE_FROM = 'Deeksha';
-export const POSITIVE_TO = 'Harry';
-export const POSITIVE_HANDOVER_MARK = 'Deeksha (positive handover)';
-export const isPositiveHandover = (task, kind) => kind === 'positive' && task?.owner === POSITIVE_FROM && task?.pool !== 'nurses';
-export function positiveHandover(next, { today, holidays = new Set() }) {
-  const due = next.state === 'active' && next.due_date ? next.due_date : nextWorkingDay(today, holidays);
-  return { ...next, owner: POSITIVE_TO, pool: 'positive', state: 'active', closed_reason: null, assigned_by: POSITIVE_HANDOVER_MARK, due_date: due };
 }
 
 // Where a task shows: 'queued' (waiting to be fed in), 'closed', 'upcoming' (due later), 'today' (due today or no date), 'overdue'.
@@ -207,7 +201,7 @@ export function queueOf(task, today, touched = new Set(), holidays = new Set(), 
   if (task.state !== 'active') return null;
   if (task.pool === 'nurses') return 'nurses';
   if (priority.has(task.lead_id)) return 'priority'; // the ATS Top Priority mark: the lead wrote to us again and goes first, whatever its followup date
-  if (task.pool === 'positive') return bucketOf(task, today, holidays) === 'upcoming' ? 'upcoming' : 'positive'; // a Positive lead handed to Harry to call
+  if (task.pool === 'positive') return bucketOf(task, today, holidays) === 'upcoming' ? 'upcoming' : 'positive'; // a Positive lead with a scheduled follow-up
   if (bucketOf(task, today, holidays) === 'upcoming') return 'upcoming';
   if (isHandedOver(task)) return 'assigned';
   if (task.pool === 'existing') return 'existing';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignExistingLead, assignValues, holdSalesArrival, withoutPriority, istIso, assignNewLead, bucketOf, decide, isPositiveHandover, positiveHandover, POSITIVE_HANDOVER_MARK, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
+import { assignExistingLead, assignValues, holdSalesArrival, withoutPriority, istIso, assignNewLead, bucketOf, decide, keepsPositiveOpen, queueOf, daysOverdue, firstDueDay, followupDate, isNightMinute, istMinuteOfDay, nextWorkingDay, personOfMember, stepLabel, summarizeTasks } from './taskRules';
 
 const ist = (iso) => Date.parse(`${iso}+05:30`);
 
@@ -77,21 +77,21 @@ describe('who gets a lead', () => {
   });
 });
 
-describe('a Positive lead of Deeksha goes to Harry', () => {
+describe('a Positive lead stays with Deeksha', () => {
   const ctx = { today: '2026-11-13', holidays: new Set() };
-  it('only her own Positive saves are handed over', () => {
-    expect(isPositiveHandover({ owner: 'Deeksha', pool: 'new' }, 'positive')).toBe(true);
-    expect(isPositiveHandover({ owner: 'Deeksha', pool: 'existing' }, 'positive')).toBe(true);
-    expect(isPositiveHandover({ owner: 'Harry', pool: 'new' }, 'positive')).toBe(false);
-    expect(isPositiveHandover({ owner: 'Deeksha', pool: 'nurses' }, 'positive')).toBe(false);
-    expect(isPositiveHandover({ owner: 'Deeksha', pool: 'new' }, 'dead')).toBe(false);
+  it('only her own eligible Positive saves stay open', () => {
+    expect(keepsPositiveOpen({ owner: 'Deeksha', pool: 'new' }, 'positive')).toBe(true);
+    expect(keepsPositiveOpen({ owner: 'Deeksha', pool: 'existing' }, 'positive')).toBe(true);
+    expect(keepsPositiveOpen({ owner: 'Harry', pool: 'new' }, 'positive')).toBe(false);
+    expect(keepsPositiveOpen({ owner: 'Deeksha', pool: 'nurses' }, 'positive')).toBe(false);
+    expect(keepsPositiveOpen({ owner: 'Deeksha', pool: 'new' }, 'dead')).toBe(false);
   });
-  it('the lead stays open for Harry, due today or on the day Deeksha picked, and shows in his Positive tab', () => {
-    const task = { owner: 'Deeksha', pool: 'new', step: 1 };
-    const today = positiveHandover(decide(task, { kind: 'positive' }, ctx), ctx);
-    expect(today).toMatchObject({ owner: 'Harry', pool: 'positive', state: 'active', due_date: '2026-11-13', closed_reason: null, assigned_by: POSITIVE_HANDOVER_MARK, step: 1 });
-    const later = positiveHandover(decide(task, { kind: 'positive', date: '2026-11-18' }, ctx), ctx);
-    expect(later).toMatchObject({ owner: 'Harry', state: 'active', due_date: '2026-11-18' });
+  it('the lead stays open for Deeksha and keeps its assignment history', () => {
+    const task = { owner: 'Deeksha', pool: 'new', step: 1, assigned_by: 'Admin' };
+    const today = { ...task, ...decide(task, { kind: 'positive' }, ctx) };
+    expect(today).toMatchObject({ owner: 'Deeksha', pool: 'positive', state: 'active', due_date: '2026-11-13', closed_reason: null, assigned_by: 'Admin', step: 1 });
+    const later = { ...task, ...decide(task, { kind: 'positive', date: '2026-11-18' }, ctx) };
+    expect(later).toMatchObject({ owner: 'Deeksha', state: 'active', due_date: '2026-11-18' });
     expect(queueOf({ lead_id: 1, ...today }, '2026-11-13')).toBe('positive');
     expect(queueOf({ lead_id: 1, ...later }, '2026-11-13')).toBe('upcoming');
     expect(stepLabel({ ...today, step: 0 })).toBe('Positive lead');
@@ -99,7 +99,7 @@ describe('a Positive lead of Deeksha goes to Harry', () => {
   it('Harry finishing it (Positive again) closes it as his own Positive lead', () => {
     const open = { owner: 'Harry', pool: 'positive', state: 'active', step: 0 };
     expect(decide(open, { kind: 'positive' }, ctx)).toMatchObject({ state: 'closed', closed_reason: 'positive' });
-    expect(isPositiveHandover(open, 'positive')).toBe(false);
+    expect(keepsPositiveOpen(open, 'positive')).toBe(false);
   });
 });
 
