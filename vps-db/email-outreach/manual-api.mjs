@@ -40,12 +40,13 @@ export function startManualApi({ pool, config, send, key, port }) {
           ORDER BY claimed_at DESC LIMIT 50`, [config.mailbox]);
         const errors = await pool.query(`SELECT event_at, event_code FROM public.orbit_outreach_run_events
           WHERE mailbox = $1 ORDER BY id DESC LIMIT 20`, [config.mailbox]);
-        return respond(res, 200, { success: true, deliveries: result.rows, errors: errors.rows });
+        return respond(res, 200, { success: true, campaignEnabled: config.campaignEnabled, deliveries: result.rows, errors: errors.rows });
       } catch {
         return respond(res, 503, { error: 'Delivery history unavailable' });
       }
     }
     if (req.method !== 'POST' || req.url !== '/send') return respond(res, 404, {});
+    if (!config.campaignEnabled) return respond(res, 503, { error: 'Orbit sending is disabled for this mailbox.' });
     let parsed;
     try {
       let length = 0;

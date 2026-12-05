@@ -717,13 +717,13 @@ const attachmentNames = (attachments) => (attachments || []).map(({ name, size }
  * and checks that the caller is a signed-in admin or email lead.
  * Throws if the message was not accepted by the mail server.
  */
-export async function fetchOutreachDeliveryActivity(mailbox) {
+export async function fetchOutreachDeliveryActivity(mailbox, { signal } = {}) {
   const token = await getAccessToken();
   if (!token) throw new Error('Your session has expired. Please sign in again.');
   const response = await fetch('/api/send-email', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ mailbox, action: 'deliveryActivity' })
+    body: JSON.stringify({ mailbox, action: 'deliveryActivity' }), signal
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.success) throw new Error(result.error || 'Delivery history unavailable.');

@@ -52,11 +52,12 @@ export default async function handler(req, res) {
     const workerUrl = viaDeeksha ? '' : process.env[viaSales ? 'ORBIT_MAIL_WORKER_SALES_URL' : 'ORBIT_MAIL_WORKER_MARIA_URL']?.trim();
     const workerKey = viaDeeksha ? '' : process.env[viaSales ? 'ORBIT_MAIL_WORKER_SALES_KEY' : 'ORBIT_MAIL_WORKER_MARIA_KEY']?.trim();
     if (req.body?.action === 'deliveryActivity') {
-      if (!workerUrl) return res.status(200).json({ success: true, active: false, deliveries: [] });
-      if (!workerKey || !workerUrl.startsWith('https://')) throw new HttpError(503, 'The Orbit mail worker is not configured.');
+      const monitorUrl = viaDeeksha ? '' : process.env[viaSales ? 'ORBIT_MAIL_MONITOR_SALES_URL' : 'ORBIT_MAIL_MONITOR_MARIA_URL']?.trim() || workerUrl;
+      if (!monitorUrl) return res.status(200).json({ success: true, active: false, deliveries: [] });
+      if (!workerKey || !monitorUrl.startsWith('https://')) throw new HttpError(503, 'The Orbit mail worker is not configured.');
       let result;
       try {
-        const response = await fetch(new URL('/activity', workerUrl), {
+        const response = await fetch(new URL('/activity', monitorUrl), {
           headers: { 'X-Orbit-Mail-Key': workerKey }, redirect: 'error', signal: AbortSignal.timeout(10000)
         });
         if (response.ok) result = await response.json();

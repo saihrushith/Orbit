@@ -12,7 +12,9 @@ import { runMailbox } from './runner.mjs';
 const mailbox = process.env.ORBIT_OUTREACH_MAILBOX;
 if (!['maria', 'sales'].includes(mailbox)) throw new Error('Set ORBIT_OUTREACH_MAILBOX to maria or sales');
 const verifying = process.argv.includes('--verify');
-if (!verifying && process.env.ORBIT_OUTREACH_ENABLE !== '1') throw new Error('Worker disabled. Verify the mailbox cutover before enabling it.');
+const campaignEnabled = process.env.ORBIT_OUTREACH_ENABLE === '1';
+const monitorOnly = process.env.ORBIT_OUTREACH_MONITOR === '1' && !campaignEnabled;
+if (!verifying && !campaignEnabled && !monitorOnly) throw new Error('Worker disabled. Verify the mailbox cutover before enabling it.');
 const required = key => {
   const value = process.env[key];
   if (!value) throw new Error(`Missing ${key}`);
@@ -112,7 +114,7 @@ async function send(message) {
 }
 
 const config = {
-  mailbox, address, syncSince, verifyRecipient: checkRecipient,
+  mailbox, address, syncSince, campaignEnabled, verifyRecipient: checkRecipient,
   classifier: { apiKey: process.env.OPENAI_API_KEY, model: process.env.ORBIT_OUTREACH_OPENAI_MODEL }
 };
 const server = !verifying && process.env.ORBIT_OUTREACH_MANUAL_API_KEY ? startManualApi({
@@ -147,7 +149,7 @@ try {
     try {
       const result = await pool.query('SELECT value FROM public.app_settings WHERE key = $1', [automationKey(mailbox)]);
       interval = outreachSchedule(mailbox, result.rows[0] ? JSON.parse(result.rows[0].value) : null).cadenceSeconds;
-      const status = await runMailbox(pool, config, { inbox, send });
+      const status = monitorOnly ? 'monitor_only' : await runMailbox(pool, config, { inbox, send });
       console.info(mailbox, status);
     } catch (error) {
       const code = String(error.code || error.name || 'UNKNOWN').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 40);

@@ -32,3 +32,7 @@ The worker includes Maria pool refill, completed-list processing and summary wri
 ## Enter mailbox credentials in Orbit
 
 Set the same 32-byte, hex-encoded `ORBIT_OUTREACH_CREDENTIAL_KEY` in the Vercel server environment and both Hostinger workers. Admins can then use **Mailbox connection** in Maria and sales@ to enter or rotate SMTP and IMAP credentials. The dashboard only returns connection metadata and a flag indicating whether a credential exists. Workers load encrypted connection settings at startup. Restart the relevant worker after a change and run `node service.mjs --verify` before enabling campaign sending. The environment-file credentials are available for bootstrap.
+
+## Monitor before cutover
+
+Use `ORBIT_OUTREACH_MONITOR=1` with `ORBIT_OUTREACH_ENABLE=0` to serve read-only activity. The worker does not send mail or update the Inbox in this mode. Point `ORBIT_MAIL_MONITOR_MARIA_URL` or `ORBIT_MAIL_MONITOR_SALES_URL` at the appropriate worker and configure the matching worker API key on Vercel. The `ORBIT_MAIL_WORKER_*_URL` settings route manual sends. Set those only when moving manual sending to Orbit. Monitor mode does not run SMTP and IMAP verification. Use `--verify` and a controlled send-and-reply check before transferring the scheduled campaign. The Mail operations view reports the Orbit worker mode and gives admins the matching n8n workflow link.
