@@ -57,7 +57,7 @@ export default async function handler(req, res) {
       if (!workerKey || !monitorUrl.startsWith('https://')) throw new HttpError(503, 'The Orbit mail worker is not configured.');
       let result;
       try {
-        const response = await fetch(new URL('/activity', monitorUrl), {
+        const response = await fetch(new URL('activity', monitorUrl.replace(/\/?$/, '/')), {
           headers: { 'X-Orbit-Mail-Key': workerKey }, redirect: 'error', signal: AbortSignal.timeout(10000)
         });
         if (response.ok) result = await response.json();
@@ -93,7 +93,7 @@ export default async function handler(req, res) {
       }
       let response;
       try {
-        response = await fetch(new URL('/send', workerUrl), {
+        response = await fetch(new URL('send', workerUrl.replace(/\/?$/, '/')), {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(40000),
           headers: { 'Content-Type': 'application/json', 'X-Orbit-Mail-Key': workerKey },
           body: JSON.stringify({ requestId, actor: String(member.id), to: toList[0], cc: ccList,
