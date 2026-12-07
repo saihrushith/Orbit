@@ -7,7 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { automationKey, outreachSchedule } from '../../dashboard/src/lib/outreachAutomation.js';
 import { startManualApi } from './manual-api.mjs';
 import { checkRecipient } from './recipient.mjs';
-import { runMailbox } from './runner.mjs';
+import { backfillStages, runMailbox } from './runner.mjs';
 
 const mailbox = process.env.ORBIT_OUTREACH_MAILBOX;
 if (!['maria', 'sales'].includes(mailbox)) throw new Error('Set ORBIT_OUTREACH_MAILBOX to maria or sales');
@@ -156,6 +156,7 @@ try {
     console.info(mailbox, 'SMTP, IMAP and worker database verified');
     shutdown.abort();
   }
+  if (!verifying && campaignEnabled) await backfillStages(pool, mailbox);
   while (!shutdown.signal.aborted) {
     let interval = outreachSchedule(mailbox).cadenceSeconds;
     try {

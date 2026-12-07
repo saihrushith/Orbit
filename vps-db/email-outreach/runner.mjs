@@ -48,6 +48,46 @@ async function insertMessage(db, table, message, { replaceClassification = false
   await db.query(`INSERT INTO public.${table} (${fields.join(',')}) VALUES (${parameters.join(',')}) ON CONFLICT (message_id) ${conflict}`, Object.values(message));
 }
 
+const stageOf = step => ({ sequence_stage: step ? `Follow-Up ${step}` : 'Fresh Outreach', followup_number: step });
+const RETRY_LIMIT = 3;
+
+// Sends saved without their place in the sequence get it from the delivery ledger.
+export async function backfillStages(db, mailbox) {
+  await db.query(`UPDATE public.${tables[mailbox].messages} m SET headers = jsonb_build_object(
+      'sequence_stage', CASE WHEN d.step = 0 THEN 'Fresh Outreach' ELSE 'Follow-Up ' || d.step END, 'followup_number', d.step)
+    FROM public.orbit_outreach_delivery d WHERE d.mailbox = $1 AND d.message_id = m.message_id AND m.headers IS NULL`, [mailbox]);
+}
+
+// What the ledger and the Sent history rule out before anything is planned.
+async function sendHistory(db, mailbox, now) {
+  const history = await getContacts(db, mailbox, true);
+  const ledger = await db.query(`SELECT recipient, step FROM public.orbit_outreach_delivery WHERE mailbox = $1
+    AND NOT (state = 'needs_review' AND coalesce(error_code, '') LIKE 'RETRY:%'
+      AND coalesce((envelope->>'attempts')::int, 0) < $2 AND finished_at <= $3::timestamptz - interval '1 hour')`,
+  [mailbox, RETRY_LIMIT, now.toISOString()]);
+  const outbound = await db.query(`SELECT DISTINCT lower(btrim(recipient_email)) AS email
+    FROM public.${tables[mailbox].messages} WHERE direction = 'outbound'`);
+  const claimed = new Set(ledger.rows.map(row => `${row.recipient}:${row.step}`));
+  const emailed = new Set(outbound.rows.map(row => row.email));
+  for (const row of history) if (String(row['Main Sent Date'] ?? '').trim()) emailed.add(normalizeEmail(row.Email));
+  return { history, claimed, emailed };
+}
+
+// 'mailbox': our side could not send at all. 'retry': this message was turned away for now. 'held': the address was
+// refused, or the message may have gone out.
+function failureKind(error) {
+  const status = Number(error.responseCode);
+  const command = String(error.command ?? '');
+  if (command.startsWith('RCPT') && [550, 551, 553].includes(status)) return 'held';
+  if (['EAUTH', 'EDNS'].includes(error.code) || command.startsWith('AUTH') || command === 'MAIL FROM'
+    || /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|^Connection timeout|^Greeting never received/.test(error.message)) return 'mailbox';
+  return status >= 400 ? 'retry' : 'held';
+}
+
+async function recordEvent(db, mailbox, code) {
+  await db.query('INSERT INTO public.orbit_outreach_run_events (mailbox,event_code) VALUES ($1,$2)', [mailbox, code]);
+}
+
 async function updateList(db, contact, patch) {
   await db.query('SELECT public.email_list_update($1, $2, $3::jsonb)', [contact._table, contact.row_number, JSON.stringify(patch)]);
 }
@@ -122,7 +162,15 @@ export async function syncInbox(db, config, inbox) {
   const { uidValidity, messages, backlog } = await inbox({ cursor: rows[0], since: config.syncSince });
   for (const { uid, parsed } of messages) {
     const [message] = normalizeIncoming([parsed], config.address);
-    if (message) await recordIncoming(db, config, message);
+    if (message) {
+      try {
+        await recordIncoming(db, config, message);
+      } catch (error) {
+        // Bad data (SQLSTATE 22, 23) will fail every time; anything else is retried on the next run.
+        if (!/^2[23]/.test(error.code ?? '')) throw error;
+        await recordEvent(db, mailbox, 'INBOX_MESSAGE_SKIPPED');
+      }
+    }
     await db.query(`INSERT INTO public.orbit_outreach_inbox_cursor (mailbox,uid_validity,last_uid)
       VALUES ($1,$2,$3) ON CONFLICT (mailbox) DO UPDATE SET uid_validity = excluded.uid_validity,last_uid = excluded.last_uid`, [mailbox, uidValidity, uid]);
   }
@@ -133,12 +181,10 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
   const { mailbox, address } = config;
   const { drafts, automation } = await getSettings(db, mailbox);
   const rows = await getContacts(db, mailbox);
-  const { decisions } = planOutreach({ mailbox, rows, drafts, automation, now });
-  const eligible = decisions.filter(item => item.reason === 'eligible');
+  const past = await sendHistory(db, mailbox, now);
+  const { decisions } = planOutreach({ mailbox, rows, drafts, automation, now, ...past });
+  const candidates = decisions.filter(item => item.reason === 'eligible');
   const index = new Map(rows.map(row => [`${row._table}:${row.row_number}`, row]));
-  const delivery = await db.query('SELECT recipient, step FROM public.orbit_outreach_delivery WHERE mailbox = $1', [mailbox]);
-  const previous = new Set(delivery.rows.map(row => `${row.recipient}:${row.step}`));
-  const candidates = eligible.filter(item => !previous.has(`${normalizeEmail(index.get(`${item.table}:${item.row}`)?.Email)}:${item.step}`));
   if (!candidates.length) return 'idle';
   const { list, table, row, step } = candidates[Math.floor(Math.random() * candidates.length)];
   const contact = index.get(`${table}:${row}`);
@@ -161,12 +207,15 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
   // A paused campaign or a changed contact invalidates the prepared send.
   const currentSettings = await getSettings(db, mailbox);
   const latestContacts = await getContacts(db, mailbox);
-  const currentPlan = planOutreach({ mailbox, rows: latestContacts, ...currentSettings, now });
+  const currentPlan = planOutreach({ mailbox, rows: latestContacts, ...currentSettings, now, ...past });
   if (!currentPlan.decisions.some(item => item.table === table && item.row === row && item.step === step && item.reason === 'eligible')
     || normalizeEmail(latestContacts.find(item => item._table === table && item.row_number === row)?.Email) !== recipient
     || JSON.stringify(currentSettings.drafts) !== JSON.stringify(drafts)) return 'changed_before_send';
   const claim = await db.query(`INSERT INTO public.orbit_outreach_delivery (mailbox,recipient,step,list_table,list_row,message_id,state,envelope,verification_code)
-    VALUES ($1,$2,$3,$4,$5,$6,'sending',$7::jsonb,$8) ON CONFLICT DO NOTHING RETURNING 1`, [mailbox, recipient, step, table, row, messageId, JSON.stringify(envelope), verification]);
+    VALUES ($1,$2,$3,$4,$5,$6,'sending',$7::jsonb,$8) ON CONFLICT (mailbox,recipient,step) DO UPDATE SET state = 'sending',
+      list_table = excluded.list_table, list_row = excluded.list_row, claimed_at = now(), finished_at = NULL,
+      envelope = excluded.envelope || jsonb_build_object('attempts', orbit_outreach_delivery.envelope->'attempts')
+    WHERE orbit_outreach_delivery.state = 'needs_review' AND orbit_outreach_delivery.error_code LIKE 'RETRY:%' RETURNING 1`, [mailbox, recipient, step, table, row, messageId, JSON.stringify(envelope), verification]);
   if (!claim.rowCount) return 'already_claimed';
   if (rejected) {
     await db.query("UPDATE public.orbit_outreach_delivery SET state = 'needs_review', error_code = $2 WHERE message_id = $1", [messageId, verification]);
@@ -176,7 +225,19 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
   try {
     result = await send(envelope);
   } catch (error) {
-    const code = String(error.code || 'SMTP_OUTCOME_UNKNOWN').slice(0, 80);
+    const code = String(error.code || 'SMTP_OUTCOME_UNKNOWN').slice(0, 60);
+    const kind = failureKind(error);
+    if (kind === 'mailbox') {
+      await db.query('DELETE FROM public.orbit_outreach_delivery WHERE message_id = $1', [messageId]);
+      await recordEvent(db, mailbox, code);
+      return 'send_deferred';
+    }
+    if (kind === 'retry') {
+      await db.query(`UPDATE public.orbit_outreach_delivery SET state = 'needs_review', error_code = $2, finished_at = $3,
+        envelope = jsonb_set(envelope, '{attempts}', to_jsonb(coalesce((envelope->>'attempts')::int, 0) + 1)) WHERE message_id = $1`,
+      [messageId, `RETRY:${code}`, now.toISOString()]);
+      return 'send_deferred';
+    }
     await db.query(`UPDATE public.orbit_outreach_delivery SET state = 'needs_review', error_code = $2 WHERE message_id = $1`, [messageId, code]);
     return 'needs_review';
   }
@@ -185,7 +246,7 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
     await insertMessage(db, tables[mailbox].messages, {
       thread_id: thread, direction: 'outbound', folder: 'sent', sender_email: address, recipient_email: recipient,
       subject: rendered.subject.slice(0, 500), body_html: rendered.html, body_text: text, date: at, message_id: messageId,
-      is_read: true
+      is_read: true, headers: JSON.stringify(stageOf(step))
     });
     await updateList(db, contact, {
       [sentColumn(step)]: at, 'Last Message ID': messageId, ...(step ? {} : { Status: 'Not Responded', 'Original Message ID': messageId })
@@ -224,7 +285,7 @@ export async function runMailbox(pool, config, { inbox, send, now }) {
 
 export async function sendManualMessage(db, config, send, request) {
   const { mailbox, address } = config;
-  const { id, actor, to, cc, subject, html, text, inReplyTo, attachments } = request;
+  const { id, actor, to, cc, subject, html, text, inReplyTo, attachments, exact } = request;
   const hash = createHash('sha256').update(mailbox + ':' + id).digest('hex');
   const messageId = `<orbit-manual-${hash}@${address.split('@')[1]}>`;
   const envelope = { to, cc, subject, html, text, inReplyTo, references: inReplyTo, messageId,
@@ -243,7 +304,8 @@ export async function sendManualMessage(db, config, send, request) {
     }
     const thread = await getThread(db, mailbox, to, inReplyTo ? [inReplyTo.replace(/[<>]/g, '').toLowerCase()] : []);
     await transaction(db, async () => {
-      await insertMessage(db, table, {
+      // exact = a Drafts-page test: sent like a campaign email, kept out of Sent and the analytics
+      if (!exact) await insertMessage(db, table, {
         thread_id: thread, direction: 'outbound', folder: 'sent', sender_email: address, recipient_email: to,
         subject, body_html: html, body_text: text, message_id: messageId, is_read: true,
         headers: JSON.stringify({ cc, attachments: envelope.attachments.map(file => ({ name: file.filename, size: file.size })) })

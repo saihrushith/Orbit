@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { sendCampaignStep, sendManualMessage, syncInbox } from './runner.mjs';
+import { backfillStages, sendCampaignStep, sendManualMessage, syncInbox } from './runner.mjs';
 
 const schema = await readFile(new URL('./worker.sql', import.meta.url), 'utf8');
 const date = new Date('2026-12-07T09:00:00+05:30');
@@ -122,4 +122,107 @@ test('records Sent-folder failures as an archived-copy issue and never re-sends 
   } finally {
     await db.close();
   }
+});
+
+const fresh = (row, email) => ({ _list: 'healthcare', _table: 'email_contacts', row_number: row, Email: email, Status: '' });
+const addContact = (db, contact) => db.query('INSERT INTO contacts VALUES ($1, $2)', [contact.row_number, contact]);
+const ledgerRows = async db => (await db.query('SELECT recipient, step, state, error_code FROM orbit_outreach_delivery')).rows;
+const rejection = (responseCode, command) => async () => { throw Object.assign(new Error('Rejected'), { code: 'EENVELOPE', responseCode, command }); };
+
+test('saves which email of the sequence was sent', async () => {
+  const db = await fixture();
+  try {
+    await addContact(db, lead);
+    await sendCampaignStep(db, config, async () => {}, date);
+    assert.deepEqual((await db.query('SELECT headers FROM email_messages')).rows[0].headers,
+      { sequence_stage: 'Follow-Up 2', followup_number: 2 });
+  } finally { await db.close(); }
+});
+
+test('fills in the stage of sends that were saved without one', async () => {
+  const db = await fixture();
+  try {
+    await addContact(db, lead);
+    await sendCampaignStep(db, config, async () => {}, date);
+    await db.query('UPDATE email_messages SET headers = NULL');
+    await backfillStages(db, 'maria');
+    assert.equal((await db.query('SELECT headers FROM email_messages')).rows[0].headers.followup_number, 2);
+  } finally { await db.close(); }
+});
+
+test('never sends a first email to an address that was emailed before', async () => {
+  const db = await fixture();
+  try {
+    await db.query(`INSERT INTO email_messages (message_id, direction, recipient_email) VALUES ('old', 'outbound', 'One@Example.test')`);
+    await addContact(db, fresh(1, 'one@example.test'));
+    assert.equal(await sendCampaignStep(db, config, async () => assert.fail('Unexpected send'), date), 'idle');
+  } finally { await db.close(); }
+});
+
+test('an address held for review does not use up the daily first-email limit', async () => {
+  const db = await fixture();
+  try {
+    await db.query("UPDATE app_settings SET value = $1", [JSON.stringify({ lists: { healthcare: { perDay: 1, steps: [draft] } } })]);
+    await addContact(db, fresh(1, 'bad@example.test'));
+    assert.equal(await sendCampaignStep(db, config, rejection(550, 'RCPT TO'), date), 'needs_review');
+    await addContact(db, fresh(2, 'good@example.test'));
+    assert.equal(await sendCampaignStep(db, config, async () => {}, date), 'sent');
+  } finally { await db.close(); }
+});
+
+test('a mailbox that cannot connect leaves the contact due', async () => {
+  const db = await fixture();
+  try {
+    await addContact(db, lead);
+    const down = async () => { throw Object.assign(new Error('Invalid login'), { code: 'EAUTH', command: 'AUTH PLAIN' }); };
+    assert.equal(await sendCampaignStep(db, config, down, date), 'send_deferred');
+    assert.deepEqual(await ledgerRows(db), []);
+    assert.equal(await sendCampaignStep(db, config, async () => {}, date), 'sent');
+  } finally { await db.close(); }
+});
+
+test('a temporary rejection is retried an hour later, three tries at most', async () => {
+  const db = await fixture();
+  try {
+    await addContact(db, lead);
+    const after = hours => new Date(date.getTime() + hours * 3600000);
+    assert.equal(await sendCampaignStep(db, config, rejection(451, 'DATA'), date), 'send_deferred');
+    assert.equal(await sendCampaignStep(db, config, async () => assert.fail('Too soon'), after(0.5)), 'idle');
+    assert.equal(await sendCampaignStep(db, config, rejection(451, 'DATA'), after(1.1)), 'send_deferred');
+    assert.equal(await sendCampaignStep(db, config, rejection(451, 'DATA'), after(2.2)), 'send_deferred');
+    assert.equal(await sendCampaignStep(db, config, async () => assert.fail('Gave up'), after(3.5)), 'idle');
+  } finally { await db.close(); }
+});
+
+test('records a reply from a contact whose sequence has completed', async () => {
+  const db = await fixture();
+  try {
+    await addContact(db, { ...lead, Status: 'Completed' });
+    const parsed = { from: 'one@example.test', text: 'Please remove me', messageId: '<late@example.test>', date };
+    await syncInbox(db, config, async () => ({ uidValidity: '1', messages: [{ uid: 5, parsed }], backlog: false }));
+    assert.equal((await db.query('SELECT data FROM contacts')).rows[0].data.Status, 'Do Not Contact');
+  } finally { await db.close(); }
+});
+
+test('mail the database cannot store never stops the inbox', async () => {
+  const db = await fixture();
+  try {
+    const bad = { from: 'a@example.test', text: 'Hi\u0000there', subject: 'x\u0000', messageId: '<nul@example.test>', date };
+    const huge = { from: 'b@example.test', text: 'Hello', messageId: '<broken@example.test>', date };
+    await db.query("ALTER TABLE email_messages ADD CHECK (message_id <> 'broken@example.test')");
+    await syncInbox(db, config, async () => ({ uidValidity: '1', messages: [{ uid: 5, parsed: bad }, { uid: 6, parsed: huge }], backlog: false }));
+    assert.equal((await db.query('SELECT count(*) FROM email_messages')).rows[0].count, 1);
+    assert.equal((await db.query('SELECT last_uid FROM orbit_outreach_inbox_cursor')).rows[0].last_uid, 6);
+    assert.equal((await db.query('SELECT event_code FROM orbit_outreach_run_events')).rows[0].event_code, 'INBOX_MESSAGE_SKIPPED');
+  } finally { await db.close(); }
+});
+
+test('a draft test is sent but not saved to Sent', async () => {
+  const db = await fixture();
+  try {
+    const result = await sendManualMessage(db, config, async () => {}, { id: '00000000-0000-4000-8000-000000000002',
+      actor: 'admin', to: 'one@example.test', cc: [], subject: 'Test', html: '<p>Test</p>', text: 'Test', attachments: [], exact: true });
+    assert.equal(result.state, 'sent');
+    assert.equal((await db.query('SELECT count(*) FROM email_messages')).rows[0].count, 0);
+  } finally { await db.close(); }
 });

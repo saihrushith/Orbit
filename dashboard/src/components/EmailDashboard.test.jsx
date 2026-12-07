@@ -42,7 +42,7 @@ describe('EmailDashboard', () => {
     expect(host.textContent).toContain('Yes please call me');
     expect(host.textContent).toContain('Earlier in this conversation');
     await click(byText('button', 'Reply'));
-    expect(host.querySelector('textarea[aria-label="Reply"]')).toBeTruthy();
+    expect(host.querySelector('[role="textbox"][aria-label="Reply"]')).toBeTruthy();
   });
   it('attaches files to a new email and sends them with it', async () => {
     mocks.composeNewEmail.mockResolvedValue({ id: 'n', thread_id: 't9', direction: 'outbound', folder: 'sent', recipient_email: 'new@acme.com', subject: 'Hello', date: '2026-11-18T10:00:00+05:30' });
@@ -50,7 +50,7 @@ describe('EmailDashboard', () => {
     await click(byText('button.st-nav', 'New email'));
     const fill = async (el, value) => act(async () => { const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
     const labelled = (t) => [...host.querySelectorAll('label')].find(l => l.textContent.startsWith(t)).querySelector('input,textarea');
-    await fill(labelled('To'), 'new@acme.com'); await fill(labelled('Subject'), 'Hello'); await fill(labelled('Email'), 'Please see the attached');
+    await fill(labelled('To'), 'new@acme.com'); await fill(labelled('Subject'), 'Hello'); await act(async () => { const body = host.querySelector('[role="textbox"][aria-label="Email"]'); body.textContent = 'Please see the attached'; body.dispatchEvent(new Event('input', { bubbles: true })); });
     const input = host.querySelector('input[type="file"]');
     const pdf = new File(['PDFDATA'], 'offer.pdf', { type: 'application/pdf' });
     Object.defineProperty(input, 'files', { value: [pdf], configurable: true });

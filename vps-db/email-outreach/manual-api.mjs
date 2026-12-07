@@ -13,7 +13,7 @@ function respond(res, status, payload) {
 }
 
 function messageInput(body) {
-  const { requestId, actor, to, cc = [], subject, html = '', text = '', inReplyTo, attachments } = body || {};
+  const { requestId, actor, to, cc = [], subject, html = '', text = '', inReplyTo, attachments, exact } = body || {};
   if (typeof requestId !== 'string' || !id.test(requestId) || typeof actor !== 'string' || !actor || actor.length > 255
     || typeof to !== 'string' || to.length > 255 || !email.test(to) || !Array.isArray(cc) || cc.length > 5
     || !cc.every(address => typeof address === 'string' && address.length <= 255 && email.test(address))
@@ -22,7 +22,7 @@ function messageInput(body) {
     || (inReplyTo && (typeof inReplyTo !== 'string' || !/^<[^<>\s]+@[^<>\s]+>$/.test(inReplyTo)))) {
     throw new Error('Invalid email request');
   }
-  return { id: requestId, actor, to, cc, subject, html, text, inReplyTo, attachments: decodeAttachments(attachments) };
+  return { id: requestId, actor, to, cc, subject, html, text, inReplyTo, attachments: decodeAttachments(attachments), exact: exact === true };
 }
 
 export function startManualApi({ pool, config, send, key, port }) {

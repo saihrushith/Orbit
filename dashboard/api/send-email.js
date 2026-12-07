@@ -82,8 +82,9 @@ export default async function handler(req, res) {
       throw new HttpError(413, 'Email body is too large');
     }
 
-    // Only forward real RFC 5322 Message-IDs; internal row IDs are not valid here.
-    const threadRef = typeof inReplyTo === 'string' && /^<[^<>\s]+@[^<>\s]+>$/.test(inReplyTo) ? inReplyTo : undefined;
+    // Only forward real RFC 5322 Message-IDs; internal row IDs are not valid here. Received mail is stored without the <>.
+    const ref = typeof inReplyTo === 'string' && !inReplyTo.startsWith('mail|') ? `<${inReplyTo.replace(/^<|>$/g, '')}>` : '';
+    const threadRef = /^<[^<>\s]+@[^<>\s]+>$/.test(ref) ? ref : undefined;
 
     if (workerUrl) {
       if (!workerKey || !workerUrl.startsWith('https://')) throw new HttpError(503, 'The Orbit mail worker is not configured.');
@@ -98,7 +99,7 @@ export default async function handler(req, res) {
           headers: { 'Content-Type': 'application/json', 'X-Orbit-Mail-Key': workerKey },
           body: JSON.stringify({ requestId, actor: String(member.id), to: toList[0], cc: ccList,
             subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef,
-            attachments: req.body.attachments })
+            attachments: req.body.attachments, exact: req.body.exact === true })
         });
       } catch {
         throw new HttpError(502, 'Delivery could not be confirmed. Check Sent before retrying.');

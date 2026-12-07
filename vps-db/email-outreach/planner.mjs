@@ -24,7 +24,9 @@ function eligibleDay(firstDay, gap, working) {
   return date.toISOString().slice(0, 10);
 }
 
-export function planOutreach({ mailbox, rows, drafts, automation, now = new Date() }) {
+// history: every row including completed ones, for today's count. claimed: "email:step" already in the delivery ledger.
+// emailed: addresses that have had any email from this mailbox.
+export function planOutreach({ mailbox, rows, drafts, automation, now = new Date(), history = rows, claimed = new Set(), emailed = new Set() }) {
   const policy = POLICIES[mailbox];
   if (!Object.hasOwn(POLICIES, mailbox)) throw new Error('Unknown outreach mailbox');
   const today = dayOf(now);
@@ -44,6 +46,8 @@ export function planOutreach({ mailbox, rows, drafts, automation, now = new Date
     if (email && (!firstRow.has(email) || (clean(row['Main Sent Date']) && !clean(firstRow.get(email)['Main Sent Date'])))) {
       firstRow.set(email, row);
     }
+  }
+  for (const row of history) {
     if (clean(row['Main Sent Date']) && dayOf(row['Main Sent Date']) === today) {
       sentToday.set(row._list, (sentToday.get(row._list) ?? 0) + 1);
     }
@@ -84,6 +88,8 @@ export function planOutreach({ mailbox, rows, drafts, automation, now = new Date
     if (!email) reason = 'missing_email';
     else if (!reason && step >= list.ready) reason = 'draft_missing';
     else if (!reason && due > today) reason = 'not_due';
+    else if (!reason && step === 0 && emailed.has(email)) reason = 'already_emailed';
+    else if (!reason && claimed.has(`${email}:${step}`)) reason = 'held';
     else if (!reason && step === 0) {
       if (list.remaining <= 0) reason = 'daily_limit';
       else list.remaining--;

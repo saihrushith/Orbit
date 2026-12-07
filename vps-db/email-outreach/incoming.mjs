@@ -1,3 +1,6 @@
+// Postgres text cannot hold NUL characters.
+const noNul = value => typeof value === 'string' ? value.replaceAll('\u0000', '') : value;
+
 export function normalizeIncoming(messages, ownAddress, now = new Date()) {
   // Runs once for ALL incoming mails (a poll can return several). Handles IMAP "simple" format and Microsoft Graph format.
 
@@ -64,7 +67,7 @@ export function normalizeIncoming(messages, ownAddress, now = new Date()) {
       isBounce, isAutoReply
     });
   }
-  return out;
+  return out.map(mail => Object.fromEntries(Object.entries(mail).map(([key, value]) => [key, noNul(value)])));
 }
 
 export function matchReplies(contacts, mails, now = new Date()) {
@@ -82,6 +85,8 @@ export function matchReplies(contacts, mails, now = new Date()) {
   }
   const sentTime = (r) => { const t = new Date(r['Main Sent Date']).getTime(); return isNaN(t) ? 0 : t; };
   const contacted = rows.filter(r => has(r['Main Sent Date']));
+  // A finished sequence can still bounce, answer or opt out.
+  const open = (r) => ['not responded', 'completed'].includes(norm(r.Status));
   const updates = new Map();   // row_number -> update (one write per row)
   const RANK = { auto: 1, reply: 2, optout: 3, bounce: 4 };
   const nowIso = now.toISOString();
@@ -101,7 +106,7 @@ export function matchReplies(contacts, mails, now = new Date()) {
     if (m.isBounce) {
       const hay = norm(m.subject + ' ' + m.bodyText);
       for (const r of contacted) {
-        if (norm(r.Status) !== 'not responded') continue;
+        if (!open(r)) continue;
         if (!hay.includes(norm(r.Email))) continue;
         put(r, { kind: 'bounce', msgKey: m.msgKey, receivedAt: m.receivedAt, Status: 'Bounced', 'Reply Type': 'Bounced', 'Bounce Date': nowIso,
                  'Reply Snippet': 'Bounced - delivery failure notice received' });
@@ -117,7 +122,7 @@ export function matchReplies(contacts, mails, now = new Date()) {
 
     // 2) Automatic reply (out-of-office etc.) -> record it, but DO NOT change Status (sequence keeps going)
     if (m.isAutoReply) {
-      const okAuto = (r) => norm(r.Status) === 'not responded' && (isNaN(received) || received >= sentTime(r) - 5 * 60000);
+      const okAuto = (r) => open(r) && (isNaN(received) || received >= sentTime(r) - 5 * 60000);
       let row = newest(contacted.filter(r => okAuto(r) && byThread(r)));
       if (!row) row = newest(contacted.filter(r => okAuto(r) && norm(r.Email) === m.senderEmail));
       if (row) put(row, { kind: 'auto', msgKey: m.msgKey, receivedAt: m.receivedAt, 'Reply Type': 'Auto Reply', 'Auto Reply Date': nowIso, 'Reply Snippet': fresh.slice(0, 300) });
@@ -128,7 +133,7 @@ export function matchReplies(contacts, mails, now = new Date()) {
     const optOut = OPTOUT_SUBJ.test(m.subject) || OPTOUT_BODY.test(m.bodyText);
     const eligible = (r) => {
       const st = norm(r.Status);
-      if (!(st === 'not responded' || (st === 'responded' && optOut))) return false;   // already handled (a later REMOVE can still upgrade to Do Not Contact)
+      if (!(open(r) || (st === 'responded' && optOut))) return false;   // already handled (a later REMOVE can still upgrade to Do Not Contact)
       return isNaN(received) || received >= sentTime(r) - 5 * 60000;
     };
     let row = newest(contacted.filter(r => eligible(r) && byThread(r)));

@@ -143,7 +143,9 @@ export default function OutreachDrafts({ mailbox }) {
                 <button type="button" className="st-btn" aria-pressed={visual} onClick={() => setVisual(!visual)}>{visual ? 'Close writing tools' : 'Open writing tools'}</button>
                 {visual
                   ? <EmailWritingEditor html={htmlMode ? outreachBodyOfFull(drafts, step, current.html).trimEnd() : outreachTextToHtml(current.body)} disabled={busy} onChange={html => {
-                    setStepField('html')({ target: { value: html ? outreachFullHtml(drafts, step, html) : '' } });
+                    // when the footer could not be told apart, the editor shows the whole email, so none is added
+                    const whole = htmlMode && outreachBodyOfFull(drafts, step, current.html) === current.html;
+                    setStepField('html')({ target: { value: html && !whole ? outreachFullHtml(drafts, step, html) : html } });
                   }} />
                   : htmlMode
                   ? <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email (HTML)<textarea className="st-input" rows={16} spellCheck={false} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} value={current.html} onChange={setStepField('html')} /></label>
