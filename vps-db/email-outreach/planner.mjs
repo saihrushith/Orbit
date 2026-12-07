@@ -1,10 +1,8 @@
 import { outreachSchedule } from '../../dashboard/src/lib/outreachAutomation.js';
+import { outreachLists, outreachSteps } from '../../dashboard/src/lib/outreachEmail.js';
 
-// Read-only planner for shadowing the Maria and sales@ n8n workflows.
-const POLICIES = {
-  maria: { lists: { healthcare: 4, universities: 4, teaching: 5 } },
-  sales: { lists: { it_companies: 6, construction: 6, hospitality: 6 } }
-};
+// Decides who is due. Lists, follow-ups and gaps come from the drafts saved on the Drafts page.
+const MAILBOXES = ['maria', 'sales'];
 const timeZone = 'Asia/Kolkata';
 const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
 const hourFormat = new Intl.DateTimeFormat('en-GB', { timeZone, hour: 'numeric', hourCycle: 'h23' });
@@ -15,8 +13,10 @@ const dayOf = value => {
   return Number.isNaN(date.getTime()) ? null : dayFormat.format(date);
 };
 
-function eligibleDay(firstDay, gap, working) {
-  const date = new Date(firstDay + 'T00:00:00Z');
+export const sentColumn = step => step ? `Follow-up ${step} Sent Date` : 'Main Sent Date';
+
+function eligibleDay(fromDay, gap, working) {
+  const date = new Date(fromDay + 'T00:00:00Z');
   for (let count = 0; count < gap; ) {
     date.setUTCDate(date.getUTCDate() + 1);
     if (working(date)) count++;
@@ -27,8 +27,7 @@ function eligibleDay(firstDay, gap, working) {
 // history: every row including completed ones, for today's count. claimed: "email:step" already in the delivery ledger.
 // emailed: addresses that have had any email from this mailbox.
 export function planOutreach({ mailbox, rows, drafts, automation, now = new Date(), history = rows, claimed = new Set(), emailed = new Set() }) {
-  const policy = POLICIES[mailbox];
-  if (!Object.hasOwn(POLICIES, mailbox)) throw new Error('Unknown outreach mailbox');
+  if (!MAILBOXES.includes(mailbox)) throw new Error('Unknown outreach mailbox');
   const today = dayOf(now);
   if (!today) throw new Error('Invalid planning date');
   const schedule = outreachSchedule(mailbox, automation);
@@ -53,13 +52,14 @@ export function planOutreach({ mailbox, rows, drafts, automation, now = new Date
     }
   }
 
-  const lists = new Map(Object.entries(policy.lists).map(([list, maxSteps]) => {
-    const draft = drafts.lists[list];
-    const steps = draft?.steps ?? [];
-    const gap = steps.findIndex(step => !clean(step?.subject) || !(clean(step?.body) || clean(step?.html)));
-    const budget = Number(schedule.dailyLimits[list] ?? draft?.perDay);
+  const lists = new Map(outreachLists(mailbox, drafts).filter(item => !item.archived).map(({ key, steps: most }) => {
+    const draft = drafts.lists[key];
+    const total = Math.min(draft?.steps?.length ?? 0, most);
+    // working days after the previous email; drafts saved before gaps were per sector use the mailbox ones
+    const gaps = Array.from({ length: total }, (_, step) => step ? draft.steps[step].gap ?? schedule.gaps[step - 1] ?? 3 : 0);
+    const budget = Number(schedule.dailyLimits[key] ?? draft?.perDay);
     const dailyLimit = Number.isInteger(budget) && budget >= 0 ? budget : 100;
-    return [list, { ready: Math.min(gap < 0 ? steps.length : gap, maxSteps), remaining: dailyLimit - (sentToday.get(list) ?? 0) }];
+    return [key, { total, gaps, ready: Math.min(outreachSteps(drafts, key).length, total), remaining: dailyLimit - (sentToday.get(key) ?? 0) }];
   }));
 
   const decisions = [];
@@ -74,13 +74,13 @@ export function planOutreach({ mailbox, rows, drafts, automation, now = new Date
     let reason;
     if (mainSent) {
       step = 1;
-      while (step < policy.lists[row._list] && clean(row[`Follow-up ${step} Sent Date`])) step++;
-      const mainDay = dayOf(mainSent);
-      due = mainDay && step < policy.lists[row._list] ? eligibleDay(mainDay, schedule.gaps.slice(0, step).reduce((sum, gap) => sum + gap, 0), working) : null;
+      while (step < list.total && clean(row[sentColumn(step)])) step++;
+      const previousDay = dayOf(row[sentColumn(step - 1)]);
+      due = previousDay && step < list.total ? eligibleDay(previousDay, list.gaps[step], working) : null;
       if (status !== 'not responded') reason = 'stopped';
-      else if (step >= policy.lists[row._list]) reason = 'sequence_complete';
-      else if (!mainDay) reason = 'invalid_sent_date';
-    } else if (['responded', 'bounced', 'do not contact'].includes(status) || (mailbox === 'maria' && status === 'completed')) {
+      else if (step >= list.total) reason = 'sequence_complete';
+      else if (!previousDay) reason = 'invalid_sent_date';
+    } else if (['responded', 'bounced', 'do not contact', 'completed'].includes(status)) {
       reason = 'stopped';
     } else if (email && firstRow.get(email) !== row) {
       reason = 'duplicate';

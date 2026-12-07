@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { defaultDrafts, normalizeDrafts, outreachBodyOfFull, outreachCodeBlock, outreachFullHtml, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
+import { activeVersions, outreachLists, outreachSectorKey, defaultDrafts, normalizeDrafts, outreachBodyOfFull, outreachCodeBlock, outreachFullHtml, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
 
 const row = { 'First Name': 'Priya', 'Full name ': 'Priya Shah', 'Company Name': 'St  Mary <Hospital>', Email: 'priya@stmary.org' };
 
@@ -73,12 +73,12 @@ describe('placeholders are column names', () => {
 });
 
 describe('adding and deleting follow-ups', () => {
-  it('keeps the saved number of emails, never more than the sheet has date columns for', () => {
+  it('keeps the saved number of emails, never more than a list can hold', () => {
     const three = normalizeDrafts('maria', { lists: { healthcare: { steps: [{ subject: 'a', body: 'b' }, { subject: 'c', body: 'd' }, { subject: 'e', body: 'f' }] } } });
     expect(three.lists.healthcare.steps).toHaveLength(3);
     expect(outreachSteps(three, 'healthcare')).toHaveLength(3);
-    const tooMany = normalizeDrafts('maria', { lists: { healthcare: { steps: Array.from({ length: 9 }, () => ({ subject: 's', body: 'b' })) } } });
-    expect(tooMany.lists.healthcare.steps).toHaveLength(6);   // first email + 5 follow-up date columns
+    const tooMany = normalizeDrafts('maria', { lists: { healthcare: { steps: Array.from({ length: 12 }, () => ({ subject: 's', body: 'b' })) } } });
+    expect(tooMany.lists.healthcare.steps).toHaveLength(9);   // first email + the 8 follow-up columns of its sheet
     expect(normalizeDrafts('maria', { lists: { healthcare: { steps: [] } } }).lists.healthcare.steps).toHaveLength(1);
     expect(normalizeDrafts('maria', null).lists.universities.steps).toHaveLength(6);
   });
@@ -165,5 +165,35 @@ describe('outreachCodeBlock', () => {
     expect(block).not.toMatch(/\bimport\b|\bexport\b/);
     const render = new Function(block + '\nreturn renderOutreach;')();
     expect(render(defaultDrafts('maria'), 'healthcare', 0, row, []).subject).toBe('Employer Sponsorship Support | St Mary <Hospital>');
+  });
+});
+
+describe('sectors and versions', () => {
+  const saved = { lists: { m_aged_care: { label: 'Aged care', columns: ['Suburb'], versions: ['A', 'B'], off: [], steps: [
+    { subject: 'Hello {Suburb}', body: 'A body', alt: { B: { subject: 'Hey {Suburb}' } } },
+    { subject: 'Again', body: 'A again', gap: 4, alt: { B: { body: 'B again' } } }] } } };
+
+  it('keeps added sectors with their columns, gaps and versions', () => {
+    const d = normalizeDrafts('maria', saved);
+    expect(outreachLists('maria', d).at(-1)).toMatchObject({ key: 'm_aged_care', label: 'Aged care', table: 'el_m_aged_care' });
+    expect(outreachLists('sales', d).some(l => l.custom)).toBe(false);
+    expect(d.lists.m_aged_care.steps[1].gap).toBe(4);
+    expect(activeVersions(d.lists.m_aged_care)).toEqual(['A', 'B']);
+    expect(activeVersions({ versions: ['A', 'B'], off: ['A'] })).toEqual(['B']);
+  });
+
+  it('renders a version with its own parts and A everywhere else', () => {
+    const d = normalizeDrafts('maria', saved);
+    const first = renderOutreach(d, 'm_aged_care', 0, { Suburb: 'Carlton' }, [], 'B');
+    expect(first.subject).toBe('Hey Carlton');
+    expect(first.html).toContain('A body');
+    const second = renderOutreach(d, 'm_aged_care', 1, { Suburb: 'Carlton' }, [], 'B');
+    expect(second.subject).toBe('Again');
+    expect(second.html).toContain('B again');
+    expect(renderOutreach(d, 'm_aged_care', 1, {}, [], 'A').html).toContain('A again');
+  });
+
+  it('makes a table-safe key that is not taken', () => {
+    expect(outreachSectorKey('sales', 'Aged Care & NDIS!', ['s_aged_care_ndis'])).toBe('s_aged_care_ndis_2');
   });
 });

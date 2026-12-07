@@ -92,6 +92,14 @@ function outreachSteps(drafts, list) {
   return out;
 }
 
+// The email a version (B, C...) sends at this step: its own subject and text where it has them, otherwise A's.
+function outreachVersionStep(s, version) {
+  const alt = version && s.alt && s.alt[version];
+  if (!alt) return s;
+  const own = String(alt.html || '').trim() || String(alt.body || '').trim();
+  return { subject: String(alt.subject || '').trim() ? alt.subject : s.subject, body: own ? alt.body : s.body, html: own ? alt.html : s.html, htmlFull: own ? alt.htmlFull : s.htmlFull };
+}
+
 // One email of the sequence. step 0 = the first email, 1.. = follow-ups. sent = the dates the earlier emails went out
 // (index = step), used in the quoted history under a follow-up. Returns null when that step has no draft.
 // The footer under email k: the signature on every email, plus the logo and the disclaimer on the first one.
@@ -105,8 +113,8 @@ function outreachFooterHtml(drafts, k, values) {
     : outreachParagraphs(footer.signature || '', values);
 }
 
-function renderOutreach(drafts, list, step, row, sent) {
-  const steps = outreachSteps(drafts, list);
+function renderOutreach(drafts, list, step, row, sent, version) {
+  const steps = outreachSteps(drafts, list).map(s => outreachVersionStep(s, version));
   if (!(step >= 0 && step < steps.length)) return null;
   const values = outreachValues(row);
   const sender = String((drafts && drafts.sender) || '').trim() || 'Orbit Migration Advisory';
@@ -185,7 +193,7 @@ export function outreachBodyOfFull(drafts, k, html) {
   return at >= 0 ? s.slice(0, at) : s;
 }
 
-export { OUTREACH_STEP_NAMES, OUTREACH_FIELDS, outreachFooterHtml, outreachSteps, outreachValues, renderOutreach };
+export { OUTREACH_STEP_NAMES, OUTREACH_FIELDS, outreachFooterHtml, outreachSteps, outreachValues, outreachVersionStep, renderOutreach };
 
 // The two mailboxes: their lists (same keys as the email_lists table), how many emails each list's sequence has,
 // and the sheet tables the team pastes contacts into.
@@ -193,22 +201,50 @@ export const OUTREACH_MAILBOXES = {
   maria: {
     key: 'email_drafts_maria',
     lists: [
-      { key: 'healthcare', label: 'Healthcare', table: 'email_contacts', steps: 6 },
-      { key: 'universities', label: 'Universities', table: 'email_universities', steps: 6 },
-      { key: 'teaching', label: 'Teaching', table: 'email_teaching', steps: 5, defaultSteps: 4 }
+      // Healthcare's columns are the Google Sheet's headers: first email + 8 follow-ups
+      { key: 'healthcare', label: 'Healthcare', table: 'email_contacts', steps: 9, defaultSteps: 5 },
+      { key: 'universities', label: 'Universities', table: 'email_universities', steps: 21, defaultSteps: 6 },
+      { key: 'teaching', label: 'Teaching', table: 'email_teaching', steps: 21, defaultSteps: 4 }
     ]
   },
   sales: {
     key: 'email_drafts_sales',
     lists: [
-      { key: 'it_companies', label: 'IT companies', table: 'sl_it_companies', steps: 6 },
-      { key: 'construction', label: 'Construction', table: 'sl_construction', steps: 6 },
-      { key: 'hospitality', label: 'Hospitality', table: 'sl_hospitality', steps: 6 }
+      { key: 'it_companies', label: 'IT companies', table: 'sl_it_companies', steps: 21, defaultSteps: 6 },
+      { key: 'construction', label: 'Construction', table: 'sl_construction', steps: 21, defaultSteps: 6 },
+      { key: 'hospitality', label: 'Hospitality', table: 'sl_hospitality', steps: 21, defaultSteps: 6 }
     ]
   }
 };
 
 export const DEFAULT_PER_DAY = 100;
+export const OUTREACH_MAX_STEPS = 21;   // first email + 20 follow-ups
+
+// Sectors added on the Drafts page: key m_<name> (Maria) or s_<name> (sales@), table el_<key>.
+export const outreachSectorPrefix = (mailbox) => (mailbox === 'sales' ? 's_' : 'm_');
+export const isSectorKey = (mailbox, key) => new RegExp(`^${outreachSectorPrefix(mailbox)}[a-z0-9_]{1,30}$`).test(key);
+export function outreachSectorKey(mailbox, label, taken) {
+  const slug = String(label).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'sector';
+  let key = outreachSectorPrefix(mailbox) + slug;
+  for (let n = 2; taken.includes(key); n++) key = `${outreachSectorPrefix(mailbox)}${slug}_${n}`;
+  return key;
+}
+
+// Every list of a mailbox: the built-in ones, then the sectors added from the dashboard.
+export function outreachLists(mailbox, drafts) {
+  const builtIn = OUTREACH_MAILBOXES[mailbox].lists.map(l => ({ ...l, custom: false, archived: Boolean(drafts?.lists?.[l.key]?.archived) }));
+  const added = Object.entries(drafts?.lists ?? {}).filter(([key]) => isSectorKey(mailbox, key))
+    .map(([key, v]) => ({ key, label: v.label || key, table: `el_${key}`, steps: OUTREACH_MAX_STEPS, custom: true, archived: Boolean(v.archived) }));
+  return [...builtIn, ...added];
+}
+
+// The versions of a list that new contacts can be given (A alone when no test is running).
+export function activeVersions(list) {
+  const all = list?.versions?.length ? list.versions : ['A'];
+  const on = all.filter(v => !(list?.off ?? []).includes(v));
+  return on.length ? on : ['A'];
+}
+export const nextVersionLetter = (versions = ['A']) => String.fromCharCode(versions.at(-1).charCodeAt(0) + 1);
 
 const MARIA_SIGNATURE = 'Kind regards,\nMaria | Business Development Executive,\nOrbit Migration Advisory Pty Ltd - Australia.';
 const LOGO = 'https://lh3.googleusercontent.com/d/1QnLCtCqIrCHvuPcb3G9168cnxpdwx0d7';
@@ -301,7 +337,7 @@ export function defaultDrafts(mailbox) {
   const box = OUTREACH_MAILBOXES[mailbox];
   const lists = Object.fromEntries(box.lists.map(l => [l.key, {
     perDay: DEFAULT_PER_DAY,
-    steps: l.key === 'healthcare' ? HEALTHCARE_STEPS.map(s => ({ ...s })) : emptySteps(l.defaultSteps ?? l.steps)
+    steps: l.key === 'healthcare' ? HEALTHCARE_STEPS.map(s => ({ ...s })) : emptySteps(l.defaultSteps)
   }]));
   return mailbox === 'maria'
     ? { sender: 'Maria', footer: { signature: MARIA_SIGNATURE, logo: LOGO, disclaimer: DISCLAIMER }, lists }
@@ -322,21 +358,32 @@ export function normalizeDrafts(mailbox, saved) {
     },
     lists: {}
   };
-  for (const l of OUTREACH_MAILBOXES[mailbox].lists) {
+  for (const l of outreachLists(mailbox, saved)) {
     const s = saved.lists?.[l.key] || {};
-    // a list keeps as many follow-ups as were saved (follow-ups can be added and deleted), between 1 email and the most its
-    // sheet has date columns for; a list never saved starts with the default ones
-    const count = Array.isArray(s.steps) ? Math.min(Math.max(s.steps.length, 1), l.steps) : base.lists[l.key].steps.length;
-    const steps = Array.from({ length: count }, (_, i) => {
-      const d = base.lists[l.key].steps[i] || { subject: '', body: '' };
-      const step = { subject: text(s.steps?.[i]?.subject, d.subject), body: text(s.steps?.[i]?.body, d.body), html: text(s.steps?.[i]?.html, ''), htmlFull: s.steps?.[i]?.htmlFull === true };
-      // an HTML email saved before the footer was part of it: add the footer to its HTML (the email stays the same)
+    const defaults = base.lists[l.key]?.steps ?? emptySteps(1);
+    // a list keeps as many follow-ups as were saved; one never saved starts with the default ones
+    const count = Array.isArray(s.steps) ? Math.min(Math.max(s.steps.length, 1), l.steps) : defaults.length;
+    // an HTML email saved before the footer was part of it: add the footer to its HTML (the email stays the same)
+    const email = (saved_, d, i) => {
+      const step = { subject: text(saved_?.subject, d.subject), body: text(saved_?.body, d.body), html: text(saved_?.html, ''), htmlFull: saved_?.htmlFull === true };
       if (step.html.trim() && !step.htmlFull) { step.html = outreachFullHtml(out, i, step.html); step.htmlFull = true; }
       if (!step.html.trim()) step.htmlFull = false;
       return step;
+    };
+    const steps = Array.from({ length: count }, (_, i) => {
+      const from = s.steps?.[i];
+      const step = email(from, defaults[i] || { subject: '', body: '' }, i);
+      if (i > 0 && Number.isInteger(from?.gap) && from.gap >= 1 && from.gap <= 90) step.gap = from.gap;
+      const alt = Object.entries(from?.alt ?? {});
+      if (alt.length) step.alt = Object.fromEntries(alt.map(([letter, v]) => [letter, email(v, { subject: '', body: '' }, i)]));
+      return step;
     });
     const perDay = Number(s.perDay);
-    out.lists[l.key] = { perDay: Number.isInteger(perDay) && perDay >= 0 && perDay <= 1000 ? perDay : DEFAULT_PER_DAY, steps };
+    const list = { perDay: Number.isInteger(perDay) && perDay >= 0 && perDay <= 1000 ? perDay : DEFAULT_PER_DAY, steps };
+    if (l.custom) Object.assign(list, { label: l.label, columns: Array.isArray(s.columns) ? s.columns : [] });
+    if (l.archived) list.archived = true;
+    if (s.versions?.length > 1) Object.assign(list, { versions: s.versions, off: Array.isArray(s.off) ? s.off : [] });
+    out.lists[l.key] = list;
   }
   return out;
 }

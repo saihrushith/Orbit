@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS public.orbit_outreach_delivery (
   mailbox text NOT NULL CHECK (mailbox IN ('maria', 'sales')),
   recipient text NOT NULL,
-  step smallint NOT NULL CHECK (step BETWEEN 0 AND 5),
+  step smallint NOT NULL,
   list_table text NOT NULL,
   list_row bigint NOT NULL,
   message_id text NOT NULL UNIQUE,
@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS public.orbit_outreach_manual_delivery (
   PRIMARY KEY (mailbox, request_id)
 );
 
+ALTER TABLE public.orbit_outreach_delivery DROP CONSTRAINT IF EXISTS orbit_outreach_delivery_step_check;
 ALTER TABLE public.orbit_outreach_delivery ADD COLUMN IF NOT EXISTS verification_code text;
 ALTER TABLE public.orbit_outreach_manual_delivery ADD COLUMN IF NOT EXISTS error_code text;
 CREATE TABLE IF NOT EXISTS public.orbit_outreach_run_events (

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { renderOutreach, outreachHtmlToText } from '../../dashboard/src/lib/outreachEmail.js';
+import { activeVersions, renderOutreach, outreachHtmlToText } from '../../dashboard/src/lib/outreachEmail.js';
 import { automationKey } from '../../dashboard/src/lib/outreachAutomation.js';
-import { planOutreach } from './planner.mjs';
+import { planOutreach, sentColumn } from './planner.mjs';
 import { matchReplies, normalizeIncoming } from './incoming.mjs';
 import { classifyReply } from './classifier.mjs';
 import { maintainCampaignLists, recordSummary } from './maintenance.mjs';
@@ -10,7 +10,6 @@ const tables = {
   maria: { messages: 'email_messages', contacts: 'email_campaign_leads' },
   sales: { messages: 'sl_email_messages', contacts: 'sl_email_campaign_leads' }
 };
-const sentColumn = step => step ? `Follow-up ${step} Sent Date` : 'Main Sent Date';
 const normalizeEmail = value => String(value ?? '').trim().toLowerCase();
 
 async function transaction(db, action) {
@@ -194,7 +193,11 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
   }) : (/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient) ? null : 'INVALID_ADDRESS');
   const rejected = ['INVALID_ADDRESS', 'DOMAIN_NOT_FOUND', 'DOMAIN_REFUSES_MAIL'].includes(verification);
 
-  const rendered = renderOutreach(drafts, list, step, contact, Array.from({ length: step }, (_, i) => contact[sentColumn(i)]));
+  // A contact is given a version with the first email and keeps it, even after that version is switched off.
+  const testing = drafts.lists[list].versions?.length > 1;
+  const active = activeVersions(drafts.lists[list]);
+  const version = step ? String(contact.Version ?? '').trim() || 'A' : active[Math.floor(Math.random() * active.length)];
+  const rendered = renderOutreach(drafts, list, step, contact, Array.from({ length: step }, (_, i) => contact[sentColumn(i)]), version);
   if (!rendered) return 'draft_missing';
   const messageId = `<orbit-${createHash('sha256').update(`${mailbox}:${recipient}:${step}`).digest('hex')}@${address.split('@')[1]}>`;
   const thread = await getThread(db, mailbox, recipient, []);
@@ -246,10 +249,11 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
     await insertMessage(db, tables[mailbox].messages, {
       thread_id: thread, direction: 'outbound', folder: 'sent', sender_email: address, recipient_email: recipient,
       subject: rendered.subject.slice(0, 500), body_html: rendered.html, body_text: text, date: at, message_id: messageId,
-      is_read: true, headers: JSON.stringify(stageOf(step))
+      is_read: true, headers: JSON.stringify({ ...stageOf(step), list, version })
     });
     await updateList(db, contact, {
-      [sentColumn(step)]: at, 'Last Message ID': messageId, ...(step ? {} : { Status: 'Not Responded', 'Original Message ID': messageId })
+      [sentColumn(step)]: at, 'Last Message ID': messageId,
+      ...(step ? {} : { Status: 'Not Responded', 'Original Message ID': messageId, ...(testing && { Version: version }) })
     });
     await updateCampaignLead(db, tables[mailbox].contacts, recipient,
       step ? { status: 'Follow Up Sent', followup_sent_date: at } : { status: 'Main Sent', main_sent_date: at });
@@ -270,9 +274,8 @@ export async function runMailbox(pool, config, { inbox, send, now }) {
     if (synced.backlog) return 'inbox_backlog';
     const timestamp = now ?? new Date();
     const settings = await getSettings(db, config.mailbox);
-    const active = await getContacts(db, config.mailbox);
     if (planOutreach({ mailbox: config.mailbox, rows: [], ...settings, now: timestamp }).canSend) {
-      await maintainCampaignLists(db, config.mailbox, settings.drafts, settings.automation, active);
+      await maintainCampaignLists(db, config.mailbox, settings.drafts, settings.automation);
     }
     const outcome = await sendCampaignStep(db, config, send, timestamp);
     await recordSummary(db, config.mailbox, await getContacts(db, config.mailbox, true));

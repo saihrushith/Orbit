@@ -135,7 +135,7 @@ test('saves which email of the sequence was sent', async () => {
     await addContact(db, lead);
     await sendCampaignStep(db, config, async () => {}, date);
     assert.deepEqual((await db.query('SELECT headers FROM email_messages')).rows[0].headers,
-      { sequence_stage: 'Follow-Up 2', followup_number: 2 });
+      { sequence_stage: 'Follow-Up 2', followup_number: 2, list: 'healthcare', version: 'A' });
   } finally { await db.close(); }
 });
 
@@ -147,6 +147,25 @@ test('fills in the stage of sends that were saved without one', async () => {
     await db.query("UPDATE email_messages SET headers = '{}'");
     await backfillStages(db, 'maria');
     assert.equal((await db.query('SELECT headers FROM email_messages')).rows[0].headers.followup_number, 2);
+  } finally { await db.close(); }
+});
+
+test('a contact keeps the version given with the first email, even after it is switched off', async () => {
+  const db = await fixture();
+  const steps = [{ ...draft, alt: { B: { subject: 'Other subject' } } }, { ...draft, alt: { B: { body: 'Other follow-up' } } }];
+  const save = off => db.query('UPDATE app_settings SET value = $1',
+    [JSON.stringify({ lists: { healthcare: { perDay: 5, versions: ['A', 'B'], off, steps } } })]);
+  try {
+    await save(['A']);
+    await addContact(db, fresh(1, 'one@example.test'));
+    const sent = [];
+    await sendCampaignStep(db, config, async message => sent.push(message), date);
+    assert.equal(sent[0].subject, 'Other subject');
+    const contact = (await db.query('SELECT data FROM contacts')).rows[0].data;
+    assert.equal(contact.Version, 'B');
+    await save(['B']);
+    await sendCampaignStep(db, config, async message => sent.push(message), new Date('2026-12-09T09:00:00+05:30'));
+    assert.match(sent[1].text, /Other follow-up/);
   } finally { await db.close(); }
 });
 

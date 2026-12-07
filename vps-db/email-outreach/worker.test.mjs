@@ -14,11 +14,13 @@ const contacted = {
 const plan = (day, rows = [contacted], config = drafts) =>
   planOutreach({ mailbox: 'maria', now: date(day), rows, drafts: config });
 
-test('Follow-up 2 is eligible on working day six and weekends are closed', () => {
-  assert.deepEqual(plan('2026-12-04').decisions[0], {
-    list: 'healthcare', table: 'email_contacts', row: 1, step: 2, due: '2026-12-07', reason: 'not_due'
+test('a follow-up is due its gap in working days after the previous email, and weekends are closed', () => {
+  const slow = { lists: { healthcare: { steps: [draft, draft, { ...draft, gap: 4 }] } } };
+  assert.deepEqual(plan('2026-12-07', [contacted], slow).decisions[0], {
+    list: 'healthcare', table: 'email_contacts', row: 1, step: 2, due: '2026-12-08', reason: 'not_due'
   });
   assert.equal(plan('2026-12-05').canSend, false);
+  assert.equal(plan('2026-12-07').decisions[0].due, '2026-12-07');
   assert.equal(plan('2026-12-07').decisions[0].reason, 'eligible');
   assert.equal(plan('2026-12-25').canSend, false);
 });
@@ -37,6 +39,24 @@ test('counts first sends against the daily limit and excludes duplicate new cont
     { ...fresh, row_number: 3, Email: 'new@example.test' }
   ];
   assert.deepEqual(plan('2026-12-07', rows).decisions.slice(1).map(row => row.reason), ['duplicate', 'daily_limit']);
+});
+
+test('a sector added on the Drafts page sends, and a removed one stops', () => {
+  const row = { _list: 'm_schools', _table: 'el_m_schools', row_number: 2, Email: 'head@example.test' };
+  const added = { lists: { m_schools: { label: 'Schools', steps: [draft] } } };
+  assert.equal(plan('2026-12-07', [row], added).decisions[0].reason, 'eligible');
+  added.lists.m_schools.archived = true;
+  assert.deepEqual(plan('2026-12-07', [row], added).decisions, []);
+});
+
+test('follow-ups beyond the fifth are sent and counted', async () => {
+  const { summarizeCampaign } = await import('./maintenance.mjs');
+  const row = { ...contacted, _list: 'universities', _table: 'email_universities' };
+  for (let step = 1; step <= 7; step++) row[`Follow-up ${step} Sent Date`] = '2026-12-01T05:00:00Z';
+  const long = { lists: { universities: { steps: Array(9).fill(draft) } } };
+  assert.equal(plan('2026-12-07', [row], long).decisions[0].step, 8);
+  assert.equal(plan('2026-12-07', [row], long).decisions[0].reason, 'eligible');
+  assert.equal(summarizeCampaign([row], date('2026-12-01'))['Total Mails Sent'], 7);
 });
 
 const received = date('2026-12-04');
@@ -89,7 +109,7 @@ test('mailbox settings change eligibility and support pausing', async () => {
   const input = { mailbox: 'maria', rows: [contacted], drafts, now: date('2026-12-04'), automation };
   const result = planOutreach(input);
   assert.equal(result.cadenceSeconds, 180);
-  assert.equal(result.decisions[0].due, '2026-12-02');
+  assert.equal(result.decisions[0].due, '2026-12-03');
   assert.equal(result.decisions[0].reason, 'eligible');
   assert.equal(planOutreach({ ...input, automation: { ...automation, paused: true } }).canSend, false);
   assert.throws(() => planOutreach({ ...input, automation: { ...automation, gaps: [0] } }), /gap/);
