@@ -32,7 +32,7 @@ export default function SectorForm({ busy, onCreate, onCancel }) {
         {contacts && (
           <p className="st-hint" style={{ margin: 0 }}>
             {contacts.rows.length} contacts{noEmail ? `, ${noEmail} rows without a usable address left out` : ''}{duplicate ? `, ${duplicate} repeated addresses left out` : ''}.
-            {' '}Placeholders: {['Email', ...contacts.columns].map(c => `{${c}}`).join(' ')}
+            {' '}Columns are kept as in your file. Placeholders: {['Email', ...contacts.columns.filter(c => !Object.values(contacts.colMap).includes(c) && c !== 'Email' && /^[A-Za-z0-9 _\-/.]+$/.test(c))].map(c => `{${c}}`).join(' ')}
           </p>
         )}
         <div className="st-row" style={{ gap: 8 }}>

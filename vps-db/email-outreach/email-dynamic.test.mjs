@@ -47,6 +47,21 @@ test('saving a new sector creates its table, columns and list, and later saves a
   } finally { await db.close(); }
 });
 
+test("a sector's table keeps the file's columns and order, and the sender reads them by its own names", async () => {
+  const db = await fixture();
+  try {
+    await save(db, 'maria', { m_teach: { steps: emails(3), columns: ['Date', 'Email ID', 'Status', 'Mailing Date', 'F', 'F1'],
+      colMap: { Email: 'Email ID', 'Main Sent Date': 'Mailing Date', 'Follow-up 1 Sent Date': 'F', 'Follow-up 2 Sent Date': 'F1' } } });
+    const made = (await rows(db, "SELECT column_name FROM information_schema.columns WHERE table_name = 'el_m_teach' ORDER BY ordinal_position")).map(r => r.column_name);
+    assert.deepEqual(made.slice(0, 7), ['id', 'Date', 'Email ID', 'Status', 'Mailing Date', 'F', 'F1']);
+    for (const name of ['Email', 'Main Sent Date', 'Follow-up 1 Sent Date', 'Follow-up 2 Sent Date']) assert.ok(!made.includes(name), name);
+    await db.query(`INSERT INTO el_m_teach ("Email ID", "Mailing Date") VALUES ('a@example.test', '2026-12-05')`);
+    const [row] = await rows(db, "SELECT r FROM email_list_rows('maria') r WHERE r ->> '_list' = 'm_teach'");
+    assert.equal(row.r.Email, 'a@example.test');
+    assert.equal(row.r['Main Sent Date'], '2026-12-05');
+  } finally { await db.close(); }
+});
+
 test('a sector of the other mailbox or an unsafe key is ignored', async () => {
   const db = await fixture();
   try {

@@ -86,7 +86,9 @@ export default function OutreachDrafts({ mailbox }) {
   // a sector's columns are known, so a placeholder that matches none of them would go out blank
   const unknown = useMemo(() => {
     if (!meta?.custom || !cfg) return [];
-    const known = ['email', 'first name', 'full name', 'company name', ...(cfg.columns ?? []).map(c => c.toLowerCase())];
+    const columns = (cfg.columns ?? []).map(c => c.toLowerCase());
+    // {First Name} and {Full Name} can come from each other
+    const known = ['email', ...columns, ...(columns.some(c => c === 'first name' || c === 'full name') ? ['first name', 'full name'] : [])];
     const emails = cfg.steps.flatMap(s => [s, ...Object.values(s.alt ?? {})]);
     return outreachPlaceholders([...emails.flatMap(e => [e.subject, String(e.html || '').trim() ? e.html : e.body]), drafts.footer.signature])
       .filter(name => !known.includes(name.toLowerCase()));
@@ -181,7 +183,7 @@ export default function OutreachDrafts({ mailbox }) {
     try {
       const base = JSON.parse(saved);
       const sector = outreachSectorKey(mailbox, name, Object.keys(drafts.lists));
-      const entry = { perDay: DEFAULT_PER_DAY, steps: Array.from({ length: NEW_SECTOR_EMAILS }, () => ({ ...BLANK })), label: name, columns: contacts.columns };
+      const entry = { perDay: DEFAULT_PER_DAY, steps: Array.from({ length: NEW_SECTOR_EMAILS }, () => ({ ...BLANK })), label: name, columns: contacts.columns, colMap: contacts.colMap };
       base.lists[sector] = entry;
       const value = JSON.stringify(base);
       await write(value);

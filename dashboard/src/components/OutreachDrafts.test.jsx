@@ -12,7 +12,7 @@ const sendOutreachTest = vi.hoisted(() => vi.fn(async () => ({ success: true }))
 vi.mock('../lib/emailClient', () => ({ sendOutreachTest }));
 const appendAtsRows = vi.hoisted(() => vi.fn(async () => ({ added: 1 })));
 vi.mock('../lib/atsClient', () => ({ appendAtsRows, loadAts: vi.fn(async () => ({ rows: [] })) }));
-vi.mock('../lib/sectorImport', () => ({ readContactFile: vi.fn(async () => ({ columns: ['City'], rows: [{ Email: 'a@x.test', City: 'Perth' }], skipped: {} })) }));
+vi.mock('../lib/sectorImport', () => ({ readContactFile: vi.fn(async () => ({ columns: ['Email', 'City'], colMap: {}, rows: [{ Email: 'a@x.test', City: 'Perth' }], skipped: {} })) }));
 vi.mock('../lib/dbClient', () => ({
   getDb: () => ({
     from: () => ({
@@ -87,7 +87,7 @@ describe('OutreachDrafts sectors and versions', () => {
     expect(button(page.el, /^Create sector$/).disabled).toBe(false);
     await act(async () => { file.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     await flush();
-    expect(JSON.parse(store.value).lists.m_aged_care).toMatchObject({ label: 'Aged care', columns: ['City'] });
+    expect(JSON.parse(store.value).lists.m_aged_care).toMatchObject({ label: 'Aged care', columns: ['Email', 'City'], colMap: {} });
     expect(appendAtsRows).toHaveBeenCalledWith('el_m_aged_care', [{ Email: 'a@x.test', City: 'Perth' }]);
     expect(page.el.textContent).toContain('Aged care · First email');
     await fill(page.el, 'Subject', 'Hello {Suburb}');

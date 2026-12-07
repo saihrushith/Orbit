@@ -80,7 +80,8 @@ export function planOutreach({ mailbox, rows, drafts, automation, now = new Date
       if (status !== 'not responded') reason = 'stopped';
       else if (step >= list.total) reason = 'sequence_complete';
       else if (!previousDay) reason = 'invalid_sent_date';
-    } else if (['responded', 'bounced', 'do not contact', 'completed'].includes(status)) {
+    } else if (['responded', 'bounced', 'do not contact', 'completed', 'invalid', 'disabled'].includes(status)) {
+      // invalid / disabled: an address-check result that came in with the contact file
       reason = 'stopped';
     } else if (email && firstRow.get(email) !== row) {
       reason = 'duplicate';
