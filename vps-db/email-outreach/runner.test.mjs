@@ -144,7 +144,7 @@ test('fills in the stage of sends that were saved without one', async () => {
   try {
     await addContact(db, lead);
     await sendCampaignStep(db, config, async () => {}, date);
-    await db.query('UPDATE email_messages SET headers = NULL');
+    await db.query("UPDATE email_messages SET headers = '{}'");
     await backfillStages(db, 'maria');
     assert.equal((await db.query('SELECT headers FROM email_messages')).rows[0].headers.followup_number, 2);
   } finally { await db.close(); }

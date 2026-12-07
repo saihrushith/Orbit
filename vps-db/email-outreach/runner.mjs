@@ -55,7 +55,7 @@ const RETRY_LIMIT = 3;
 export async function backfillStages(db, mailbox) {
   await db.query(`UPDATE public.${tables[mailbox].messages} m SET headers = jsonb_build_object(
       'sequence_stage', CASE WHEN d.step = 0 THEN 'Fresh Outreach' ELSE 'Follow-Up ' || d.step END, 'followup_number', d.step)
-    FROM public.orbit_outreach_delivery d WHERE d.mailbox = $1 AND d.message_id = m.message_id AND m.headers IS NULL`, [mailbox]);
+    FROM public.orbit_outreach_delivery d WHERE d.mailbox = $1 AND d.message_id = m.message_id AND NOT coalesce(m.headers ? 'followup_number', false)`, [mailbox]);
 }
 
 // What the ledger and the Sent history rule out before anything is planned.
