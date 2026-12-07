@@ -19,6 +19,8 @@ import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, 
 import { ASSIGNMENT_TABS, QUEUE_DATES, countLeadArrivals, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
+import LeadSort, { useLeadSort } from './LeadSort';
+import { sortLeads } from '../lib/leadSort';
 import MarketingReview from './MarketingReview';
 import { AddRowsPanel, addedMessage } from './AtsSheetWorkspace';
 
@@ -456,6 +458,10 @@ function PersonLeads({ rows, error: loadError, from, to, person, today }) {
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
   useEffect(() => { setOpen(null); setError(''); }, [from, to, person]);
+  const leadSort = useLeadSort(person);
+  const sorted = sortLeads(rows || [], leadSort.sort, {
+    now: leadSort.now, locationOf: row => row.location, nameOf: row => row.name, dateOf: row => row.came
+  });
   const text = { when: whenText, gap: gapText, status: (r) => statusText(r, today) };
   const touched = (rows || []).filter(r => r.first);
   const avg = touched.length ? formatDuration(touched.reduce((n, r) => n + Math.max(0, Date.parse(r.first) - Date.parse(r.came)), 0) / touched.length) : '–';
@@ -463,13 +469,13 @@ function PersonLeads({ rows, error: loadError, from, to, person, today }) {
     <section className="st-panel">
       <header><h3>New leads that came {from === to ? dayLabel(from) : `${dayLabel(from)} to ${dayLabel(to)}`}</h3><p>{rows ? `${nf.format(rows.length)} lead${rows.length === 1 ? '' : 's'} · ${nf.format(touched.length)} contacted · average first touch ${avg}` : 'Loading'} · India time</p></header>
       {(error || loadError) && <p role="alert" className="st-alert" style={{ margin: 16 }}>{error || loadError}</p>}
-      {rows && rows.length > 0 && <div style={{ padding: '0 16px 12px' }}><button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${person}-new-leads_${from}_to_${to}`, personLeadsSheet(rows, person, from, to, text)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button></div>}
+      {rows && rows.length > 0 && <div className="st-row" style={{ padding: '0 16px 12px' }}><LeadSort {...leadSort} /><button type="button" className="st-btn" onClick={() => downloadTasksWorkbook(`${person}-new-leads_${from}_to_${to}`, personLeadsSheet(sorted, person, from, to, text)).catch(e => setError(e.message))}><Download size={16} />Download Excel</button></div>}
       {rows && !rows.length && <p className="st-hint" style={{ padding: 16 }}>No new leads came in this period</p>}
       {rows && rows.length > 0 && (
         <div className="st-scroll">
           <table className="st-table">
             <thead><tr><th>Lead</th><th>Came</th><th>First comment</th><th>First touch</th><th>Latest comment</th><th>Last updated</th><th className="r">Comments</th><th>Status</th></tr></thead>
-            <tbody>{rows.slice(0, 300).map(r => (
+            <tbody>{sorted.slice(0, 300).map(r => (
               <React.Fragment key={r.lead_id}>
                 <tr onClick={() => setOpen(open === r.lead_id ? null : r.lead_id)} aria-expanded={open === r.lead_id}>
                   <td><div className="st-who"><Avatar name={r.name} size="sm" /><div><b>{r.name || '–'}</b><span>{r.reference || '–'}</span></div></div></td>
@@ -894,8 +900,13 @@ function LeadsPage({ person, isAdmin, rev, onOpen, onAssigned, nursesVisible }) 
   const columns = useMemo(() => leadsColumns(isAdmin), [isAdmin]);
   // One array of cell texts per lead: the column filters and the search work on these, the same way as on the sheets.
   const table = useMemo(() => (rows || []).map((r, i) => Object.assign(columns.map(c => c.get(r)), { i })), [rows, columns]);
-  const list = useMemo(() => applyRowFilters(table, sel, q).map(c => rows[c.i]), [table, sel, q, rows]);
-  useEffect(() => setShown(SHOWN), [sel, q, rows]);
+  const leadSort = useLeadSort(person);
+  const { sort, now } = leadSort;
+  const list = useMemo(() => sortLeads(applyRowFilters(table, sel, q).map(c => rows[c.i]), sort, {
+    now, locationOf: row => row.location,
+    nameOf: row => row.lead['Full Name'], dateOf: row => row.task.created_at
+  }), [table, sel, q, rows, sort, now]);
+  useEffect(() => setShown(SHOWN), [sel, q, rows, sort]);
   const visibleIds = list.slice(0, shown).map(row => row.task.lead_id);
   const selectedIds = list.map(row => row.task.lead_id).filter(id => picked.has(id));
   const allVisiblePicked = visibleIds.length > 0 && visibleIds.every(id => picked.has(id));
@@ -931,6 +942,7 @@ function LeadsPage({ person, isAdmin, rev, onOpen, onAssigned, nursesVisible }) 
       <div className="st-head-tools" style={{ margin: '0 0 14px' }}>
         {PEOPLE.includes(person) && <button type="button" className="st-btn primary sm" onClick={() => { setAddedNote(''); setAdding(true); }}><Plus size={16} />Add leads</button>}
         <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search any column" aria-label="Search leads" /></label>
+        <LeadSort {...leadSort} />
         {(active > 0 || q) && <button type="button" className="st-btn sm" onClick={() => { setSel({}); setQ(''); }}><X size={16} />Clear filters{active ? ` (${active})` : ''}</button>}
         {rows && rows.length > 0 && <button type="button" className="st-btn sm" onClick={() => downloadCsv(`leads${isAdmin && person ? `-${person}` : ''}`, columns.map(c => c.label), list.map(r => columns.map(c => c.get(r))))}><Download size={16} />Download CSV</button>}
         <span className="st-hint">{rows ? `${nf.format(list.length)} of ${nf.format(rows.length)} lead${rows.length === 1 ? '' : 's'} · click a cell to change it. A change is saved to the ATS dashboard and sheet` : ''}</span>
@@ -1173,6 +1185,10 @@ function chipOf(lead) {
 
 function HeldLeads() {
   const [rows, setRows] = useState(null);
+  const leadSort = useLeadSort();
+  const sorted = sortLeads(rows || [], leadSort.sort, {
+    now: leadSort.now, locationOf: row => row.location, nameOf: row => row.name, dateOf: row => row.at
+  });
   const [choices, setChoices] = useState({});
   const [assigning, setAssigning] = useState(null);
   const [error, setError] = useState('');
@@ -1203,7 +1219,7 @@ function HeldLeads() {
   return (
     <section className="st-panel" aria-label="Leads held for assignment">
       <header><h3>Waiting for assignment{rows ? ` (${nf.format(rows.length)})` : ''}</h3>
-        <button type="button" className="st-btn" onClick={load} disabled={assigning !== null}><RefreshCw size={16} />Refresh</button>
+        <div className="st-row"><LeadSort {...leadSort} /><button type="button" className="st-btn" onClick={load} disabled={assigning !== null}><RefreshCw size={16} />Refresh</button></div>
       </header>
       {error && <p className="st-alert" role="alert">{error}</p>}
       {notice && <p className="st-note" role="status">{notice}</p>}
@@ -1211,7 +1227,7 @@ function HeldLeads() {
       {rows?.length === 0 && <p className="st-body">No leads are waiting for assignment.</p>}
       {rows?.length > 0 && <div className="st-scroll"><table className="st-table">
         <thead><tr><th>Lead</th><th>Source</th><th>Received (IST)</th><th>Assign to</th><th className="r"><span className="sr-only" style={{ position: 'absolute', left: -9999 }}>Open</span></th></tr></thead>
-        <tbody>{rows.map(row => {
+        <tbody>{sorted.map(row => {
           const assignee = choices[row.id] || row.suggested;
           return <tr key={row.id}>
             <td>{row.name || 'Unnamed lead'}</td>
@@ -1246,6 +1262,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   const [data, setData] = useState(() => cache.tasks[key] || null);
   const atsById = data?.leads;
   const [tab, setTab] = useState('new');
+  const leadSort = useLeadSort(tab);
+  const { sort, now } = leadSort;
+  const locations = data?.locations;
   const [chip, setChip] = useState('all');
   const [q, setQ] = useState('');
   const [error, setError] = useState('');
@@ -1328,10 +1347,14 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   }, [view, contactQuery, key, withNurses, needle]);
   const currentContactSearch = contactQuery && contactSearch?.key === key && contactSearch.needle === needle ? contactSearch : null;
   const searched = useMemo(() => {
-    const base = [...inTab[tab]].sort((a, b) => (['followups', 'due'].includes(tab) ? a.queueDay.localeCompare(b.queueDay) : b.queueDay.localeCompare(a.queueDay)) || b.task.lead_id - a.task.lead_id);
-    if (!needle) return base;
-    return base.filter(r => currentContactSearch?.ids?.has(String(r.task.lead_id)) || [r.lead?.['Full Name'], r.lead?.['Latest Comments'], r.lead?.References, r.lead?.Position, ...r.queueCalls.map(call => call.comment)].join(' ').toLowerCase().includes(needle));
-  }, [inTab, tab, needle, currentContactSearch]);
+    const matches = needle ? inTab[tab].filter(r => currentContactSearch?.ids?.has(String(r.task.lead_id)) || [r.lead?.['Full Name'], r.lead?.['Latest Comments'], r.lead?.References, r.lead?.Position, ...r.queueCalls.map(call => call.comment)].join(' ').toLowerCase().includes(needle)) : inTab[tab];
+    const oldestFirst = tab === 'followups' || tab === 'due';
+    return sortLeads(matches, sort, {
+      now, locationOf: row => locations?.[row.task.lead_id],
+      nameOf: row => row.lead?.['Full Name'], dateOf: row => row.queueDay,
+      fallback: (a, b) => (oldestFirst ? a.queueDay.localeCompare(b.queueDay) : b.queueDay.localeCompare(a.queueDay)) || b.task.lead_id - a.task.lead_id
+    });
+  }, [inTab, tab, needle, currentContactSearch, sort, now, locations]);
   const chipCounts = useMemo(() => { const c = { all: searched.length, none: 0, nr: 0, dead: 0, pos: 0, other: 0 }; for (const r of searched) c[chipOf(r.lead)] += 1; return c; }, [searched]);
   const list = useMemo(() => (chip === 'all' ? searched : searched.filter(r => chipOf(r.lead) === chip)), [searched, chip]);
   const totals = useMemo(() => queueTotals(list), [list]);
@@ -1493,6 +1516,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
                 <label className="st-label">Start date <input className="st-input" type="date" value={filterDates.from} onChange={e => updateDate('from', e.target.value)} /></label>
                 <label className="st-label">End date <input className="st-input" type="date" value={filterDates.to} onChange={e => updateDate('to', e.target.value)} /></label>
               </>}
+              <LeadSort {...leadSort} />
               <span className="st-muted">{range.from ? `${dayLabel(range.from)}${range.from !== range.to ? ` to ${dayLabel(range.to)}` : ''}` : showDue ? 'All due dates' : 'All dates'} · Midnight to midnight IST</span>
             </div>
             {data && <section aria-label={`${queueLabel} analytics`}>

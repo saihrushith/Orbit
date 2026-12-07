@@ -639,7 +639,7 @@ export default async function handler(req, res) {
       const rows = tasks.filter(t => leads[t.lead_id]).map(t => {
         const lead = leads[t.lead_id];
         const { owner } = assignNewLead({ reference: lead.References, atMs: Date.parse(t.created_at) });
-        return { id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', at: t.created_at, suggested: owner };
+        return { id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', at: t.created_at, suggested: owner, location: phoneCountry(lead.PhoneNumber) };
       });
       return res.status(200).json({ success: true, rows });
     }
@@ -702,9 +702,10 @@ export default async function handler(req, res) {
       ]);
       const tasks = taskRows.filter(t => allLeads[t.lead_id]);
       const leads = Object.fromEntries(Object.entries(allLeads).map(([id, lead]) => [id, withoutPhone(lead)]));
+      const locations = Object.fromEntries(Object.entries(allLeads).map(([id, lead]) => [id, phoneCountry(lead.PhoneNumber)]));
       const queueEvents = eventParts.flat().filter(e => allLeads[e.lead_id]);
       const times = isAdmin ? await timesOf(tasks) : undefined;
-      return res.status(200).json({ success: true, person, today, tasks, leads, queueEvents, times, holidays: [...holidays], holidayRows, nursesVisible: nursesSetting !== 'false', live: last !== null });
+      return res.status(200).json({ success: true, person, today, tasks, leads, locations, queueEvents, times, holidays: [...holidays], holidayRows, nursesVisible: nursesSetting !== 'false', live: last !== null });
     }
 
     if (request.action === 'personLeads') {
@@ -721,7 +722,7 @@ export default async function handler(req, res) {
       const rows = tasks.filter(t => leads[t.lead_id] && !filled(leads[t.lead_id]['Top Priority'])).map(t => {
         const lead = leads[t.lead_id] || {}; const hit = touch.get(t.lead_id);
         return { lead_id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', comment: lead['Latest Comments'] || '',
-          came: t.created_at, first: hit?.first || null, last: hit?.last || null, comments: hit?.n || 0, state: t.state, due_date: t.due_date, step: t.step, closed_reason: t.closed_reason };
+          location: phoneCountry(lead.PhoneNumber), came: t.created_at, first: hit?.first || null, last: hit?.last || null, comments: hit?.n || 0, state: t.state, due_date: t.due_date, step: t.step, closed_reason: t.closed_reason };
       });
       return res.status(200).json({ success: true, today, from: request.from, to: request.to, person: who, rows });
     }
@@ -773,7 +774,7 @@ export default async function handler(req, res) {
       const tasks = await selectAll('lead_tasks', 'lead_id,owner,pool,state,due_date,step,closed_reason,created_at,assigned_by', [{ col: 'owner', op: 'eq', value: person }, { col: 'state', op: 'neq', value: 'queued' }, { col: 'pool', op: 'neq', value: 'nurses' }], [{ col: 'lead_id', ascending: false }]);
       const ids = tasks.map(t => t.lead_id);
       const byId = {};
-      for (const rows of await Promise.all(chunks(ids, 1000).map(part => select('ats', ROWS_COLUMNS, [{ col: 'id', op: 'in', value: part }], undefined, PAGE)))) for (const r of rows) byId[r.id] = r;
+      for (const rows of await Promise.all(chunks(ids, 1000).map(part => select('ats', ROWS_COLUMNS + ',PhoneNumber', [{ col: 'id', op: 'in', value: part }], undefined, PAGE)))) for (const r of rows) byId[r.id] = r;
       const track = {};
       if (isAdmin) {
         const kinds = { opened: 'opened', previewed: 'previewed', copied: 'copied', saved: 'saved', emailed: 'emailed' };
@@ -788,7 +789,7 @@ export default async function handler(req, res) {
       // The comment saved at each step (table lead_followups).
       const log = {};
       for (const part of chunks(ids, 500)) for (const r of await select('lead_followups', 'lead_id,first_contact,followup1,followup2,followup3,followup4', [{ col: 'lead_id', op: 'in', value: part }], undefined, PAGE)) log[r.lead_id] = r;
-      return res.status(200).json({ success: true, person, today, rows: tasks.filter(t => byId[t.lead_id]).map(t => ({ task: t, lead: byId[t.lead_id] || {}, log: log[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {}, times: times[t.lead_id] || {} } : {}) })) });
+      return res.status(200).json({ success: true, person, today, rows: tasks.filter(t => byId[t.lead_id]).map(t => ({ task: t, lead: withoutPhone(byId[t.lead_id]), location: phoneCountry(byId[t.lead_id].PhoneNumber), log: log[t.lead_id] || {}, ...(isAdmin ? { track: track[t.lead_id] || {}, times: times[t.lead_id] || {} } : {}) })) });
     }
 
     if (request.action === 'edit') {
@@ -903,7 +904,7 @@ export default async function handler(req, res) {
         const lead = leads[t.lead_id];
         // The day the lead came: a new lead's task starts at its arrival; for older leads the Date column is the best there is.
         const came = (['new', 'positive'].includes(t.pool) ? salesDayOf(Date.parse(t.created_at)) : parseLeadDate(lead.Date)) || null;
-        return { lead_id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', owner: t.owner, converted_by: t.converted_by || t.owner, converted_at: t.converted_at || t.updated_at, note: t.converted_note || '', came };
+        return { lead_id: t.lead_id, name: lead['Full Name'] || '', reference: lead.References || '', position: lead.Position || '', owner: t.owner, converted_by: t.converted_by || t.owner, converted_at: t.converted_at || t.updated_at, note: t.converted_note || '', location: phoneCountry(lead.PhoneNumber), came };
       });
       return res.status(200).json({ success: true, today, scope: scope || 'all', people, leadsByPerson: Object.fromEntries(people.map((p, i) => [p, totals[i]])), rows });
     }

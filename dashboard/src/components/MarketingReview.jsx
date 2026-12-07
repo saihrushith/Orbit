@@ -6,6 +6,8 @@ import { matchesDay, QUEUE_DATES, queueRange, taskDay } from '../lib/taskQueues'
 import { LEAD_STATUSES } from '../lib/leadStage';
 import { LeadDialog } from './AdminLeadStatuses';
 import './marketingReview.css';
+import LeadSort, { useLeadSort } from './LeadSort';
+import { sortLeads } from '../lib/leadSort';
 
 const TABS = [['pending', 'To Review'], ['reviewed', 'Reviewed'], ['followups', 'Follow-ups']];
 const OWNERS = ['Marketing', ...PEOPLE];
@@ -124,6 +126,7 @@ export default function MarketingReview({ today, onChanged }) {
   const [rows, setRows] = useState([]);
   const [now, setNow] = useState(() => new Date());
   const [bucket, setBucket] = useState('pending');
+  const leadSort = useLeadSort(bucket);
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState('');
   const [reason, setReason] = useState('');
@@ -173,7 +176,7 @@ export default function MarketingReview({ today, onChanged }) {
   const dateRange = datePreset === 'all' ? null : queueRange(datePreset, today, dates);
   const dateField = bucket === 'followups' ? 'Follow-up due date' : bucket === 'reviewed' ? 'Review saved date' : 'Last updated date';
   const rowDay = lead => bucket === 'followups' ? lead.due : taskDay(bucket === 'reviewed' ? lead.review?.at : lead.at);
-  const filtered = bucketRows.filter(lead => (!dateRange || matchesDay(rowDay(lead), dateRange))
+  const matches = bucketRows.filter(lead => (!dateRange || matchesDay(rowDay(lead), dateRange))
     && (!reason || reasonOf(lead) === reason)
     && (!owner || (bucket === 'followups' ? lead.followupOwner : lead.owner) === owner)
     && (bucket !== 'followups' || !dueFilter || (dueFilter === 'today' ? lead.due === today : dueFilter === 'overdue' ? lead.due < today : lead.due > today))
@@ -181,8 +184,12 @@ export default function MarketingReview({ today, onChanged }) {
     && (bucket === 'pending' || !reviewer || lead.review?.by === reviewer)
     && (bucket !== 'reviewed' || !action || lead.review?.operation === action)
     && (!needle || [lead.name, lead.source, lead.position, lead.comment, lead.review?.comment].some(value => String(value ?? '').toLowerCase().includes(needle))));
-  if (bucket === 'followups') filtered.sort((a, b) => a.due.localeCompare(b.due) || b.id - a.id);
-  if (bucket === 'reviewed') filtered.sort((a, b) => Date.parse(b.review?.at) - Date.parse(a.review?.at));
+  const sortDate = lead => bucket === 'followups' ? lead.due : bucket === 'reviewed' ? lead.review?.at : lead.at;
+  const filtered = sortLeads(matches, leadSort.sort, {
+    now: leadSort.now, locationOf: lead => lead.location, nameOf: lead => lead.name, dateOf: sortDate,
+    fallback: (a, b) => bucket === 'followups' ? a.due.localeCompare(b.due) || b.id - a.id
+      : bucket === 'reviewed' ? Date.parse(b.review?.at) - Date.parse(a.review?.at) : 0
+  });
   const resetFilters = () => {
     setOwner('');
     setDueFilter('');
@@ -231,6 +238,7 @@ export default function MarketingReview({ today, onChanged }) {
       <label>{bucket === 'followups' ? 'Follow-up owner' : 'Sales owner'}<select className="st-input" value={owner} onChange={event => setOwner(event.target.value)}>
         <option value="">All owners</option>{(bucket === 'followups' ? OWNERS : PEOPLE).map(name => <option key={name}>{name}</option>)}
       </select></label>
+      <LeadSort {...leadSort} />
       <button className="st-btn" type="button" onClick={resetFilters}>Clear filters</button>
       <button className="st-btn" type="button" disabled={busy} onClick={() => refresh()}>Refresh</button>
     </div>

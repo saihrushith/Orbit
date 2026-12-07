@@ -81,6 +81,32 @@ describe('TasksBoard', () => {
   };
   const call = (leadId, day, detail) => ({ lead_id: leadId, at: `${day}T10:00:00+05:30`, kind: 'saved', person: 'Vivek', detail: JSON.stringify(detail) });
 
+  it('defaults to callable leads in Due Leads and lets the user choose a different sort', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-13T10:00:00Z'));
+      mocks.loadTasks.mockResolvedValueOnce({
+        ...tasks,
+        today: '2026-11-13',
+        tasks: tasks.tasks.map(task => task.lead_id === 7 ? { ...task, created_at: '2026-11-12T09:30:00+05:30', due_date: '2026-11-12' } : task),
+        locations: {
+          7: { zones: [{ tz: 'Europe/London' }] },
+          8: { zones: [{ tz: 'America/Los_Angeles' }] }
+        }
+      });
+      await render();
+      await click(tab('Due Leads'));
+      const order = () => [...host.querySelectorAll('.st-listwrap .c-lead b')].map(cell => cell.textContent);
+      const select = [...host.querySelectorAll('.st-queue-filters select')].find(node => node.options[0].value === 'calling');
+      expect(select.value).toBe('calling');
+      expect(order().slice(0, 2)).toEqual(['Lead 7', 'Lead 8']);
+      await change(select, 'oldest');
+      expect(order().slice(0, 2)).toEqual(['Lead 8', 'Lead 7']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('restricts Marketing to admins and lets them open the original chat and mark a lead reviewed', async () => {
     await render();
     expect(byText('button.st-nav', 'Marketing')).toBeUndefined();

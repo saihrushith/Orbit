@@ -5,6 +5,8 @@ import { rateText, summarizeCustomers } from '../lib/customers';
 import { daysBetween } from '../lib/leadAnalytics';
 import { salesDayOf } from '../lib/taskRules';
 import { scopeOfReference } from '../lib/atsScope';
+import LeadSort, { useLeadSort } from './LeadSort';
+import { sortLeads } from '../lib/leadSort';
 import { formatIstTime } from '../lib/phoneCopy';
 
 // The Customers tab of the Sales team portal: the leads that were converted (the Converted comment), who converted them and when,
@@ -37,6 +39,7 @@ const SIDE_PEOPLE = { marketing: ['Vivek'], migration: ['Deeksha', 'Harry'] };
 // split: the admin's view, with the customers divided into Marketing and Migration (by the reference of the lead).
 export default function CustomersView({ rev = 0, split = false }) {
   const [side, setSide] = useState('all');
+  const leadSort = useLeadSort(side);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,7 +56,9 @@ export default function CustomersView({ rev = 0, split = false }) {
   const sideLeads = useMemo(() => Object.fromEntries(Object.entries(data?.leadsByPerson || {}).filter(([p]) => side === 'all' || SIDE_PEOPLE[side].includes(p))), [data, side]);
   const s = useMemo(() => summarizeCustomers(sideRows, sideLeads, today), [sideRows, sideLeads, today]);
   const needle = q.trim().toLowerCase();
-  const shown = useMemo(() => sideRows.filter(r => !needle || `${r.name} ${r.reference} ${r.position} ${r.converted_by} ${r.note}`.toLowerCase().includes(needle)), [sideRows, needle]);
+  const shown = sortLeads(sideRows.filter(r => !needle || `${r.name} ${r.reference} ${r.position} ${r.converted_by} ${r.note}`.toLowerCase().includes(needle)), leadSort.sort, {
+    now: leadSort.now, locationOf: row => row.location, nameOf: row => row.name, dateOf: row => row.converted_at
+  });
   const isAll = data?.scope === 'all';
 
   return (
@@ -65,6 +70,7 @@ export default function CustomersView({ rev = 0, split = false }) {
           </div>
         )}
         <label className="st-search"><Search size={16} /><input type="search" className="st-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, position, note" aria-label="Search customers" /></label>
+        <LeadSort {...leadSort} />
         <button type="button" className="st-btn" onClick={load} disabled={busy}><RefreshCw size={16} className={busy ? 'st-spin' : ''} />Refresh</button>
       </div>
       {error && <p role="alert" className="st-alert">{error}</p>}
