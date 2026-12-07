@@ -161,14 +161,28 @@ export default function OutreachDrafts({ mailbox }) {
     setVersion('A');
   };
   const setVersionOn = (on) => updateList(l => ({ ...l, off: on ? (l.off ?? []).filter(v => v !== letter) : [...(l.off ?? []), letter] }));
-  const setArchived = (target, archived) => setDrafts(d => {
-    const { archived: was, ...rest } = d.lists[target];
-    return { ...d, lists: { ...d.lists, [target]: archived ? { ...rest, archived: true } : rest } };
-  });
+  // Removing and restoring save at once; other unsaved edits stay unsaved.
+  const setArchived = async (target, archived) => {
+    const flag = (d) => {
+      const { archived: was, ...rest } = d.lists[target];
+      return { ...d, lists: { ...d.lists, [target]: archived ? { ...rest, archived: true } : rest } };
+    };
+    const { label } = lists.find(l => l.key === target);
+    setBusy(true); setError(''); setNote('');
+    try {
+      const value = JSON.stringify(flag(JSON.parse(saved)));
+      await write(value);
+      setSaved(value);
+      setDrafts(flag);
+      setStep(0);
+      setNote(archived ? `${label} is removed. Nothing more is sent from it.` : `${label} is restored.`);
+    } catch (e) {
+      setError(e.message || `${label} was not ${archived ? 'removed' : 'restored'}`);
+    } finally { setBusy(false); }
+  };
   const removeSector = () => {
-    if (!window.confirm(`Remove ${meta.label}? Nothing more is sent from it. Its contacts and history are kept, and you can restore it. Nothing changes until you save.`)) return;
+    if (!window.confirm(`Remove ${meta.label}? Nothing more is sent from it. Its contacts and history are kept, and you can restore it. This is saved right away.`)) return;
     setArchived(key, true);
-    setStep(0);
   };
   const openList = (next) => { setList(next); setStep(0); setVersion('A'); };
 
@@ -223,7 +237,7 @@ export default function OutreachDrafts({ mailbox }) {
         <button type="button" className="st-chip" aria-pressed={adding} onClick={() => setAdding(!adding)}>+ Add sector</button>
       </div>
       {removed.length > 0 && (
-        <p className="st-hint" style={{ margin: 0 }}>Removed (not sending): {removed.map(l => <button key={l.key} type="button" className="st-btn" style={{ marginRight: 6 }} onClick={() => setArchived(l.key, false)}>Restore {l.label}</button>)}</p>
+        <p className="st-hint" style={{ margin: 0 }}>Removed (not sending): {removed.map(l => <button key={l.key} type="button" className="st-btn" style={{ marginRight: 6 }} disabled={busy} onClick={() => setArchived(l.key, false)}>Restore {l.label}</button>)}</p>
       )}
       {adding && <SectorForm busy={busy} onCreate={createSector} onCancel={() => setAdding(false)} />}
       <div className="st-seg" role="tablist" aria-label="Drafts">

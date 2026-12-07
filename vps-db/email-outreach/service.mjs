@@ -4,7 +4,7 @@ import nodemailer from 'nodemailer';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { setTimeout as wait } from 'node:timers/promises';
-import { automationKey, outreachSchedule } from '../../dashboard/src/lib/outreachAutomation.js';
+import { automationKey, outreachSchedule, sendDelayMs } from '../../dashboard/src/lib/outreachAutomation.js';
 import { startManualApi } from './manual-api.mjs';
 import { checkRecipient } from './recipient.mjs';
 import { backfillStages, runMailbox } from './runner.mjs';
@@ -159,6 +159,7 @@ try {
   if (!verifying && campaignEnabled) await backfillStages(pool, mailbox);
   while (!shutdown.signal.aborted) {
     let interval = outreachSchedule(mailbox).cadenceSeconds;
+    const started = Date.now();
     try {
       const result = await pool.query('SELECT value FROM public.app_settings WHERE key = $1', [automationKey(mailbox)]);
       interval = outreachSchedule(mailbox, result.rows[0] ? JSON.parse(result.rows[0].value) : null).cadenceSeconds;
@@ -169,7 +170,7 @@ try {
       console.error(mailbox, 'worker_run_failed', code);
       await pool.query('INSERT INTO public.orbit_outreach_run_events (mailbox,event_code) VALUES ($1,$2)', [mailbox, code]).catch(() => {});
     }
-    await wait(interval * 1000, undefined, { signal: shutdown.signal }).catch(error => {
+    await wait(sendDelayMs(interval, Date.now() - started), undefined, { signal: shutdown.signal }).catch(error => {
       if (error.name !== 'AbortError') throw error;
     });
   }

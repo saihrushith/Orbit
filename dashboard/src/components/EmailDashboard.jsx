@@ -447,22 +447,30 @@ const SUB = { delivery: 'Delivery status, recipient checks and worker errors', c
 
 // The contact lists of a cold-email mailbox, with a tab for every sector added on the Drafts page.
 function OutreachSheets({ mailbox, member, initialSheet, onBack, onLogout }) {
-  const [sectors, setSectors] = useState(null);
+  const [found, setFound] = useState(null);
   useEffect(() => {
     let off = false;
-    const added = (value) => outreachLists(mailbox, value).filter(l => l.custom).map(l => ({ table_name: l.table, label: l.label }));
+    // a removed sector has no tab; restoring it on the Drafts page brings the tab back
+    const read = (value) => {
+      const lists = outreachLists(mailbox, value);
+      return {
+        sectors: lists.filter(l => l.custom && !l.archived).map(l => ({ table_name: l.table, label: l.label })),
+        removed: lists.filter(l => l.archived).map(l => l.table)
+      };
+    };
     Promise.resolve()
       .then(() => getDb().from('app_settings').select('value').eq('key', OUTREACH_MAILBOX[mailbox].draftsKey).maybeSingle())
-      .then(({ data }) => { if (!off) setSectors(added(data?.value ? JSON.parse(data.value) : null)); })
-      .catch(() => { if (!off) setSectors([]); });
+      .then(({ data }) => { if (!off) setFound(read(data?.value ? JSON.parse(data.value) : null)); })
+      .catch(() => { if (!off) setFound({ sectors: [], removed: [] }); });
     return () => { off = true; };
   }, [mailbox]);
-  if (!sectors) return <Loading />;
+  if (!found) return <Loading />;
+  const { sectors, removed } = found;
   const tables = sectors.map(s => s.table_name);
   return (
     <Suspense fallback={<Loading />}>
       <div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}>
-        <AtsSheetWorkspace embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables]} extraSheets={sectors} initialSheet={initialSheet}
+        <AtsSheetWorkspace embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables].filter(t => !removed.includes(t))} extraSheets={sectors} initialSheet={initialSheet}
           addableTables={[...emailAddableTables(member), ...(member?.role === 'email_lead' ? tables : [])]} onSwitchPortal={onBack} onLogout={onLogout} />
       </div>
     </Suspense>

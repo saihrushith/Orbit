@@ -75,6 +75,19 @@ const field = (el, label) => [...el.querySelectorAll('label')].find(l => l.textC
 const fill = (el, label, value) => act(async () => type(field(el, label), value));
 
 describe('OutreachDrafts sectors and versions', () => {
+  it('removes and restores a sector without a separate save', async () => {
+    store.value = JSON.stringify(defaultDrafts('maria'));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { el, close } = await open('maria');
+    await click(el, /^Teaching/);
+    await click(el, /^Remove sector$/);
+    expect(JSON.parse(store.value).lists.teaching.archived).toBe(true);
+    await click(el, /^Restore Teaching$/);
+    expect(JSON.parse(store.value).lists.teaching.archived).toBeUndefined();
+    confirm.mockRestore();
+    close();
+  });
+
   it('adds a sector from a file: saved first, then its contacts', async () => {
     store.value = JSON.stringify(defaultDrafts('maria'));
     const page = await open('maria');

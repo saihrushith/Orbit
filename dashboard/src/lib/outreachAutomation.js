@@ -11,6 +11,11 @@ export const outreachScheduleDefaults = mailbox => ({
     '2026-04-06', '2026-04-25', '2026-06-08', '2026-11-03', '2026-12-25', '2026-12-26']
 });
 
+export const SEND_JITTER_SECONDS = 4;
+// How long to rest after a run, so that runs start the set seconds apart plus a random 0-4 s (to the millisecond).
+export const sendDelayMs = (seconds, runMs = 0, random = Math.random) =>
+  Math.max(0, Math.round((seconds + random() * SEND_JITTER_SECONDS) * 1000) - runMs);
+
 const inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
 export function outreachSchedule(mailbox, value) {
@@ -18,7 +23,7 @@ export function outreachSchedule(mailbox, value) {
   if (value == null) return defaults;
   const { paused = false, cadenceSeconds, startHour, endHour, weekdays, gaps, holidays, dailyLimits } = value;
   if (typeof paused !== 'boolean') throw new Error('Invalid pause setting.');
-  if (!inRange(cadenceSeconds, 60, 3600)) throw new Error('Send interval must be between 60 and 3,600 seconds.');
+  if (!inRange(cadenceSeconds, 1, 3600)) throw new Error('Send interval must be between 1 and 3,600 seconds.');
   if (!inRange(startHour, 0, 23) || !inRange(endHour, 1, 24) || endHour <= startHour) throw new Error('The end hour must be after the start hour.');
   if (!Array.isArray(weekdays) || !weekdays.length || !weekdays.every(day => inRange(day, 0, 6))) throw new Error('Choose at least one sending day.');
   if (!Array.isArray(gaps) || gaps.length !== 5 || !gaps.every(gap => inRange(gap, 1, 90))) throw new Error('Each follow-up gap must be 1 to 90 working days.');

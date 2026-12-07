@@ -5,7 +5,7 @@ import { OUTREACH_MAILBOXES, outreachLists } from '../lib/outreachEmail';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const scheduleFields = [
-  ['cadenceSeconds', 'Seconds between send attempts', 60, 3600],
+  ['cadenceSeconds', 'Seconds between send attempts', 1, 3600],
   ['startHour', 'Start hour (IST)', 0, 23],
   ['endHour', 'End hour (IST)', 1, 24]
 ];
@@ -80,6 +80,7 @@ export default function OutreachAutomation({ mailbox }) {
                 onChange={event => setField(field, event.target.valueAsNumber || (event.target.value === '0' ? 0 : ''))} />
             </label>)}
           </div>
+          <p className="st-hint">Each email goes out this many seconds after the one before, plus a random 0 to 4 seconds. Very short gaps can get the mailbox blocked by the mail provider.</p>
           <fieldset className="st-options">
             <legend>Sending days</legend>
             <div className="st-row">
