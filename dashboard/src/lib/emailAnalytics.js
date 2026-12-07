@@ -9,7 +9,7 @@ const inRange = (day, range) => !range || Boolean(day && day >= range.from && da
 
 export const isOutbound = (m) => m.direction === 'outbound' || m.folder === 'sent';
 
-// 'fresh' (first email), 1-4 (follow-up number) or 'reply' (answered by hand from the dashboard)
+// 'fresh' (first email), 1, 2, ... (follow-up number) or 'reply' (answered by hand from the dashboard)
 export function outboundKind(m) {
   const headerStage = String(m.headers?.sequence_stage || '');
   const stage = String(m.sequence_stage || '');
@@ -17,12 +17,12 @@ export function outboundKind(m) {
   // The stage the automation saved with the mail (headers.sequence_stage / headers.followup_number) is the truth; the guess
   // from the subject line below is only for older mails that were saved without it.
   const savedN = Number(m.headers?.followup_number);
-  if (Number.isInteger(savedN) && savedN >= 0) return savedN >= 1 && savedN <= 4 ? savedN : 'fresh';
-  const savedStage = headerStage.match(/follow[- ]?up\s*(\d)/i);
-  if (savedStage) { const s = Number(savedStage[1]); return s >= 1 && s <= 4 ? s : 'fresh'; }
+  if (Number.isInteger(savedN) && savedN >= 0) return savedN || 'fresh';
+  const savedStage = headerStage.match(/follow[- ]?up\s*(\d+)/i);
+  if (savedStage) return Number(savedStage[1]) || 'fresh';
   if (/fresh|outreach|main/i.test(headerStage)) return 'fresh';
-  const n = Number(m.followup_number) || Number((stage.match(/follow[- ]?up\s*(\d)/i) || [])[1]) || 0;
-  return n >= 1 && n <= 4 ? n : 'fresh';
+  const n = Number(m.followup_number) || Number((stage.match(/follow[- ]?up\s*(\d+)/i) || [])[1]) || 0;
+  return n >= 1 ? n : 'fresh';
 }
 
 // People the system emailed: whoever has a sent mail in the log, plus the campaign leads. Mail from anyone else (a
@@ -54,8 +54,11 @@ export function computeEmailKpis({ messages: allMessages, leads = [], range = nu
   const kinds = out.map(outboundKind);
   const count = (k) => kinds.filter(x => x === k).length;
   const freshSent = count('fresh');
-  const followup1Sent = count(1); const followup2Sent = count(2); const followup3Sent = count(3); const followup4Sent = count(4);
-  const totalFollowups = followup1Sent + followup2Sent + followup3Sent + followup4Sent;
+  // at least four follow-ups are always listed; longer sequences add theirs
+  const depth = Math.max(4, ...kinds.filter(Number.isInteger));
+  const followupSent = Array.from({ length: depth }, (_, i) => count(i + 1));
+  const [followup1Sent, followup2Sent, followup3Sent, followup4Sent] = followupSent;
+  const totalFollowups = followupSent.reduce((sum, n) => sum + n, 0);
   const totalSent = out.length;
   // Bounce and auto-reply counts are every mail in those mailbox folders, so they always equal the folder badges.
   const totalBounced = messages.filter(m => !isOutbound(m) && m.folder === 'bounced').length
@@ -73,7 +76,7 @@ export function computeEmailKpis({ messages: allMessages, leads = [], range = nu
   const totalDelivered = Math.max(0, totalSent - totalBounced);
   const rate = (n) => (totalSent > 0 ? ((n / totalSent) * 100).toFixed(1) : '0.0');
   return {
-    totalSent, freshSent, followup1Sent, followup2Sent, followup3Sent, followup4Sent, totalFollowups,
+    totalSent, freshSent, followup1Sent, followup2Sent, followup3Sent, followup4Sent, followupSent, totalFollowups,
     directReplies: count('reply'),
     totalDelivered, deliveryRate: rate(totalDelivered), totalBounced, bounceRate: rate(totalBounced),
     totalAutoReply, totalResponses: byLead.size, responseRate: rate(byLead.size),
@@ -102,7 +105,7 @@ export function computeDailyBatches({ messages, leads = [], range = null }) {
       const k = outboundKind(m);
       b.total_sent += 1;
       if (k === 'fresh') b.fresh_sent += 1;
-      else if (k !== 'reply') b[`fu${k}_sent`] += 1;
+      else if (k !== 'reply') b[`fu${k}_sent`] = (b[`fu${k}_sent`] || 0) + 1;
     } else if (m.folder === 'bounced') b.bounced += 1;
     else if (m.folder === 'auto_reply') b.automated_reply += 1;
     else if (isHuman(m, contacted)) {
@@ -112,7 +115,7 @@ export function computeDailyBatches({ messages, leads = [], range = null }) {
     days.set(key, b);
   }
   return [...days.values()].map(b => {
-    const total_followups = b.fu1_sent + b.fu2_sent + b.fu3_sent + b.fu4_sent;
+    const total_followups = Object.entries(b).reduce((sum, [key, n]) => (/^fu\d+_sent$/.test(key) ? sum + n : sum), 0);
     const delivered = Math.max(0, b.total_sent - b.bounced);
     return {
       ...b, total_followups,

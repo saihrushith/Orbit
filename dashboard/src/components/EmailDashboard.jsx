@@ -13,6 +13,8 @@ import { formatIstTime } from '../lib/phoneCopy';
 import { downloadTasksWorkbook } from '../lib/tasksXlsx';
 import { TASKS_CSS } from './tasksStyles';
 import { OUTREACH_MAILBOX, emailAddableTables } from '../lib/portalAccess';
+import { outreachLists } from '../lib/outreachEmail';
+import { getDb } from '../lib/dbClient';
 
 // The email dashboard. One screen for both mailboxes: Maria's (the office mailbox, email_* tables) and Deeksha's (dk_email_* tables, her own sender).
 // Which one is open is set by the `mailbox` prop; the data, the sender and the signature follow it.
@@ -95,7 +97,7 @@ function Overview({ messages, leads, onOpen, onGo, single }) {
       <section className="st-panel">
         <header><h3>Sequence</h3><p>Emails sent by step</p></header>
         <div className="st-hol" style={{ display: 'flex', flexWrap: 'wrap', gap: 24, padding: 16 }}>
-          {[['Main email', kpi.freshSent], ['Follow-up 1', kpi.followup1Sent], ['Follow-up 2', kpi.followup2Sent], ['Follow-up 3', kpi.followup3Sent], ['Follow-up 4', kpi.followup4Sent], ['Replies by hand', kpi.directReplies]].map(([l, n]) => <div key={l}><div className="st-muted" style={{ fontSize: 12 }}>{l}</div><b style={{ fontSize: 20, fontWeight: 500 }}>{nf.format(n)}</b></div>)}
+          {[['Main email', kpi.freshSent], ...kpi.followupSent.map((n, i) => [`Follow-up ${i + 1}`, n]), ['Replies by hand', kpi.directReplies]].map(([l, n]) => <div key={l}><div className="st-muted" style={{ fontSize: 12 }}>{l}</div><b style={{ fontSize: 20, fontWeight: 500 }}>{nf.format(n)}</b></div>)}
         </div>
       </section>
       )}
@@ -115,20 +117,19 @@ function Overview({ messages, leads, onOpen, onGo, single }) {
 // ---- Analytics --------------------------------------------------------------------------------------------------------------------------
 // Every number is counted from the mails that really exist (lib/emailAnalytics.js), for the days picked (India time).
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const SUM_KEYS = ['fresh_sent', 'fu1_sent', 'fu2_sent', 'fu3_sent', 'fu4_sent', 'total_followups', 'total_sent', 'bounced', 'automated_reply', 'hot', 'warm', 'cold'];
-const sumRows = (rows) => SUM_KEYS.reduce((acc, k) => ({ ...acc, [k]: rows.reduce((n, r) => n + (r[k] || 0), 0) }), {});
+const SUM_KEYS = ['fresh_sent', 'total_followups', 'total_sent', 'bounced', 'automated_reply', 'hot', 'warm', 'cold'];
+const followKeys = (depth) => Array.from({ length: depth }, (_, i) => `fu${i + 1}_sent`);
+const sumRows = (rows, depth) => [...SUM_KEYS, ...followKeys(depth)].reduce((acc, k) => ({ ...acc, [k]: rows.reduce((n, r) => n + (r[k] || 0), 0) }), {});
 const pct = (n, of) => (of > 0 ? `${((n / of) * 100).toFixed(1)}%` : '–');
 const fullDay = (day) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${day}T12:00:00+05:30`));
-const STAGES = [['Main email', 'fresh_sent', 'The first email'], ['Follow-up 1', 'fu1_sent', 'First reminder'], ['Follow-up 2', 'fu2_sent', 'Second reminder'], ['Follow-up 3', 'fu3_sent', 'Third reminder'], ['Follow-up 4', 'fu4_sent', 'Final reminder']];
-const DAY_HEAD = ['Main email', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Follow-up 4', 'Follow-ups', 'Sent', 'Bounced', 'Auto reply', 'Hot', 'Warm', 'Cold', 'Delivered', 'Response'];
-const cells = (b) => {
+const stagesOf = (depth) => [['Main email', 'fresh_sent', 'The first email'], ...followKeys(depth).map((key, i) => [`Follow-up ${i + 1}`, key, 'Reminder'])];
+const dayHead = (depth) => ['Main email', ...followKeys(depth).map((_, i) => `Follow-up ${i + 1}`), 'Follow-ups', 'Sent', 'Bounced', 'Auto reply', 'Hot', 'Warm', 'Cold', 'Delivered', 'Response'];
+const cells = (b, depth) => {
   const delivered = Math.max(0, b.total_sent - b.bounced);
-  return [b.fresh_sent, b.fu1_sent, b.fu2_sent, b.fu3_sent, b.fu4_sent, b.total_followups, b.total_sent, b.bounced, b.automated_reply, b.hot, b.warm, b.cold, pct(delivered, b.total_sent), pct(b.hot + b.warm + b.cold, b.total_sent)];
+  return [b.fresh_sent, ...followKeys(depth).map(key => b[key] || 0), b.total_followups, b.total_sent, b.bounced, b.automated_reply, b.hot, b.warm, b.cold, pct(delivered, b.total_sent), pct(b.hot + b.warm + b.cold, b.total_sent)];
 };
 
 function AnalyticsView({ messages, leads, single }) {
-  const head = single ? DAY_HEAD.slice(6) : DAY_HEAD;   // a mailbox without follow-ups has no main/follow-up columns, just Sent and what came back
-  const cellsOf = (b) => (single ? cells(b).slice(6) : cells(b));
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [report, setReport] = useState('both');
@@ -136,11 +137,16 @@ function AnalyticsView({ messages, leads, single }) {
   const range = useMemo(() => { const a = from || to; if (!a) return null; const b = to || from; return a <= b ? { from: a, to: b } : { from: b, to: a }; }, [from, to]);
   const kpi = useMemo(() => computeEmailKpis({ messages, leads, range }), [messages, leads, range]);
   const days = useMemo(() => computeDailyBatches({ messages, leads, range }), [messages, leads, range]);
+  const depth = kpi.followupSent.length;
+  // a mailbox without follow-ups has no main/follow-up columns, just Sent and what came back
+  const skip = single ? depth + 2 : 0;
+  const head = dayHead(depth).slice(skip);
+  const cellsOf = (b) => cells(b, depth).slice(skip);
   const monthsList = useMemo(() => {
     const map = new Map();
     for (const d of days) { const k = d.summary_date.slice(0, 7); map.set(k, [...(map.get(k) || []), d]); }
-    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([key, rows]) => ({ key, name: `${MONTHS[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`, active: rows.length, ...sumRows(rows) }));
-  }, [days]);
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([key, rows]) => ({ key, name: `${MONTHS[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`, active: rows.length, ...sumRows(rows, depth) }));
+  }, [days, depth]);
   const shownDays = month === 'all' ? days : days.filter(d => d.summary_date.startsWith(month));
   const stagesTotal = kpi.freshSent;
   const download = () => downloadTasksWorkbook(`maria-analytics-${todayInIst()}`, [
@@ -154,9 +160,9 @@ function AnalyticsView({ messages, leads, single }) {
       {foot && <tfoot><tr>{foot.map((c, j) => <td key={j} style={{ fontWeight: 600, borderTop: '1px solid var(--st-line-2)' }}>{c}</td>)}</tr></tfoot>}
     </table></div>
   );
-  const tot = sumRows(days);
-  const monthTot = sumRows(monthsList);
-  const dayTot = sumRows(shownDays);
+  const tot = sumRows(days, depth);
+  const monthTot = sumRows(monthsList, depth);
+  const dayTot = sumRows(shownDays, depth);
   return (
     <>
       <div className="st-head-tools" style={{ margin: '0 0 12px' }}>
@@ -172,7 +178,7 @@ function AnalyticsView({ messages, leads, single }) {
       <section className="st-panel">
         <header><h3>Sequence funnel</h3><p>{nf.format(kpi.freshSent + kpi.totalFollowups)} emails: {nf.format(kpi.freshSent)} main, {nf.format(kpi.totalFollowups)} follow-ups</p></header>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 1, background: 'var(--st-line)' }}>
-          {STAGES.map(([label, key, note], i) => (
+          {stagesOf(depth).map(([label, key, note], i) => (
             <div key={key} style={{ background: 'var(--st-surface)', padding: 16 }}>
               <div className="st-muted" style={{ fontSize: 12 }}>Step {i + 1} · {note}</div>
               <div style={{ fontWeight: 500, margin: '4px 0' }}>{label}</div>
@@ -358,7 +364,7 @@ function InboxView({ messages, setMessages, open, setOpen }) {
 }
 
 // ---- Contacts ---------------------------------------------------------------------------------------------------------------------------
-const stepsSent = (l) => [l.main_sent_date, l.followup_1_sent_date, l.followup_2_sent_date, l.followup_3_sent_date, l.followup_4_sent_date].filter(Boolean).length || (l.main_sent_date ? 1 : 0) + (l.followup_sent_date && !l.followup_1_sent_date ? 1 : 0);
+const stepsSent = (l) => (l.main_sent_date ? 1 : 0) + (l.followups_sent ?? [l.followup_1_sent_date, l.followup_2_sent_date, l.followup_3_sent_date, l.followup_4_sent_date].filter(Boolean).length) || (l.followup_sent_date ? 1 : 0);
 const leadState = (l) => (/bounc|invalid/i.test(l.status) ? 'Bounced' : /respond/i.test(l.status) || l.responded_date ? 'Replied' : l.completed ? 'Finished' : l.main_sent_date ? 'In sequence' : 'Waiting');
 const STATE_TONE = { Bounced: 'red', Replied: 'green', Finished: '', 'In sequence': 'blue', Waiting: '' };
 
@@ -392,7 +398,7 @@ function ContactsView({ leads }) {
                   <td><div className="st-who"><span className="st-avatar sm">{initials(l.contact_name || l.email)}</span><div><b>{l.contact_name || l.email}</b><span>{l.contact_name ? l.email : ''}</span></div></div></td>
                   <td><div className="st-two"><b>{l.company || '–'}</b><span>{l.role || ''}</span></div></td>
                   <td><Tag label={l.state} kind={STATE_TONE[l.state]} /></td>
-                  <td>{l.steps} of 5</td>
+                  <td>{l.steps}</td>
                   <td className="st-muted">{l.main_sent_date ? formatIstTime(l.main_sent_date) : '–'}</td>
                   <td>{l.lead_class && l.state === 'Replied' ? <Tag label={l.lead_class} kind={CLASS_TONE[l.lead_class]} /> : <span className="st-muted">–</span>}</td>
                 </tr>
@@ -437,7 +443,31 @@ function ComposeView({ onSent }) {
 
 // ---- The screen -------------------------------------------------------------------------------------------------------------------------
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['analytics', 'Analytics', BarChart3], ['inbox', 'Inbox', Inbox], ['contacts', 'Contacts', Users], ['compose', 'New email', PenLine], ['sheet', 'Sheet', Table2]];
-const SUB = { delivery: 'Delivery status, recipient checks and worker errors', connection: 'SMTP and IMAP settings for the Orbit worker', automation: 'Sending schedule, follow-up gaps and daily limits', drafts: 'The emails of every list, the footer, and a preview of each one', overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The contact lists: paste rows copied from Excel or Google Sheets with Add rows' };
+const SUB = { delivery: 'Delivery status, recipient checks and worker errors', connection: 'SMTP and IMAP settings for the Orbit worker', automation: 'Sending schedule and daily limits', drafts: 'Sectors, their emails and versions, the footer, and a preview', overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The contact lists: paste rows copied from Excel or Google Sheets with Add rows' };
+
+// The contact lists of a cold-email mailbox, with a tab for every sector added on the Drafts page.
+function OutreachSheets({ mailbox, member, initialSheet, onBack, onLogout }) {
+  const [sectors, setSectors] = useState(null);
+  useEffect(() => {
+    let off = false;
+    const added = (value) => outreachLists(mailbox, value).filter(l => l.custom).map(l => ({ table_name: l.table, label: l.label }));
+    Promise.resolve()
+      .then(() => getDb().from('app_settings').select('value').eq('key', OUTREACH_MAILBOX[mailbox].draftsKey).maybeSingle())
+      .then(({ data }) => { if (!off) setSectors(added(data?.value ? JSON.parse(data.value) : null)); })
+      .catch(() => { if (!off) setSectors([]); });
+    return () => { off = true; };
+  }, [mailbox]);
+  if (!sectors) return <Loading />;
+  const tables = sectors.map(s => s.table_name);
+  return (
+    <Suspense fallback={<Loading />}>
+      <div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}>
+        <AtsSheetWorkspace embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables]} extraSheets={sectors} initialSheet={initialSheet}
+          addableTables={[...emailAddableTables(member), ...(member?.role === 'email_lead' ? tables : [])]} onSwitchPortal={onBack} onLogout={onLogout} />
+      </div>
+    </Suspense>
+  );
+}
 
 // outreach: the cold-email mailbox this screen belongs to ('maria' | 'sales'): adds the Drafts page and the list sheets.
 export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailbox = '', account = null, sheetUrl = '', extras = [], hide = [], single = false, outreach = '' }) {
@@ -481,7 +511,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         ) : view === 'connection' && outreach && member?.role === 'admin' ? (
           <Suspense fallback={<Loading />}><OutreachMailboxConnection key={outreach} mailbox={outreach} /></Suspense>
         ) : view === 'sheet' && outreach ? (
-          <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX[outreach].sheets} initialSheet={openEmailContacts ? 'email_contacts' : undefined} addableTables={emailAddableTables(member)} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
+          <OutreachSheets key={outreach} mailbox={outreach} member={member} initialSheet={openEmailContacts ? 'email_contacts' : undefined} onBack={() => setView('overview')} onLogout={onLogout} />
         ) : view === 'sheet' && mailbox ? (
           <div style={{ maxWidth: 640 }}>
             <p style={{ margin: '0 0 16px', color: 'var(--st-ink-2)', lineHeight: '24px' }}>The contacts of this mailbox live in a Google Sheet with the tabs Sheet6 (everyone, with the automation columns), Contact Pool (paste new contacts here), Completed Contact and Summary. New rows are picked up every few minutes, and the automation writes the status back into the same rows.</p>

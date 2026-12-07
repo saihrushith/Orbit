@@ -7,7 +7,7 @@ import {
   requireTeamMember,
   sendError
 } from './_lib/server.js';
-import { emailAddableTables, emailMailboxOf, emailTableAllowed, restrictedScope } from '../src/lib/portalAccess.js';
+import { emailAddableTables, emailMailboxOf, emailTableAllowed, isSectorTable, restrictedScope } from '../src/lib/portalAccess.js';
 import { prepareScopedRows, scopeRows } from '../src/lib/atsScope.js';
 import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../src/lib/leadStage.js';
 import handleLeadStatus from './_lib/lead-status.js';
@@ -132,7 +132,7 @@ export function scopeAppend(request, member) {
   const mailbox = emailMailboxOf(member);
   if (mailbox && !['tables', 'analytics'].includes(request.action)) {
     if (!emailTableAllowed(member, request.table, 'sheet')) throw new HttpError(403, 'This sheet is not part of your email dashboard');
-    if (request.action === 'append' && !emailAddableTables(member).includes(request.table)) throw new HttpError(403, 'Contacts are added to the list sheets');
+    if (request.action === 'append' && !emailAddableTables(member).includes(request.table) && !isSectorTable(mailbox, request.table)) throw new HttpError(403, 'Contacts are added to the list sheets');
     if (request.action === 'delete') throw new HttpError(403, 'Only an admin can delete rows');
     return request;
   }

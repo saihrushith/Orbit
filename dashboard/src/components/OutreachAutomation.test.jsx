@@ -14,7 +14,7 @@ vi.mock('../lib/dbClient', () => ({
 }));
 
 it.each([['maria', 'Teaching', 100], ['sales', 'Hospitality', 240]])(
-  'saves %s settings under the correct mailbox and reloads the edited gap',
+  'saves %s settings under the correct mailbox and reloads the edited limit',
   async (mailbox, list, interval) => {
     const host = document.createElement('div');
     document.body.append(host);
@@ -28,15 +28,15 @@ it.each([['maria', 'Teaching', 100], ['sales', 'Hospitality', 240]])(
     expect(labelInput(list).value).toBe('');
     expect(labelInput('Seconds between send attempts').value).toBe(String(interval));
     await act(async () => {
-      const gap = labelInput('Before Follow-up 2');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(gap, '4');
-      gap.dispatchEvent(new Event('input', { bubbles: true }));
+      const limit = labelInput(list);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(limit, '4');
+      limit.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => host.querySelector('button').click());
-    expect(JSON.parse(rows.get(`email_automation_${mailbox}`).value).gaps[1]).toBe(4);
+    expect(Object.values(JSON.parse(rows.get(`email_automation_${mailbox}`).value).dailyLimits)).toEqual([4]);
     await act(async () => root.unmount());
     root = await render();
-    expect(labelInput('Before Follow-up 2').value).toBe('4');
+    expect(labelInput(list).value).toBe('4');
     await act(async () => root.unmount());
     host.remove();
   }

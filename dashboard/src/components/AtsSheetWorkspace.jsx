@@ -12,7 +12,7 @@ import { toCsv, todayInIst } from '../lib/leadAnalytics';
 import { ATS_SCOPES, prepareScopedRows } from '../lib/atsScope';
 import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, getLeadActivity, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
 import SavedFilters from './SavedFilters';
-import { DB_ONLY_SHEETS } from '../lib/portalAccess';
+import { isDbOnlySheet } from '../lib/portalAccess';
 import { activityTipText, copyTipText, isPhoneColumn } from '../lib/phoneCopy';
 import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, pasteTargets, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
 
@@ -71,6 +71,13 @@ function formatAge(ms) {
   return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 }
 const NO_COLUMNS = [];
+const NO_SHEETS = [];
+
+// The allowed sheets the service lists, plus the sectors added from the dashboard ([{ table_name, label }]).
+const shownSheets = (res, allowed, extra) => [
+  ...(res.tables || []).filter(t => allowed.includes(t.table_name) && !extra.some(e => e.table_name === t.table_name)),
+  ...extra
+];
 
 function defaultWidth(column) {
   if (/comment|notes|message/i.test(column)) return 280;
@@ -88,7 +95,7 @@ const toolbarButton = {
 // allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
 // scope: 'marketing' | 'migration' shows only that dashboard's ATS rows (by Reference) and its own analytics; none shows every row.
 // addableTables: sheets where this person may paste new rows even without being an admin (an email dashboard's contact lists).
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet }) {
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet, extraSheets = NO_SHEETS }) {
   const [sheet, setSheet] = useState(() => { const last = initialSheet || rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
@@ -176,7 +183,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   }, [sheet, scope]);
 
   useEffect(() => {
-    listSheets().then(res => setSheets((res.tables || []).filter(t => allowedTables.includes(t.table_name)))).catch(() => { /* the open sheet still works */ });
+    listSheets().then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => { /* the open sheet still works */ });
   }, []);
 
   // Opening another sheet starts it fresh: its own data, saved view and selection.
@@ -271,7 +278,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     return () => clearInterval(id);
   }, []);
   const sheetAge = sheetSync?.lagMs == null ? null : sheetSync.lagMs + Math.max(0, now - sheetSync.at);
-  const dbOnly = DB_ONLY_SHEETS.includes(sheet);   // no Google Sheet behind it, so nothing to wait for
+  const dbOnly = isDbOnlySheet(sheet);   // no Google Sheet behind it, so nothing to wait for
   const sheetStale = !dbOnly && Boolean(sheetSync) && (sheetAge === null || sheetAge > staleAfterMs(sheet));
   const sheetLabel = sheets.find(s => s.table_name === sheet)?.label || (sheet === PINNED_SHEET ? 'ATS' : sheet);
 
@@ -970,7 +977,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
             setAddPanel(null);
             showToast('success', addedMessage(result, sheetLabel));
             refresh({ quiet: true });
-            listSheets().then(res => setSheets((res.tables || []).filter(t => allowedTables.includes(t.table_name)))).catch(() => {});
+            listSheets().then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => {});
           }}
         />
       )}
@@ -997,7 +1004,7 @@ function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, e
           <FileSpreadsheet size={20} color="var(--wa-green)" style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--wa-text-primary)' }}>{embedded ? 'Email contacts' : scope ? `Sheets • ${ATS_SCOPES[scope].label}` : 'Sheets'}</div>
-            {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{DB_ONLY_SHEETS.includes(sheet) ? 'Saved in Orbit DB' : 'Synced with Google Sheets'}</div>}
+            {!isMobile && <div style={{ fontSize: '11px', color: 'var(--wa-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{isDbOnlySheet(sheet) ? 'Saved in Orbit DB' : 'Synced with Google Sheets'}</div>}
           </div>
         </div>
         {headerAction}
@@ -1029,7 +1036,7 @@ function SheetTabs({ sheets, sheet, onOpenSheet, analytics, sales, report, migra
             role="tab"
             aria-selected={active}
             onClick={() => onOpenSheet(s.table_name)}
-            title={`${s.label} · ${s.row_count} rows`}
+            title={s.row_count === undefined ? s.label : `${s.label} · ${s.row_count} rows`}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0, padding: '7px 12px', cursor: 'pointer',
               border: '1px solid var(--wa-border)', borderBottom: active ? '1px solid var(--wa-sidebar-bg)' : '1px solid var(--wa-border)',

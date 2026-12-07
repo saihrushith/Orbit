@@ -572,6 +572,7 @@ export async function fetchEmailContacts() {
         followup_2_sent_date: r['Follow-up 2 Sent Date'] || null,
         followup_3_sent_date: r['Follow-up 3 Sent Date'] || null,
         followup_4_sent_date: r['Follow-up 4 Sent Date'] || null,
+        followups_sent: Object.keys(r).filter(k => /^Follow-up \d+ Sent Date$/.test(k) && r[k]).length,
         followup_sent_date: r['Follow-up 1 Sent Date'] || r['Follow-up 2 Sent Date'] || r['Follow-up 3 Sent Date'] || r['Follow-up 4 Sent Date'] || null,
         responded_date: r['Responded Date'] || null,
         original_message_id: r['Original Message ID'] || '',

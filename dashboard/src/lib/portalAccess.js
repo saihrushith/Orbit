@@ -20,6 +20,9 @@ export const OUTREACH_MAILBOX = {
 };
 // Contact lists that live only in Orbit DB (no Google Sheet behind them): no "not synced" warning for these.
 export const DB_ONLY_SHEETS = ['email_universities', 'email_teaching', 'sl_it_companies', 'sl_construction', 'sl_hospitality', 'sl_completed'];
+// The table of a sector added from the dashboard: el_m_* belongs to Maria, el_s_* to sales@.
+export const isSectorTable = (mailbox, table) => new RegExp('^el_' + (mailbox === 'sales' ? 's' : 'm') + '_[a-z0-9_]{1,30}$').test(table);
+export const isDbOnlySheet = (table) => DB_ONLY_SHEETS.includes(table) || String(table).startsWith('el_');
 const MAILBOX_TABLES =['email_messages', 'email_campaign_leads', 'email_daily_summaries'];
 
 // An email account (role email_lead) works in one mailbox and sees nothing else: Srikanth the sales@ one, everyone
@@ -42,7 +45,7 @@ export function emailTableAllowed(member, table, kind) {
   const box = emailMailboxOf(member);
   if (!box) return true;
   const cfg = OUTREACH_MAILBOX[box];
-  if (kind === 'sheet') return cfg.sheets.includes(table);
+  if (kind === 'sheet') return cfg.sheets.includes(table) || isSectorTable(box, table);
   return MAILBOX_TABLES.map(t => cfg.prefix + t).includes(table) || table === 'app_settings' || table === 'team_members';
 }
 

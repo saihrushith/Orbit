@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getDb } from '../lib/dbClient';
 import { automationKey, outreachSchedule } from '../lib/outreachAutomation';
-import { OUTREACH_MAILBOXES } from '../lib/outreachEmail';
+import { OUTREACH_MAILBOXES, outreachLists } from '../lib/outreachEmail';
 
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const scheduleFields = [
@@ -16,6 +16,7 @@ export default function OutreachAutomation({ mailbox }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [drafts, setDrafts] = useState(null);
   const key = automationKey(mailbox);
 
   useEffect(() => {
@@ -34,6 +35,10 @@ export default function OutreachAutomation({ mailbox }) {
       }
     };
     load();
+    // sectors added on the Drafts page get their own daily limit here
+    getDb().from('app_settings').select('value').eq('key', OUTREACH_MAILBOXES[mailbox].key).maybeSingle()
+      .then(result => { if (active && result.data?.value) setDrafts(JSON.parse(result.data.value)); })
+      .catch(() => { /* the built-in lists are shown */ });
     return () => { active = false; };
   }, [key, mailbox]);
 
@@ -59,11 +64,10 @@ export default function OutreachAutomation({ mailbox }) {
   };
 
   if (!settings) return <p role={error ? 'alert' : 'status'}>{error || 'Loading automation settings…'}</p>;
-  const box = OUTREACH_MAILBOXES[mailbox];
-  const followUps = Math.max(...box.lists.map(list => list.steps)) - 1;
+  const lists = outreachLists(mailbox, drafts).filter(list => !list.archived);
   return (
     <form onSubmit={save} style={{ maxWidth: 780 }}>
-      <p className="st-hint" style={{ marginBottom: 14 }}>These settings apply when this mailbox switches to the Orbit worker.</p>
+      <p className="st-hint" style={{ marginBottom: 14 }}>The gap before each follow-up is set per sector on the Drafts page.</p>
       <section className="st-panel">
         <header><h3>Sending schedule</h3></header>
         <div className="st-body">
@@ -91,21 +95,9 @@ export default function OutreachAutomation({ mailbox }) {
         </div>
       </section>
       <section className="st-panel">
-        <header><h3>Follow-up gaps</h3></header>
-        <div className="st-body">
-          <p className="st-hint">Working days between scheduled steps, starting from the first email. The list uses the follow-ups saved in Drafts.</p>
-          <div className="st-form">
-            {settings.gaps.slice(0, followUps).map((gap, index) => <label className="st-label" key={index}>Before Follow-up {index + 1}
-              <input className="st-input" required type="number" min={1} max={90} value={gap}
-                onChange={event => setField('gaps', settings.gaps.map((value, i) => i === index ? event.target.valueAsNumber || '' : value))} />
-            </label>)}
-          </div>
-        </div>
-      </section>
-      <section className="st-panel">
         <header><h3>Daily first-email limits</h3></header>
         <div className="st-body st-form">
-          {box.lists.map(list => <label className="st-label" key={list.key}>{list.label}
+          {lists.map(list => <label className="st-label" key={list.key}>{list.label}
             <input className="st-input" type="number" min={0} max={1000} value={settings.dailyLimits[list.key] ?? ''}
               placeholder="Use Drafts limit"
               onChange={event => setField('dailyLimits', { ...settings.dailyLimits, [list.key]: event.target.value === '' ? '' : event.target.valueAsNumber })} />
