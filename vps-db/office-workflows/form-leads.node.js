@@ -134,6 +134,24 @@ const SOURCES = [
     ]
   },
   {
+    // Vehicle Spray Painter Meta form (Spray Painters tab). Position = Spray Painter, Reference = Marketing Leads.
+    trigger: 'Spray Painters: row added or updated',
+    ...META,
+    marker: 'Source: Spray Painters (Meta form)',
+    reference: 'Marketing Leads',
+    phoneFn: (row) => digits(pick(row, 'phone_number')) || digits(pick(row, 'whatsapp_number')),
+    position: () => 'Spray Painter',
+    fields: [
+      ['are_you_currently_working_as_a_light_vehicle_spray_painter?', 'Working As Spray Painter'],
+      ['willing_to_relocate_to_melbourne_victoria_if_selected?', 'Relocate To Melbourne'],
+      ['when_can_you_start_a_new_position?', 'Can Start'],
+      ['years_of_experience_as_light_vehicle_spray_painter?', 'Experience'],
+      ['job_title', 'Job Title'], ['city', 'City'], ['whatsapp_number', 'WhatsApp'],
+      ['campaign_name', 'Campaign'], ['form_name', 'Form'], ['platform', 'Platform'],
+      ['lead_status', 'Lead Status'], ['Priority', 'Priority']
+    ]
+  },
+  {
     trigger: 'Skilled Migration: row added or updated',
     ...META,
     marker: 'Source: Skilled Migration (Meta form)',
