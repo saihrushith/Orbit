@@ -11,6 +11,12 @@ export function validateEnquiryRequest(body) {
     case 'list':
       if (body.before != null && (!Number.isSafeInteger(body.before) || body.before <= 0)) throw new HttpError(400, 'Invalid page.');
       return { op: 'list', before: body.before ?? null };
+    case 'report': {
+      if (body.all === true) return { op: 'report', all: true };
+      const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value + 'T00:00:00Z').toJSON()?.startsWith(value);
+      if (!day(body.from) || !day(body.to) || body.to < body.from) throw new HttpError(400, 'Choose a valid date range.');
+      return { op: 'report', from: body.from, to: body.to };
+    }
     case 'opportunity': {
       const term = typeof body.term === 'string' ? body.term.trim() : '';
       if (term.length < 2 || term.length > 80) throw new HttpError(400, 'Enter between 2 and 80 characters.');

@@ -51,3 +51,27 @@ export function fieldOptions(field, values) {
 export function titleForCode(row) {
   return row.values.Name || row.source_code || 'Unnamed enquiry';
 }
+
+// One Excel row per enquiry with every field, as the form shows it. Follow-ups are New Zealand time like the form; "Last changed" is India time.
+const ist = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export const changedText = value => (value ? ist.format(new Date(value)).replace(',', '') : '');
+export function reportSheet(rows, { opportunity, period }) {
+  const cell = (row, field) => {
+    const value = row.values[field.name] ?? '';
+    if (field.type === 'reference') return value && value === opportunity?.id ? opportunity.name : value;
+    if (field.type === 'datetime') {
+      const { day, time } = followupParts(value);
+      return day ? day.split('-').reverse().join('/') + ' ' + time : '';
+    }
+    return value;
+  };
+  return {
+    name: 'Enquiries',
+    title: 'Salesforce enquiries: ' + period,
+    header: ['Code', 'Last changed (India time)', 'Times changed', 'Salesforce sync', 'Sync problem',
+      ...fields.map(field => (field.type === 'datetime' ? field.label + ' (New Zealand time)' : field.label)), 'Salesforce record ID'],
+    rows: rows.map(row => [row.source_code || '', changedText(row.changed_at), row.changes, SYNC_LABELS[row.sync_state] || row.sync_state, row.sync_error || '',
+      ...fields.map(field => cell(row, field)), row.salesforce_id || ''])
+  };
+}
+export const SYNC_LABELS = { synced: 'Synced', pending: 'Pending sync', sending: 'Sync in progress', failed: 'Needs review', conflict: 'CRM changed' };

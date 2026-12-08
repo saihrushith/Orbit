@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, BarChart3, ClipboardList, Database, ExternalLink, LogOut, Plus, RefreshCw, Search, Sheet, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, ClipboardList, Database, Download, ExternalLink, FileSpreadsheet, LogOut, Plus, RefreshCw, Search, Sheet, X } from 'lucide-react';
 import { getAccessToken } from '../lib/teamAuth.js';
-import { fields, DEFAULT_FIELDS, fieldOptions, followupParts, followupTimestamp, TIMES, titleForCode } from '../lib/salesforceEnquiries.js';
+import { fields, DEFAULT_FIELDS, fieldOptions, followupParts, followupTimestamp, TIMES, titleForCode, changedText, reportSheet, SYNC_LABELS } from '../lib/salesforceEnquiries.js';
+import { downloadTasksWorkbook } from '../lib/tasksXlsx';
+import { addDays, todayInIst } from '../lib/leadAnalytics';
 import { TASKS_CSS } from './tasksStyles';
 import './salesforcePortal.css';
 
@@ -154,12 +156,13 @@ function EnquiryForm({ record, opportunity, confirmation, close, saved }) {
   </dialog>;
 }
 
-const stateLabel = { synced: 'Synced', pending: 'Pending sync', sending: 'Sync in progress', failed: 'Needs review', conflict: 'CRM changed' };
+const stateLabel = SYNC_LABELS;
 
 
 const views = [
   ['crm', 'Enquiries', ClipboardList],
   ['analytics', 'Analytics', BarChart3],
+  ['reports', 'Reports', FileSpreadsheet],
   ['source', 'Source sheet', Sheet]
 ];
 const initials = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
@@ -228,6 +231,67 @@ function SourceList({ rows, busy }) {
   </div>;
 }
 
+// The enquiries saved from this dashboard in the picked days, and the Excel file with their full rows.
+function Reports({ opportunity }) {
+  const today = todayInIst();
+  const [from, setFrom] = useState(() => addDays(today, -6));
+  const [to, setTo] = useState(today);
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const valid = Boolean(from && to && from <= to);
+  const period = from === to ? from.split('-').reverse().join('/') : [from, to].map(day => day.split('-').reverse().join('/')).join(' to ');
+
+  const load = useCallback(() => {
+    if (!valid) { setRows([]); return () => {}; }
+    let current = true;
+    setRows(null);
+    setError('');
+    request({ op: 'report', from, to })
+      .then(data => { if (current) setRows(data.rows); })
+      .catch(problem => { if (current) { setRows([]); setError(problem.message); } });
+    return () => { current = false; };
+  }, [from, to, valid]);
+  useEffect(() => load(), [load]);
+
+  async function download(all) {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await request(all ? { op: 'report', all: true } : { op: 'report', from, to });
+      if (!data.rows.length) throw new Error('There are no enquiries to download.');
+      await downloadTasksWorkbook(all ? 'salesforce-enquiries-all-' + today : 'salesforce-enquiries-' + from + '-to-' + to,
+        [reportSheet(data.rows, { opportunity, period: all ? 'all enquiries' : 'changed ' + period })]);
+    } catch (problem) {
+      setError(problem.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <div className="sf-filterbar">
+      <label>From <input type="date" className="st-input" value={from} max={today} onChange={event => setFrom(event.target.value)} /></label>
+      <label>To <input type="date" className="st-input" value={to} max={today} onChange={event => setTo(event.target.value)} /></label>
+      <button type="button" className="st-btn primary" disabled={busy || !rows?.length} onClick={() => download(false)}><Download size={16} /> Download Excel{rows?.length ? ' (' + number.format(rows.length) + ')' : ''}</button>
+      <button type="button" className="st-btn" disabled={busy} onClick={() => download(true)}><Download size={16} /> Download all enquiries</button>
+    </div>
+    {!valid && <p role="alert" className="st-alert">Pick a start date that is not after the end date.</p>}
+    {error && <p role="alert" className="st-alert">{error}</p>}
+    <div className="st-listwrap">
+      <div className="sf-scroll">
+        <table className="st-table">
+          <thead><tr><th>Enquiry</th><th>Status</th><th>Salesforce sync</th><th>Last changed (India time)</th></tr></thead>
+          <tbody>{(rows || []).map(row => <tr key={row.id}>
+            <td><b>{titleForCode(row)}</b></td><td>{row.values.Status__c || '—'}</td><td>{SYNC_LABELS[row.sync_state] || row.sync_state}</td><td>{changedText(row.changed_at)}</td>
+          </tr>)}</tbody>
+        </table>
+        {!rows?.length && <div className="st-empty"><FileSpreadsheet size={25} /><b>{rows ? 'No enquiries were changed in these days' : 'Loading report…'}</b></div>}
+      </div>
+    </div>
+  </>;
+}
+
 export default function SalesforcePortal({ member, onBack, onLogout }) {
   const [view, setView] = useState('crm');
   const [sourceRows, setSourceRows] = useState([]);
@@ -268,7 +332,7 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
     setQuery('');
     setStatusFilter('');
     setNotice('');
-    void load(target);
+    if (target !== 'reports') void load(target);
   };
   const needle = query.trim().toLowerCase();
   const sourceMatches = sourceRows.filter(row => [row.code, row.name, row.contact].join(' ').toLowerCase().includes(needle));
@@ -295,17 +359,17 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
     </nav>
     <main className="st-main" aria-busy={busy}>
       <header className="st-head">
-        <div><h1>{heading}</h1><p>{view === 'crm' ? 'Manage enquiries and save changes to Salesforce' : view === 'analytics' ? 'Status, region and sync across all stored enquiries' : 'Google Sheets intake records'}</p></div>
+        <div><h1>{heading}</h1><p>{view === 'crm' ? 'Manage enquiries and save changes to Salesforce' : view === 'analytics' ? 'Status, region and sync across all stored enquiries' : view === 'reports' ? 'Download the full row of every enquiry changed here' : 'Google Sheets intake records'}</p></div>
         <div className="st-head-tools">
-          <button type="button" className="st-btn" disabled={busy} onClick={() => { setNotice(''); void load(view); }}>
-            <RefreshCw size={16} className={busy ? 'st-spin' : ''} /> Refresh</button>
+          {view !== 'reports' && <button type="button" className="st-btn" disabled={busy} onClick={() => { setNotice(''); void load(view); }}>
+            <RefreshCw size={16} className={busy ? 'st-spin' : ''} /> Refresh</button>}
           <button type="button" className="st-btn primary" onClick={() => { setNotice(''); setSelected(null); }}><Plus size={17} /> New enquiry</button>
         </div>
       </header>
       {notice && selected === undefined && <p role="status" className="sf-notice">{notice}</p>}
       {error && <p role="alert" className="st-alert">{error}</p>}
-      {view !== 'source' && analytics && <EnquiryMetrics analytics={analytics} />}
-      {view === 'analytics' ? analytics && <div className="sf-reports">
+      {(view === 'crm' || view === 'analytics') && analytics && <EnquiryMetrics analytics={analytics} />}
+      {view === 'reports' ? <Reports opportunity={opportunity} /> : view === 'analytics' ? analytics && <div className="sf-reports">
         <Breakdown title="Enquiries by status" items={analytics.statuses} />
         <Breakdown title="Enquiries by region" items={analytics.regions} />
       </div> : <>

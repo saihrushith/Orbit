@@ -70,6 +70,17 @@ function gatewayRequest() {
       "FROM public.orbit_salesforce_enquiries)) AS payload FROM page";
     return [{ json: { lookup: false, sql } }];
   }
+  if (p?.op === 'report') {
+    // Full rows of what was saved from the dashboard between two India days (every save is in the requests table), or of everything.
+    const day = value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? "'" + value + "'::date" : null;
+    const from = day(p.from), to = day(p.to);
+    const within = p.all === true ? '' : from && to ? "WHERE created_at >= " + from + "::timestamp AT TIME ZONE 'Asia/Kolkata' AND created_at < (" + to + " + 1)::timestamp AT TIME ZONE 'Asia/Kolkata' " : 'WHERE false ';
+    const sql = "WITH changed AS (SELECT enquiry_id, max(created_at) AS changed_at, count(*) AS changes FROM public.orbit_salesforce_enquiry_requests " + within + "GROUP BY enquiry_id), " +
+      "report AS (SELECT e.id, e.source_code, e.salesforce_id, e.values, e.sync_state, e.sync_error, c.changed_at, coalesce(c.changes, 0) AS changes " +
+      "FROM public.orbit_salesforce_enquiries e " + (p.all === true ? 'LEFT JOIN' : 'JOIN') + " changed c ON c.enquiry_id = e.id ORDER BY c.changed_at DESC NULLS LAST, e.id DESC LIMIT 5000) " +
+      "SELECT jsonb_build_object('success',true,'rows',coalesce(jsonb_agg(to_jsonb(report) ORDER BY changed_at DESC NULLS LAST, id DESC),'[]'::jsonb)) AS payload FROM report";
+    return [{ json: { lookup: false, sql } }];
+  }
   if (p?.op === 'save' && p.values && typeof p.values === 'object') {
     return [{ json: { lookup: false, sql: 'SELECT public.orbit_enquiry_save(' + sqlJSON({ ...p, immediate: true }) + ') AS payload' } }];
   }
