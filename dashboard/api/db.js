@@ -5,7 +5,8 @@ import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_li
 import mailboxConnection from './_lib/mailboxConnection.js';
 import { callData } from './_lib/orbitData.js';
 
-import { OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed } from '../src/lib/portalAccess.js';
+import { OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed, grantedMailboxes, hasPortal, isCustom } from '../src/lib/portalAccess.js';
+import { SHEET_FEEDS } from '../src/lib/sheetLeads.js';
 
 import { automationKey, outreachSchedule } from '../src/lib/outreachAutomation.js';
 
@@ -15,29 +16,49 @@ const onlyKey = (filters, key) => Array.isArray(filters) && filters.length === 1
 const MAIL_CONNECTION_KEYS = new Set(['email_worker_connection_maria', 'email_worker_connection_sales']);
 const SECRET_SETTINGS = new Set([WHATSAPP_TOKEN_KEY, 'master_password', ...MAIL_CONNECTION_KEYS]);
 
+const readsOwnProfile = (member, request) => request.table === 'team_members' && request.op === 'select'
+  && request.filters?.length === 1 && request.filters[0].col === 'id' && request.filters[0].op === 'eq' && request.filters[0].value === member.id;
+
+// What one cold-email mailbox may reach: its own tables and its drafts and schedule settings.
+function mailboxDenied(mailbox, request) {
+  const write = request.op !== 'select';
+  if (!emailTableAllowed({ role: 'email_lead', name: mailbox === 'sales' ? 'Srikanth' : 'Rahul' }, request.table, 'db')) return 'Not available';
+  if (request.table === 'team_members' && write) return 'Only an admin can change team members';
+  if (request.table === 'app_settings') {
+    const keys = [OUTREACH_MAILBOX[mailbox].draftsKey, automationKey(mailbox)];
+    if (!write) return keys.some(key => onlyKey(request.filters, key)) ? null : 'Not available';
+    const rows = Array.isArray(request.values) ? request.values : [request.values];
+    return request.op === 'upsert' && rows.length && rows.every(r => r && keys.includes(r.key)) ? null : 'Only an admin can change settings';
+  }
+  return null;
+}
+
+// What the Analytics reports read (src/lib/adData.js), and only those columns.
+const REPORT_READS = new Map([
+  ...SHEET_FEEDS.map(f => [f.table, [f.phone, f.day, f.campaignColumn, f.organic].filter(Boolean)]),
+  ['messages', ['sender_phone', 'created_at']]
+]);
+function reportRead(request) {
+  if (request.op !== 'select') return false;
+  if (request.table === 'meta_ad_insights') return true;
+  const allowed = REPORT_READS.get(request.table);
+  const columns = String(request.columns || '*').split(',').map(c => c.trim());
+  return Boolean(allowed) && columns.every(c => allowed.includes(c));
+}
+
 // Returns a message when this member may not run this request.
 export function denied(member, request) {
   const write = request.op !== 'select';
   const admin = member.role === 'admin';
-  if (member.role === SALESFORCE_ONLY_ROLE) {
-    const [filter] = Array.isArray(request.filters) ? request.filters : [];
-    const self = request.table === 'team_members' && !write && request.filters?.length === 1
-      && filter?.col === 'id' && filter.op === 'eq' && filter.value === member.id;
-    return self ? null : 'Not available';
+  if (member.role === SALESFORCE_ONLY_ROLE) return readsOwnProfile(member, request) ? null : 'Not available';
+  if (isCustom(member)) {
+    if (readsOwnProfile(member, request)) return null;
+    if (request.table !== 'team_members' && grantedMailboxes(member).some(box => !mailboxDenied(box, request))) return null;
+    return hasPortal(member, 'analytics') && reportRead(request) ? null : 'Not available';
   }
   // Email accounts (Rahul, Srikanth) reach only their own mailbox's tables and its drafts setting.
   const mailbox = emailMailboxOf(member);
-  if (mailbox) {
-    if (!emailTableAllowed(member, request.table, 'db')) return 'Not available';
-    if (request.table === 'team_members' && write) return 'Only an admin can change team members';
-    if (request.table === 'app_settings') {
-      const keys = [OUTREACH_MAILBOX[mailbox].draftsKey, automationKey(mailbox)];
-      if (!write) return keys.some(key => onlyKey(request.filters, key)) ? null : 'Not available';
-      const rows = Array.isArray(request.values) ? request.values : [request.values];
-      return request.op === 'upsert' && rows.length && rows.every(r => r && keys.includes(r.key)) ? null : 'Only an admin can change settings';
-    }
-    return null;
-  }
+  if (mailbox) return mailboxDenied(mailbox, request);
   switch (request.table) {
     case 'team_members':
       if (request.op === 'insert' || request.op === 'upsert') return 'Accounts are created at sign-up';
@@ -82,13 +103,13 @@ export default async function handler(req, res) {
   }
   try {
     assertSameOrigin(req);
-    const { member } = await requireTeamMember(req, undefined, { allowSalesforceOnly: true });
+    const { member } = await requireTeamMember(req, undefined, { allowSalesforceOnly: true, allowCustom: true });
     rateLimit(`db:${member.id}`, 900, 60_000);
     const request = req.body?.request;
     if (!request || typeof request !== 'object') throw new HttpError(400, 'Invalid request');
     const reason = denied(member, request);
     if (reason) throw new HttpError(403, reason);
-    if (member.role === SALESFORCE_ONLY_ROLE) return res.status(200).json({ success: true, data: { rows: [member] } });
+    if (member.role === SALESFORCE_ONLY_ROLE || (isCustom(member) && request.table === 'team_members')) return res.status(200).json({ success: true, data: { rows: [member] } });
     // Saving an empty placeholder over the real token would lock the WhatsApp line out.
     if (request.table === 'app_settings' && request.op !== 'select') {
       const rows = Array.isArray(request.values) ? request.values : request.values ? [request.values] : [];

@@ -62,7 +62,7 @@ export default async function handler(req, res) {
   }
   try {
     assertSameOrigin(req);
-    const { member } = await requireTeamMember(req);
+    const { member } = await requireTeamMember(req, undefined, { allowCustom: true });
     rateLimit(`copy:${member.id}`, 240, 60_000);
     const request = validateCopyRequest(req.body);
 

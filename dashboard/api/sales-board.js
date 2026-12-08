@@ -3,7 +3,7 @@ import { callData } from './_lib/orbitData.js';
 import { handleSalesforceEnquiries } from './_lib/salesforceEnquiries.js';
 import { handleContent } from './_lib/contentStudio.js';
 import { COUNTED_REFERENCES } from '../src/lib/salesReferences.js';
-import { SALESFORCE_ONLY_ROLE } from '../src/lib/portalAccess.js';
+import { SALESFORCE_ONLY_ROLE, hasPortal, isCustom } from '../src/lib/portalAccess.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
 
 // Sales analytics (admins only). The events come from a database trigger on the ATS table (vps-db/data-api/ats-lead-events.sql):
@@ -85,7 +85,9 @@ export default async function handler(req, res) {
   try {
     assertSameOrigin(req);
     const salesforce = req.body?.action === 'salesforce';
-    const { member } = await requireTeamMember(req, salesforce ? ['admin', SALESFORCE_ONLY_ROLE] : ['admin']);
+    const { member } = await requireTeamMember(req, salesforce ? ['admin', SALESFORCE_ONLY_ROLE] : ['admin'], { allowCustom: true });
+    const needs = salesforce ? 'salesforce' : req.body?.action === 'content' ? 'content' : null;
+    if (isCustom(member) && !hasPortal(member, needs)) throw new HttpError(403, 'This is not part of your access');
     rateLimit(`sales:${member.id}`, 120, 60_000);
     // The Content studio (social posts and blogs) shares this admin-only endpoint: the API folder is at the host's limit of 12 functions.
     if (req.body?.action === 'content') return res.status(200).json(await handleContent(req.body));

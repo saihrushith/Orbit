@@ -84,7 +84,7 @@ export default function AnalyticsPortal({ member, onSwitchPortal, onLogout }) {
         {tab === 'google'
           ? <GoogleAnalyticsTab range={range} feed={feed} />
           : tab === 'email'
-            ? <Suspense fallback={null}><AutoEmails range={range} canControl /></Suspense>
+            ? <Suspense fallback={null}><AutoEmails range={range} canControl={member?.role === 'admin'} /></Suspense>
             : <Suspense fallback={null}><MetaAdsReport key={tab} kind={tab} range={range} feed={feed} /></Suspense>}
       </div>
     </div>

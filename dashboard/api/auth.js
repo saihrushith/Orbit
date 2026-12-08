@@ -5,6 +5,8 @@ import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_li
 import { callData } from './_lib/orbitData.js';
 import { verifySalesforceLogin } from './_lib/salesforceEnquiries.js';
 import { SESSION_SECONDS, issueToken } from './_lib/session.js';
+import { createAccount, listAccounts, readAccess, setAccess } from './_lib/accounts.js';
+import { isCustom } from '../src/lib/portalAccess.js';
 
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/;
 // A new account's role follows the branch it signs up for (admins promote people afterwards).
@@ -13,7 +15,7 @@ const ROLE_FOR_BRANCH = { recruitment: 'sales', migration: 'sales', email_market
 const text = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
 
-const publicMember = (m) => ({ id: m.id, email: m.email, name: m.name, role: m.role, branch: m.branch, status: m.status, is_active: m.is_active });
+const publicMember = (m) => ({ id: m.id, email: m.email, name: m.name, role: m.role, branch: m.branch, status: m.status, is_active: m.is_active, ...(isCustom(m) ? { access: m.access } : {}) });
 const session = (member) => ({ access_token: issueToken(member), expires_in: SESSION_SECONDS, user: publicMember(member) });
 
 export default async function handler(req, res) {
@@ -35,6 +37,7 @@ export default async function handler(req, res) {
       const member = await callData({ op: 'auth_verify', email, password })
         || (body.portal === 'salesforce' ? await verifySalesforceLogin(email, password) : null);
       if (!member) return res.status(401).json({ success: false, code: 'invalid_credentials', error: 'Invalid email or password.' });
+      if (isCustom(member)) member.access = await readAccess(member.id);
       return res.status(200).json({ success: true, session: session(member) });
     }
 
@@ -69,7 +72,7 @@ export default async function handler(req, res) {
     }
 
     // everything below needs a signed-in member
-    const { member } = await requireTeamMember(req, undefined, { allowSalesforceOnly: true });
+    const { member } = await requireTeamMember(req, undefined, { allowSalesforceOnly: true, allowCustom: true });
     if (action === 'refresh') return res.status(200).json({ success: true, session: session(member) });
     if (action === 'touch') {
       await callData({ op: 'touch', id: member.id });
@@ -83,6 +86,14 @@ export default async function handler(req, res) {
       rateLimit(`pw:${member.id}`, 5, 60_000);
       const ok = await callData({ op: 'auth_change_password', id: member.id, oldPassword, newPassword });
       if (!ok) throw new HttpError(400, 'Your current password is not correct.');
+      return res.status(200).json({ success: true });
+    }
+    if (['createAccount', 'listAccounts', 'setAccess'].includes(action)) {
+      if (member.role !== 'admin') throw new HttpError(403, 'Only an admin can manage logins');
+      rateLimit(`accounts:${member.id}`, 30, 60_000);
+      if (action === 'createAccount') return res.status(200).json({ success: true, ...(await createAccount(body, member)) });
+      if (action === 'listAccounts') return res.status(200).json({ success: true, accounts: await listAccounts() });
+      await setAccess(body, member);
       return res.status(200).json({ success: true });
     }
     throw new HttpError(400, 'Unknown action');

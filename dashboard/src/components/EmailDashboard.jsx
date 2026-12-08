@@ -471,7 +471,7 @@ function OutreachSheets({ mailbox, member, initialSheet, onBack, onLogout }) {
     <Suspense fallback={<Loading />}>
       <div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}>
         <AtsSheetWorkspace embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables].filter(t => !removed.includes(t))} extraSheets={sectors} initialSheet={initialSheet}
-          addableTables={[...emailAddableTables(member), ...(member?.role === 'email_lead' ? tables : [])]} onSwitchPortal={onBack} onLogout={onLogout} />
+          addableTables={[...emailAddableTables(member), ...(['email_lead', 'custom'].includes(member?.role) ? tables : [])]} onSwitchPortal={onBack} onLogout={onLogout} />
       </div>
     </Suspense>
   );

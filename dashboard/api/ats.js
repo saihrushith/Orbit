@@ -7,7 +7,8 @@ import {
   requireTeamMember,
   sendError
 } from './_lib/server.js';
-import { emailAddableTables, emailMailboxOf, emailTableAllowed, isSectorTable, restrictedScope } from '../src/lib/portalAccess.js';
+import { OUTREACH_MAILBOX, customRows, emailAddableTables, emailMailboxOf, emailTableAllowed, grantedMailboxes, hasAtsPortal, hasPortal, isCustom, isSectorTable, restrictedScope } from '../src/lib/portalAccess.js';
+import { callData } from './_lib/orbitData.js';
 import { prepareScopedRows, scopeRows } from '../src/lib/atsScope.js';
 import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../src/lib/leadStage.js';
 import handleLeadStatus from './_lib/lead-status.js';
@@ -153,6 +154,33 @@ export function scopeAppend(request, member) {
   return { ...request, rows };
 }
 
+// Which columns decide who sees a row or whose task it is: a custom login cannot change them.
+const LOCKED_FOR_CUSTOM = ['References', 'Position', 'Assigned To'];
+
+// A custom login (Admin > Team > Logins): the ATS rows its grants cover (view and edit cells, no adding or deleting),
+// and the contact sheets of the mailboxes it was given.
+export async function checkCustom(request, member) {
+  const refuse = (why = 'This is not part of your access') => { throw new HttpError(403, why); };
+  if (request.action === 'tables') return request;
+  if (request.action === 'analytics') return hasPortal(member, 'analytics') ? request : refuse();
+  if (request.table === 'ats') {
+    const reading = request.action === 'load' || request.action === 'version';
+    if (reading && (hasAtsPortal(member) || hasPortal(member, 'analytics'))) return request;
+    if (!hasAtsPortal(member)) refuse();
+    if (request.action === 'saveView') return request;
+    if (request.action !== 'update') refuse('Your login can view and edit leads, not add or delete them');
+    if (LOCKED_FOR_CUSTOM.includes(request.column)) refuse(`Only an admin can change ${request.column}`);
+    const data = await callData({ op: 'query', request: { op: 'select', table: 'ats', columns: 'id,References,Position', filters: [{ col: 'id', op: 'eq', value: request.id }], limit: 1 } });
+    if (!customRows(data?.rows, member).length) refuse('This lead is not part of your access');
+    return request;
+  }
+  const box = grantedMailboxes(member).find(name => OUTREACH_MAILBOX[name].sheets.includes(request.table) || isSectorTable(name, request.table));
+  if (!box) refuse();
+  if (request.action === 'delete') refuse('Only an admin can delete rows');
+  if (request.action === 'append' && !emailAddableTables(member).includes(request.table) && !isSectorTable(box, request.table)) refuse('Contacts are added to the list sheets');
+  return request;
+}
+
 export default async function handler(req, res) {
   if (req.body?.action === 'leadStatus') return handleLeadStatus(req, res, { ...req.body, action: req.body.operation });
   if (req.method !== 'POST') {
@@ -162,9 +190,10 @@ export default async function handler(req, res) {
 
   try {
     assertSameOrigin(req);
-    const { member } = await requireTeamMember(req);
+    const { member } = await requireTeamMember(req, undefined, { allowCustom: true });
     rateLimit(`ats:${member.id}`, 120, 60_000);
-    const request = scopeAppend(validateAtsRequest(req.body), member);
+    const validated = validateAtsRequest(req.body);
+    const request = isCustom(member) ? await checkCustom(validated, member) : scopeAppend(validated, member);
     const updatesLeadStatus = request.table === 'ats' && request.action === 'update' && request.column === LEAD_STATUS_COLUMN;
     if (updatesLeadStatus && member.role !== 'admin') throw new HttpError(403, 'Only an admin can change Lead Status.');
     if (updatesLeadStatus && !LEAD_STATUSES.includes(request.value)) throw new HttpError(400, 'Choose a valid Lead Status.');
@@ -186,6 +215,10 @@ export default async function handler(req, res) {
     // Vivek only gets Marketing rows, Deeksha and Harry only Migration rows (src/lib/portalAccess.js).
     const limit = restrictedScope(member);
     if (limit && request.action === 'load' && request.table === 'ats' && Array.isArray(payload?.rows)) payload.rows = scopeRows(payload.rows, limit);
+    // A custom login only gets the rows it was given; Analytics reports read them all.
+    if (isCustom(member) && request.action === 'load' && request.table === 'ats' && !hasPortal(member, 'analytics') && Array.isArray(payload?.rows)) {
+      payload.rows = customRows(payload.rows, member);
+    }
     if (upstream.status === 409 && payload) {
       return res.status(409).json({ success: false, conflict: true, error: payload.error });
     }

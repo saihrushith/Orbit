@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS public.email_daily_summaries (
  created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.team_members (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text NOT NULL UNIQUE, name text NOT NULL,
- role text NOT NULL DEFAULT 'sales' CHECK (role IN ('admin','sales','email_lead','ats','salesforce_only')),
+ role text NOT NULL DEFAULT 'sales' CHECK (role IN ('admin','sales','email_lead','ats','salesforce_only','custom')),
  branch text NOT NULL DEFAULT 'recruitment' CHECK (branch IN ('recruitment','migration','email_marketing','ats')),
  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','suspended')), is_active bool NOT NULL DEFAULT false,
  approved_at timestamptz, approved_by text, last_active_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), password_hash text);

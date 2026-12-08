@@ -34,7 +34,7 @@ export default async function handler(req, res) {
   }
   try {
     assertSameOrigin(req);
-    const { member } = await requireTeamMember(req);
+    const { member } = await requireTeamMember(req, undefined, { allowCustom: true });
     rateLimit(`filters:${member.id}`, 120, 60_000);
     const request = validateFilterRequest(req.body);
     const query = (r) => callData({ op: 'query', request: r });

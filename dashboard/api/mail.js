@@ -4,7 +4,7 @@ import { contacts, readTemplates, recordInbound, retryFailed, saveSettings, save
 import { callData } from './_lib/orbitData.js';
 import { addReminder as webinarNew, overview as webinarOverview, queueAll as webinarQueue, removeEmail as webinarRemove, retryFailed as webinarRetry, saveConfig as webinarSave, sendOne as webinarSendOne, sendTest as webinarTest, sentEmail as webinarMail, setPaused as webinarPause } from './_lib/webinar.js';
 import { addDays, todayInIst } from '../src/lib/leadAnalytics.js';
-import { canUseMail } from '../src/lib/portalAccess.js';
+import { canUseMail, hasPortal } from '../src/lib/portalAccess.js';
 import { istIso } from '../src/lib/taskRules.js';
 import { MAX_EMAILS, STATUS_LABELS, STEPS, effectiveCap, isEmail, parseContacts, parseGaps, unknownFields } from '../src/lib/mailRules.js';
 
@@ -169,9 +169,11 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: true, ...(await recordInbound(validateMailRequest(req.body))) });
     }
     assertSameOrigin(req);
-    const { member } = await requireTeamMember(req);
+    const { member } = await requireTeamMember(req, undefined, { allowCustom: true });
     rateLimit(`mail:${member.id}`, 180, 60_000);
-    if (!canUseMail(member)) throw new HttpError(403, 'The email automation is for Deeksha and admins');
+    // The Analytics portal shows the numbers of the automatic emails, without the switches.
+    const reportOnly = req.body?.action === 'autoStats' && hasPortal(member, 'analytics');
+    if (!canUseMail(member) && !reportOnly) throw new HttpError(403, 'The email automation is for Deeksha and admins');
     const request = validateMailRequest(req.body);
     if (request.action === 'webinar') return res.status(200).json({ success: true, ...(await webinarOverview(request.key)) });
     if (request.action === 'webinarNew') return res.status(200).json({ success: true, ...(await webinarNew(request.from)) });

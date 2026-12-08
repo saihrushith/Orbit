@@ -18,6 +18,7 @@ import {
 
 export default function TeamAuthModal({ 
   portal = 'sales', // 'admin' | 'sales' | 'ats' | 'ats-marketing'
+  grant, // the dashboard being opened when it is not `portal` (the admin sign-in box also opens Analytics and Content studio)
   onLoginSuccess, 
   onBackToGateway 
 }) {
@@ -63,7 +64,7 @@ export default function TeamAuthModal({
       const res = await loginTeamMember({
         email: email.trim(),
         password,
-        portal
+        portal: grant || portal
       });
 
       if (res.success) {

@@ -3,7 +3,8 @@
 import { HttpError } from './errors.js';
 import { callData, getDb } from './orbitData.js';
 import { readToken } from './session.js';
-import { SALESFORCE_ONLY_ROLE } from '../../src/lib/portalAccess.js';
+import { SALESFORCE_ONLY_ROLE, isCustom } from '../../src/lib/portalAccess.js';
+import { readAccess } from './accounts.js';
 
 export { HttpError };
 
@@ -44,6 +45,7 @@ async function loadMember(id) {
   if (hit && Date.now() - hit.at < MEMBER_CACHE_MS) return hit.member;
   const data = await callData({ op: 'query', request: { op: 'select', table: 'team_members', columns: 'id,name,email,role,branch,status,is_active', filters: [{ col: 'id', op: 'eq', value: id }], limit: 1 } });
   const member = data?.rows?.[0] || null;
+  if (isCustom(member)) member.access = await readAccess(id);
   memberCache.set(id, { at: Date.now(), member });
   return member;
 }
@@ -52,8 +54,9 @@ async function loadMember(id) {
  * Verifies the caller's session token and loads their team profile.
  * Returns the member plus the database client for server code.
  * @param {string[]} allowedRoles roles permitted to use the endpoint
+ * Custom logins are refused unless the endpoint passes allowCustom and then checks their grants itself.
  */
-export async function requireTeamMember(req, allowedRoles, { allowSalesforceOnly = false } = {}) {
+export async function requireTeamMember(req, allowedRoles, { allowSalesforceOnly = false, allowCustom = false } = {}) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!token) throw new HttpError(401, 'Not signed in');
@@ -76,7 +79,8 @@ export async function requireTeamMember(req, allowedRoles, { allowSalesforceOnly
   if (!member || member.status !== 'approved' || member.is_active === false) throw new HttpError(403, 'Account is not approved');
   const scoped = member.role === SALESFORCE_ONLY_ROLE;
   if (Boolean(session.salesforceOnly) !== scoped) throw new HttpError(401, 'Sign in again to refresh your access');
-  if ((allowedRoles && !allowedRoles.includes(member.role)) || (scoped && !allowSalesforceOnly && !allowedRoles?.includes(SALESFORCE_ONLY_ROLE))) {
+  const refused = isCustom(member) ? !allowCustom : allowedRoles && !allowedRoles.includes(member.role);
+  if (refused || (scoped && !allowSalesforceOnly && !allowedRoles?.includes(SALESFORCE_ONLY_ROLE))) {
     throw new HttpError(403, 'Your role is not allowed to perform this action');
   }
   return { member, db: getDb() };

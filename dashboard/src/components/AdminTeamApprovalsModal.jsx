@@ -24,6 +24,7 @@ import {
   BRANCHES,
   autoAssignConversations
 } from '../lib/teamAuth';
+import AccountAccessPanel from './AccountAccessPanel';
 
 export default function AdminTeamApprovalsModal({ 
   isOpen, 
@@ -34,7 +35,7 @@ export default function AdminTeamApprovalsModal({
 }) {
   const [users, setUsers] = useState(getTeamUsers());
   const [activities, setActivities] = useState(getActivityLogs());
-  const [activeTab, setActiveTab] = useState('approvals'); // 'approvals' | 'branches' | 'live_activity'
+  const [activeTab, setActiveTab] = useState('approvals'); // 'approvals' | 'branches' | 'live_activity' | 'logins'
   const [selectedBranchFilter, setSelectedBranchFilter] = useState('all'); // 'all' | 'recruitment' | 'migration'
   const [notification, setNotification] = useState(null);
 
@@ -260,7 +261,7 @@ export default function AdminTeamApprovalsModal({
           justifyContent: 'space-between',
           flexShrink: 0
         }}>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={() => setActiveTab('approvals')}
               style={{
@@ -319,6 +320,26 @@ export default function AdminTeamApprovalsModal({
             >
               <Activity size={15} />
               <span>Live Sales Team Telemetry</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('logins')}
+              style={{
+                padding: '7px 14px',
+                borderRadius: '8px',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                border: 'none',
+                cursor: 'pointer',
+                backgroundColor: activeTab === 'logins' ? 'var(--wa-green)' : 'transparent',
+                color: activeTab === 'logins' ? '#ffffff' : 'var(--wa-text-secondary)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <ShieldCheck size={15} />
+              <span>Logins & Access</span>
             </button>
           </div>
 
@@ -949,6 +970,8 @@ export default function AdminTeamApprovalsModal({
             </div>
           </div>
         )}
+
+        {activeTab === 'logins' && <AccountAccessPanel currentUser={currentUser} />}
 
         {/* Tab 3: LIVE SALES TEAM TELEMETRY ("Track Every Moment") */}
         {activeTab === 'live_activity' && (

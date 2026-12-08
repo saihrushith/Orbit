@@ -2,12 +2,54 @@
 //   Vivek   works the Marketing leads: ATS • Marketing only
 //   Deeksha and Harry work the Migration leads: ATS • Migration only
 // The Sales team portal is open to all three whatever their ATS access is.
+import { scopeOfRow } from './atsScope.js';
+
 export const SALESFORCE_ONLY_ROLE = 'salesforce_only';
+
+// A login an admin created with hand-picked dashboards (Admin > Team > Logins). Its grants are saved in app_settings under
+// accessKey(id) and arrive on the member as `access`. None of the name-based rules below apply to it; no grants means no access.
+export const CUSTOM_ROLE = 'custom';
+export const isCustom = (member) => member?.role === CUSTOM_ROLE;
+export const accessKey = (id) => `access:${id}`;
+// The Sales team portal is not here: it holds the daily tasks of Vivek, Deeksha and Harry themselves.
+export const GRANTABLE_PORTALS = [
+  ['ats', 'ATS • Migration'],
+  ['ats-marketing', 'ATS • Marketing'],
+  ['analytics', 'Analytics'],
+  ['mail', 'Email • Deeksha'],
+  ['email', 'Email • Marketing (Maria)'],
+  ['email-sales', 'Email • sales@'],
+  ['salesforce', 'Sales Force'],
+  ['content', 'Content studio']
+];
+export const hasPortal = (member, portal) => isCustom(member) && Boolean(member.access?.portals?.includes(portal));
+export const hasAtsPortal = (member) => hasPortal(member, 'ats') || hasPortal(member, 'ats-marketing');
+
+export const plain = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const list = (v) => [...new Set((Array.isArray(v) ? v : []).map(plain).filter(Boolean))];
+// What gets saved: known dashboards only, and the Reference / Position limits only when an ATS dashboard is granted.
+export function cleanAccess(raw) {
+  const portals = GRANTABLE_PORTALS.map(([id]) => id).filter(id => Array.isArray(raw?.portals) && raw.portals.includes(id));
+  const ats = portals.includes('ats') || portals.includes('ats-marketing');
+  return { portals, references: ats ? list(raw.references) : [], positions: ats ? list(raw.positions) : [] };
+}
+
+// The ATS rows a custom login may see: its dashboards, then its References and Positions (none picked = all of them).
+export function customRows(rows, member) {
+  const { references = [], positions = [] } = member?.access || {};
+  const sides = [hasPortal(member, 'ats') && 'migration', hasPortal(member, 'ats-marketing') && 'marketing'].filter(Boolean);
+  return (rows || []).filter(row => sides.includes(scopeOfRow(row))
+    && (!references.length || references.includes(plain(row.References)))
+    && (!positions.length || positions.includes(plain(row.Position))));
+}
+
+// The cold-email mailboxes a custom login was given.
+export const grantedMailboxes = (member) => ['maria', 'sales'].filter(box => hasPortal(member, OUTREACH_MAILBOX[box].portal));
 
 const firstName = (member) => String(member?.name ?? '').trim().split(/\s+/)[0].toLowerCase();
 
 // The email automation (Deeksha's mailbox) is for Deeksha and admins.
-export const canUseMail = (member) => Boolean(member) && (member.role === 'admin' || firstName(member) === 'deeksha');
+export const canUseMail = (member) => (isCustom(member) ? hasPortal(member, 'mail') : Boolean(member) && (member.role === 'admin' || firstName(member) === 'deeksha'));
 
 // The two cold-email mailboxes and what belongs to each: the dashboard portal, the contact sheets the team pastes into
 // (their own tables in Orbit DB), the mailbox's message tables and its drafts setting.
@@ -34,6 +76,7 @@ export function emailMailboxOf(member) {
 
 // Rahul can paste directly into Maria's active contacts list.
 export function emailAddableTables(member) {
+  if (isCustom(member)) return grantedMailboxes(member).flatMap(name => OUTREACH_MAILBOX[name].addable);
   const box = emailMailboxOf(member);
   if (!box) return [];
   const tables = OUTREACH_MAILBOX[box].addable;
@@ -51,7 +94,7 @@ export function emailTableAllowed(member, table, kind) {
 
 // The ATS portals this person may not open.
 export function blockedPortals(member) {
-  if (!member || member.role === 'admin') return [];
+  if (!member || member.role === 'admin' || isCustom(member)) return [];
   const name = firstName(member);
   if (name === 'vivek') return ['ats'];
   if (name === 'deeksha' || name === 'harry') return ['ats-marketing'];
@@ -60,7 +103,7 @@ export function blockedPortals(member) {
 
 // The only kind of ATS rows this person may see ('marketing' | 'migration'), or null for no limit.
 export function restrictedScope(member) {
-  if (!member || member.role === 'admin') return null;
+  if (!member || member.role === 'admin' || isCustom(member)) return null;
   const name = firstName(member);
   if (name === 'vivek') return 'marketing';
   if (name === 'deeksha' || name === 'harry') return 'migration';

@@ -8,7 +8,7 @@
 
 import { getDb, getAccessToken } from './dbClient.js';
 import { BRANCHES, determineLeadBranch } from './branches.js';
-import { SALESFORCE_ONLY_ROLE, OUTREACH_MAILBOX, blockedPortals, canUseMail, emailMailboxOf } from './portalAccess.js';
+import { SALESFORCE_ONLY_ROLE, OUTREACH_MAILBOX, blockedPortals, canUseMail, emailMailboxOf, hasPortal, isCustom } from './portalAccess.js';
 
 export { BRANCHES, determineLeadBranch, getAccessToken };
 
@@ -32,6 +32,7 @@ const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
   if (member.role === SALESFORCE_ONLY_ROLE) return portal === 'salesforce';
+  if (isCustom(member)) return hasPortal(member, portal);
   // Email accounts (Rahul, Srikanth) open their own email dashboard and nothing else.
   const mailbox = emailMailboxOf(member);
   if (mailbox) return portal === OUTREACH_MAILBOX[mailbox].portal;
@@ -227,6 +228,18 @@ export async function loginTeamMember({ email, password, portal = 'sales' }) {
   });
 
   return { success: true, user: member, portal };
+}
+
+// Admin only: create and change the logins with hand-picked dashboards (api/auth.js).
+export async function callAccounts(body) {
+  const res = await fetch('/api/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getAccessToken()}` },
+    body: JSON.stringify(body)
+  });
+  const payload = await res.json().catch(() => null);
+  if (!payload?.success) throw new Error(payload?.error || 'Could not reach the login server.');
+  return payload;
 }
 
 // First-time password for an account that has none yet, using the one-time code an admin handed out.

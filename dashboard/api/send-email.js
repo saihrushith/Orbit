@@ -1,5 +1,5 @@
 import { loadMariaSmtp, mariaSmtpError } from './_lib/mariaSmtp.js';
-import { canUseMail, emailMailboxOf } from '../src/lib/portalAccess.js';
+import { canUseMail, emailMailboxOf, grantedMailboxes, isCustom } from '../src/lib/portalAccess.js';
 import { decodeAttachments } from '../src/lib/attachments.js';
 import { loadSmtp, sendSalesMail } from './_lib/salesMail.js';
 import {
@@ -41,7 +41,8 @@ export default async function handler(req, res) {
     assertSameOrigin(req);
     const viaDeeksha = req.body?.mailbox === 'deeksha';
     const viaSales = req.body?.mailbox === 'sales';
-    const { member } = viaDeeksha ? await requireTeamMember(req) : await requireTeamMember(req, ['admin', 'email_lead']);
+    const { member } = await requireTeamMember(req, viaDeeksha ? undefined : ['admin', 'email_lead'], { allowCustom: true });
+    if (isCustom(member) && !viaDeeksha && !grantedMailboxes(member).includes(viaSales ? 'sales' : 'maria')) throw new HttpError(403, 'This mailbox is not part of your access');
     if (viaDeeksha && !canUseMail(member)) throw new HttpError(403, 'This mailbox is for Deeksha and admins');
     // an email account sends only from its own mailbox (Srikanth: sales@, Rahul: Maria's)
     const own = emailMailboxOf(member);
