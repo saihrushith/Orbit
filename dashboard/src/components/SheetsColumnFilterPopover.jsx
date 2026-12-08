@@ -10,6 +10,7 @@ import {
   Filter
 } from 'lucide-react';
 import { parseSheetDate } from '../lib/atsGrid';
+import { isPhoneColumn, phoneStartsWith } from '../lib/phoneCopy';
 
 export default function SheetsColumnFilterPopover({
   isOpen,
@@ -72,15 +73,23 @@ export default function SheetsColumnFilterPopover({
     };
   }, [isOpen, onClose]);
 
-  // Filter checklist items by local search term
-  const filteredItems = useMemo(() => {
-    if (!searchTerm.trim()) return allValues;
-    const q = searchTerm.toLowerCase().trim();
+  // Phone columns match the start of the number; every other column matches anywhere in the value.
+  const isPhone = isPhoneColumn(columnTitle || columnKey);
+  const matching = (term) => {
+    const q = term.toLowerCase().trim();
+    if (!q) return allValues;
     return allValues.filter(item => {
-      const l = String(item.label || item.value || '').toLowerCase();
-      return l.includes(q);
+      const label = String(item.label || item.value || '');
+      return isPhone ? phoneStartsWith(label, q) : label.toLowerCase().includes(q);
     });
-  }, [allValues, searchTerm]);
+  };
+  const filteredItems = useMemo(() => matching(searchTerm), [allValues, searchTerm, isPhone]);
+
+  // Typing in a phone search also ticks exactly the matches, so OK filters the sheet to them.
+  const search = (term) => {
+    setSearchTerm(term);
+    if (isPhone) setLocalSelected(new Set(matching(term).map(i => i.value)));
+  };
 
   if (!isOpen) return null;
 
@@ -312,9 +321,9 @@ export default function SheetsColumnFilterPopover({
             <Search size={13} color="var(--wa-text-muted)" />
             <input
               type="text"
-              placeholder="Search values..."
+              placeholder={isPhone ? 'Number starts with...' : 'Search values...'}
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => search(e.target.value)}
               style={{
                 background: 'transparent',
                 border: 'none',
@@ -326,7 +335,7 @@ export default function SheetsColumnFilterPopover({
             />
             {searchTerm && (
               <button
-                onClick={() => setSearchTerm('')}
+                onClick={() => search('')}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wa-text-muted)', padding: 0 }}
               >
                 <X size={12} />

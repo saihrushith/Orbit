@@ -3,6 +3,13 @@
 // A column that holds a phone number (PhoneNumber, Phone, Mobile NO, Contact Number ...), never an email column.
 export const isPhoneColumn = (column) => /phone|mobile|contact\s*number|whatsapp/i.test(String(column)) && !/e-?mail/i.test(String(column));
 
+// "61" matches 610477845012 and +61 4..., not 9161...: spaces, + and brackets are ignored on both sides.
+export function phoneStartsWith(value, term) {
+  const digits = (v) => String(v ?? '').replace(/\D/g, '');
+  const wanted = digits(term);
+  return wanted ? digits(value).startsWith(wanted) : String(value ?? '').toLowerCase().startsWith(String(term).toLowerCase().trim());
+}
+
 const IST = 'Asia/Kolkata';
 // 04 Nov, 3:42 pm (India time)
 export function formatIstTime(iso) {
