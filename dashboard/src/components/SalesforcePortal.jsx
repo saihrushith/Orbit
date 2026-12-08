@@ -197,7 +197,7 @@ function Breakdown({ title, items }) {
   </section>;
 }
 
-function EnquiryList({ rows, onOpen, busy, filtered, before, onMore }) {
+function EnquiryList({ rows, onOpen, busy, filtered }) {
   return <div className="st-listwrap">
     <div className="sf-scroll">
       <table className="st-table">
@@ -217,7 +217,6 @@ function EnquiryList({ rows, onOpen, busy, filtered, before, onMore }) {
       </table>
       {!rows.length && <div className="st-empty"><ClipboardList size={25} /><b>{busy ? 'Loading enquiries…' : filtered ? 'No matching enquiries' : 'No enquiries yet'}</b></div>}
     </div>
-    {before && <div className="st-more"><button type="button" className="st-btn" disabled={busy} onClick={onMore}>Load more</button></div>}
   </div>;
 }
 
@@ -298,7 +297,6 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
   const [rows, setRows] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [opportunity, setOpportunity] = useState(null);
-  const [before, setBefore] = useState(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selected, setSelected] = useState(undefined);
@@ -306,18 +304,23 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const load = useCallback(async (target = 'crm', cursor = null) => {
+  const load = useCallback(async (target = 'crm') => {
     setError('');
     setBusy(true);
     try {
       if (target === 'source') {
         setSourceRows((await request({ op: 'source' })).rows);
       } else {
-        const result = await request({ op: 'list', before: cursor });
-        setRows(previous => cursor ? [...previous, ...result.rows.filter(row => !previous.some(item => item.id === row.id))] : result.rows);
+        // Search and the status filter work on the screen's rows, so every page is read before showing them.
+        const all = [];
+        let result;
+        do {
+          result = await request({ op: 'list', before: result?.nextBefore ?? null });
+          all.push(...result.rows);
+        } while (result.nextBefore);
+        setRows(all);
         setOpportunity(result.defaultOpportunity || null);
         setAnalytics(result.analytics || null);
-        setBefore(result.nextBefore || null);
       }
     } catch (problem) {
       setError(problem.message);
@@ -337,7 +340,7 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
   const needle = query.trim().toLowerCase();
   const sourceMatches = sourceRows.filter(row => [row.code, row.name, row.contact].join(' ').toLowerCase().includes(needle));
   const filtered = rows.filter(row => (!statusFilter || (row.values.Status__c || 'Unspecified') === statusFilter)
-    && [titleForCode(row), row.source_code, row.values.SCSCHAMPS__Last_Name__c, row.values.Status__c].join(' ').toLowerCase().includes(needle));
+    && [titleForCode(row), row.source_code, ...Object.values(row.values)].join(' | ').toLowerCase().includes(needle));
   const statuses = analytics?.statuses.map(item => item.label) || [];
   const heading = views.find(([key]) => key === view)[1];
 
@@ -374,13 +377,13 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
         <Breakdown title="Enquiries by region" items={analytics.regions} />
       </div> : <>
         <div className="sf-filterbar">
-          <label className="st-search"><Search size={16} /><input type="search" className="st-input" aria-label="Search enquiries" placeholder="Search name or contact" value={query} onChange={event => setQuery(event.target.value)} /></label>
+          <label className="st-search"><Search size={16} /><input type="search" className="st-input" aria-label="Search enquiries" placeholder="Search any field" value={query} onChange={event => setQuery(event.target.value)} /></label>
           {view === 'crm' && <select className="st-input" aria-label="Filter by enquiry status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
             <option value="">All statuses</option>{statuses.map(status => <option key={status}>{status}</option>)}
           </select>}
         </div>
         {view === 'source' ? <SourceList rows={sourceMatches} busy={busy} />
-          : <EnquiryList rows={filtered} filtered={Boolean(needle || statusFilter)} busy={busy} before={before} onMore={() => { void load('crm', before); }} onOpen={setSelected} />}
+          : <EnquiryList rows={filtered} filtered={Boolean(needle || statusFilter)} busy={busy} onOpen={setSelected} />}
       </>}
     </main>
     {selected !== undefined && <EnquiryForm key={formVersion} record={selected} opportunity={opportunity}

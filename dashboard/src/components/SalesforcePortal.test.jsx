@@ -49,6 +49,30 @@ it('downloads the whole row of every changed enquiry', async () => {
   act(() => root.unmount());
 });
 
+it('loads every page up front and searches any field', async () => {
+  const row = (id, values) => ({ id, source_code: 'C' + id, sync_state: 'synced', values });
+  globalThis.fetch = vi.fn(async (url, { body }) => {
+    const { before } = JSON.parse(body);
+    const page = before ? { rows: [row(1, { Name: 'Older', SCSCHAMPS__MobilePhone__c: '021555' })], nextBefore: null }
+      : { rows: [row(2, { Name: 'Newer' })], nextBefore: 2 };
+    return { ok: true, json: async () => ({ success: true, ...page }) };
+  });
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  await act(async () => { root.render(<SalesforcePortal member={{ name: 'A' }} onBack={() => {}} onLogout={() => {}} />); });
+  await act(async () => {});
+  expect(host.querySelectorAll('tbody tr')).toHaveLength(2);
+
+  const search = host.querySelector('input[type="search"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, '021555');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(host.querySelector('tbody').textContent).toContain('Older');
+  expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
+  act(() => root.unmount());
+});
+
 it('refuses a report with impossible or reversed dates', () => {
   expect(() => validateEnquiryRequest({ op: 'report', from: '2026-02-30', to: '2026-03-01' })).toThrow('valid date range');
   expect(() => validateEnquiryRequest({ op: 'report', from: '2026-03-02', to: '2026-03-01' })).toThrow('valid date range');
