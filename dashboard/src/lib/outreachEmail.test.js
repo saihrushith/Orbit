@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { activeVersions, outreachLists, outreachSectorKey, defaultDrafts, normalizeDrafts, outreachBodyOfFull, outreachCodeBlock, outreachFullHtml, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
+import { activeVersions, outreachLists, outreachSectorKey, defaultDrafts, normalizeDrafts, outreachBodyOfFull, outreachCodeBlock, outreachFooterHtml, outreachHtmlToText, outreachPlaceholders, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, renderOutreach } from './outreachEmail';
 
 const row = { 'First Name': 'Priya', 'Full name ': 'Priya Shah', 'Company Name': 'St  Mary <Hospital>', Email: 'priya@stmary.org' };
 
@@ -100,17 +100,15 @@ describe('whole-email HTML (footer included)', () => {
     expect(second.html.match(/Kind regards,/g)).toHaveLength(1);   // only the text follow-up gets the mailbox footer
   });
 
-  it('turns an HTML email saved without its footer into the whole email, so it looks the same', () => {
-    const old = { lists: { universities: { steps: [{ subject: 'A', body: '', html: '<p>Hi {First Name}</p>' }] } } };
-    const d = normalizeDrafts('maria', old);
-    expect(d.lists.universities.steps[0].htmlFull).toBe(true);
-    expect(d.lists.universities.steps[0].html).toContain('Kind regards,');
-    expect(renderOutreach(d, 'universities', 0, row, []).html).toBe(renderOutreach({ ...d, lists: { universities: { steps: old.lists.universities.steps } } }, 'universities', 0, row, []).html);
+  it('keeps an HTML email without a footer as it is: the footer is added when it is sent', () => {
+    const d = normalizeDrafts('maria', { lists: { universities: { steps: [{ subject: 'A', body: '', html: '<p>Hi {First Name}</p>' }] } } });
+    expect(d.lists.universities.steps[0]).toMatchObject({ html: '<p>Hi {First Name}</p>', htmlFull: false });
+    expect(renderOutreach(d, 'universities', 0, row, []).html).toContain('<p>Hi Priya</p>\n<p style="margin-bottom:2px;">Kind regards,');
   });
 
   it('keeps only the email\'s own words for the plain text', () => {
     const d = normalizeDrafts('maria', null);
-    const full = outreachFullHtml(d, 0, '<p>Hello {First Name}</p>');
+    const full = '<p>Hello {First Name}</p>\n' + outreachFooterHtml(d, 0, name => `{${name}}`);
     expect(outreachBodyOfFull(d, 0, full).trim()).toBe('<p>Hello {First Name}</p>');
   });
 });

@@ -1,9 +1,9 @@
-import EmailWritingEditor from './EmailWritingEditor';
+import RichEmailEditor from './RichEmailEditor';
 import React, { useEffect, useMemo, useState } from 'react';
 import { getDb } from '../lib/dbClient';
 import SectorForm from './SectorForm';
 import VersionResults from './VersionResults';
-import { DEFAULT_PER_DAY, OUTREACH_MAILBOXES, activeVersions, nextVersionLetter, normalizeDrafts, outreachBodyOfFull, outreachFullHtml, outreachHtmlToText, outreachLists, outreachPlaceholders, outreachSectorKey, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, outreachVersionStep, renderOutreach } from '../lib/outreachEmail';
+import { DEFAULT_PER_DAY, OUTREACH_FIELDS, OUTREACH_MAILBOXES, activeVersions, nextVersionLetter, normalizeDrafts, outreachBodyOfFull, outreachHtmlToText, outreachLists, outreachPlaceholders, outreachSectorKey, outreachStepName, outreachSteps, outreachTextToHtml, outreachUniq, outreachVersionStep, renderOutreach } from '../lib/outreachEmail';
 import { automationKey, outreachSchedule, outreachScheduleDefaults } from '../lib/outreachAutomation';
 import { sendOutreachTest } from '../lib/emailClient';
 import { appendAtsRows } from '../lib/atsClient';
@@ -28,7 +28,7 @@ export default function OutreachDrafts({ mailbox }) {
   const [adding, setAdding] = useState(false);
   const [defaultGaps, setDefaultGaps] = useState(() => outreachScheduleDefaults(mailbox).gaps);
   const [tab, setTab] = useState('email');
-  const [visual, setVisual] = useState(false);
+  const [code, setCode] = useState(null);   // null: the writing view, except for a hand-made HTML design
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -102,17 +102,24 @@ export default function OutreachDrafts({ mailbox }) {
     return letter === 'A' ? fn(s, d) : { ...s, alt: { ...s.alt, [letter]: fn(s.alt?.[letter] ?? BLANK, d) } };
   }) }));
   const htmlMode = Boolean(current && String(current.html || '').trim());
-  // HTML mode holds the whole email: the text as HTML followed by the footer (signature, and on the first email the
-  // logo and disclaimer). What is in the box is exactly what is sent; nothing is added to it.
-  const setHtmlMode = (on) => updateCurrent((s, d) => (on
-    ? { ...s, html: outreachFullHtml(d, at, outreachTextToHtml(s.body) || '<p>Hi {First Name},</p>'), htmlFull: true }
-    : { ...s, html: '', htmlFull: false }));
-  // editing the HTML also rewrites the plain text from it, so the text never falls behind the HTML. The plain text
-  // keeps only the email's own words (the footer is added to text emails anyway).
+  // An HTML email either is the words only (the mailbox footer is added when sending) or, when it was made with its own
+  // footer inside, the whole email. A footer that is still the mailbox's is taken out for editing.
+  const html = htmlMode ? current.html : outreachTextToHtml(current?.body);
+  const words = htmlMode && current.htmlFull ? outreachBodyOfFull(drafts, at, current.html) : html;
+  const whole = Boolean(htmlMode && current.htmlFull && words === current.html);
+  // the writing view would simplify a hand-made HTML design (<div>, <style>...), so those open as code
+  const design = htmlMode && /<(div|style|center|font)\b/i.test(current.html);
+  const showCode = code ?? design;
+  // the plain text is rewritten from the HTML, so it never falls behind
+  const setHtml = (value, full) => updateCurrent((s, d) => {
+    const htmlFull = Boolean(full && value.trim());
+    return { ...s, html: value, htmlFull, body: outreachHtmlToText(htmlFull ? outreachBodyOfFull(d, at, value) : value) };
+  });
   const setStepField = (k) => (e) => {
     const value = e.target.value;
-    updateCurrent((s, d) => ({ ...s, ...(k === 'html' ? { html: value, htmlFull: true, body: outreachHtmlToText(outreachBodyOfFull(d, at, value)) } : { [k]: value }) }));
+    updateCurrent((s) => ({ ...s, [k]: value }));
   };
+  const columns = [...new Set([...OUTREACH_FIELDS, ...(cfg?.columns ?? [])])].filter(name => name.toLowerCase() !== 'email');
   const copyFromA = () => updateCurrent(() => ({ subject: stepObj.subject, body: stepObj.body, html: stepObj.html || '', htmlFull: Boolean(stepObj.htmlFull) }));
   const gap = stepObj?.gap ?? defaultGaps[at - 1] ?? 3;
   const setGap = (e) => {
@@ -184,7 +191,7 @@ export default function OutreachDrafts({ mailbox }) {
     if (!window.confirm(`Remove ${meta.label}? Nothing more is sent from it. Its contacts and history are kept, and you can restore it. This is saved right away.`)) return;
     setArchived(key, true);
   };
-  const openList = (next) => { setList(next); setStep(0); setVersion('A'); };
+  const openList = (next) => { setList(next); setStep(0); setVersion('A'); setCode(null); };
 
   const write = async (value) => {
     const { error: e } = await getDb().from('app_settings').upsert([{ key: box.key, value, description: 'Cold-email sectors, drafts, footer and emails a day (dashboard > Drafts)' }], { onConflict: 'key' });
@@ -250,12 +257,12 @@ export default function OutreachDrafts({ mailbox }) {
       {tab === 'email' && meta && (
         <>
           <div className="st-chips" role="group" aria-label="Email">
-            {Array.from({ length: stepCount }, (_, i) => <button key={i} type="button" className="st-chip" aria-pressed={at === i} onClick={() => setStep(i)}>{outreachStepName(i)}{i < ready ? null : <small>empty</small>}</button>)}
+            {Array.from({ length: stepCount }, (_, i) => <button key={i} type="button" className="st-chip" aria-pressed={at === i} onClick={() => { setStep(i); setCode(null); }}>{outreachStepName(i)}{i < ready ? null : <small>empty</small>}</button>)}
             {stepCount < meta.steps && <button type="button" className="st-chip" onClick={addFollowup} title={`Up to ${meta.steps - 1} follow-ups for ${meta.label}`}>+ Add follow-up</button>}
             {at > 0 && <button type="button" className="st-chip" disabled={busy} onClick={deleteFollowup} style={{ color: '#b42318' }}>Delete this follow-up</button>}
           </div>
           <div className="st-chips" role="group" aria-label="Version">
-            {versions.length > 1 && versions.map(v => <button key={v} type="button" className="st-chip" aria-pressed={letter === v} onClick={() => setVersion(v)}>Version {v}{activeVersions(cfg).includes(v) ? null : <small>off</small>}</button>)}
+            {versions.length > 1 && versions.map(v => <button key={v} type="button" className="st-chip" aria-pressed={letter === v} onClick={() => { setVersion(v); setCode(null); }}>Version {v}{activeVersions(cfg).includes(v) ? null : <small>off</small>}</button>)}
             {versions.length < 26 && <button type="button" className="st-chip" onClick={addVersion} title="Test another subject or wording">+ Add version {nextVersionLetter(versions)}</button>}
           </div>
           {versions.length > 1 && (
@@ -275,18 +282,15 @@ export default function OutreachDrafts({ mailbox }) {
               <div className="st-body" style={{ display: 'grid', gap: 10, padding: 16 }}>
                 {at > 0 && <label className="st-label" style={{ display: 'grid', gap: 4, maxWidth: 320 }}>Working days after the previous email<input className="st-input" type="number" min={1} max={90} value={stepObj.gap ?? gap} onChange={setGap} /></label>}
                 <label className="st-label" style={{ display: 'grid', gap: 4 }}>Subject<input className="st-input" value={current.subject} onChange={setStepField('subject')} placeholder={letter === 'A' ? '' : 'Same as version A'} /></label>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={htmlMode} onChange={(e) => { setVisual(false); setHtmlMode(e.target.checked); }} />Write this email in HTML</label>
-                <button type="button" className="st-btn" aria-pressed={visual} onClick={() => setVisual(!visual)}>{visual ? 'Close writing tools' : 'Open writing tools'}</button>
-                {visual
-                  ? <EmailWritingEditor key={`${key}:${at}:${letter}`} html={htmlMode ? outreachBodyOfFull(drafts, at, current.html).trimEnd() : outreachTextToHtml(current.body)} disabled={busy} onChange={html => {
-                    // when the footer could not be told apart, the editor shows the whole email, so none is added
-                    const whole = htmlMode && outreachBodyOfFull(drafts, at, current.html) === current.html;
-                    setStepField('html')({ target: { value: html && !whole ? outreachFullHtml(drafts, at, html) : html } });
-                  }} />
-                  : htmlMode
-                  ? <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email (HTML)<textarea className="st-input" rows={16} spellCheck={false} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} value={current.html} onChange={setStepField('html')} /></label>
-                  : <label className="st-label" style={{ display: 'grid', gap: 4 }}>Email<textarea className="st-input" rows={16} value={current.body} onChange={setStepField('body')} placeholder={letter === 'A' ? '' : 'Leave empty to send version A\'s text'} /></label>}
-                <p className="st-hint" style={{ margin: 0 }}>Any column of the list in curly brackets, like {'{First Name}'}, {'{Company Name}'} or {'{Industry}'}, is filled in with that contact's value from that column. {htmlMode ? 'This is the whole email, footer included, and it is sent exactly as it is here. Changes to the mailbox footer later do not change it. Untick to go back to plain text with the mailbox footer.' : 'A blank line starts a new paragraph; lines starting with "- " or "* " become bullet points. The footer is added below.'}</p>
+                <div className="st-row" style={{ gap: 8, justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="st-label">Email</span>
+                  <button type="button" className="st-btn sm" aria-pressed={showCode} onClick={() => setCode(!showCode)}>{showCode ? 'Back to writing' : 'HTML code'}</button>
+                </div>
+                {design && <p className="st-hint" style={{ margin: 0 }}>This email has its own HTML design. Editing it in the writing view would simplify the design.</p>}
+                {showCode
+                  ? <textarea className="st-input" aria-label="Email HTML" rows={18} spellCheck={false} style={{ fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12 }} value={htmlMode ? current.html : html} onChange={e => setHtml(e.target.value, current.htmlFull)} />
+                  : <RichEmailEditor key={`${key}:${at}:${letter}`} html={whole ? current.html : words.trimEnd()} fields={columns} disabled={busy} onChange={value => setHtml(value, whole)} />}
+                <p className="st-hint" style={{ margin: 0 }}>Enter starts a new paragraph, Shift+Enter a new line. {'{First Name}'} and other columns of the list are filled in for each contact. {letter !== 'A' && !htmlMode && !current.body.trim() ? 'Leave it empty to send version A\'s text. ' : ''}{current.htmlFull && (whole || showCode) ? 'This email carries its own footer and is sent exactly as it is.' : 'The mailbox footer is added below.'}</p>
                 {unknown.length > 0 && <p role="alert" className="st-alert" style={{ margin: 0 }}>{unknown.map(n => `{${n}}`).join(', ')} {unknown.length === 1 ? 'is not a column' : 'are not columns'} of {meta.label}, so {unknown.length === 1 ? 'it' : 'they'} would be blank.</p>}
                 {at >= ready && at > 0 && <p className="st-hint" style={{ margin: 0 }}>A list sends its emails in order and stops at the first empty one, so fill in {outreachStepName(ready)} first.</p>}
                 <label className="st-label" style={{ display: 'grid', gap: 4, maxWidth: 220 }}>First emails a day ({meta.label})<input className="st-input" type="number" min={0} max={1000} value={cfg.perDay} onChange={setPerDay} /></label>

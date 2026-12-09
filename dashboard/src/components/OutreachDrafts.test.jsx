@@ -2,7 +2,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultDrafts } from '../lib/outreachEmail';
+import { defaultDrafts, outreachFooterHtml } from '../lib/outreachEmail';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -148,8 +148,11 @@ describe('OutreachDrafts', () => {
     await act(async () => { button(el, /^Universities/).click(); });
     expect(frame()).toBeNull();
     const [subject] = el.querySelectorAll('input.st-input');
-    await act(async () => { type(subject, 'Partnering with {Company Name}'); type(el.querySelector('textarea'), 'Hi {First Name},\n\nHello.'); });
-    expect(frame().getAttribute('srcdoc')).toContain('<p>Hi Priya,</p>');
+    const write = (value) => act(async () => { el.querySelector('.re-page').editor.commands.setContent(value, { emitUpdate: true }); });
+    await act(async () => { type(subject, 'Partnering with {Company Name}'); });
+    await write('<p>Hi {First Name},</p><p>Hello.</p>');
+    expect(frame().getAttribute('srcdoc')).toContain('<p>Hi Priya,</p><p>Hello.</p>');
+    expect(frame().getAttribute('srcdoc').match(/Kind regards,/g)).toHaveLength(1);
     await act(async () => { button(el, /^Save drafts$/).click(); });
     await flush();
     expect(upsert).toHaveBeenCalled();
@@ -167,17 +170,13 @@ describe('OutreachDrafts', () => {
     expect(sent.html).toBe(frame().getAttribute('srcdoc'));
     expect(`${sent.subject} ${sent.html}`).not.toMatch(/test/i);
 
-    // switching to HTML starts from the text as HTML, and the preview follows the HTML
-    await act(async () => { el.querySelector('input[type="checkbox"]').click(); });
+    // the HTML view holds the words only; the mailbox footer is added when sending
+    await click(el, /^HTML code$/);
     const html = el.querySelector('textarea');
-    // the HTML box is the whole email: the text, then the signature, logo and disclaimer
-    expect(html.value.startsWith('<p>Hi {First Name},</p>\n<p>Hello.</p>\n<p style="margin-bottom:2px;">Kind regards,')).toBe(true);
-    expect(html.value).toContain('<img src="https://lh3.googleusercontent.com/');
-    expect(html.value).toContain('Disclaimer:');
-    // and the preview shows it once (nothing is added under it)
-    expect(frame().getAttribute('srcdoc').match(/Kind regards,/g)).toHaveLength(1);
+    expect(html.value).toBe('<p>Hi {First Name},</p><p>Hello.</p>');
     await act(async () => { type(html, '<h2>Hello {First Name}</h2>'); });
     expect(frame().getAttribute('srcdoc')).toContain('<h2>Hello Priya</h2>');
+    expect(frame().getAttribute('srcdoc').match(/Kind regards,/g)).toHaveLength(1);
 
     // any {Column} typed in the draft gets a sample box, and the preview uses it
     await act(async () => { type(el.querySelector('textarea'), '<p>We help Australian {Industry}</p>'); });
@@ -186,38 +185,45 @@ describe('OutreachDrafts', () => {
     await act(async () => { type(industry, 'universities'); });
     expect(frame().getAttribute('srcdoc')).toContain('<p>We help Australian universities</p>');
 
-    // the plain text follows the HTML: switching HTML off shows the latest wording, and saving keeps both
+    // the plain text follows the HTML
     await act(async () => { button(el, /^Save drafts$/).click(); });
     await flush();
-    expect(JSON.parse(store.value).lists.universities.steps[0].body).toBe('We help Australian {Industry}');
-    await act(async () => { el.querySelector('input[type="checkbox"]').click(); });
-    expect(el.querySelector('textarea').value).toBe('We help Australian {Industry}');
+    expect(JSON.parse(store.value).lists.universities.steps[0]).toMatchObject({ body: 'We help Australian {Industry}', html: '<p>We help Australian {Industry}</p>', htmlFull: false });
     act(() => root.unmount());
   });
 });
 
-it('saves rich writing edits and keeps the campaign footer', async () => {
-  store.value = JSON.stringify(defaultDrafts('maria'));
-  upsert.mockImplementation(async rows => { store.value = rows[0].value; return { error: null }; });
-  const el = document.createElement('div');
-  document.body.append(el);
-  const root = createRoot(el);
-  try {
-    await act(async () => root.render(<OutreachDrafts mailbox="maria" />));
-    await flush();
-    await act(async () => button(el, /^Open writing tools$/).click());
-    const editor = el.querySelector('[contenteditable="true"]');
-    await act(async () => {
-      editor.innerHTML = '<p><strong>Clinical hiring update</strong></p>';
-      editor.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await act(async () => button(el, /^Save drafts$/).click());
-    const draft = JSON.parse(store.value).lists.healthcare.steps[0];
-    expect(draft.body).toBe('Clinical hiring update');
-    expect(draft.html).toContain('<strong>Clinical hiring update</strong>');
-    expect(draft.html).toContain('Kind regards');
-  } finally {
-    await act(async () => root.unmount());
-    el.remove();
-  }
+const mounted = async (drafts) => {
+  store.value = JSON.stringify(drafts);
+  return open('maria');
+};
+
+it('saves formatted writing without copying the footer into the email', async () => {
+  const page = await mounted(defaultDrafts('maria'));
+  expect(JSON.parse(store.value).lists.healthcare.steps[0].html).toBeFalsy();
+  await act(async () => { page.el.querySelector('.re-page').editor.commands.setContent('<p><strong>Clinical hiring update</strong></p><ul><li><p>Nurses</p></li></ul>', { emitUpdate: true }); });
+  await click(page.el, /^Save drafts$/);
+  await flush();
+  const draft = JSON.parse(store.value).lists.healthcare.steps[0];
+  expect(draft.html).toContain('<strong>Clinical hiring update</strong>');
+  expect(draft.html).toContain('<li>Nurses</li>');
+  expect(draft.html).not.toContain('Kind regards');
+  expect(draft.htmlFull).toBe(false);
+  expect(draft.body).toContain('- Nurses');
+  expect(page.el.querySelector('iframe').getAttribute('srcdoc')).toContain('Kind regards');
+  page.close();
+});
+
+it('takes the mailbox footer out of an email that was saved with it, and leaves a hand-made design as code', async () => {
+  const drafts = defaultDrafts('maria');
+  const footer = outreachFooterHtml(drafts, 0, name => `{${name}}`);
+  drafts.lists.healthcare.steps[0] = { subject: 'A', body: 'Hi', html: `<p>Hi</p>\n${footer}`, htmlFull: true };
+  drafts.lists.healthcare.steps[1] = { subject: 'B', body: 'Design', html: '<div style="padding:20px">Design</div>', htmlFull: true };
+  const page = await mounted(drafts);
+  expect(page.el.querySelector('.re-page').textContent).toBe('Hi');
+  expect(page.el.textContent).toContain('Saved');   // opening an email does not change it
+  await click(page.el, /^Follow-up 1/);
+  expect(page.el.querySelector('.re-page')).toBeNull();
+  expect(page.el.querySelector('textarea').value).toBe('<div style="padding:20px">Design</div>');
+  page.close();
 });

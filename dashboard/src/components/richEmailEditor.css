@@ -1,0 +1,39 @@
+.re { border: 1px solid var(--st-line, #d9d9d9); border-radius: 8px; overflow: hidden; }
+.re-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px; border-bottom: 1px solid var(--st-line, #d9d9d9); }
+.re-bar select { height: 28px; max-width: 130px; border: 1px solid var(--st-line, #d9d9d9); border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12px; }
+.re-bar select option { color: #222; background: #fff; }
+.re-context { gap: 6px; font-size: 12px; }
+.re-tool { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.re-tool:hover:not(:disabled) { background: rgba(127, 127, 127, 0.18); }
+.re-tool[aria-pressed='true'] { background: rgba(26, 115, 232, 0.2); }
+.re-tool:disabled { opacity: 0.35; cursor: default; }
+.re-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--st-line, #d9d9d9); }
+.re-colour { display: inline-flex; flex-direction: column; align-items: center; width: 28px; font-size: 12px; font-weight: 700; line-height: 14px; cursor: pointer; }
+.re-colour input { width: 20px; height: 10px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.re-mark { background: rgba(255, 245, 157, 0.35); border-radius: 6px; }
+.re-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--st-line, #d9d9d9); }
+.re-panel .st-input { flex: 1 1 180px; }
+
+/* the page looks like the email: same font, size, line height and spacing */
+.re-page { min-height: 320px; max-height: 70vh; overflow-y: auto; padding: 16px; background: #fff; color: #222; font-family: Calibri, Arial, sans-serif; font-size: 11pt; line-height: 1.6; overflow-wrap: anywhere; outline: none; }
+.re-page > :first-child { margin-top: 0; }
+.re-page p { margin: 1em 0; }
+.re-page h1 { font-size: 2em; margin: 0.67em 0; color: #222; }
+.re-page h2 { font-size: 1.5em; margin: 0.83em 0; color: #222; }
+.re-page h3 { font-size: 1.17em; margin: 1em 0; color: #222; }
+.re-page ul, .re-page ol { margin: 1em 0; padding-left: 32px; }
+.re-page ul { list-style: disc; }
+.re-page ol { list-style: decimal; }
+.re-page li ul, .re-page li ol { margin: 0; padding-left: 28px; }
+.re-page li ul { list-style: circle; }
+.re-page li p { margin: 0; }
+.re-page a { color: #1155cc; text-decoration: underline; }
+.re-page blockquote { margin: 1em 0; padding-left: 12px; border-left: 3px solid #ccc; color: #555; }
+.re-page table { border-collapse: collapse; margin: 1em 0; width: 100%; table-layout: fixed; }
+.re-page td, .re-page th { border: 1px solid #bbb; padding: 6px 10px; vertical-align: top; text-align: left; }
+.re-page th { background: #f2f2f2; }
+.re-page td p, .re-page th p { margin: 0; }
+.re-page .selectedCell { background: #dbeafe; }
+.re-page img { max-width: 100%; height: auto; }
+.re-page p[data-email-button] a { color: #fff; text-decoration: none; pointer-events: none; }
+.re-page .ProseMirror-selectednode { outline: 2px solid #1a73e8; }

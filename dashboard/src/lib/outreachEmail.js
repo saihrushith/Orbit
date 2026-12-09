@@ -183,8 +183,6 @@ export const outreachStepName = (i) => (i === 0 ? 'First email' : `Follow-up ${i
 
 // Placeholders stay as they are when HTML is shown in the editor.
 const keepPlaceholders = (name) => `{${String(name).replace(/\s+/g, ' ').trim()}}`;
-// The whole email k as HTML for the editor: the given body HTML followed by the footer (placeholders kept).
-export const outreachFullHtml = (drafts, k, bodyHtml) => String(bodyHtml || '').replace(/\s+$/, '') + '\n' + outreachFooterHtml(drafts, k, keepPlaceholders);
 // The body part of a whole-email HTML (the footer cut off when it is still exactly the mailbox footer), for the plain text.
 export function outreachBodyOfFull(drafts, k, html) {
   const foot = outreachFooterHtml(drafts, k, keepPlaceholders);
@@ -363,19 +361,17 @@ export function normalizeDrafts(mailbox, saved) {
     const defaults = base.lists[l.key]?.steps ?? emptySteps(1);
     // a list keeps as many follow-ups as were saved; one never saved starts with the default ones
     const count = Array.isArray(s.steps) ? Math.min(Math.max(s.steps.length, 1), l.steps) : defaults.length;
-    // an HTML email saved before the footer was part of it: add the footer to its HTML (the email stays the same)
-    const email = (saved_, d, i) => {
+    const email = (saved_, d) => {
       const step = { subject: text(saved_?.subject, d.subject), body: text(saved_?.body, d.body), html: text(saved_?.html, ''), htmlFull: saved_?.htmlFull === true };
-      if (step.html.trim() && !step.htmlFull) { step.html = outreachFullHtml(out, i, step.html); step.htmlFull = true; }
       if (!step.html.trim()) step.htmlFull = false;
       return step;
     };
     const steps = Array.from({ length: count }, (_, i) => {
       const from = s.steps?.[i];
-      const step = email(from, defaults[i] || { subject: '', body: '' }, i);
+      const step = email(from, defaults[i] || { subject: '', body: '' });
       if (i > 0 && Number.isInteger(from?.gap) && from.gap >= 1 && from.gap <= 90) step.gap = from.gap;
       const alt = Object.entries(from?.alt ?? {});
-      if (alt.length) step.alt = Object.fromEntries(alt.map(([letter, v]) => [letter, email(v, { subject: '', body: '' }, i)]));
+      if (alt.length) step.alt = Object.fromEntries(alt.map(([letter, v]) => [letter, email(v, { subject: '', body: '' })]));
       return step;
     });
     const perDay = Number(s.perDay);
