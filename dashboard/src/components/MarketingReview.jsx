@@ -9,7 +9,7 @@ import './marketingReview.css';
 
 const TABS = [['pending', 'To Review'], ['reviewed', 'Reviewed'], ['followups', 'Follow-ups']];
 const OWNERS = ['Marketing', ...PEOPLE];
-const REASONS = ['Dead lead', 'Closed', 'Four unanswered follow-ups'];
+const REASONS = ['Dead lead', 'Closed', 'Four unanswered follow-ups', 'Assigned to Marketing'];
 const ACTIONS = [['verify', 'Marked reviewed'], ['assign', 'Reassigned'], ['followup', 'Follow-up scheduled']];
 const bucketOf = lead => lead.bucket || 'pending';
 const reasonOf = lead => lead.reason || lead.review?.reason;

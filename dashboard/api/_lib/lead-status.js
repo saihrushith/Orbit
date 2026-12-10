@@ -1,7 +1,7 @@
 import { fetchAts } from './atsTransport.js';
 import { assertSameOrigin, HttpError, rateLimit, requireTeamMember, sendError } from './server.js';
 import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../../src/lib/leadStage.js';
-import { PEOPLE } from '../../src/lib/taskRules.js';
+import { ASSIGN_TO } from '../../src/lib/taskRules.js';
 import { assignAdminLead, taskOf } from '../tasks.js';
 import { all, ATS_FIELDS, ATS_PROFILE_FIELDS, AUDIT_FIELDS, CHAT_FIELDS, DIGITS, eq, inList, matchLead, order, phoneRows, readLeadHistory, readLeadProfile, select, statuses } from './lead-history.js';
 
@@ -101,7 +101,7 @@ export default async function handler(req, res, body = req.body || {}) {
       return res.json(await readLeadHistory(lead, body));
     }
     if (body.action === 'assign') {
-      if (!PEOPLE.includes(body.to)) throw new HttpError(400, 'Choose Vivek, Deeksha or Harry.');
+      if (!ASSIGN_TO.includes(body.to)) throw new HttpError(400, 'Choose Vivek, Deeksha, Harry or Marketing.');
       if (body.rowId !== undefined) {
         const { lead } = await classifiedLead(body.rowId);
         return res.json(await assignAdminLead(lead, body.to, member));

@@ -15,7 +15,7 @@ import { commentGroupOf } from '../lib/atsInsights';
 import { formatDuration, formatIstClock, formatIstTime } from '../lib/phoneCopy';
 import { phoneCountry } from '../lib/localTime';
 import LocalTime from './LocalTime';
-import { CLOSED_REASONS, KINDS, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, salesDayOf, salesDayStart, commentTextFor, daysOverdue, decide, keepsPositiveOpen, personOfMember, stepLabel, stripKindPrefix } from '../lib/taskRules';
+import { ASSIGN_TO, CLOSED_REASONS, KINDS, MARKETING_OWNER, MAX_FOLLOWUPS, NOTE_KINDS, OPTIONAL_NOTE_KINDS, PEOPLE, salesDayOf, salesDayStart, commentTextFor, daysOverdue, decide, keepsPositiveOpen, personOfMember, stepLabel, stripKindPrefix } from '../lib/taskRules';
 import { ASSIGNMENT_TABS, QUEUE_DATES, countLeadArrivals, queueRange, queueTotals, taskQueues } from '../lib/taskQueues';
 import { TASKS_CSS } from './tasksStyles';
 import CustomersView from './CustomersView';
@@ -291,7 +291,7 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
               <div className="st-row">
                 <select className="st-input" value={assignTo} onChange={e => setAssignTo(e.target.value)} aria-label="Assign to">
                   <option value="">Pick a person</option>
-                  {PEOPLE.filter(p => p !== task.owner).map(p => <option key={p} value={p}>{p}</option>)}
+                  {ASSIGN_TO.filter(p => p !== task.owner).map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
                 <button type="button" className="st-btn" disabled={!assignTo || busy} onClick={assign}>Assign</button>
               </div>
@@ -909,8 +909,9 @@ function LeadsPage({ person, isAdmin, rev, onOpen, onAssigned, nursesVisible }) 
     if (!assignee || !selectedIds.length || selectedIds.length > 2000 || assigning) return;
     setAssigning(true); setError(''); setAddedNote('');
     try {
-      const result = await assignManyTasks(selectedIds, assignee, targetTab);
-      const note = `${result.moved} assigned to ${assignee} · ${QUEUE_LABELS[targetTab]}${result.skipped ? ` · ${result.skipped} skipped` : ''}`;
+      const toMarketing = assignee === MARKETING_OWNER; // Marketing has no tabs: the leads wait in the admin Marketing tab
+      const result = await assignManyTasks(selectedIds, assignee, toMarketing ? undefined : targetTab);
+      const note = `${result.moved} assigned to ${assignee}${toMarketing ? '' : ` · ${QUEUE_LABELS[targetTab]}`}${result.skipped ? ` · ${result.skipped} skipped` : ''}`;
       setPicked(new Set());
       if (result.moved) onAssigned(assignee, targetTab, note);
       else setAddedNote(note);
@@ -940,10 +941,10 @@ function LeadsPage({ person, isAdmin, rev, onOpen, onAssigned, nursesVisible }) 
         <label>Assign to <select className="st-input" value={assignee} disabled={assigning} onChange={event => {
           setAssignee(event.target.value);
           if (event.target.value !== 'Deeksha' && targetTab === 'nurses') setTargetTab('assigned');
-        }}><option value="">Choose person</option>{PEOPLE.map(name => <option key={name}>{name}</option>)}</select></label>
-        <label>Assign tab <select className="st-input" value={targetTab} disabled={assigning} onChange={event => setTargetTab(event.target.value)}>
+        }}><option value="">Choose person</option>{ASSIGN_TO.map(name => <option key={name}>{name}</option>)}</select></label>
+        {assignee !== MARKETING_OWNER && <label>Assign tab <select className="st-input" value={targetTab} disabled={assigning} onChange={event => setTargetTab(event.target.value)}>
           {ASSIGNMENT_TABS.filter(id => id !== 'nurses' || (assignee === 'Deeksha' && nursesVisible)).map(id => <option key={id} value={id}>{QUEUE_LABELS[id]}</option>)}
-        </select></label>
+        </select></label>}
         <button type="button" className="st-btn primary sm" disabled={!assignee || !selectedIds.length || selectedIds.length > 2000 || assigning} onClick={assignSelected}>
           {assigning ? 'Assigning…' : 'Assign'}
         </button>
@@ -1219,7 +1220,7 @@ function HeldLeads() {
             <td>{exactText(row.at)}</td>
             <td><div className="st-row">
               <select className="st-input" aria-label={`Assign ${row.name || 'lead'} to`} value={assignee} disabled={assigning !== null} onChange={e => setChoices(previous => ({ ...previous, [row.id]: e.target.value }))}>
-                {PEOPLE.map(person => <option key={person}>{person}</option>)}
+                {ASSIGN_TO.map(person => <option key={person}>{person}</option>)}
               </select>
               <button type="button" className="st-btn primary" disabled={assigning !== null} onClick={() => assign(row, assignee)}>{assigning === row.id ? 'Assigning…' : 'Assign'}</button>
             </div></td>
@@ -1341,7 +1342,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
 
   const toggleOne = (id) => setSelected(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const toggleAll = (ids) => setSelected(prev => (ids.every(id => prev.has(id)) ? new Set([...prev].filter(id => !ids.includes(id))) : new Set([...prev, ...ids])));
-  const transferTargets = PEOPLE.filter(p => p !== (data?.person || me));
+  const transferTargets = ASSIGN_TO.filter(p => p !== (data?.person || me));
   const transfer = async (to) => {
     const ids = [...selected].filter(id => list.some(r => r.task.lead_id === id));
     if (!ids.length) return;
@@ -1403,7 +1404,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   };
   const noun = { numbers: 'reports', leads: 'leads', emails: 'emails', leave: 'leave', customers: 'customers', tasks: 'tasks' }[view] || 'tasks';
   const title = !isAdmin ? `My ${noun}${me ? ` – ${me}` : ''}` : view === 'marketing' ? 'Marketing' : view === 'customers' ? 'Customers' : view === 'held' ? 'Hold Leads' : view === 'overview' ? 'Team overview' : view === 'tracking' ? 'Tracking' : view === 'settings' ? 'Holidays & settings' : `${person}'s ${noun}`;
-  const subtitle = view === 'marketing' ? 'Migration Leads only · Verify dead, closed, and unanswered leads' : view === 'held' ? 'New arrivals awaiting an admin assignment' : view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off and the Nurses list';
+  const subtitle = view === 'marketing' ? 'Leads assigned to Marketing, and Migration Leads to verify (dead, closed, unanswered)' : view === 'held' ? 'New arrivals awaiting an admin assignment' : view === 'customers' ? 'Leads that were converted into customers, and how well the leads convert' : view === 'leave' ? 'Harry and Deeksha cover each other while one of them is away' : view === 'leads' ? 'Every ATS column of the leads that are yours. A change here is a change in the ATS dashboard and sheet' : view === 'emails' ? 'The first-contact emails sent from the leads · India time' : view === 'numbers' ? `${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'tasks' ? `${longDay(today)} · ${LINE_OF[shownPerson] || 'Leads'} · India time` : view === 'overview' ? 'How the three of them are working' : view === 'tracking' ? 'When each lead was opened, its number previewed and copied, and the comment saved · India time' : 'Days off and the Nurses list';
 
   return (
     <div className="st">
@@ -1475,7 +1476,8 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
         {view === 'tracking' && isAdmin && <Tracking today={salesDayOf()} />}
         {view === 'leads' && shownPerson && <LeadsPage key={shownPerson} person={shownPerson} isAdmin={isAdmin} rev={rev} onOpen={setOpenId} nursesVisible={data?.nursesVisible !== false} onAssigned={(to, queue, note) => {
           delete cache.tasks[to]; delete cache.tasks[shownPerson];
-          setPerson(to); setTab(queue); setRegularPreset('today'); setDuePreset('all'); setQ(''); setView('tasks');
+          if (to === MARKETING_OWNER) setView('marketing');
+          else { setPerson(to); setTab(queue); setRegularPreset('today'); setDuePreset('all'); setQ(''); setView('tasks'); }
           setRev(n => n + 1);
           setTimeout(() => setMoveNote(note), 0);
         }} />}

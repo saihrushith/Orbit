@@ -3,7 +3,7 @@ import { callData } from './orbitData.js';
 import { HttpError } from './server.js';
 import { marketingReason } from '../../src/lib/marketingReview.js';
 import { phoneCountry } from '../../src/lib/localTime.js';
-import { decodeCall, isMigrationLeadsReference, istIso, MAX_FOLLOWUPS } from '../../src/lib/taskRules.js';
+import { decodeCall, isMigrationLeadsReference, istIso, MARKETING_OWNER, MAX_FOLLOWUPS } from '../../src/lib/taskRules.js';
 
 const taskFields = 'lead_id,owner,state,pool,step,due_date,closed_reason,updated_at';
 const eventsFor = ids => all('task_events', 'id,lead_id,kind,detail,at,person',
@@ -11,10 +11,18 @@ const eventsFor = ids => all('task_events', 'id,lead_id,kind,detail,at,person',
 const write = request => callData({ op: 'query', request }).then(data => data?.rows || []);
 
 export function marketingEntry(task, lead, history) {
-  if (!isMigrationLeadsReference(lead.References)) return null;
   const event = history.findLast(entry => entry.kind === 'marketing_review');
   const detail = event ? decodeCall(event.detail) : null;
   const review = detail && { ...detail, at: event.at, by: event.person };
+  // A lead assigned to Marketing (from any Assign choice, any Reference) waits here as a Marketing follow-up until it is assigned to
+  // someone again; a Verify saved after the assignment moves it to Reviewed.
+  if (task.owner === MARKETING_OWNER) {
+    const verified = review?.operation === 'verify' && Date.parse(review.at) >= Date.parse(task.updated_at);
+    const due = review?.operation === 'followup' && review.owner === MARKETING_OWNER ? review.dueDay : task.due_date;
+    const reason = marketingReason(task, lead['Latest Comments'], history) || 'Assigned to Marketing';
+    return { bucket: verified ? 'reviewed' : 'followups', reason, review, due: verified ? null : due, followupOwner: verified ? null : MARKETING_OWNER };
+  }
+  if (!isMigrationLeadsReference(lead.References)) return null;
   const reason = marketingReason(task, lead['Latest Comments'], history);
   const due = review?.operation === 'followup'
     ? (review.owner === 'Marketing' ? review.dueDay : task.state === 'active' ? task.due_date : null)
@@ -25,13 +33,14 @@ export function marketingEntry(task, lead, history) {
 }
 
 export async function listMarketingReview() {
-  const [concluded, fourth, dead, closed, reviews] = await Promise.all([
+  const [concluded, fourth, dead, closed, reviews, withMarketing] = await Promise.all([
     all('lead_tasks', taskFields, [inList('closed_reason', ['dead', 'closed', 'finished'])], [order('lead_id')]),
     all('lead_tasks', taskFields, [eq('state', 'active'), { col: 'step', op: 'gte', value: MAX_FOLLOWUPS }], [order('lead_id')]),
     ...['dead lead%', 'closed%'].map(value => all('ats', 'id', [{ col: 'Latest Comments', op: 'ilike', value }])),
-    all('task_events', 'id,lead_id', [eq('kind', 'marketing_review')])
+    all('task_events', 'id,lead_id', [eq('kind', 'marketing_review')]),
+    all('lead_tasks', taskFields, [eq('owner', MARKETING_OWNER)], [order('lead_id')])
   ]);
-  const candidates = new Map([...concluded, ...fourth].map(task => [Number(task.lead_id), task]));
+  const candidates = new Map([...concluded, ...fourth, ...withMarketing].map(task => [Number(task.lead_id), task]));
   const tagged = [...new Set([...dead, ...closed].map(row => Number(row.id)).concat(reviews.map(row => Number(row.lead_id))))].filter(id => !candidates.has(id));
   for (let i = 0; i < tagged.length; i += 200) {
     const tasks = await all('lead_tasks', taskFields, [inList('lead_id', tagged.slice(i, i + 200))], [order('lead_id')]);

@@ -14,7 +14,7 @@ import { parseLeadDate } from '../src/lib/leadAnalytics.js';
 import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../src/lib/leadStage.js';
 import { distributeMigrationBacklog, hasSalesCronSecret } from './_lib/migration-backlog.js';
 import { listMarketingReview, marketingLead, marketingProfile, readLeadHistory, recordMarketingReview } from './_lib/marketing-review.js';
-import { PEOPLE, DEFAULT_DRIP_PER_DAY, istIso, salesDayOf, salesDayStart, assignNewLead, holdSalesArrival, assignExistingLead, isSalesTeamReference, assignValues, keepsPositiveOpen, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
+import { PEOPLE, ASSIGN_TO, MARKETING_OWNER, DEFAULT_DRIP_PER_DAY, istIso, salesDayOf, salesDayStart, assignNewLead, holdSalesArrival, assignExistingLead, isSalesTeamReference, assignValues, keepsPositiveOpen, withoutPriority, stepColumn, LEAVE_COVER, onLeave, leaveMark, commentTextFor, decodeCall, decide, firstDueDay, nextWorkingDay, personOfMember, summarizeTasks } from '../src/lib/taskRules.js';
 
 // The sales tasks (Tasks tab): who works which lead, the followups, the tracker and the admin numbers. Rules: src/lib/taskRules.js.
 // The Latest Comments themselves stay in the ATS table: a save goes through the same ATS service as every other cell edit, so the sheet,
@@ -54,6 +54,7 @@ const MAX_LEAVE_DAYS = 120;
 const MAX_BULK = 2000; // leads moved to another person in one go
 const isId = (v) => Number.isInteger(v) && v >= 2 && v <= 10_000_000;
 const isPerson = (v) => PEOPLE.includes(v);
+const isAssignee = (v) => ASSIGN_TO.includes(v); // the three people or Marketing
 // The cells a person may change on their Leads page. Latest Comments goes through the comment form (it moves the task), the phone number is
 // hidden, and Date, References, New Comments, Top Priority and Category are fixed or filled in by the system.
 export const EDITABLE = ['Full Name', 'Email', 'AlternateEmail', 'Region', 'Position', 'Status', 'Qualified Lead', 'Sales Qualified Lead', 'Lead Relevancy', 'Screening Date', 'Candidate Follow-up Date'];
@@ -94,7 +95,7 @@ export function validateTasksRequest(body) {
       return { action };
     case 'releaseHeld':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
-      if (!isPerson(body.to)) throw new HttpError(400, 'Unknown person');
+      if (!isAssignee(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha, Harry or Marketing');
       return { action, leadId: body.leadId, to: body.to };
     case 'open':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
@@ -180,14 +181,15 @@ export function validateTasksRequest(body) {
     }
     case 'assign':
       if (!isId(body.leadId)) throw new HttpError(400, 'Invalid lead');
-      if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
+      if (!isAssignee(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha, Harry or Marketing');
       return { action, leadId: body.leadId, to: body.to };
     case 'assignMany': {
       const ids = Array.isArray(body.leadIds) ? [...new Set(body.leadIds)] : [];
       if (!ids.length || ids.length > MAX_BULK || !ids.every(isId)) throw new HttpError(400, `Pick between 1 and ${MAX_BULK} leads`);
-      if (!isPerson(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha or Harry');
+      if (!isAssignee(body.to)) throw new HttpError(400, 'Pick Vivek, Deeksha, Harry or Marketing');
       if (body.tab !== undefined && !ASSIGNMENT_TABS.includes(body.tab)) throw new HttpError(400, 'Pick an assignment tab');
       if (body.tab === 'nurses' && body.to !== 'Deeksha') throw new HttpError(400, 'Nurses is available for Deeksha only');
+      if (body.tab && body.to === MARKETING_OWNER) throw new HttpError(400, 'Marketing has no tabs: assign to Marketing without a tab');
       return { action, leadIds: ids, to: body.to, tab: body.tab };
     }
     case 'customers':
@@ -466,7 +468,7 @@ async function handOverTask(task, { to, member, me, today, holidays }) {
 // An explicit admin assignment can also release a held lead or create its first Sales task.
 export async function assignAdminLead(lead, to, member) {
   if (member.role !== 'admin') throw new HttpError(403, 'Only an admin can do this');
-  if (!isPerson(to)) throw new HttpError(400, 'Unknown person');
+  if (!isAssignee(to)) throw new HttpError(400, 'Unknown person');
   const leadId = Number(lead.id);
   const [existing, holidays] = await Promise.all([taskOf(leadId), loadHolidays()]);
   const today = salesDayOf();

@@ -1,4 +1,4 @@
--- ATS column "Assigned To": type Vivek, Deeksha or Harry (not case sensitive, the first name is enough) and the lead is handed to that person.
+-- ATS column "Assigned To": type Vivek, Deeksha, Harry or Marketing (not case sensitive, the first name is enough) and the lead is handed over (Marketing = the admin Marketing tab).
 -- It follows the same rules as the Assign button in the Tasks screen (taskRules.js assignValues):
 --   - a lead with no task gets one for that person; an open lead moves and is due the next working day (Sunday and work_holidays are off, IST)
 --   - a closed lead is opened again as a new lead, except a Positive or Converted one, which only changes owner
@@ -15,7 +15,7 @@ DECLARE
 BEGIN
   BEGIN
     IF TG_OP = 'UPDATE' AND NEW."Assigned To" IS NOT DISTINCT FROM OLD."Assigned To" THEN RETURN NULL; END IF;
-    who := initcap(substring(lower(btrim(coalesce(NEW."Assigned To", ''))) from '^(vivek|deeksha|harry)\M'));
+    who := initcap(substring(lower(btrim(coalesce(NEW."Assigned To", ''))) from '^(vivek|deeksha|harry|marketing)\M'));
     IF who IS NULL OR who = '' THEN RETURN NULL; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.app_settings WHERE key = 'tasks_last_event_id') THEN RETURN NULL; END IF;
     WHILE extract(dow FROM d) = 0 OR EXISTS (SELECT 1 FROM public.work_holidays h WHERE h.day = d) LOOP d := d + 1; END LOOP;

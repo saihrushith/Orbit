@@ -10,6 +10,10 @@ import { scopeOfReference } from './atsScope.js';
 import { commentGroupOf } from './atsInsights.js';
 
 export const PEOPLE = ['Vivek', 'Deeksha', 'Harry'];
+// "Marketing" is not a person: a lead assigned to Marketing leaves the sales lists and waits in the admin Marketing tab (Marketing review)
+// until it is assigned to someone again. Every Assign / Transfer choice offers it after the three people.
+export const MARKETING_OWNER = 'Marketing';
+export const ASSIGN_TO = [...PEOPLE, MARKETING_OWNER];
 export const MAX_FOLLOWUPS = 4;
 export const FOLLOWUP_GAP_DAYS = 2;
 export const DEFAULT_DRIP_PER_DAY = 10;

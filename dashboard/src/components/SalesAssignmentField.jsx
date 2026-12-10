@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { leadStatusRequest } from '../lib/leadStatusClient';
-import { PEOPLE } from '../lib/taskRules';
+import { ASSIGN_TO } from '../lib/taskRules';
 import './salesAssignmentField.css';
 
 export default function SalesAssignmentField({ rowId, conversationId, owner, disabled, onAssigned, onBusyChange }) {
@@ -38,7 +38,7 @@ export default function SalesAssignmentField({ rowId, conversationId, owner, dis
         setFeedback('');
       }}>
         <option value="">{owner ? `Sales owner: ${owner}` : 'Select a Sales team member'}</option>
-        {PEOPLE.map(person => <option key={person}>{person}</option>)}
+        {ASSIGN_TO.map(person => <option key={person}>{person}</option>)}
       </select>
       <button type="button" disabled={!to || busy || disabled} onClick={assign}>{busy ? 'Assigning…' : 'Assign'}</button>
     </div>
