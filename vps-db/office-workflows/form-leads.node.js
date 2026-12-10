@@ -96,22 +96,28 @@ const SOURCES = [
     ]
   },
   {
-    // Working Holiday Visa 417 - Europe Meta form (Sheet1 of the Meta Automated Lead Delivery spreadsheet). Position = Working Holiday visa, Reference = Migration Leads.
-    // The phone comes as p:+32484735065 (only the digits are kept); the WhatsApp number is used when the phone is missing.
+    // Sheet1 of the Meta Automated Lead Delivery spreadsheet (table whv_417_europe). It was the Working Holiday Visa 417 - Europe form; since 2026-12-09
+    // the tab holds the Agricultural Service Technician form. Position = Service Technician, Reference = Marketing Leads.
+    // The phone comes as p:+923421470063 (only the digits are kept); the WhatsApp number is used when the phone is missing.
+    // created_time (2026-12-09T04:08:26-05:00) becomes its IST day through dateOnly.
+    // The long question headers are stored under shortened column names (name prefix + hash), so those exact names are used here.
     trigger: 'WHV 417 Europe: row added or updated',
     ...META,
-    marker: 'Source: Working Holiday Visa 417 - Europe (Meta form)',
+    marker: 'Source: Service Technician (Meta form)',
+    reference: 'Marketing Leads',
     phoneFn: (row) => digits(pick(row, 'phone_number')) || digits(pick(row, 'whatsapp_number')),
-    position: () => 'Working Holiday visa',
+    position: () => 'Service Technician',
     fields: [
-      ['what_is_your_primary_purpose_for_travelling_to_australia?', 'Purpose of Travel'],
-      ['what_is_your_age_group?', 'Age Group'],
-      ['do_you_hold_a_valid_passport?', 'Valid Passport'],
-      ['have_you_previously_travelled_or_worked_overseas?', 'Travelled or Worked Overseas'],
-      ['when_are_you_planning_to_travel_to_australia?', 'Travel Timeline'],
+      ['how_many_years_of_experience_do_you_have_as_a_heavy_di_23652315', 'Experience'],
+      ['are_you_willing_to_relocate_to_australia,_including_re_509ed221', 'Relocate To Australia (incl. regional)'],
+      ['do_you_have_experience_in_hydraulic_and_electrical_fau_d52604f1', 'Hydraulic/Electrical Fault Finding'],
+      ['the_approximate_expenses_to_relocate_to_australia_are__e49e5048', 'Can Fund AUD 8,000-11,000 Relocation'],
+      ['are_these_funds_currently_available_to_you,_or_would_y_08a9bacb', 'Funds Available'],
+      ['what_technical_qualifications_or_certifications_do_you_hold?', 'Qualifications'],
+      ['date_of_birth', 'Date of Birth'],
       ['whatsapp_number', 'WhatsApp'],
       ['country', 'Country'], ['campaign_name', 'Campaign'], ['form_name', 'Form'], ['platform', 'Platform'],
-      ['lead_status', 'Lead Status'], ['Priority', 'Priority']
+      ['inbox_url', 'Inbox URL'], ['lead_status', 'Lead Status'], ['Priority', 'Priority']
     ]
   },
   {

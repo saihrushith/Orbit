@@ -43,7 +43,8 @@ const SOURCES = {
   email_contacts_all: [EMAIL, 'Contact Pool'], email_contacts_completed: [EMAIL, 'Completed Contact'],
   annie_leads: [ANNIE, 'Leads'], durgaprasad_leads: [DURGAPRASAD, 'Sheet1'], au_university: [AU_UNI, 'AU University'], nurses: [NURSES, 'Nurses'], rn_eoi: [WHV_417, 'RN - EOI'], family_visa: [FAMILY, 'Family Visa'],
   marketing_organic_leads: [MKT_ORGANIC, 'Orbit AU Organic Leads'],
-  // Meta form 'Working Holiday Visa 417 - Europe' (tab Sheet1 of the Meta Automated Lead Delivery spreadsheet); read by Leads -> ATS as Working Holiday visa / Migration Leads.
+  // Tab Sheet1 of the Meta Automated Lead Delivery spreadsheet. It held the 'Working Holiday Visa 417 - Europe' form; since 2026-12-09 it holds the
+  // 'Agricultural Service Technician' form. The table keeps its old name; Leads -> ATS reads it as Service Technician / Marketing Leads.
   whv_417_europe: [WHV_417, 'Sheet1'],
   // Meta form 'Working Holiday Visa 417 - Europe (v2)' (same spreadsheet, adds job_title); read by Leads -> ATS as Working Holiday visa / Migration Leads.
   whv_417_europe_v2: [WHV_417, 'Working Holiday Visa 417 - Europe (v2)'],
