@@ -458,17 +458,24 @@ function OutreachSheets({ mailbox, member, initialSheet, onBack, onLogout }) {
         removed: lists.filter(l => l.archived).map(l => l.table)
       };
     };
-    Promise.resolve()
+    // Asked up to 3 times: one failed read used to show the sheet with no sector tabs.
+    const attempt = (n) => Promise.resolve()
       .then(() => getDb().from('app_settings').select('value').eq('key', OUTREACH_MAILBOX[mailbox].draftsKey).maybeSingle())
-      .then(({ data }) => { if (!off) setFound(read(data?.value ? JSON.parse(data.value) : null)); })
-      .catch(() => { if (!off) setFound({ sectors: [], removed: [] }); });
+      .then(({ data, error }) => { if (error) throw error; if (!off) setFound(read(data?.value ? JSON.parse(data.value) : null)); })
+      .catch(() => {
+        if (off) return;
+        if (n < 3) setTimeout(() => attempt(n + 1), 1500 * n);
+        else setFound({ sectors: [], removed: [], failed: true });
+      });
+    attempt(1);
     return () => { off = true; };
   }, [mailbox]);
   if (!found) return <Loading />;
-  const { sectors, removed } = found;
+  const { sectors, removed, failed } = found;
   const tables = sectors.map(s => s.table_name);
   return (
     <Suspense fallback={<Loading />}>
+      {failed && <div role="alert" style={{ padding: '8px 12px', marginBottom: 8, borderRadius: 8, fontSize: 13, background: 'var(--wa-header-bg)', color: 'var(--wa-text-primary)' }}>Could not load the sectors added on the Drafts page, so their tabs are missing. Refresh the page to try again.</div>}
       <div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}>
         <AtsSheetWorkspace embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables].filter(t => !removed.includes(t))} extraSheets={sectors} initialSheet={initialSheet}
           addableTables={[...emailAddableTables(member), ...(['email_lead', 'custom'].includes(member?.role) ? tables : [])]} onSwitchPortal={onBack} onLogout={onLogout} />

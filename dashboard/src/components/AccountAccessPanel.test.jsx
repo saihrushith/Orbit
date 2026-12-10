@@ -44,7 +44,7 @@ describe('AccountAccessPanel', () => {
     expect(box('Analytics').disabled).toBe(true);
     await act(async () => { host.querySelector('form').requestSubmit(); });
     expect(callAccounts).toHaveBeenCalledWith({ action: 'createAccount', name: 'Priya', email: 'priya@orbit.test', password: 'test-password-1', fullAdmin: false,
-      access: { portals: ['ats-marketing'], references: ['marketing leads'], positions: ['spray painter'] } });
+      access: { portals: ['ats-marketing'], references: ['marketing leads'], positions: ['spray painter'], addRows: false } });
     expect(host.textContent).toContain('Priya can now sign in');
   });
 });

@@ -78,6 +78,14 @@ const shownSheets = (res, allowed, extra) => [
   ...(res.tables || []).filter(t => allowed.includes(t.table_name) && !extra.some(e => e.table_name === t.table_name)),
   ...extra
 ];
+// Without the service's list: every allowed sheet by a readable name (no row counts), sectors with their own names.
+const fallbackSheets = (allowed, extra) => [
+  ...allowed.filter(t => !extra.some(e => e.table_name === t)).map(t => ({
+    table_name: t,
+    label: t === PINNED_SHEET ? 'ATS' : t.replace(/^(sl|email|el_[ms])_/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  })),
+  ...extra
+];
 
 function defaultWidth(column) {
   if (/comment|notes|message/i.test(column)) return 280;
@@ -183,8 +191,19 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     }
   }, [sheet, scope]);
 
+  // The tab list. A slow or failed answer used to leave no tabs at all (the sectors vanished "sometimes"):
+  // now it is asked up to 3 times, and if it still fails the tabs are shown without row counts.
   useEffect(() => {
-    listSheets().then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => { /* the open sheet still works */ });
+    let off = false;
+    const attempt = (n) => listSheets()
+      .then(res => { if (!off) setSheets(shownSheets(res, allowedTables, extraSheets)); })
+      .catch(() => {
+        if (off) return;
+        if (n < 3) { setTimeout(() => attempt(n + 1), 1500 * n); return; }
+        setSheets(fallbackSheets(allowedTables, extraSheets));
+      });
+    attempt(1);
+    return () => { off = true; };
   }, []);
 
   // Opening another sheet starts it fresh: its own data, saved view and selection.
