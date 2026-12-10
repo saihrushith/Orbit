@@ -12,7 +12,7 @@ import { toCsv, todayInIst } from '../lib/leadAnalytics';
 import { ATS_SCOPES, prepareScopedRows } from '../lib/atsScope';
 import { appendAtsRows, deleteAtsRows, getAtsVersion, getCopyStatus, getLeadActivity, listSheets, loadAts, logPhoneCopy, saveAtsView, updateAtsCell } from '../lib/atsClient';
 import SavedFilters from './SavedFilters';
-import { isCustom, isDbOnlySheet } from '../lib/portalAccess';
+import { canAddAtsRows, isCustom, isDbOnlySheet } from '../lib/portalAccess';
 import { activityTipText, copyTipText, isPhoneColumn } from '../lib/phoneCopy';
 import { cellSelected, colTouched, copyBlock, isWholeRows, jumpTarget, makeRange, pasteTargets, rowTouched, selectedCells, wholeRowIndexes } from '../lib/gridSelection';
 
@@ -124,7 +124,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   // Admin only: who copied each row's phone number and how long the Latest Comments took afterwards ({ [rowId]: { by, at, commentAt } }).
   const isAdmin = member?.role === 'admin';
   const limited = isCustom(member); // a custom login: its own leads only, no reports and no deleting
-  const canAdd = isAdmin || addableTables.includes(sheet);
+  const canAdd = isAdmin || addableTables.includes(sheet) || (sheet === PINNED_SHEET && canAddAtsRows(member));
   const [copyInfo, setCopyInfo] = useState({});
   const [copyLoaded, setCopyLoaded] = useState(false); // until the first answer arrives the hover note must not claim "Not copied"
   const tipPos = useRef({ x: 0, y: 0 });

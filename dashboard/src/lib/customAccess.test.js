@@ -24,6 +24,18 @@ const rows = [
 describe('custom logins', () => {
   beforeEach(() => { callData.mockReset(); process.env.ORBIT_AUTH_SECRET = 'x'.repeat(40); });
 
+  it('add rows only when allowed, and only leads they could see', async () => {
+    const append = (rows) => ({ action: 'append', table: 'ats', rows });
+    await expect(checkCustom(append([{ References: 'Marketing Leads', Position: 'Spray Painter' }]), painter)).rejects.toThrow('Can add rows');
+    const adder = login({ portals: ['ats-marketing'], references: ['Marketing Leads'], positions: ['Spray Painter'], addRows: true });
+    const ok = await checkCustom(append([{ References: 'marketing leads', Position: 'Spray Painter', 'Assigned To': 'Vivek' }]), adder);
+    expect(ok.rows).toEqual([{ References: 'marketing leads', Position: 'Spray Painter' }]);
+    await expect(checkCustom(append([{ References: 'Marketing Leads', Position: 'Chef' }]), adder)).rejects.toThrow('outside your access');
+    const side = await checkCustom(append([{ References: '', Position: 'Chef' }]), login({ portals: ['ats-marketing'], addRows: true }));
+    expect(side.rows[0].References).toBe('Marketing Leads');
+    expect(cleanAccess({ portals: ['mail'], addRows: true }).addRows).toBe(false);
+  });
+
   it('see only the matching leads of the granted dashboard', () => {
     expect(customRows(rows, painter).map(r => r.id)).toEqual([2]);
     expect(customRows(rows, login({ portals: ['ats-marketing'] })).map(r => r.id)).toEqual([2, 3, 4]);

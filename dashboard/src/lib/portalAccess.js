@@ -2,7 +2,7 @@
 //   Vivek   works the Marketing leads: ATS • Marketing only
 //   Deeksha and Harry work the Migration leads: ATS • Migration only
 // The Sales team portal is open to all three whatever their ATS access is.
-import { scopeOfRow } from './atsScope.js';
+import { ATS_SCOPES, scopeOfRow } from './atsScope.js';
 
 export const SALESFORCE_ONLY_ROLE = 'salesforce_only';
 
@@ -31,7 +31,30 @@ const list = (v) => [...new Set((Array.isArray(v) ? v : []).map(plain).filter(Bo
 export function cleanAccess(raw) {
   const portals = GRANTABLE_PORTALS.map(([id]) => id).filter(id => Array.isArray(raw?.portals) && raw.portals.includes(id));
   const ats = portals.includes('ats') || portals.includes('ats-marketing');
-  return { portals, references: ats ? list(raw.references) : [], positions: ats ? list(raw.positions) : [] };
+  return { portals, references: ats ? list(raw.references) : [], positions: ats ? list(raw.positions) : [], addRows: ats && raw?.addRows === true };
+}
+
+// May this custom login add leads to the ATS (Admin > Team > Logins, "Can add rows")?
+export const canAddAtsRows = (member) => hasAtsPortal(member) && member.access?.addRows === true;
+
+// The rows a custom login adds must be leads it could see afterwards: its dashboards' side and its References / Positions.
+// A blank Reference takes the side's default when the login has one side and no Reference limit. Assigned To is left to the
+// normal arrival rules (a custom login cannot hand leads to people). Returns { rows } or { problem }.
+export function prepareCustomRows(rows, member) {
+  const { references = [], positions = [] } = member?.access || {};
+  const sides = [hasPortal(member, 'ats') && 'migration', hasPortal(member, 'ats-marketing') && 'marketing'].filter(Boolean);
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = { ...rows[i] };
+    delete row['Assigned To'];
+    if (!String(row.References ?? '').trim() && !references.length && sides.length === 1 && ATS_SCOPES[sides[0]].reference) row.References = ATS_SCOPES[sides[0]].reference;
+    if (!customRows([row], member).length) {
+      const allowed = [references.length && `References: ${references.join(', ')}`, positions.length && `Positions: ${positions.join(', ')}`].filter(Boolean).join('; ');
+      return { problem: `Row ${i + 1} (Reference "${row.References || ''}", Position "${row.Position || ''}") is outside your access${allowed ? ` (${allowed})` : ''}. Fill those columns with values you can see.` };
+    }
+    out.push(row);
+  }
+  return { rows: out };
 }
 
 // The ATS rows a custom login may see: its dashboards, then its References and Positions (none picked = all of them).

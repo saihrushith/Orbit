@@ -7,7 +7,7 @@ import { scopeOfRow } from '../lib/atsScope';
 import { GRANTABLE_PORTALS, plain } from '../lib/portalAccess';
 
 const LABELS = Object.fromEntries(GRANTABLE_PORTALS);
-const EMPTY = { id: null, name: '', email: '', password: '', fullAdmin: false, portals: [], references: [], positions: [] };
+const EMPTY = { id: null, name: '', email: '', password: '', fullAdmin: false, portals: [], references: [], positions: [], addRows: false };
 const toggle = (list, value) => (list.includes(value) ? list.filter(v => v !== value) : [...list, value]);
 
 // Distinct values of an ATS column with their lead counts, most used first. Picked values stay listed even with no leads.
@@ -76,7 +76,7 @@ export default function AccountAccessPanel({ currentUser = null }) {
     event.preventDefault();
     setBusy(true);
     setMessage(null);
-    const access = { portals: form.portals, references: form.references, positions: form.positions };
+    const access = { portals: form.portals, references: form.references, positions: form.positions, addRows: form.addRows };
     try {
       if (editing) await callAccounts({ action: 'setAccess', id: form.id, access });
       else await callAccounts({ action: 'createAccount', name: form.name, email: form.email, password: form.password, fullAdmin: form.fullAdmin, access });
@@ -121,7 +121,8 @@ export default function AccountAccessPanel({ currentUser = null }) {
         )}
         {ats && (
           <>
-            <p style={note}>This login sees and edits only the leads that match. It cannot add or delete leads, or change their Reference, Position or Assigned To.</p>
+            <p style={note}>This login sees and edits only the leads that match. It cannot delete leads, or change their Reference, Position or Assigned To.</p>
+            <label style={check}><input type="checkbox" checked={form.addRows === true} onChange={e => set({ addRows: e.target.checked })} />Can add rows (new leads must match the References and Positions below)</label>
             {!rows ? <p style={note} role="status">Reading the ATS…</p> : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
                 <Picker title="References" options={valuesOf(sideRows, 'References', form.references)} picked={form.references}
@@ -151,6 +152,7 @@ export default function AccountAccessPanel({ currentUser = null }) {
                 {a.access.portals.map(p => LABELS[p]).join(', ') || 'No dashboards'}
                 {a.access.references.length > 0 && ` | References: ${a.access.references.join(', ')}`}
                 {a.access.positions.length > 0 && ` | Positions: ${a.access.positions.join(', ')}`}
+                {a.access.addRows && ' | Can add rows'}
               </p>
             </div>
             <button type="button" className="btn-secondary" style={{ padding: '6px 12px' }}
