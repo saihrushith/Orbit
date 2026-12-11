@@ -216,6 +216,10 @@ describe('TasksBoard', () => {
       leads: { ...tasks.leads, 21: { 'Full Name': 'Due today' }, 22: { 'Full Name': 'Due earlier' }, 23: { 'Full Name': 'Already called' } },
       queueEvents: [call(23, '2026-11-12', { phase: 'first', outcome: 'other' })]
     });
+    // The fixture's dates assume today is 13 Nov (IST); pin the clock so later follow-ups are not yet overdue.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-13T06:00:00Z'));
+    try {
     await render();
     expect(tab('Due Leads').textContent).toMatch(/2$/);
     await click(tab('Due Leads'));
@@ -230,6 +234,9 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Lead 7')).toBeDefined();
     await click(tab('Due Leads'));
     expect(host.querySelector('.st-queue-filters select').value).toBe('today');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stacks Customers Showing Interest across dates by default with its own filter', async () => {
