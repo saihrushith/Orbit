@@ -204,7 +204,7 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Lead 8')).toBeUndefined();
   });
 
-  it('stacks uncalled leads from prior days in Due Leads, with its own default and date filter', async () => {
+  it('stacks uncalled leads and overdue follow-ups from prior days in Due Leads, with its own default and date filter', async () => {
     const untouched = (id, day) => ({
       lead_id: id, owner: 'Vivek', pool: 'new', state: 'active', step: 0,
       created_at: `${day}T11:00:00+05:30`, due_date: day
@@ -221,11 +221,12 @@ describe('TasksBoard', () => {
     vi.setSystemTime(new Date('2026-11-13T06:00:00Z'));
     try {
     await render();
-    expect(tab('Due Leads').textContent).toMatch(/2$/);
+    // Uncalled leads from earlier days plus overdue follow-ups (lead 8 due 11 Nov, lead 23 due 12 Nov after its call).
+    expect(tab('Due Leads').textContent).toMatch(/4$/);
     await click(tab('Due Leads'));
     const filter = host.querySelector('.st-queue-filters select');
     expect(filter.value).toBe('all');
-    expect([...host.querySelectorAll('tbody tr')].map(r => r.querySelector('.c-lead b').textContent)).toEqual(['Due earlier', 'Due today']);
+    expect([...host.querySelectorAll('tbody tr')].map(r => r.querySelector('.c-lead b').textContent)).toEqual(['Due earlier', 'Lead 8', 'Already called', 'Due today']);
     await change(filter, 'today');
     expect(byText('tr', 'Due earlier')).toBeUndefined();
     expect(byText('tr', 'Due today')).toBeDefined();

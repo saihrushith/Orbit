@@ -8,7 +8,7 @@ vi.mock('./_lib/orbitData.js', () => ({
     if (r.op === 'select' && r.table === 'lead_tasks') return { rows: db.tasks.filter(t => f('lead_id').value.includes(t.lead_id)) };
     if (r.op === 'update' && r.table === 'lead_tasks') {
       db.writes.push(r);
-      const hit = db.tasks.filter(t => f('lead_id').value.includes(t.lead_id) && t.state === f('state').value && t.pool === f('pool').value && t.owner !== f('owner').value);
+      const hit = db.tasks.filter(t => f('lead_id').value.includes(t.lead_id) && t.state === f('state').value && t.pool === f('pool').value && t.owner === f('owner').value);
       return { rows: hit.map(t => ({ lead_id: t.lead_id })) };
     }
     db.writes.push(r);
