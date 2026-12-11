@@ -7,8 +7,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mocks = vi.hoisted(() => ({
   loadTasks: vi.fn(),
-  loadHeldLeads: vi.fn(),
-  releaseHeldLead: vi.fn(async () => ({ success: true })),
   openTask: vi.fn(async () => ({ history: [{ at: '2026-11-12T10:30:00+05:30', by: 'Vivek', text: 'called, no answer' }], lead: { Email: 'rosa@example.com', Region: 'VIC', Status: 'Sourced', 'Qualified Lead': 'Yes', Date: '12/11/2026' } })),
   saveTask: vi.fn(async () => ({ success: true })),
   getLeaves: vi.fn(async () => ({ success: true, leaves: [{ id: 'abc12345', person: 'Harry', from: new Date(Date.now() + 19_800_000 - 3 * 86_400_000).toISOString().slice(0, 10), to: new Date(Date.now() + 19_800_000 + 3 * 86_400_000).toISOString().slice(0, 10), by: 'Harry' }] })),
@@ -168,23 +166,11 @@ describe('TasksBoard', () => {
     expect(byText('tr', 'Due tomorrow')).toBeDefined();
   });
 
-  it('only shows Held Leads to admins and assigns to the selected person on click', async () => {
-    await render();
-    expect(byText('button.st-nav', 'Hold Leads')).toBeUndefined();
+  it('has no Hold Leads tab for admins', async () => {
     act(() => root.unmount());
     root = createRoot(host);
-    mocks.loadHeldLeads.mockResolvedValue({ rows: [{ id: 21, name: 'Evening lead', reference: 'Migration Leads', at: '2026-11-30T18:05:00+05:30', suggested: 'Deeksha' }] });
     await act(async () => { root.render(<TasksBoard member={{ name: 'Admin', role: 'admin' }} />); });
-    await click(byText('button.st-nav', 'Hold Leads'));
-    expect(byText('tr', 'Evening lead')).toBeDefined();
-    const recipient = host.querySelector('select[aria-label="Assign Evening lead to"]');
-    expect(recipient.value).toBe('Deeksha');
-    await change(recipient, 'Harry');
-    expect(mocks.releaseHeldLead).not.toHaveBeenCalled();
-    await click(byText('tbody button', 'Assign'));
-    expect(mocks.releaseHeldLead).toHaveBeenCalledWith(21, 'Harry');
-    expect(host.textContent).toContain('Lead assigned to Harry');
-    expect(byText('tr', 'Evening lead')).toBeUndefined();
+    expect(byText('button.st-nav', 'Hold Leads')).toBeUndefined();
   });
 
   it('shows a failed load without empty counts and restores the queue on refresh', async () => {
