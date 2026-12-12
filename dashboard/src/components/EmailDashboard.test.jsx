@@ -30,6 +30,18 @@ const click = async (el) => { await act(async () => { el.dispatchEvent(new Mouse
 const byText = (sel, t) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(t));
 
 describe('EmailDashboard', () => {
+  it('shows loading progress until Maria’s mailbox is ready', async () => {
+    let finish;
+    mocks.fetchEmailMessages.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await act(async () => root.render(<EmailDashboard outreach="maria" member={{ name: 'Admin', role: 'admin' }} />));
+    expect(host.querySelector('[role=progressbar]').getAttribute('aria-label')).toBe('Loading mailbox');
+    expect(host.querySelector('.orbit-loading__info').textContent).toContain('1%');
+    expect(host.querySelector('.orbit-loading__done')).toBeNull();
+    await act(async () => finish(msgs));
+    expect(host.querySelector('[role=progressbar]')).toBeNull();
+    expect(host.querySelector('.orbit-loading__done').textContent).toContain('100%');
+  });
+
   it('loads Maria’s message HTML only after a conversation opens', async () => {
     mocks.fetchEmailBodies.mockResolvedValue([{ id: 'a', body_html: '<p>Full original reply</p>' }]);
     await act(async () => root.render(<EmailDashboard outreach="maria" member={{ name: 'Admin', role: 'admin' }} />));

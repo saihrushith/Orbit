@@ -1,3 +1,4 @@
+import { LoadingBoard, LoadingProgress } from './LoadingProgress';
 import EmailWritingEditor from './EmailWritingEditor';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BarChart3, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Settings, Table2, Trash2, Users, X } from 'lucide-react';
@@ -68,7 +69,7 @@ const Strip = ({ items }) => (
   </dl>
 );
 const Empty = ({ title, text }) => <div className="st-empty"><Mail size={26} /><b>{title}</b><p>{text}</p></div>;
-const Loading = () => <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
+const Loading = () => <LoadingBoard label="Loading email workspace" />;
 
 // ---- Overview ---------------------------------------------------------------------------------------------------------------------------
 function Overview({ messages, leads, onOpen, onGo, single }) {
@@ -563,14 +564,14 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
           </div>
         ) : view === 'sheet' ? (
           <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX.maria.sheets} addableTables={emailAddableTables(member)} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
-        ) : (needsMessages && !messages) || (needsLeads && !leads) ? <Loading /> : (
-          <>
-            {view === 'overview' && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}
-            {view === 'analytics' && <AnalyticsView messages={messages} leads={leads} single={single} />}
-            {view === 'inbox' && <InboxView deferBodies={Boolean(outreach)} messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
-            {view === 'contacts' && <ContactsView leads={leads} />}
+        ) : (
+          <LoadingProgress loading={Boolean((needsMessages && !messages) || (needsLeads && !leads))} failed={Boolean(error)} label="Loading mailbox">
+            {view === 'overview' && messages && leads && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}
+            {view === 'analytics' && messages && leads && <AnalyticsView messages={messages} leads={leads} single={single} />}
+            {view === 'inbox' && messages && <InboxView deferBodies={Boolean(outreach)} messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
+            {view === 'contacts' && leads && <ContactsView leads={leads} />}
             {view === 'compose' && <ComposeView onSent={(m) => { if (messages) setMessages(list => [m, ...list]); else pendingSent.current.unshift(m); }} />}
-          </>
+          </LoadingProgress>
         )}
       </main>
     </div>

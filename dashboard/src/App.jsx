@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy } from 'react';
+import { LoadingBoundary, LoadingBoard } from './components/LoadingProgress';
 import NavigationRail from './components/NavigationRail';
 import SettingsModal from './components/SettingsModal';
 import NewChatModal from './components/NewChatModal';
@@ -105,10 +106,6 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 // The sales@ mailbox as the email screen shows it (name in the side bar and on emails written from the dashboard).
 const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
 const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales'];
-
-function PortalLoading() {
-  return <p role="status" style={{ padding: '24px', color: 'var(--wa-text-muted)' }}>Loading workspace…</p>;
-}
 
 export default function App() {
   // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
@@ -664,7 +661,7 @@ export default function App() {
   // ============================================================================
   // Wait for the stored session check before showing a portal or its login screen
   if (!authChecked) {
-    return <PortalLoading />;
+    return <LoadingBoard label="Checking your session" />;
   }
 
   if (!member) {
@@ -679,13 +676,13 @@ export default function App() {
   if (portalMode === 'gateway' || !canAccessPortal(member, portalMode)) {
     return (
       <>
-        <Suspense fallback={<PortalLoading />}>
+        <LoadingBoundary>
           <PortalGateway
             onSelectPortal={switchPortalMode}
             onLogout={handleLogout}
             allowedPortals={GATEWAY_PORTALS.filter(p => canAccessPortal(member, p))}
           />
-        </Suspense>
+        </LoadingBoundary>
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
@@ -700,9 +697,9 @@ export default function App() {
     return (
       <>
         {salesSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <SalesTasksPortal member={salesSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="sales" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
@@ -720,9 +717,9 @@ export default function App() {
     return (
       <>
         {analyticsSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <AnalyticsPortal member={analyticsSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="admin" grant="analytics" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
@@ -738,9 +735,9 @@ export default function App() {
   // ============================================================================
   if (portalMode === 'salesforce') {
     return salesforceSession ? (
-      <Suspense fallback={<PortalLoading />}>
+      <LoadingBoundary>
         <SalesforcePortal member={salesforceSession.user} onBack={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-      </Suspense>
+      </LoadingBoundary>
     ) : <TeamAuthModal portal="salesforce" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />;
   }
 
@@ -748,9 +745,9 @@ export default function App() {
     return (
       <>
         {contentSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <ContentPortal member={contentSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="admin" grant="content" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
@@ -768,11 +765,11 @@ export default function App() {
     return (
       <>
         {mailSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <div style={{ width: '100%', height: '100vh', display: 'flex', minHeight: 0 }}>
               <MailBoard member={mailSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
             </div>
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="mail" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
@@ -807,7 +804,7 @@ export default function App() {
 
     return (
       <>
-        <Suspense fallback={<PortalLoading />}>
+        <LoadingBoundary>
           <AtsSheetWorkspace
             key={scope}
             member={session.user}
@@ -815,7 +812,7 @@ export default function App() {
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}
           />
-        </Suspense>
+        </LoadingBoundary>
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
@@ -850,14 +847,14 @@ export default function App() {
         overflow: 'hidden',
         backgroundColor: '#f3f2f1'
       }}>
-        <Suspense fallback={<PortalLoading />}>
+        <LoadingBoundary>
           <EmailDashboard
             member={emailSession.user}
             outreach="maria"
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}
           />
-        </Suspense>
+        </LoadingBoundary>
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
@@ -882,7 +879,7 @@ export default function App() {
     }
     return (
       <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: '#f3f2f1' }}>
-        <Suspense fallback={<PortalLoading />}>
+        <LoadingBoundary>
           <EmailDashboard
             key="sales"
             member={emailSalesSession.user}
@@ -892,7 +889,7 @@ export default function App() {
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}
           />
-        </Suspense>
+        </LoadingBoundary>
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
@@ -957,9 +954,9 @@ export default function App() {
 
           {/* Main Content Area based on Tab */}
           {currentTab === 'lead-status' ? (
-            <Suspense fallback={<PortalLoading />}><AdminLeadStatuses /></Suspense>
+            <LoadingBoundary><AdminLeadStatuses /></LoadingBoundary>
           ) : currentTab === 'analytics' ? (
-            <Suspense fallback={<PortalLoading />}>
+            <LoadingBoundary>
               <AnalyticsHub
                 conversations={conversations}
                 onSelectConversation={(id) => {
@@ -968,9 +965,9 @@ export default function App() {
                 }}
                 onLogout={handleLogout}
               />
-            </Suspense>
+            </LoadingBoundary>
           ) : (
-            <Suspense fallback={<PortalLoading />}>
+            <LoadingBoundary>
               {/* 2. Chats Sidebar: On mobile, rendered full width when no chat is open */}
               {(!isMobile || !activeConversationId) && (
                 <ChatSidebar
@@ -1022,7 +1019,7 @@ export default function App() {
                   onUpdateLead={handleUpdateLead}
                 />
               )}
-            </Suspense>
+            </LoadingBoundary>
           )}
         </div>
 
@@ -1082,7 +1079,7 @@ export default function App() {
         />
 
         {isTeamApprovalsOpen && (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <AdminTeamApprovalsModal
               isOpen={isTeamApprovalsOpen}
               onClose={() => setIsTeamApprovalsOpen(false)}
@@ -1090,7 +1087,7 @@ export default function App() {
               onUpdateConversations={setConversations}
               currentUser={member}
             />
-          </Suspense>
+          </LoadingBoundary>
         )}
 
         <AutoFollowupModal

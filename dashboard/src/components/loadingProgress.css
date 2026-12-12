@@ -1,0 +1,50 @@
+.orbit-loading {
+  box-sizing: border-box;
+  width: min(100% - 32px, 380px);
+  margin: clamp(24px, 9vh, 88px) auto;
+  padding: 20px;
+  border: 1px solid var(--wa-border, #dfe5e3);
+  border-radius: 14px;
+  background: var(--wa-sidebar-bg, #fff);
+  color: var(--wa-text-primary, #162523);
+}
+.orbit-loading__info {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.orbit-loading__info > :last-child, .orbit-loading__done b {
+  color: #08745e;
+  font-variant-numeric: tabular-nums;
+}
+.orbit-loading__track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #dcebe7;
+}
+.orbit-loading__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #08745e;
+  transition: width 100ms linear;
+}
+.orbit-loading__done {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 250;
+  padding: 8px 14px;
+  border: 1px solid var(--wa-border, #dfe5e3);
+  border-radius: 8px;
+  background: var(--wa-sidebar-bg, #fff);
+  color: var(--wa-text-primary, #162523);
+  font-size: 13px;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .orbit-loading__fill { transition: none; }
+}
