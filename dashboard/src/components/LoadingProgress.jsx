@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './loadingProgress.css';
 
 export function LoadingBoard({ label = 'Loading workspace', onVisible }) {
@@ -15,13 +16,21 @@ export function LoadingBoard({ label = 'Loading workspace', onVisible }) {
     return () => clearInterval(timer);
   }, []);
 
-  return (
-    <div className="orbit-loading">
-      <div className="orbit-loading__info"><span>{label}</span><span aria-hidden="true">{value}%</span></div>
-      <div className="orbit-loading__track" role="progressbar" aria-label={label} aria-valuetext="In progress">
-        <div className="orbit-loading__fill" style={{ width: `${value}%` }} />
+  return <ProgressCard label={label} value={value} />;
+}
+
+function ProgressCard({ label, value }) {
+  const complete = value === 100;
+  return createPortal(
+    <div className="orbit-loading-layer">
+      <div className={complete ? 'orbit-loading orbit-loading__done' : 'orbit-loading'} role={complete ? 'status' : undefined}>
+        <div className="orbit-loading__info"><span>{label}</span><span aria-hidden={!complete}>{value}%</span></div>
+        <div className="orbit-loading__track" role={complete ? undefined : 'progressbar'} aria-label={complete ? undefined : label} aria-valuetext={complete ? undefined : 'In progress'}>
+          <div className="orbit-loading__fill" style={{ width: `${value}%` }} />
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -37,7 +46,7 @@ function LoadingComplete({ visible }) {
     }, 400);
     return () => clearTimeout(timer);
   }, [visible]);
-  return done && <div className="orbit-loading__done" role="status">Loaded <b>100%</b></div>;
+  return done && <ProgressCard label="Loaded" value={100} />;
 }
 
 export function LoadingProgress({ loading, failed = false, label, children }) {

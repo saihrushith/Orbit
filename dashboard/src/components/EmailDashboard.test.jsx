@@ -34,12 +34,13 @@ describe('EmailDashboard', () => {
     let finish;
     mocks.fetchEmailMessages.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
     await act(async () => root.render(<EmailDashboard outreach="maria" member={{ name: 'Admin', role: 'admin' }} />));
-    expect(host.querySelector('[role=progressbar]').getAttribute('aria-label')).toBe('Loading mailbox');
-    expect(host.querySelector('.orbit-loading__info').textContent).toContain('1%');
-    expect(host.querySelector('.orbit-loading__done')).toBeNull();
+    expect(document.body.querySelector('[role=progressbar]').getAttribute('aria-label')).toBe('Loading mailbox');
+    expect(document.body.querySelector('.orbit-loading__info').textContent).toContain('1%');
+    expect(document.body.querySelector('.orbit-loading-layer').parentElement).toBe(document.body);
+    expect(document.body.querySelector('.orbit-loading__done')).toBeNull();
     await act(async () => finish(msgs));
-    expect(host.querySelector('[role=progressbar]')).toBeNull();
-    expect(host.querySelector('.orbit-loading__done').textContent).toContain('100%');
+    expect(document.body.querySelector('[role=progressbar]')).toBeNull();
+    expect(document.body.querySelector('.orbit-loading__done').textContent).toContain('100%');
   });
 
   it('loads Maria’s message HTML only after a conversation opens', async () => {
