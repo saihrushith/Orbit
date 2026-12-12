@@ -35,7 +35,7 @@ export default async function handler(req, res) {
       rateLimit(`login:${clientIp(req)}`, 30, 60_000);
       rateLimit(`login:${email}`, 8, 60_000);
       const member = await callData({ op: 'auth_verify', email, password })
-        || (body.portal === 'salesforce' ? await verifySalesforceLogin(email, password) : null);
+        || (['salesforce', 'gateway'].includes(body.portal) ? await verifySalesforceLogin(email, password) : null);
       if (!member) return res.status(401).json({ success: false, code: 'invalid_credentials', error: 'Invalid email or password.' });
       if (isCustom(member)) member.access = await readAccess(member.id);
       return res.status(200).json({ success: true, session: session(member) });

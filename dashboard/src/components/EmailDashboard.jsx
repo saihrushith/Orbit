@@ -1,8 +1,8 @@
 import EmailWritingEditor from './EmailWritingEditor';
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BarChart3, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Settings, Table2, Trash2, Users, X } from 'lucide-react';
 import {
-  composeNewEmail, deleteEmailMessage, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
+  composeNewEmail, deleteEmailMessage, enrichEmailMessage, fetchEmailBodies, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
 } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis, isOutbound, outboundKind } from '../lib/emailAnalytics';
 import { isFlatWrapper, readableText } from '../lib/emailText';
@@ -261,9 +261,23 @@ const Attached = ({ mail }) => (Array.isArray(mail.headers?.attachments) && mail
   ? <p className="st-hint" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 0' }}><Paperclip size={14} />{mail.headers.attachments.map(a => `${a.name}${a.size ? ` (${sizeText(a.size)})` : ''}`).join(', ')}</p>
   : null);
 
-function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
+function MailDrawer({ mail, all, onClose, onChanged, onSent, deferBodies }) {
   const inbound = !isOutbound(mail);
   const thread = useMemo(() => all.filter(m => m.thread_id && m.thread_id === mail.thread_id && m.id !== mail.id).sort((a, b) => String(a.date).localeCompare(String(b.date))), [all, mail]);
+  const missingBodyIds = useMemo(() => deferBodies ? [mail, ...thread].filter(message => !Object.hasOwn(message, 'body_html')).map(message => message.id).join(',') : '', [deferBodies, mail, thread]);
+  const [bodies, setBodies] = useState({});
+  const [bodyError, setBodyError] = useState('');
+  const [bodyRetry, setBodyRetry] = useState(0);
+  useEffect(() => {
+    if (!missingBodyIds) return;
+    let live = true;
+    setBodyError('');
+    fetchEmailBodies(missingBodyIds.split(','))
+      .then(rows => { if (live) setBodies(Object.fromEntries(rows.map(row => [row.id, row]))); })
+      .catch(() => { if (live) setBodyError('Could not load the full message.'); });
+    return () => { live = false; };
+  }, [missingBodyIds, bodyRetry]);
+  const htmlOf = message => bodyHtml(bodies[message.id] ? enrichEmailMessage({ ...message, ...bodies[message.id] }) : message);
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
   const [replyHtml, setReplyHtml] = useState('');
@@ -296,10 +310,12 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
               <div className="mm-split">{['Hot', 'Warm', 'Cold', 'Neutral'].map(c => <button key={c} type="button" className={`st-chip`} aria-pressed={(mail.lead_class || 'Neutral') === c} disabled={busy} onClick={() => classify(c)}>{c}</button>)}</div>
             </section>
           )}
-          <section className="st-sec"><h3>Message</h3><div className="mm-body" dangerouslySetInnerHTML={{ __html: bodyHtml(mail) }} /><Attached mail={mail} /></section>
+          <section className="st-sec"><h3>Message</h3><div className="mm-body" dangerouslySetInnerHTML={{ __html: htmlOf(mail) }} /><Attached mail={mail} /></section>
+          {missingBodyIds && !bodyError && !Object.keys(bodies).length && <p className="st-hint" role="status">Loading full messages…</p>}
+          {bodyError && <p className="st-hint" role="alert">{bodyError} <button type="button" className="st-btn sm" onClick={() => setBodyRetry(n => n + 1)}>Retry</button></p>}
           {thread.length > 0 && (
             <section className="st-sec"><h3>Earlier in this conversation</h3>
-              <div className="mm-thread">{thread.map(m => <div key={m.id} className="mm-body" style={{ maxHeight: 200 }}><div className="st-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isOutbound(m) ? `${nameOf()} sent` : `${m.sender_name || m.sender_email} wrote`} · {formatIstTime(m.date)}</div><div dangerouslySetInnerHTML={{ __html: bodyHtml(m) }} /></div>)}</div>
+              <div className="mm-thread">{thread.map(m => <div key={m.id} className="mm-body" style={{ maxHeight: 200 }}><div className="st-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isOutbound(m) ? `${nameOf()} sent` : `${m.sender_name || m.sender_email} wrote`} · {formatIstTime(m.date)}</div><div dangerouslySetInnerHTML={{ __html: htmlOf(m) }} /></div>)}</div>
             </section>
           )}
           {replying && (
@@ -320,7 +336,7 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
   );
 }
 
-function InboxView({ messages, setMessages, open, setOpen }) {
+function InboxView({ messages, setMessages, open, setOpen, deferBodies }) {
   const [folder, setFolder] = useState('inbox');
   const [q, setQ] = useState('');
   const [unread, setUnread] = useState(false);
@@ -356,7 +372,7 @@ function InboxView({ messages, setMessages, open, setOpen }) {
           );
         })}
       </div>
-      {open && <MailDrawer key={open.id} mail={open} all={messages} onClose={() => setOpen(null)}
+      {open && <MailDrawer key={open.id} mail={open} all={messages} deferBodies={deferBodies} onClose={() => setOpen(null)}
         onChanged={(m, gone) => { setMessages(list => list.map(x => (x.id === m.id ? { ...x, ...m } : x))); if (!gone) setOpen(m); }}
         onSent={(sent) => setMessages(list => [sent, ...list])} />}
     </>
@@ -490,13 +506,26 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
   const openEmailContacts = outreach === 'maria' && new URLSearchParams(window.location.search).get('sheet') === 'email_contacts';
   const [view, setView] = useState(openEmailContacts ? 'sheet' : 'overview');
   const [messages, setMessages] = useState(null);
-  const [leads, setLeads] = useState([]);
+  const pendingSent = useRef([]);
+  const [leads, setLeads] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
-  const load = useCallback(() => {
-    Promise.all([fetchEmailMessages('all'), fetchEmailLeads()]).then(([m, l]) => { setMessages(m); setLeads(l); }).catch(e => setError(e.message));
-  }, []);
-  useEffect(() => { load(); }, [load]);
+  const needsMessages = ['overview', 'analytics', 'inbox'].includes(view);
+  const needsLeads = ['overview', 'analytics', 'contacts'].includes(view);
+  const loaded = useRef({});
+  useEffect(() => {
+    const start = (key, needed, request, save) => {
+      if (!needed || loaded.current[key]) return;
+      loaded.current[key] = request().then(save).catch(e => setError(e.message));
+    };
+    start('messages', needsMessages, () => fetchEmailMessages('all', { deferBodies: Boolean(outreach) }), results => {
+      const ids = new Set(results.map(row => row.id));
+      const sent = pendingSent.current.filter(message => !ids.has(message.id));
+      pendingSent.current = [];
+      setMessages([...sent, ...results]);
+    });
+    start('leads', needsLeads, fetchEmailLeads, setLeads);
+  }, [needsMessages, needsLeads, outreach]);
   const go = (v, m) => { setView(v); if (m) setOpen(m); };
   const unread = messages ? messages.filter(m => !isOutbound(m) && !m.is_read && m.folder !== 'deleted').length : 0;
   return (
@@ -534,13 +563,13 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
           </div>
         ) : view === 'sheet' ? (
           <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX.maria.sheets} addableTables={emailAddableTables(member)} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
-        ) : !messages ? <Loading /> : (
+        ) : (needsMessages && !messages) || (needsLeads && !leads) ? <Loading /> : (
           <>
             {view === 'overview' && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}
             {view === 'analytics' && <AnalyticsView messages={messages} leads={leads} single={single} />}
-            {view === 'inbox' && <InboxView messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
+            {view === 'inbox' && <InboxView deferBodies={Boolean(outreach)} messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
             {view === 'contacts' && <ContactsView leads={leads} />}
-            {view === 'compose' && <ComposeView onSent={(m) => setMessages(list => [m, ...list])} />}
+            {view === 'compose' && <ComposeView onSent={(m) => { if (messages) setMessages(list => [m, ...list]); else pendingSent.current.unshift(m); }} />}
           </>
         )}
       </main>

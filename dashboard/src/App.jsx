@@ -5,8 +5,7 @@ import NewChatModal from './components/NewChatModal';
 import useIsMobile from './hooks/useIsMobile';
 
 // Enterprise Multi-Portal & Production Components
-import PortalGateway from './components/PortalGateway';
-import { SALESFORCE_ONLY_ROLE, blockedPortals, emailMailboxOf, isCustom } from './lib/portalAccess';
+
 import TeamAuthModal from './components/TeamAuthModal';
 import AutoFollowupModal from './components/AutoFollowupModal';
 import CookieConsentBanner from './components/CookieConsentBanner';
@@ -17,6 +16,7 @@ import NotFoundPage from './components/NotFoundPage';
 import EmailAuthModal from './components/EmailAuthModal';
 
 // The largest views load on demand so each portal only downloads what it uses
+const PortalGateway = lazy(() => import('./components/PortalGateway'));
 const ChatSidebar = lazy(() => import('./components/ChatSidebar'));
 const ChatView = lazy(() => import('./components/ChatView'));
 const AdminLeadStatuses = lazy(() => import('./components/AdminLeadStatuses'));
@@ -61,7 +61,6 @@ import {
   getTeamUsers,
   refreshTeamUsers,
   getCurrentMember,
-  getCachedMember,
   onAuthStateChange,
   signOutTeamMember,
   canAccessPortal,
@@ -123,11 +122,10 @@ export default function App() {
   });
 
   // One Orbit DB Auth session; each portal is available if the member's role allows it
-  const [member, setMember] = useState(() => getCachedMember());
-  const [authChecked, setAuthChecked] = useState(() => !!getCachedMember());
+  const [member, setMember] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
   const salesforceSession = canAccessPortal(member, 'salesforce') ? { user: member, portal: 'salesforce' } : null;
-  const salesforceOnly = member?.role === SALESFORCE_ONLY_ROLE;
   const chatMemberId = portalMode === 'admin' ? adminSession?.user.id : undefined;
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const mailSession = useMemo(() => (canAccessPortal(member, 'mail') ? { user: member, portal: 'mail' } : null), [member]);
@@ -230,8 +228,10 @@ export default function App() {
 
   // Synchronize dynamic document.title per page view (Item 3 from checklist)
   useEffect(() => {
-    if (portalMode === 'gateway') {
-      document.title = 'Orbit AU • Access Gateway | Dual-Branch WhatsApp CRM';
+    if (!member && portalMode !== '404') {
+      document.title = 'Sign in • Orbit AU';
+    } else if (portalMode === 'gateway') {
+      document.title = 'Orbit AU • Workspaces';
     } else if (portalMode === 'admin') {
       document.title = adminSession 
         ? `Orbit AU • Admin Command Center (${conversations.length} Candidates)`
@@ -245,7 +245,7 @@ export default function App() {
     } else if (portalMode === '404') {
       document.title = '404 • Route Not Found | Orbit AU Command Center';
     }
-  }, [portalMode, adminSession, salesSession, mailSession, analyticsSession, conversations.length]);
+  }, [member, portalMode, adminSession, salesSession, mailSession, analyticsSession, conversations.length]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -663,27 +663,29 @@ export default function App() {
   // RENDER 2: PORTAL GATEWAY (Item 2 from checklist: Primary CTA above fold)
   // ============================================================================
   // Wait for the stored session check before showing a portal or its login screen
-  if (!authChecked && portalMode !== 'gateway') {
+  if (!authChecked) {
     return <PortalLoading />;
   }
 
-  if (portalMode === 'gateway' || (salesforceOnly && portalMode !== 'salesforce') || (isCustom(member) && !canAccessPortal(member, portalMode))) {
+  if (!member) {
+    return <>
+      <TeamAuthModal portal="gateway" onLoginSuccess={handleLoginSuccess} />
+      <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+      <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+      <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+    </>;
+  }
+
+  if (portalMode === 'gateway' || !canAccessPortal(member, portalMode)) {
     return (
       <>
-        <PortalGateway
-          onSelectPortal={(chosen) => switchPortalMode(chosen)}
-          adminSession={adminSession}
-          salesSession={salesSession}
-          mailSession={mailSession}
-          emailSession={emailSession}
-          emailSalesSession={emailSalesSession}
-          analyticsSession={analyticsSession}
-          contentSession={contentSession}
-          salesforceSession={salesforceSession}
-          atsSession={atsSession}
-          atsMarketingSession={atsMarketingSession}
-          hiddenPortals={salesforceOnly || isCustom(member) || emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !adminSession ? ['salesforce'] : []), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
-        />
+        <Suspense fallback={<PortalLoading />}>
+          <PortalGateway
+            onSelectPortal={switchPortalMode}
+            onLogout={handleLogout}
+            allowedPortals={GATEWAY_PORTALS.filter(p => canAccessPortal(member, p))}
+          />
+        </Suspense>
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />

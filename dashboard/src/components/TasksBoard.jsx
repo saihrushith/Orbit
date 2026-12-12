@@ -1229,7 +1229,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   useEffect(() => { if (['tasks', 'settings', 'leads'].includes(view)) load(); }, [load, view]);
   useEffect(() => {
     if (view !== 'tasks') return undefined;
-    const t = setInterval(() => load(true), REFRESH_MS);
+    const t = setInterval(() => { if (!document.hidden) load(true); }, REFRESH_MS);
     const midnight = Date.parse(salesDayStart(addDays(salesDayOf(), 1)));
     const midnightRefresh = setTimeout(() => load(true), Math.max(0, midnight - Date.now()));
     return () => { clearInterval(t); clearTimeout(midnightRefresh); };

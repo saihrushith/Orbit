@@ -206,7 +206,7 @@ export async function loginTeamMember({ email, password, portal = 'sales' }) {
     };
   }
 
-  if (!canAccessPortal(member, portal)) {
+  if (portal !== 'gateway' && !canAccessPortal(member, portal)) {
     await client.auth.signOut();
     return {
       success: false,

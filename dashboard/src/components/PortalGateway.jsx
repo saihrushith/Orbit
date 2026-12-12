@@ -6,29 +6,20 @@ import { ArrowRight, BarChart3, Database, FileSpreadsheet, ListChecks, Mail, Mai
 // are in Marketing, everything else is in Migration.
 export default function PortalGateway({
   onSelectPortal,
-  adminSession,
-  salesSession,
-  mailSession,
-  emailSession,
-  emailSalesSession,
-  analyticsSession,
-  contentSession,
-  salesforceSession,
-  atsSession,
-  atsMarketingSession,
-  hiddenPortals = []
+  onLogout,
+  allowedPortals
 }) {
   const portals = [
-    { id: 'ats', title: 'ATS • Migration', text: 'Candidate tracker for every lead except Marketing.', Icon: FileSpreadsheet, color: '#188038', session: atsSession },
-    { id: 'ats-marketing', title: 'ATS • Marketing', text: 'Candidate tracker for Marketing leads.', Icon: FileSpreadsheet, color: '#0d9488', session: atsMarketingSession },
-    { id: 'admin', title: 'Admin', text: 'Team oversight, approvals and analytics.', Icon: ShieldCheck, color: '#00a884', session: adminSession },
-    { id: 'sales', title: 'Sales team', text: 'Daily tasks and followups for Vivek, Deeksha and Harry.', Icon: ListChecks, color: '#3b82f6', session: salesSession },
-    { id: 'mail', title: 'Email • Deeksha', text: 'Drafts, contacts and replies for Deeksha\'s mailbox.', Icon: MailCheck, color: '#b7791f', session: mailSession },
-    { id: 'analytics', title: 'Analytics', text: 'Meta ads and Google Analytics: marketing, migration and combined reports.', Icon: BarChart3, color: '#e8590c', session: analyticsSession },
-    { id: 'salesforce', title: 'Salesforce Data', text: 'Create and manage business enquiries.', Icon: Database, color: '#226594', session: salesforceSession },
-    { id: 'content', title: 'Content studio', text: 'Social posts and blogs: preview, approve and send back.', Icon: PenSquare, color: '#7c3aed', session: contentSession },
-    { id: 'email', title: 'Email • Maria', text: 'Healthcare and Universities campaigns, drafts and replies.', Icon: Mail, color: '#0078d4', session: emailSession },
-    { id: 'email-sales', title: 'Email • Sales', text: 'IT companies, Construction and Hospitality campaigns from sales@.', Icon: Mail, color: '#5b4bc4', session: emailSalesSession }
+    { id: 'ats', title: 'ATS • Migration', text: 'Candidate tracker for every lead except Marketing.', Icon: FileSpreadsheet, color: '#188038' },
+    { id: 'ats-marketing', title: 'ATS • Marketing', text: 'Candidate tracker for Marketing leads.', Icon: FileSpreadsheet, color: '#0d9488' },
+    { id: 'admin', title: 'Admin', text: 'Team oversight, approvals and analytics.', Icon: ShieldCheck, color: '#00a884' },
+    { id: 'sales', title: 'Sales team', text: 'Daily tasks and followups for Vivek, Deeksha and Harry.', Icon: ListChecks, color: '#3b82f6' },
+    { id: 'mail', title: 'Email • Deeksha', text: 'Drafts, contacts and replies for Deeksha\'s mailbox.', Icon: MailCheck, color: '#b7791f' },
+    { id: 'analytics', title: 'Analytics', text: 'Meta ads and Google Analytics: marketing, migration and combined reports.', Icon: BarChart3, color: '#e8590c' },
+    { id: 'salesforce', title: 'Salesforce Data', text: 'Create and manage business enquiries.', Icon: Database, color: '#226594' },
+    { id: 'content', title: 'Content studio', text: 'Social posts and blogs: preview, approve and send back.', Icon: PenSquare, color: '#7c3aed' },
+    { id: 'email', title: 'Email • Maria', text: 'Healthcare and Universities campaigns, drafts and replies.', Icon: Mail, color: '#0078d4' },
+    { id: 'email-sales', title: 'Email • Sales', text: 'IT companies, Construction and Hospitality campaigns from sales@.', Icon: Mail, color: '#5b4bc4' }
   ];
 
   return (
@@ -64,8 +55,8 @@ export default function PortalGateway({
         </p>
       </div>
 
-      <div className="portal-grid" style={{ display: 'grid', gap: '16px', width: '100%', maxWidth: '1180px', marginBottom: 'auto' }}>
-        {portals.filter(p => !hiddenPortals.includes(p.id)).map(({ id, title, text, Icon, color, session }) => (
+      <div className="portal-grid" style={{ display: 'grid', gap: '16px', width: '100%', maxWidth: '1180px', marginBottom: 24 }}>
+        {portals.filter(p => allowedPortals.includes(p.id)).map(({ id, title, text, Icon, color }) => (
           <button
             key={id}
             id={`portal-select-${id}-btn`}
@@ -96,18 +87,14 @@ export default function PortalGateway({
             <span style={{ fontSize: '13.5px', lineHeight: 1.5, color: 'var(--wa-text-secondary)', flex: 1 }}>{text}</span>
             <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginTop: '14px', fontSize: '13px', fontWeight: 700 }}>
               <span className="portal-go" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--wa-text-muted)' }}>
-                {session ? 'Open' : 'Sign in'} <ArrowRight size={15} aria-hidden="true" />
+                Open <ArrowRight size={15} aria-hidden="true" />
               </span>
-              {session && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 600, color: 'var(--wa-text-muted)' }}>
-                  <span aria-hidden="true" style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#16a34a' }} />
-                  Signed in
-                </span>
-              )}
             </span>
           </button>
         ))}
       </div>
+      {!allowedPortals.length && <p>No workspaces are assigned to this account.</p>}
+      <button type="button" onClick={onLogout} style={{ marginBottom: 'auto', padding: '8px 16px', border: '1px solid var(--wa-border)', borderRadius: 8, background: 'var(--wa-sidebar-bg)', color: 'var(--wa-text-primary)', cursor: 'pointer' }}>Sign out</button>
     </div>
   );
 }

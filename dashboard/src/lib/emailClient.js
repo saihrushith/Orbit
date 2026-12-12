@@ -264,7 +264,7 @@ Orbit Migration Advisory Pty Ltd – Australia`;
 /**
  * Enriches any email message with proper HTML structure, preventing collapsed text.
  */
-export function enrichEmailMessage(msg) {
+export function enrichEmailMessage(msg, includeBody = true) {
   if (!msg) return msg;
   const copy = { ...msg };
 
@@ -306,6 +306,8 @@ export function enrichEmailMessage(msg) {
       copy.is_followup = false;
     }
   }
+
+  if (includeBody === false) return copy;
 
   // Only heal synthetic stub entries (e.g. from Google Sheets) where both body_html and body_text are completely missing
   const hasExistingBody = Boolean((copy.body_html && copy.body_html.trim().length > 0) || (copy.body_text && copy.body_text.trim().length > 0));
@@ -415,13 +417,15 @@ export function saveStoredReadEmailIds(readSet, unreadSet = null, readThreadSet 
   }
 }
 
-export function applyReadStatus(msg) {
-  if (!msg) return msg;
-  const readIds = getStoredReadEmailIds();
-  const readThreadIds = getStoredReadThreadIds();
-  const readEmails = getStoredReadEmails();
-  const unreadIds = getStoredUnreadEmailIds();
+function readStatusOverrides() {
+  return {
+    readIds: getStoredReadEmailIds(), readThreadIds: getStoredReadThreadIds(),
+    readEmails: getStoredReadEmails(), unreadIds: getStoredUnreadEmailIds()
+  };
+}
 
+function withReadStatus(msg, { readIds, readThreadIds, readEmails, unreadIds }) {
+  if (!msg) return msg;
   const sender = String(msg.sender_email || '').trim().toLowerCase();
   const recipient = String(msg.recipient_email || '').trim().toLowerCase();
 
@@ -441,6 +445,10 @@ export function applyReadStatus(msg) {
     ...msg,
     is_read: msg.is_read !== undefined ? msg.is_read : isOutbound
   };
+}
+
+export function applyReadStatus(msg) {
+  return withReadStatus(msg, readStatusOverrides());
 }
 
 export function getLocalEmailMessages() {
@@ -610,20 +618,43 @@ function inFolder(list, folder) {
   return list.filter(m => m.folder === folder);
 }
 
-export async function fetchEmailMessages(folder = 'inbox') {
+const MAIL_LIST_COLUMNS = 'id,thread_id,direction,folder,sender_email,sender_name,recipient_email,recipient_name,subject,body_text,lead_class,company,contact_name,is_read,message_id,headers,date';
+
+export async function fetchEmailBodies(ids, table = T('email_messages')) {
+  const db = getDb();
+  if (!db || !ids.length) return [];
+  const rows = [];
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const { data, error } = await db.from(table).select('id,body_html,body_text').in('id', ids.slice(offset, offset + 100));
+    if (error) throw error;
+    rows.push(...data);
+  }
+  return rows;
+}
+
+export async function fetchEmailMessages(folder = 'inbox', { deferBodies = false } = {}) {
   const orbitDb = getDb();
   if (orbitDb) {
     try {
       const rows = [];
+      const table = T('email_messages');
       for (let from = 0; from < 50 * PAGE_SIZE; from += PAGE_SIZE) {
-        const { data, error } = await orbitDb.from(T('email_messages')).select('*')
+        const { data, error } = await orbitDb.from(table).select(deferBodies ? MAIL_LIST_COLUMNS : '*')
           .order('date', { ascending: false }).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
         if (error) throw error;
         rows.push(...data);
         if (data.length < PAGE_SIZE) break;
       }
-      const messages = rows.map(enrichEmailMessage).map(applyReadStatus);
-      saveLocalEmailMessages(messages);   // the offline copy always mirrors the database
+      const readStatus = readStatusOverrides();
+      // Delivery reports use addresses from the text of bounce and auto-reply notices.
+      const noticeIds = deferBodies ? rows.filter(row => ['bounced', 'auto_reply'].includes(row.folder) && !row.body_text).map(row => row.id) : [];
+      const notices = new Map((noticeIds.length ? await fetchEmailBodies(noticeIds, table) : []).map(row => [row.id, row]));
+      const messages = rows.map(row => {
+        const notice = notices.get(row.id);
+        const summary = notice ? { ...row, body_text: enrichEmailMessage({ ...row, ...notice }).body_text } : row;
+        return withReadStatus(enrichEmailMessage(summary, !deferBodies), readStatus);
+      });
+      if (!deferBodies) saveLocalEmailMessages(messages);
       return inFolder(messages, folder);
     } catch (e) {
       console.warn('Orbit DB email_messages fetch error, using the last saved copy:', e);
