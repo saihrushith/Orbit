@@ -5,7 +5,7 @@
   display: grid;
   place-items: center;
   padding: 16px;
-  pointer-events: none;
+  background: var(--wa-app-bg, #f4f6f8);
 }
 .orbit-loading {
   box-sizing: border-box;

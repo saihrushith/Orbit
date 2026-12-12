@@ -43,7 +43,7 @@ function LoadingComplete({ visible }) {
     const timer = setTimeout(() => {
       visible.current = false;
       setDone(false);
-    }, 400);
+    }, 160);
     return () => clearTimeout(timer);
   }, [visible]);
   return done && <ProgressCard label="Loaded" value={100} />;
