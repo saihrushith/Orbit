@@ -1,4 +1,6 @@
 // Helpers of the email dashboards' Custom engine page. All dates and times are India time.
+import { addWorkingDays } from './outreachAutomation';
+
 export const contactKey = item => `${item.table}:${item.row}`;
 
 export const stepLabel = step => step ? `Follow-up ${step}` : 'First email';
@@ -12,10 +14,49 @@ export const reasonLabels = {
   invalid_recipient: 'bad email address', needs_review: 'held for review', already_claimed: 'already sent'
 };
 
-export const filterContacts = (contacts, { list = '', step = '', search = '' }) => {
+// The India day a contact's previous email went out, '' for first emails.
+export const sentDay = item => {
+  const at = new Date(item.lastSent ?? NaN);
+  return Number.isNaN(at.getTime()) ? '' : istToday(at);
+};
+
+export const filterContacts = (contacts, { list = '', step = '', sent = '', search = '' }) => {
   const words = search.trim().toLowerCase();
   return contacts.filter(item => (!list || item.list === list) && (step === '' || item.step === Number(step))
+    && (!sent || sentDay(item) === sent)
     && (!words || `${item.recipient} ${item.name} ${item.company}`.toLowerCase().includes(words)));
+};
+
+// The dates the previous emails went out, newest first, with how many contacts each has.
+export const sentDays = contacts => {
+  const days = new Map();
+  for (const item of contacts) {
+    const day = sentDay(item);
+    if (day) days.set(day, (days.get(day) ?? 0) + 1);
+  }
+  return [...days].sort((a, b) => b[0].localeCompare(a[0]));
+};
+
+export const dayLabel = day => day ? new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  .format(new Date(`${day}T00:00:00Z`)) : '';
+
+// What happens after the picked emails go out on a day: when the automatic follow-up comes, per sector and number.
+export const nextFollowups = (chosen, lists, sendDay, schedule) => {
+  const groups = new Map();
+  for (const item of chosen) {
+    const key = `${item.list}:${item.step + 1}`;
+    const group = groups.get(key) ?? { key, list: item.list, step: item.step + 1, count: 0 };
+    group.count++;
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(group => {
+    const list = lists.find(entry => entry.key === group.list);
+    if (!list?.gaps) return null;
+    const text = group.step >= list.total ? 'that is their last email'
+      : group.step >= list.ready ? `${stepLabel(group.step)} has no draft yet, so nothing more goes until it is written`
+        : `${stepLabel(group.step)} goes automatically on ${dayLabel(addWorkingDays(sendDay, list.gaps[group.step], schedule))} (gap ${list.gaps[group.step]})`;
+    return { key: group.key, text: `${list.label}, ${group.count} contact${group.count === 1 ? '' : 's'}: ${text}` };
+  }).filter(Boolean);
 };
 
 // Contacts whose follow-up is most overdue come first; first emails keep the sheet order.

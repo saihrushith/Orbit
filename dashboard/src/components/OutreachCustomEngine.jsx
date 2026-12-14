@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Send } from 'lucide-react';
 import { outreachCustom } from '../lib/emailClient';
-import { byDueDay, contactKey, etaText, filterContacts, istSendAt, istToday, reasonLabels, stepLabel } from '../lib/outreachCustom';
+import { getDb } from '../lib/dbClient';
+import { automationKey, outreachSchedule } from '../lib/outreachAutomation';
+import { byDueDay, contactKey, dayLabel, etaText, filterContacts, istSendAt, istToday, nextFollowups, reasonLabels, sentDay, sentDays, stepLabel } from '../lib/outreachCustom';
 import { formatIstTime } from '../lib/phoneCopy';
 import OutreachFollowupGaps from './OutreachFollowupGaps';
 
@@ -13,7 +15,7 @@ const counted = reasons => Object.entries(reasons ?? {}).map(([reason, count]) =
 export default function OutreachCustomEngine({ mailbox }) {
   const [data, setData] = useState(null);
   const [jobs, setJobs] = useState([]);
-  const [filters, setFilters] = useState({ list: '', step: '', search: '' });
+  const [filters, setFilters] = useState({ list: '', step: '', sent: '', search: '' });
   const [howMany, setHowMany] = useState(20);
   const [picked, setPicked] = useState(() => new Set());
   const [later, setLater] = useState(false);
@@ -24,6 +26,8 @@ export default function OutreachCustomEngine({ mailbox }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // sending days and holidays, for the date of the follow-up after this one
+  const [schedule, setSchedule] = useState(null);
   // the same id is sent again after a lost reply, so nothing is queued twice
   const jobId = useRef(null);
 
@@ -42,6 +46,14 @@ export default function OutreachCustomEngine({ mailbox }) {
     }
   }, [mailbox, loadJobs]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      const { data: row } = await getDb().from('app_settings').select('value').eq('key', automationKey(mailbox)).maybeSingle();
+      if (!off) setSchedule(outreachSchedule(mailbox, row?.value ? JSON.parse(row.value) : null));
+    })().catch(() => { /* the next dates are simply not shown */ });
+    return () => { off = true; };
+  }, [mailbox]);
   const waiting = jobs.some(job => job.queued > 0);
   useEffect(() => {
     if (!waiting) return undefined;
@@ -53,10 +65,14 @@ export default function OutreachCustomEngine({ mailbox }) {
   const contacts = data?.candidates ?? [];
   const labels = new Map((data?.lists ?? []).map(list => [list.key, list.label]));
   const steps = [...new Set(filterContacts(contacts, { list: filters.list }).map(item => item.step))].sort((a, b) => a - b);
+  const days = sentDays(filterContacts(contacts, { list: filters.list, step: filters.step }));
   const visible = byDueDay(filterContacts(contacts, filters));
   const chosen = contacts.filter(item => picked.has(contactKey(item)));
   const firstEmails = chosen.filter(item => item.step === 0).length;
-  const filter = name => event => setFilters(previous => ({ ...previous, [name]: event.target.value, ...(name === 'list' && { step: '' }) }));
+  const sendDay = later && date ? date : istToday();
+  const upcoming = schedule ? nextFollowups(chosen, data?.lists ?? [], sendDay, schedule) : [];
+  const filter = name => event => setFilters(previous => ({ ...previous, [name]: event.target.value,
+    ...(name === 'list' && { step: '', sent: '' }), ...(name === 'step' && { sent: '' }) }));
   const toggle = key => setPicked(previous => {
     const next = new Set(previous);
     if (!next.delete(key)) next.add(key);
@@ -136,6 +152,12 @@ export default function OutreachCustomEngine({ mailbox }) {
                   {steps.map(step => <option key={step} value={step}>{stepLabel(step)} ({filterContacts(contacts, { list: filters.list, step }).length})</option>)}
                 </select>
               </label>
+              <label className="st-label">Last email sent on
+                <select className="st-input" value={filters.sent} onChange={filter('sent')}>
+                  <option value="">Any date</option>
+                  {days.map(([day, count]) => <option key={day} value={day}>{dayLabel(day)} ({count})</option>)}
+                </select>
+              </label>
               <label className="st-label">Search
                 <input type="search" className="st-input" placeholder="Email, name or company" value={filters.search} onChange={filter('search')} />
               </label>
@@ -148,7 +170,7 @@ export default function OutreachCustomEngine({ mailbox }) {
             </div>
             {counted(data.excluded) && <p className="st-hint">Not offered: {counted(data.excluded)}.</p>}
             {visible.length ? <div style={{ overflow: 'auto', maxHeight: 420 }}><table className="st-table">
-              <thead><tr><th>Pick</th><th>Contact</th><th>Sector</th><th>Email to send</th><th>Last sent</th><th>Automatic date</th></tr></thead>
+              <thead><tr><th>Pick</th><th>Contact</th><th>Sector</th><th>Email to send</th><th>Last email sent</th><th>Would go automatically</th></tr></thead>
               <tbody>{visible.slice(0, SHOWN).map(item => {
                 const key = contactKey(item);
                 return <tr key={key}>
@@ -156,8 +178,8 @@ export default function OutreachCustomEngine({ mailbox }) {
                   <td>{item.recipient}<br /><small className="st-hint">{[item.name, item.company].filter(Boolean).join(' · ')}</small></td>
                   <td>{labels.get(item.list) || item.list}</td>
                   <td>{stepLabel(item.step)}</td>
-                  <td>{item.lastSent ? formatIstTime(item.lastSent) : '—'}</td>
-                  <td>{item.step ? item.due : '—'}</td>
+                  <td>{sentDay(item) ? `${stepLabel(item.step - 1)} · ${formatIstTime(item.lastSent)}` : '—'}</td>
+                  <td>{item.step ? item.due <= istToday() ? 'Today' : dayLabel(item.due) : '—'}</td>
                 </tr>;
               })}</tbody>
             </table></div> : <p className="st-hint">No contacts match.</p>}
@@ -179,6 +201,9 @@ export default function OutreachCustomEngine({ mailbox }) {
             </>}
           </div>
           <label className="st-foot-opt"><input type="checkbox" checked={extra} onChange={e => setExtra(e.target.checked)} />First emails sent here are on top of the daily limit</label>
+          {upcoming.length > 0 && <ul className="st-hint" style={{ margin: 0, paddingLeft: 18 }} aria-label="What happens next">
+            {upcoming.map(item => <li key={item.key}>{item.text}</li>)}
+          </ul>}
           <div className="st-row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <button type="button" className="st-btn primary" disabled={busy || !chosen.length} onClick={send}><Send size={14} />{later ? 'Schedule' : 'Send'} {chosen.length || ''} email{chosen.length === 1 ? '' : 's'}</button>
             {chosen.length > 0 && <span className="st-hint">{chosen.length - firstEmails} follow-ups, {firstEmails} first emails · one at a time, {etaText(chosen.length, data.cadenceSeconds)}</span>}
