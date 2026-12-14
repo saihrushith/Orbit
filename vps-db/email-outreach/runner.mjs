@@ -5,12 +5,13 @@ import { planOutreach, sentColumn } from './planner.mjs';
 import { matchReplies, normalizeIncoming } from './incoming.mjs';
 import { classifyReply } from './classifier.mjs';
 import { maintainCampaignLists, recordSummary } from './maintenance.mjs';
+import { customState, sendCustomStep } from './custom.mjs';
 
 const tables = {
   maria: { messages: 'email_messages', contacts: 'email_campaign_leads' },
   sales: { messages: 'sl_email_messages', contacts: 'sl_email_campaign_leads' }
 };
-const normalizeEmail = value => String(value ?? '').trim().toLowerCase();
+export const normalizeEmail = value => String(value ?? '').trim().toLowerCase();
 
 async function transaction(db, action) {
   await db.query('BEGIN');
@@ -24,13 +25,13 @@ async function transaction(db, action) {
   }
 }
 
-async function getContacts(db, mailbox, includeCompleted = false) {
+export async function getContacts(db, mailbox, includeCompleted = false) {
   const { rows } = await db.query(includeCompleted ? 'SELECT r FROM public.email_list_rows($1, true) AS r'
     : 'SELECT r FROM public.email_list_rows($1) AS r', [mailbox]);
   return rows.map(({ r }) => r);
 }
 
-async function getSettings(db, mailbox) {
+export async function getSettings(db, mailbox) {
   const draftKey = `email_drafts_${mailbox}`;
   const settingKey = automationKey(mailbox);
   const result = await db.query('SELECT key, value FROM public.app_settings WHERE key = ANY($1)', [[draftKey, settingKey]]);
@@ -58,7 +59,7 @@ export async function backfillStages(db, mailbox) {
 }
 
 // What the ledger and the Sent history rule out before anything is planned.
-async function sendHistory(db, mailbox, now) {
+export async function sendHistory(db, mailbox, now) {
   const history = await getContacts(db, mailbox, true);
   const ledger = await db.query(`SELECT recipient, step FROM public.orbit_outreach_delivery WHERE mailbox = $1
     AND NOT (state = 'needs_review' AND coalesce(error_code, '') LIKE 'RETRY:%'
@@ -176,18 +177,10 @@ export async function syncInbox(db, config, inbox) {
   return { backlog };
 }
 
-export async function sendCampaignStep(db, config, send, now = new Date()) {
+// Sends one prepared email of a sequence: address check, render, ledger claim, SMTP, then the records. recheck() runs
+// just before the claim, so a change made while preparing stops the send.
+export async function deliverStep(db, config, send, { drafts, contact, table, row, list, step, recipient, now, recheck }) {
   const { mailbox, address } = config;
-  const { drafts, automation } = await getSettings(db, mailbox);
-  const rows = await getContacts(db, mailbox);
-  const past = await sendHistory(db, mailbox, now);
-  const { decisions } = planOutreach({ mailbox, rows, drafts, automation, now, ...past });
-  const candidates = decisions.filter(item => item.reason === 'eligible');
-  const index = new Map(rows.map(row => [`${row._table}:${row.row_number}`, row]));
-  if (!candidates.length) return 'idle';
-  const { list, table, row, step } = candidates[Math.floor(Math.random() * candidates.length)];
-  const contact = index.get(`${table}:${row}`);
-  const recipient = normalizeEmail(contact.Email);
   const verification = config.verifyRecipient ? await config.verifyRecipient(recipient, {
     skip: /^skip check$/i.test(String(contact['Valid/Invalid'] ?? '').trim())
   }) : (/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient) ? null : 'INVALID_ADDRESS');
@@ -207,13 +200,7 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
     inReplyTo: step ? contact['Last Message ID'] || contact['Original Message ID'] || undefined : undefined,
     references: step ? contact['Original Message ID'] || undefined : undefined
   };
-  // A paused campaign or a changed contact invalidates the prepared send.
-  const currentSettings = await getSettings(db, mailbox);
-  const latestContacts = await getContacts(db, mailbox);
-  const currentPlan = planOutreach({ mailbox, rows: latestContacts, ...currentSettings, now, ...past });
-  if (!currentPlan.decisions.some(item => item.table === table && item.row === row && item.step === step && item.reason === 'eligible')
-    || normalizeEmail(latestContacts.find(item => item._table === table && item.row_number === row)?.Email) !== recipient
-    || JSON.stringify(currentSettings.drafts) !== JSON.stringify(drafts)) return 'changed_before_send';
+  if (!await recheck()) return 'changed_before_send';
   const claim = await db.query(`INSERT INTO public.orbit_outreach_delivery (mailbox,recipient,step,list_table,list_row,message_id,state,envelope,verification_code)
     VALUES ($1,$2,$3,$4,$5,$6,'sending',$7::jsonb,$8) ON CONFLICT (mailbox,recipient,step) DO UPDATE SET state = 'sending',
       list_table = excluded.list_table, list_row = excluded.list_row, claimed_at = now(), finished_at = NULL,
@@ -262,6 +249,31 @@ export async function sendCampaignStep(db, config, send, now = new Date()) {
   return 'sent';
 }
 
+export async function sendCampaignStep(db, config, send, now = new Date()) {
+  const { mailbox, address } = config;
+  const { drafts, automation } = await getSettings(db, mailbox);
+  const rows = await getContacts(db, mailbox);
+  const past = { ...await sendHistory(db, mailbox, now), ...await customState(db, mailbox, now) };
+  const { decisions } = planOutreach({ mailbox, rows, drafts, automation, now, ...past });
+  const candidates = decisions.filter(item => item.reason === 'eligible');
+  const index = new Map(rows.map(row => [`${row._table}:${row.row_number}`, row]));
+  if (!candidates.length) return 'idle';
+  const { list, table, row, step } = candidates[Math.floor(Math.random() * candidates.length)];
+  const contact = index.get(`${table}:${row}`);
+  const recipient = normalizeEmail(contact.Email);
+  // A paused campaign or a changed contact invalidates the prepared send.
+  const recheck = async () => {
+    const currentSettings = await getSettings(db, mailbox);
+    const latestContacts = await getContacts(db, mailbox);
+    const { queued } = await customState(db, mailbox, now);
+    const currentPlan = planOutreach({ mailbox, rows: latestContacts, ...currentSettings, now, ...past, queued });
+    return currentPlan.decisions.some(item => item.table === table && item.row === row && item.step === step && item.reason === 'eligible')
+      && normalizeEmail(latestContacts.find(item => item._table === table && item.row_number === row)?.Email) === recipient
+      && JSON.stringify(currentSettings.drafts) === JSON.stringify(drafts);
+  };
+  return deliverStep(db, config, send, { drafts, contact, table, row, list, step, recipient, now, recheck });
+}
+
 export async function runMailbox(pool, config, { inbox, send, now }) {
   const db = await pool.connect();
   let locked = false;
@@ -277,7 +289,8 @@ export async function runMailbox(pool, config, { inbox, send, now }) {
     if (planOutreach({ mailbox: config.mailbox, rows: [], ...settings, now: timestamp }).canSend) {
       await maintainCampaignLists(db, config.mailbox, settings.drafts, settings.automation);
     }
-    const outcome = await sendCampaignStep(db, config, send, timestamp);
+    // One email per run: what was picked in the Custom engine goes before the automatic campaign.
+    const outcome = await sendCustomStep(db, config, send, timestamp) ?? await sendCampaignStep(db, config, send, timestamp);
     await recordSummary(db, config.mailbox, await getContacts(db, config.mailbox, true));
     return outcome;
   } finally {

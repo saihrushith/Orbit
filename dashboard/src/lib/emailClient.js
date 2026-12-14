@@ -762,6 +762,20 @@ export async function fetchOutreachDeliveryActivity(mailbox, { signal } = {}) {
   return result;
 }
 
+// The Custom engine page: customCandidates, customJobs, customQueue, customCancel, customPool.
+export async function outreachCustom(mailbox, action, data = {}) {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Your session has expired. Please sign in again.');
+  const response = await fetch('/api/send-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ ...data, mailbox, action })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.success) throw new Error(result.error || 'The Custom engine is unavailable.');
+  return result;
+}
+
 // Keep the same request ID if a network error prevents the browser from learning the outcome.
 const pendingSendIds = new Map();
 async function mailAttempt(message) {

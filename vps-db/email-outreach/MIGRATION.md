@@ -36,3 +36,14 @@ Set the same 32-byte, hex-encoded `ORBIT_OUTREACH_CREDENTIAL_KEY` in the Vercel 
 ## Monitor before cutover
 
 Use `ORBIT_OUTREACH_MONITOR=1` with `ORBIT_OUTREACH_ENABLE=0` to serve read-only activity. The worker does not send mail or update the Inbox in this mode. Point `ORBIT_MAIL_MONITOR_MARIA_URL` or `ORBIT_MAIL_MONITOR_SALES_URL` at the appropriate worker and configure the matching worker API key on Vercel. The `ORBIT_MAIL_WORKER_*_URL` settings route manual sends. Set those only when moving manual sending to Orbit. Monitor mode does not run SMTP and IMAP verification. Use `--verify` and a controlled send-and-reply check before transferring the scheduled campaign. The Mail operations view reports the Orbit worker mode and gives admins the matching n8n workflow link.
+
+## Custom engine (email dashboards)
+
+Picked emails wait in `orbit_outreach_custom_send` and go one at a time, ahead of the campaign. To update the server, from the repository root: pull, apply the schema (safe to re-run), then rebuild the two workers. Apply the schema first: the new table is what the workers and the dashboard page use.
+
+```sh
+git pull
+docker exec -i "$(docker ps -qf name=orbit-db)" sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < vps-db/email-outreach/worker.sql
+docker compose -f vps-db/email-outreach/compose.yml up -d --build outreach-maria outreach-sales
+docker compose -f vps-db/email-outreach/compose.yml logs --tail 20 outreach-maria outreach-sales
+```

@@ -1,7 +1,7 @@
 import { LoadingBoard, LoadingProgress } from './LoadingProgress';
 import EmailWritingEditor from './EmailWritingEditor';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BarChart3, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Settings, Table2, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Settings, Table2, Trash2, Users, X, Send } from 'lucide-react';
 import {
   composeNewEmail, deleteEmailMessage, enrichEmailMessage, fetchEmailBodies, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
 } from '../lib/emailClient';
@@ -25,6 +25,7 @@ const OutreachDrafts = lazy(() => import('./OutreachDrafts'));
 const OutreachDeliveryHistory = lazy(() => import('./OutreachDeliveryHistory'));
 const OutreachAutomation = lazy(() => import('./OutreachAutomation'));
 const OutreachMailboxConnection = lazy(() => import('./OutreachMailboxConnection'));
+const OutreachCustomEngine = lazy(() => import('./OutreachCustomEngine'));
 
 const MARIA_CSS = `
 .st.maria{--st-accent:#2f6aa3;--st-accent-ink:#245482;--st-accent-soft:rgba(47,106,163,.1)}
@@ -460,7 +461,7 @@ function ComposeView({ onSent }) {
 
 // ---- The screen -------------------------------------------------------------------------------------------------------------------------
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['analytics', 'Analytics', BarChart3], ['inbox', 'Inbox', Inbox], ['contacts', 'Contacts', Users], ['compose', 'New email', PenLine], ['sheet', 'Sheet', Table2]];
-const SUB = { delivery: 'Delivery status, recipient checks and worker errors', connection: 'SMTP and IMAP settings for the Orbit worker', automation: 'Sending schedule and daily limits', drafts: 'Sectors, their emails and versions, the footer, and a preview', overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The contact lists: paste rows copied from Excel or Google Sheets with Add rows' };
+const SUB = { custom: 'Send any first email or follow-up now or on a date, and set the follow-up gaps · India time', delivery: 'Delivery status, recipient checks and worker errors', connection: 'SMTP and IMAP settings for the Orbit worker', automation: 'Sending schedule and daily limits', drafts: 'Sectors, their emails and versions, the footer, and a preview', overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The contact lists: paste rows copied from Excel or Google Sheets with Add rows' };
 
 // The contact lists of a cold-email mailbox, with a tab for every sector added on the Drafts page.
 function OutreachSheets({ mailbox, member, initialSheet, onBack, onLogout }) {
@@ -536,7 +537,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>{nameOf()}</span></div></div>
         <div className="st-group">
           <div className="st-group-title">Campaign</div>
-          {[...(outreach ? [['drafts', 'Drafts', FileText], ['delivery', 'Mail operations', BarChart3], ['automation', 'Automation settings', Settings], ...(member?.role === 'admin' ? [['connection', 'Mailbox connection', Settings]] : [])] : []), ...VIEWS.filter(v => !hide.includes(v[0])), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
+          {[...(outreach ? [['drafts', 'Drafts', FileText], ['delivery', 'Mail operations', BarChart3], ['automation', 'Automation settings', Settings], ['custom', 'Custom engine', Send], ...(member?.role === 'admin' ? [['connection', 'Mailbox connection', Settings]] : [])] : []), ...VIEWS.filter(v => !hide.includes(v[0])), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
         </div>
         <div className="st-side-foot">
           <div className="st-me"><span className="st-avatar sm">{initials(member?.name || nameOf())}</span><div><b>{member?.name || nameOf()}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
@@ -545,7 +546,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         </div>
       </nav>
       <main className="st-main">
-        <header className="st-head"><div><h1>{(extras.find(x => x.key === view)?.title) || (view === 'drafts' ? 'Drafts' : view === 'automation' ? 'Automation settings' : view === 'connection' ? 'Mailbox connection' : view === 'delivery' ? 'Mail operations' : VIEWS.find(v => v[0] === view)?.[1])}</h1><p>{extras.find(x => x.key === view)?.sub || SUB[view]}</p></div></header>
+        <header className="st-head"><div><h1>{(extras.find(x => x.key === view)?.title) || (view === 'drafts' ? 'Drafts' : view === 'automation' ? 'Automation settings' : view === 'connection' ? 'Mailbox connection' : view === 'custom' ? 'Custom engine' : view === 'delivery' ? 'Mail operations' : VIEWS.find(v => v[0] === view)?.[1])}</h1><p>{extras.find(x => x.key === view)?.sub || SUB[view]}</p></div></header>
         {error && <p role="alert" className="st-alert">{error}</p>}
         {extras.find(x => x.key === view) ? extras.find(x => x.key === view).node : view === 'drafts' && outreach ? (
           <Suspense fallback={<Loading />}><OutreachDrafts mailbox={outreach} /></Suspense>
@@ -553,6 +554,8 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
           <Suspense fallback={<Loading />}><OutreachDeliveryHistory key={outreach} mailbox={outreach} admin={member?.role === 'admin'} /></Suspense>
         ) : view === 'automation' && outreach ? (
           <Suspense fallback={<Loading />}><OutreachAutomation mailbox={outreach} /></Suspense>
+        ) : view === 'custom' && outreach ? (
+          <Suspense fallback={<Loading />}><OutreachCustomEngine key={outreach} mailbox={outreach} /></Suspense>
         ) : view === 'connection' && outreach && member?.role === 'admin' ? (
           <Suspense fallback={<Loading />}><OutreachMailboxConnection key={outreach} mailbox={outreach} /></Suspense>
         ) : view === 'sheet' && outreach ? (
