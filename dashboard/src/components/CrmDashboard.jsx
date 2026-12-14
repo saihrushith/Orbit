@@ -127,7 +127,6 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
     angle += total / base.length * 100;
     return `${SOURCE_COLORS[index]} ${start}% ${angle}%`;
   });
-  const conversion = base.length ? (100 * totals.converted / base.length).toFixed(1) : '0.0';
   function pick(id) { setStage(id); setPage(0); }
   function change(key, value) { setFilters(current => ({ ...current, [key]: value })); setPage(0); }
 
@@ -154,9 +153,6 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
         {METRICS.map(([id, label, Icon]) => <button type="button" key={id} data-tone={id} className="crm-metric" aria-pressed={stage === id} onClick={() => pick(id)}>
           <span className="crm-metric-icon"><Icon size={19} /></span><span><span>{label}</span><strong>{count.format(id === 'all' ? base.length : id === 'qualified' ? qualifiedTotal : totals[id])}</strong></span>
         </button>)}
-        <div className="crm-metric crm-rate" data-tone="rate">
-          <span className="crm-metric-icon"><TrendingUp size={19} /></span><span><span>Conversion rate</span><strong>{conversion}%</strong></span>
-        </div>
       </div>
       <div className="crm-layout">
         <section className="crm-panel crm-leads" aria-label="Lead list">
@@ -212,7 +208,7 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
         </aside>
       </div>
     </>}
-    {details && <LeadDialog lead={details} requestLead={crmRequest} onClose={() => setDetails(null)} onAssigned={task => setRows(current => current.map(row => row.id === details.id ? { ...row, owner: task.owner } : row))} />}
+    {details && <LeadDialog className="crm-lead-dialog" lead={details} requestLead={crmRequest} onClose={() => setDetails(null)} onAssigned={task => setRows(current => current.map(row => row.id === details.id ? { ...row, owner: task.owner } : row))} />}
     {editing && <StageEditor lead={editing} onClose={() => setEditing(null)} onSave={updated => {
       setRows(current => current.map(lead => lead.id === editing.id ? { ...lead, stage: updated.stage, reason: updated.reason, revision: updated.revision } : lead));
       setNotice(`CRM stage saved for ${editing.name || 'this lead'}.`);

@@ -78,6 +78,7 @@ it('changes the CRM page size around the current leads and keeps the range accur
   try {
     await act(async () => root.render(<CrmDashboard />));
     expect(host.querySelectorAll('tbody tr')).toHaveLength(25);
+    expect(host.textContent).not.toContain('Conversion rate');
     await act(async () => host.querySelector('[aria-label="Next page"]').click());
     expect(host.querySelector('.crm-pagination').textContent).toContain('26–50 of 62');
     const selector = host.querySelector('.crm-page-size select');

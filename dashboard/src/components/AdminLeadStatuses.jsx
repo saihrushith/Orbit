@@ -128,7 +128,7 @@ function LeadHistory({ rowId, section, notes, requestLead, chatLead }) {
   </>;
 }
 
-export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions, onAssigned }) {
+export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions, onAssigned, className = '' }) {
   const dialog = useRef(null);
   const titleId = useId();
   const rowId = Number(lead.id);
@@ -150,7 +150,7 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
     return () => controller.abort();
   }, [rowId, retry, requestLead]);
 
-  return <dialog ref={dialog} className={`als-dialog${reviewActions ? ' marketing-lead-dialog' : ''}`} aria-labelledby={titleId} onClose={onClose}>
+  return <dialog ref={dialog} className={`als-dialog${reviewActions ? ' marketing-lead-dialog' : ''} ${className}`} aria-labelledby={titleId} onClose={onClose}>
     <header className="als-dialog-header">
       <div><h2 id={titleId}>{lead.name || 'Unnamed lead'}</h2><p>{[profile?.reason || profile?.status || lead.status, lead.position, lead.source].filter(Boolean).join(' · ')}</p></div>
       <button type="button" className="als-button" aria-label="Close lead details" onClick={() => dialog.current.close()}><X size={18} /></button>
