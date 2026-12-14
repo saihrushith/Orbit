@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { decodeAttachments } from '../../dashboard/src/lib/attachments.js';
 import { sendManualMessage } from './runner.mjs';
+import { cancelCustom, customCandidatesFor, customJobs, queueCustom, takeFromPool } from './custom.mjs';
 
 const hash = value => createHash('sha256').update(value).digest();
 const email = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
@@ -25,6 +26,52 @@ function messageInput(body) {
   return { id: requestId, actor, to, cc, subject, html, text, inReplyTo, attachments: decodeAttachments(attachments), exact: exact === true };
 }
 
+// The request body as JSON; null when it is too large.
+async function readJson(req) {
+  let length = 0;
+  const chunks = [];
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    length += chunk.length;
+    if (length > 4_500_000) {
+      req.resume();
+      return null;
+    }
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+// Custom engine actions. "queue" and "pool" lead to emails going out, so they need sending switched on.
+const custom = {
+  candidates: { run: customCandidatesFor },
+  jobs: { run: customJobs },
+  queue: { sends: true, run: queueCustom },
+  cancel: { run: cancelCustom },
+  pool: { sends: true, run: takeFromPool }
+};
+
+async function handleCustom(req, res, pool, config, action) {
+  if (action.sends && !config.campaignEnabled) return respond(res, 503, { error: 'Orbit sending is disabled for this mailbox.' });
+  let body;
+  try {
+    body = await readJson(req);
+  } catch {
+    return respond(res, 400, { error: 'Invalid request' });
+  }
+  if (!body) return respond(res, 413, { error: 'Request is too large' });
+  let db;
+  try {
+    db = await pool.connect();
+    return respond(res, 200, { success: true, campaignEnabled: config.campaignEnabled, ...await action.run(db, config, body) });
+  } catch (error) {
+    if (error.status) return respond(res, error.status, { error: error.message });
+    console.error(config.mailbox, 'custom_request_failed', error.code || error.name);
+    return respond(res, 503, { error: error.code === '42P01' ? 'Run worker.sql on the server first.' : 'The Custom engine is unavailable right now.' });
+  } finally {
+    db?.release();
+  }
+}
+
 export function startManualApi({ pool, config, send, key, port }) {
   if (typeof key !== 'string' || key.length < 32) throw new Error('Manual mail API key must have at least 32 characters');
   const keyHash = hash(key);
@@ -45,21 +92,15 @@ export function startManualApi({ pool, config, send, key, port }) {
         return respond(res, 503, { error: 'Delivery history unavailable' });
       }
     }
+    const name = req.method === 'POST' && req.url.startsWith('/custom/') ? req.url.slice('/custom/'.length) : '';
+    if (Object.hasOwn(custom, name)) return handleCustom(req, res, pool, config, custom[name]);
     if (req.method !== 'POST' || req.url !== '/send') return respond(res, 404, {});
     if (!config.campaignEnabled) return respond(res, 503, { error: 'Orbit sending is disabled for this mailbox.' });
     let parsed;
     try {
-      let length = 0;
-      const chunks = [];
-      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-        length += chunk.length;
-        if (length > 4_500_000) {
-          req.resume();
-          return respond(res, 413, { error: 'Email request is too large' });
-        }
-        chunks.push(chunk);
-      }
-      parsed = messageInput(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      const body = await readJson(req);
+      if (!body) return respond(res, 413, { error: 'Email request is too large' });
+      parsed = messageInput(body);
     } catch {
       return respond(res, 400, { error: 'Invalid email request' });
     }

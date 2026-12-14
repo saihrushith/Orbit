@@ -67,7 +67,7 @@ export default function OutreachAutomation({ mailbox }) {
   const lists = outreachLists(mailbox, drafts).filter(list => !list.archived);
   return (
     <form onSubmit={save} style={{ maxWidth: 780 }}>
-      <p className="st-hint" style={{ marginBottom: 14 }}>The gap before each follow-up is set per sector on the Drafts page.</p>
+      <p className="st-hint" style={{ marginBottom: 14 }}>Follow-up gaps for every sector are on the Custom engine page. There you can also send any email on a day you choose.</p>
       <section className="st-panel">
         <header><h3>Sending schedule</h3></header>
         <div className="st-body">

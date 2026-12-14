@@ -31,6 +31,35 @@ async function sendViaDeeksha(message, url = DEEKSHA_WEBHOOK) {
   return payload;
 }
 
+// Custom engine page -> the worker's /custom/* routes. Only these request fields are passed on.
+const CUSTOM_ACTIONS = {
+  customCandidates: ['candidates', []],
+  customJobs: ['jobs', []],
+  customQueue: ['queue', ['jobId', 'sendAt', 'extra', 'items']],
+  customCancel: ['cancel', ['jobId']],
+  customPool: ['pool', ['count']]
+};
+
+async function customEngine(req, member, workerUrl, workerKey) {
+  const [route, fields] = CUSTOM_ACTIONS[req.body.action];
+  if (!workerUrl || !workerKey || !workerUrl.startsWith('https://')) throw new HttpError(503, 'The Orbit mail worker is not configured.');
+  const body = Object.fromEntries(fields.map(field => [field, req.body[field]]));
+  if (route === 'queue') Object.assign(body, { actor: String(member.id), actorName: String(member.name || member.email || '') });
+  let response;
+  try {
+    response = await fetch(new URL(`custom/${route}`, workerUrl.replace(/\/?$/, '/')), {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(40000),
+      headers: { 'Content-Type': 'application/json', 'X-Orbit-Mail-Key': workerKey }, body: JSON.stringify(body)
+    });
+  } catch {
+    throw new HttpError(502, 'Could not reach the mail worker. Check the queue before trying again.');
+  }
+  if (response.status === 404) throw new HttpError(503, 'Update the mail worker on the server to use the Custom engine.');
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) throw new HttpError([400, 413, 503].includes(response.status) ? response.status : 502, result?.error || 'The mail worker could not do that.');
+  return result;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -52,6 +81,11 @@ export default async function handler(req, res) {
     // Use the configured Orbit worker for migrated mailboxes.
     const workerUrl = viaDeeksha ? '' : process.env[viaSales ? 'ORBIT_MAIL_WORKER_SALES_URL' : 'ORBIT_MAIL_WORKER_MARIA_URL']?.trim();
     const workerKey = viaDeeksha ? '' : process.env[viaSales ? 'ORBIT_MAIL_WORKER_SALES_KEY' : 'ORBIT_MAIL_WORKER_MARIA_KEY']?.trim();
+    if (Object.hasOwn(CUSTOM_ACTIONS, req.body?.action ?? '')) {
+      if (viaDeeksha) throw new HttpError(400, 'The Custom engine is for the Maria and sales@ mailboxes.');
+      const url = process.env[viaSales ? 'ORBIT_MAIL_MONITOR_SALES_URL' : 'ORBIT_MAIL_MONITOR_MARIA_URL']?.trim() || workerUrl;
+      return res.status(200).json(await customEngine(req, member, url, workerKey));
+    }
     if (req.body?.action === 'deliveryActivity') {
       const monitorUrl = viaDeeksha ? '' : process.env[viaSales ? 'ORBIT_MAIL_MONITOR_SALES_URL' : 'ORBIT_MAIL_MONITOR_MARIA_URL']?.trim() || workerUrl;
       if (!monitorUrl) return res.status(200).json({ success: true, active: false, deliveries: [] });

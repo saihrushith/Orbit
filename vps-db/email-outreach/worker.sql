@@ -45,3 +45,37 @@ CREATE TABLE IF NOT EXISTS public.orbit_outreach_classifier_config (
   model text NOT NULL,
   encrypted_api_key text NOT NULL
 );
+
+-- Custom engine: emails picked by hand on the dashboard, sent one at a time ahead of the campaign.
+CREATE TABLE IF NOT EXISTS public.orbit_outreach_custom_send (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  mailbox text NOT NULL CHECK (mailbox IN ('maria','sales')),
+  job_id uuid NOT NULL,
+  actor text NOT NULL,
+  actor_name text,
+  list_key text NOT NULL,
+  list_table text NOT NULL,
+  list_row bigint NOT NULL,
+  recipient text NOT NULL,
+  step smallint NOT NULL CHECK (step BETWEEN 0 AND 20),
+  extra boolean NOT NULL DEFAULT true,
+  send_after timestamptz NOT NULL DEFAULT now(),
+  state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','sent','skipped','cancelled')),
+  reason text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orbit_outreach_custom_send_once ON public.orbit_outreach_custom_send (mailbox, recipient, step) WHERE state = 'queued';
+CREATE INDEX IF NOT EXISTS orbit_outreach_custom_send_due ON public.orbit_outreach_custom_send (mailbox, send_after, id) WHERE state = 'queued';
+CREATE INDEX IF NOT EXISTS orbit_outreach_custom_send_job ON public.orbit_outreach_custom_send (mailbox, job_id);
+
+-- Whoever may use the delivery ledger (the worker's role) may use the queue.
+DO $$
+DECLARE g record;
+BEGIN
+  FOR g IN SELECT grantee, privilege_type FROM information_schema.role_table_grants
+           WHERE table_schema = 'public' AND table_name = 'orbit_outreach_delivery' AND grantee <> current_user LOOP
+    EXECUTE format('GRANT %s ON public.orbit_outreach_custom_send TO %s', g.privilege_type,
+      CASE WHEN g.grantee = 'PUBLIC' THEN 'PUBLIC' ELSE quote_ident(g.grantee) END);
+  END LOOP;
+END $$;
