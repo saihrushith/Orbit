@@ -40,7 +40,7 @@ export default function PortalGateway({
       fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
     }}>
       <style>{`
-        .portal-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+        .portal-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
         #portal-select-crm-btn { background: linear-gradient(140deg, #ece8ff, #f9f7ff 72%); border-color: #cec3ff; }
         .portal-card { transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
         .portal-card:hover, .portal-card:focus-visible { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12); border-color: var(--portal-color); outline: none; }
@@ -57,7 +57,7 @@ export default function PortalGateway({
         </p>
       </div>
 
-      <div className="portal-grid" style={{ display: 'grid', gap: '16px', width: '100%', maxWidth: '1180px', marginBottom: 24 }}>
+      <div className="portal-grid" style={{ display: 'grid', gap: '16px', width: '100%', maxWidth: '1420px', marginBottom: 24 }}>
         {portals.filter(p => allowedPortals.includes(p.id)).map(({ id, title, text, Icon, color }) => (
           <button
             key={id}
