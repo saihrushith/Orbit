@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import CrmDashboard from './CrmDashboard';
-import { crmStageOf } from '../lib/crmStage';
+import { crmStageOf, isAtsQualified } from '../lib/crmStage';
 import { crmRequest } from '../lib/leadStatusClient';
 
 vi.mock('../lib/leadStatusClient', () => ({ crmRequest: vi.fn() }));
@@ -16,6 +16,10 @@ it('derives useful reasons from qualification, outreach and sales outcomes', () 
   expect(crmStageOf({}, {}, { first_contact: 'Called back' }).stage).toBe('contacted');
   expect(crmStageOf({ 'Qualified Lead': 'Yes' }, {}, {}, '').stage).toBe('qualified');
   expect(crmStageOf({}, {}, {}, '').stage).toBe('new');
+  expect(crmStageOf({ 'Sales Qualified Lead': 'QL' }, {}, {}, 'Opportunity').stage).toBe('new');
+  expect(crmStageOf({}, {}, {}, '', { stage: 'qualified', reason: 'Manual' }).stage).toBe('new');
+  expect(isAtsQualified({ 'Qualified Lead': 'QL' })).toBe(true);
+  expect(isAtsQualified({ 'Qualified Lead': 'Not qualified' })).toBe(false);
 });
 
 it('filters the table by metric and requires a reason to move a lead', async () => {
@@ -27,8 +31,8 @@ it('filters the table by metric and requires a reason to move a lead', async () 
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close', { bubbles: true })); };
   const rows = [
-    { id: 2, name: 'Test prospect', stage: 'qualified', reason: 'Eligibility confirmed', revision: null },
-    { id: 3, name: 'Test customer', stage: 'converted', reason: 'Paid', revision: null }
+    { id: 2, name: 'Test prospect', stage: 'qualified', qualified: true, reason: 'Eligibility confirmed', revision: null },
+    { id: 3, name: 'Test customer', stage: 'converted', qualified: true, reason: 'Paid', revision: null }
   ];
   vi.mocked(crmRequest).mockImplementation(async operation => {
     if (operation === 'list') return { rows };
@@ -40,7 +44,7 @@ it('filters the table by metric and requires a reason to move a lead', async () 
     const button = label => [...host.querySelectorAll('button')].find(el => el.textContent.includes(label));
     await act(async () => button('Qualified leads').click());
     expect(host.querySelector('tbody').textContent).toContain('Test prospect');
-    expect(host.querySelector('tbody').textContent).not.toContain('Test customer');
+    expect(host.querySelector('tbody').textContent).toContain('Test customer');
     await act(async () => button('Edit stage').click());
     expect(button('Save stage').disabled).toBe(true);
     const select = host.querySelector('dialog select');

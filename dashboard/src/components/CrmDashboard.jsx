@@ -53,7 +53,8 @@ function StageEditor({ lead, onClose, onSave }) {
     <header><div><h2 id={title}>Update CRM stage</h2><p>{lead.name || 'Unnamed lead'}</p></div>
       <button type="button" className="crm-icon-btn" onClick={() => dialog.current.close()} aria-label="Close stage editor"><X size={18} /></button></header>
     <form onSubmit={save}>
-      <label>CRM stage<select value={stage} onChange={event => setStage(event.target.value)}>{CRM_STAGES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      <label>CRM stage<select value={stage} onChange={event => setStage(event.target.value)}>{CRM_STAGES.map(([id, label]) => <option key={id} value={id} disabled={id === 'qualified' && !lead.qualified}>{label}</option>)}</select></label>
+      {!lead.qualified && <p className="crm-stage-help">Qualification comes from the Qualified Lead column in ATS.</p>}
       <label>Reason<textarea value={reason} onChange={event => setReason(event.target.value)} placeholder="Why is this the right stage for this lead?" rows={3} required maxLength={1000} /></label>
       {error && <p role="alert">{error}</p>}
       <button className="crm-primary" disabled={busy || !reason.trim()}>{busy ? 'Saving…' : 'Save stage'}</button>
@@ -104,7 +105,8 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
   const owners = useMemo(() => optionList(rows || [], 'owner', 'Unassigned'), [rows]);
   const totals = Object.fromEntries(CRM_STAGES.map(([id]) => [id, 0]));
   for (const lead of base) totals[lead.stage] += 1;
-  const visible = stage === 'all' ? base : base.filter(lead => lead.stage === stage);
+  const qualifiedTotal = base.filter(lead => lead.qualified).length;
+  const visible = stage === 'all' ? base : base.filter(lead => stage === 'qualified' ? lead.qualified : lead.stage === stage);
   const pages = Math.max(1, Math.ceil(visible.length / PAGE));
   const currentPage = Math.min(page, pages - 1);
   const start = currentPage * PAGE;
@@ -149,7 +151,7 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
     {rows && <>
       <div className="crm-metrics" aria-label="Lead totals">
         {METRICS.map(([id, label, Icon]) => <button type="button" key={id} data-tone={id} className="crm-metric" aria-pressed={stage === id} onClick={() => pick(id)}>
-          <span className="crm-metric-icon"><Icon size={19} /></span><span><span>{label}</span><strong>{count.format(id === 'all' ? base.length : totals[id])}</strong></span>
+          <span className="crm-metric-icon"><Icon size={19} /></span><span><span>{label}</span><strong>{count.format(id === 'all' ? base.length : id === 'qualified' ? qualifiedTotal : totals[id])}</strong></span>
         </button>)}
         <div className="crm-metric crm-rate" data-tone="rate">
           <span className="crm-metric-icon"><TrendingUp size={19} /></span><span><span>Conversion rate</span><strong>{conversion}%</strong></span>
@@ -157,7 +159,7 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
       </div>
       <div className="crm-layout">
         <section className="crm-panel crm-leads" aria-label="Lead list">
-          <div className="crm-panel-title"><h2>{METRICS.find(([id]) => id === stage)?.[1] || labels[stage]}</h2>
+          <div className="crm-panel-title"><div><h2>{METRICS.find(([id]) => id === stage)?.[1] || labels[stage]}</h2>{stage === 'qualified' && <small>Based on the ATS Qualified Lead column</small>}</div>
             <button type="button" className="crm-text-btn" onClick={() => { setFilters(EMPTY_FILTERS); pick('all'); }}>Clear filters</button></div>
           <div className="crm-filters">
             <label className="crm-search"><Search size={16} /><input aria-label="Search leads" type="search" placeholder="Search name, email, phone or position" value={filters.q} onChange={event => change('q', event.target.value)} /></label>
@@ -186,7 +188,7 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
         <aside className="crm-insights" aria-label="CRM insights">
           <section className="crm-panel crm-side"><h2><TrendingUp size={17} /> Lead status</h2>
             {CRM_STAGES.map(([id, label]) => <button className="crm-pipeline-row" type="button" key={id} data-tone={id} aria-pressed={stage === id} onClick={() => pick(id)}>
-              <span>{label}</span><span>{count.format(totals[id])}</span><span className="crm-track"><i style={{ width: `${base.length ? totals[id] * 100 / base.length : 0}%` }} /></span>
+              <span>{label}</span><span>{count.format(id === 'qualified' ? qualifiedTotal : totals[id])}</span><span className="crm-track"><i style={{ width: `${base.length ? (id === 'qualified' ? qualifiedTotal : totals[id]) * 100 / base.length : 0}%` }} /></span>
             </button>)}
           </section>
           <section className="crm-panel crm-side"><h2>Lead sources</h2>

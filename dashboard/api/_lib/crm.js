@@ -1,12 +1,12 @@
 import { callData } from './orbitData.js';
 import { assertSameOrigin, HttpError, rateLimit, requireTeamMember, sendError } from './server.js';
 import { all, ATS_FIELDS, ATS_PROFILE_FIELDS, AUDIT_FIELDS, eq, order, readLeadHistory, readLeadProfile, select, statuses } from './lead-history.js';
-import { crmStageOf, CRM_STAGES, CRM_SETTING_PREFIX as PREFIX } from '../../src/lib/crmStage.js';
+import { crmStageOf, isAtsQualified, CRM_STAGES, CRM_SETTING_PREFIX as PREFIX } from '../../src/lib/crmStage.js';
 import { parseLeadDate } from '../../src/lib/leadAnalytics.js';
 import { ASSIGN_TO } from '../../src/lib/taskRules.js';
 import { assignAdminLead } from '../tasks.js';
 
-const COLUMNS = ATS_FIELDS + ',Email,Assigned To,Latest Comments,Qualified Lead,Sales Qualified Lead';
+const COLUMNS = ATS_FIELDS + ',Email,Assigned To,Latest Comments,Qualified Lead';
 const TASK = 'lead_id,owner,closed_reason,converted_note,due_date,step';
 const NOTES = 'lead_id,first_contact,followup1,followup2,followup3,followup4';
 const byId = (rows, field) => new Map(rows.map(row => [Number(row[field]), row]));
@@ -37,7 +37,7 @@ async function list() {
       id, name: lead['Full Name'], phone: lead.PhoneNumber, email: lead.Email, position: lead.Position, source: lead.References,
       owner: task?.owner || lead['Assigned To'], date: parseLeadDate(lead.Date), due: task?.step > 0 ? task.due_date : null,
       ...crmStageOf(lead, task, notesById.get(id), stageById.get(id), manual),
-      revision: manual?.revision || null
+      qualified: isAtsQualified(lead), revision: manual?.revision || null
     };
   }).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
 }
@@ -51,7 +51,7 @@ export default async function handleCrm(req, res) {
     const { operation, rowId, stage, reason, revision, to } = req.body;
     if (operation === 'list') return res.json({ rows: await list() });
     if (!Number.isSafeInteger(rowId) || rowId < 2) throw new HttpError(400, 'Invalid lead.');
-    const [lead] = await select('ats', operation === 'profile' ? ATS_PROFILE_FIELDS : ATS_FIELDS, [eq('id', rowId)], [order('id')], 1);
+    const [lead] = await select('ats', operation === 'profile' ? ATS_PROFILE_FIELDS : operation === 'save' ? ATS_FIELDS + ',Qualified Lead' : ATS_FIELDS, [eq('id', rowId)], [order('id')], 1);
     if (!lead) throw new HttpError(404, 'Lead not found.');
     if (operation === 'profile') {
       const [[status], profile] = await Promise.all([
@@ -69,6 +69,9 @@ export default async function handleCrm(req, res) {
     if (operation !== 'save') throw new HttpError(400, 'Unknown CRM action.');
     if (!CRM_STAGES.some(([id]) => id === stage) || typeof reason !== 'string' || !reason.trim() || reason.length > 1000) {
       throw new HttpError(400, 'Choose a stage and enter a reason of up to 1,000 characters.');
+    }
+    if (stage === 'qualified' && !isAtsQualified(lead)) {
+      throw new HttpError(400, 'Mark the lead in the ATS Qualified Lead column first.');
     }
     const [previous] = await settings(rowId);
     const history = settingValue(previous)?.history || [];
