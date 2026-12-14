@@ -14,7 +14,7 @@ const METRICS = [
 const labels = Object.fromEntries(CRM_STAGES);
 const count = new Intl.NumberFormat('en-IN');
 const time = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
-const PAGE = 25;
+const PAGE_SIZES = [25, 50, 100, 250, 500];
 const SOURCE_COLORS = ['#7155e8', '#3678ed', '#13a58c', '#ef8e27', '#a5acc7'];
 const EMPTY_FILTERS = { q: '', owner: '', source: '', from: '', to: '' };
 const optionList = (rows, field, fallback) => [...new Set(rows.map(lead => lead[field] || fallback))].sort((a, b) => a.localeCompare(b));
@@ -75,6 +75,7 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [stage, setStage] = useState('all');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [details, setDetails] = useState(null);
   const [editing, setEditing] = useState(null);
   const refresh = useCallback(async signal => {
@@ -107,9 +108,9 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
   for (const lead of base) totals[lead.stage] += 1;
   const qualifiedTotal = base.filter(lead => lead.qualified).length;
   const visible = stage === 'all' ? base : base.filter(lead => stage === 'qualified' ? lead.qualified : lead.stage === stage);
-  const pages = Math.max(1, Math.ceil(visible.length / PAGE));
+  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
   const currentPage = Math.min(page, pages - 1);
-  const start = currentPage * PAGE;
+  const start = currentPage * pageSize;
   const today = todayInIst();
   const upcoming = base.filter(lead => lead.due >= today && !['converted', 'lost'].includes(lead.stage)).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 5);
   const sourceCounts = new Map();
@@ -170,7 +171,7 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
           </div>
           <div className="crm-table-wrap"><table className="crm-table">
             <thead><tr><th>Lead</th><th>Stage</th><th>Source / owner</th><th>Reason</th><th>Received</th><th>Action</th></tr></thead>
-            <tbody>{visible.slice(start, start + PAGE).map(lead => <tr key={lead.id}>
+            <tbody>{visible.slice(start, start + pageSize).map(lead => <tr key={lead.id}>
               <td><div className="crm-lead-cell"><span aria-hidden="true" className="crm-avatar" data-tone={lead.stage}>{lead.name?.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() || '–'}</span>
                 <div><button type="button" className="crm-text-btn crm-name" onClick={() => setDetails(lead)}>{lead.name || 'Unnamed lead'}</button><small>{lead.email || lead.phone || lead.position}</small></div></div></td>
               <td><span className="crm-stage" data-tone={lead.stage}>{labels[lead.stage]}</span></td>
@@ -180,8 +181,13 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
             </tr>)}</tbody>
           </table></div>
           {!visible.length && <p className="crm-empty">No leads match this view.</p>}
-          <footer className="crm-pagination"><span>{visible.length ? `${count.format(start + 1)}–${count.format(Math.min(start + PAGE, visible.length))} of ${count.format(visible.length)}` : '0 leads'}</span>
-            <div><button type="button" className="crm-icon-btn" aria-label="Previous page" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={17} /></button><span>Page {currentPage + 1} of {pages}</span>
+          <footer className="crm-pagination"><span>{visible.length ? `${count.format(start + 1)}–${count.format(Math.min(start + pageSize, visible.length))} of ${count.format(visible.length)}` : '0 leads'}</span>
+            <div><label className="crm-page-size">Rows per page<select value={pageSize} onChange={event => {
+              const size = Number(event.target.value);
+              setPageSize(size);
+              setPage(Math.floor(start / size));
+            }}>{PAGE_SIZES.map(size => <option key={size} value={size}>{size}</option>)}</select></label>
+              <button type="button" className="crm-icon-btn" aria-label="Previous page" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={17} /></button><span>Page {currentPage + 1} of {pages}</span>
               <button type="button" className="crm-icon-btn" aria-label="Next page" disabled={currentPage + 1 >= pages} onClick={() => setPage(currentPage + 1)}><ChevronRight size={17} /></button></div>
           </footer>
         </section>

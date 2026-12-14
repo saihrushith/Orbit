@@ -66,3 +66,32 @@ it('filters the table by metric and requires a reason to move a lead', async () 
     HTMLDialogElement.prototype.close = close;
   }
 });
+
+it('changes the CRM page size around the current leads and keeps the range accurate', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const rows = Array.from({ length: 62 }, (_, index) => ({
+    id: index + 2, name: `Prospect ${index + 1}`, stage: 'new', reason: 'New lead'
+  }));
+  vi.mocked(crmRequest).mockResolvedValue({ rows });
+  try {
+    await act(async () => root.render(<CrmDashboard />));
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(25);
+    await act(async () => host.querySelector('[aria-label="Next page"]').click());
+    expect(host.querySelector('.crm-pagination').textContent).toContain('26–50 of 62');
+    const selector = host.querySelector('.crm-page-size select');
+    await act(async () => {
+      selector.value = '50';
+      selector.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(50);
+    expect(host.querySelector('.crm-pagination').textContent).toContain('1–50 of 62');
+    await act(async () => host.querySelector('[aria-label="Next page"]').click());
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(12);
+    expect(host.querySelector('.crm-pagination').textContent).toContain('51–62 of 62');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

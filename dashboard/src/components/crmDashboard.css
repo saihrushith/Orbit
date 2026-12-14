@@ -41,8 +41,10 @@
 .crm-table small,.crm-followup small{display:block;color:#52696b;margin-top:3px;overflow-wrap:anywhere}
 .crm-stage{display:inline-block;border-radius:6px;padding:3px 7px;background:var(--tint);color:var(--tone);white-space:nowrap;font-weight:650}
 .crm-reason{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.crm-pagination{font-size:12px;color:var(--crm-muted);border-top:1px solid #e8eeee}
-.crm-pagination div{display:flex;align-items:center;gap:8px}
+.crm-pagination{flex-wrap:wrap;font-size:12px;color:var(--crm-muted);border-top:1px solid #e8eeee}
+.crm-pagination div,.crm-page-size{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.crm-page-size{margin-right:6px}
+.crm-pagination .crm-page-size select{padding:4px 6px}
 .crm-side p{color:var(--crm-muted);font-size:13px}
 .crm-conversion strong{font-size:21px;color:var(--crm-ink);margin-right:4px}
 .crm-pipeline-row{display:grid;width:100%;grid-template-columns:1fr auto;gap:4px;padding:6px 0;background:none;border:0;color:var(--crm-ink);font:inherit;text-align:left;cursor:pointer}
