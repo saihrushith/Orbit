@@ -3,7 +3,7 @@ import { leadStatusRequest } from '../lib/leadStatusClient';
 import { ASSIGN_TO } from '../lib/taskRules';
 import './salesAssignmentField.css';
 
-export default function SalesAssignmentField({ rowId, conversationId, owner, disabled, onAssigned, onBusyChange }) {
+export default function SalesAssignmentField({ rowId, conversationId, owner, disabled, onAssigned, onBusyChange, request = leadStatusRequest }) {
   const id = useId();
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,7 @@ export default function SalesAssignmentField({ rowId, conversationId, owner, dis
     onBusyChange?.(true);
     try {
       const target = rowId === undefined ? { conversationId } : { rowId };
-      const { task, already } = await leadStatusRequest('assign', { ...target, to });
+      const { task, already } = await request('assign', { ...target, to });
       onAssigned(task);
       setTo('');
       setFeedback(already ? `Already assigned to ${task.owner} in Sales.` : `Assigned to ${task.owner} in Sales.`);

@@ -11,6 +11,7 @@ import { OUTREACH_MAILBOX, canAddAtsRows, customRows, prepareCustomRows, emailAd
 import { callData } from './_lib/orbitData.js';
 import { prepareScopedRows, scopeRows } from '../src/lib/atsScope.js';
 import { LEAD_STATUS_COLUMN, LEAD_STATUSES } from '../src/lib/leadStage.js';
+import handleCrm from './_lib/crm.js';
 import handleLeadStatus from './_lib/lead-status.js';
 import { personOfMember } from '../src/lib/taskRules.js';
 
@@ -188,6 +189,7 @@ export async function checkCustom(request, member) {
 }
 
 export default async function handler(req, res) {
+  if (req.body?.action === 'crm') return handleCrm(req, res);
   if (req.body?.action === 'leadStatus') return handleLeadStatus(req, res, { ...req.body, action: req.body.operation });
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');

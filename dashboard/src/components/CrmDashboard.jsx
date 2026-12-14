@@ -1,0 +1,175 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowDownRight, BadgeCheck, CalendarClock, ChevronLeft, ChevronRight, ContactRound, Phone, RefreshCw, Search, TrendingUp, UserRoundCheck, UsersRound, X } from 'lucide-react';
+import { CRM_STAGES } from '../lib/crmStage';
+import { crmRequest } from '../lib/leadStatusClient';
+import { todayInIst } from '../lib/leadAnalytics';
+import { LeadDialog } from './AdminLeadStatuses';
+import { LoadingBoard } from './LoadingProgress';
+import './crmDashboard.css';
+
+const METRICS = [
+  ['all', 'Total leads', UsersRound], ['qualified', 'Qualified leads', BadgeCheck], ['contacted', 'Contacted leads', Phone],
+  ['converted', 'Converted leads', UserRoundCheck], ['lost', 'Lost leads', ArrowDownRight]
+];
+const labels = Object.fromEntries(CRM_STAGES);
+const count = new Intl.NumberFormat('en-IN');
+const time = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
+const PAGE = 25;
+const EMPTY_FILTERS = { q: '', owner: '', source: '', from: '', to: '' };
+const optionList = (rows, field, fallback) => [...new Set(rows.map(lead => lead[field] || fallback))].sort((a, b) => a.localeCompare(b));
+
+function StageEditor({ lead, onClose, onSave }) {
+  const dialog = useRef(null);
+  const title = useId();
+  const [stage, setStage] = useState(lead.stage);
+  const [reason, setReason] = useState('');
+  const [history, setHistory] = useState(null);
+  const [historyError, setHistoryError] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    dialog.current.showModal();
+    const controller = new AbortController();
+    crmRequest('changes', { rowId: lead.id }, controller.signal).then(result => setHistory(result.history))
+      .catch(err => { if (!controller.signal.aborted) setHistoryError(err.message); });
+    return () => controller.abort();
+  }, [lead.id]);
+  async function save(event) {
+    event.preventDefault();
+    if (!reason.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { change } = await crmRequest('save', { rowId: lead.id, stage, reason, revision: lead.revision });
+      onSave(change);
+      dialog.current?.close();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  return <dialog className="crm-editor" ref={dialog} aria-labelledby={title} onClose={onClose}>
+    <header><div><h2 id={title}>Update CRM stage</h2><p>{lead.name || 'Unnamed lead'}</p></div>
+      <button type="button" className="crm-icon-btn" onClick={() => dialog.current.close()} aria-label="Close stage editor"><X size={18} /></button></header>
+    <form onSubmit={save}>
+      <label>CRM stage<select value={stage} onChange={event => setStage(event.target.value)}>{CRM_STAGES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      <label>Reason<textarea value={reason} onChange={event => setReason(event.target.value)} placeholder="Why is this the right stage for this lead?" rows={3} required maxLength={1000} /></label>
+      {error && <p role="alert">{error}</p>}
+      <button className="crm-primary" disabled={busy || !reason.trim()}>{busy ? 'Saving…' : 'Save stage'}</button>
+    </form>
+    <section className="crm-history"><h3>Stage history</h3>
+      {historyError ? <p role="alert">{historyError}</p> : history === null ? <p role="status">Loading stage history…</p> : history.length ? <ol>{history.map(entry =>
+        <li key={entry.revision}><strong>{labels[entry.stage]}</strong><small>{entry.by} · {time.format(new Date(entry.at))}</small><p>{entry.reason}</p></li>
+      )}</ol> : <p>Current reason: {lead.reason}</p>}
+    </section>
+  </dialog>;
+}
+
+export default function CrmDashboard() {
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [stage, setStage] = useState('all');
+  const [page, setPage] = useState(0);
+  const [details, setDetails] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const refresh = useCallback(async signal => {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await crmRequest('list', {}, signal);
+      if (!signal?.aborted) setRows(result.rows);
+    } catch (err) { if (!signal?.aborted) setError(err.message); }
+    finally { if (!signal?.aborted) setBusy(false); }
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    refresh(controller.signal);
+    return () => controller.abort();
+  }, [refresh]);
+
+  const base = useMemo(() => (rows || []).filter(lead => {
+    const q = filters.q.trim().toLowerCase();
+    return (!filters.owner || (lead.owner || 'Unassigned') === filters.owner)
+      && (!filters.source || (lead.source || 'Unknown source') === filters.source)
+      && (!filters.from || (lead.date && lead.date >= filters.from))
+      && (!filters.to || (lead.date && lead.date <= filters.to))
+      && (!q || [lead.name, lead.email, lead.phone, lead.position].some(value => String(value ?? '').toLowerCase().includes(q))
+        || (/^[+\d\s().-]+$/.test(q) && q.replace(/\D/g, '').length >= 3 && String(lead.phone ?? '').replace(/\D/g, '').includes(q.replace(/\D/g, ''))));
+  }), [rows, filters]);
+  const sources = useMemo(() => optionList(rows || [], 'source', 'Unknown source'), [rows]);
+  const owners = useMemo(() => optionList(rows || [], 'owner', 'Unassigned'), [rows]);
+  const totals = Object.fromEntries(CRM_STAGES.map(([id]) => [id, 0]));
+  for (const lead of base) totals[lead.stage] += 1;
+  const visible = stage === 'all' ? base : base.filter(lead => lead.stage === stage);
+  const pages = Math.max(1, Math.ceil(visible.length / PAGE));
+  const currentPage = Math.min(page, pages - 1);
+  const start = currentPage * PAGE;
+  const today = todayInIst();
+  const upcoming = base.filter(lead => lead.due >= today && !['converted', 'lost'].includes(lead.stage)).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 5);
+  const conversion = base.length ? (100 * totals.converted / base.length).toFixed(1) : '0.0';
+  function pick(id) { setStage(id); setPage(0); }
+  function change(key, value) { setFilters(current => ({ ...current, [key]: value })); setPage(0); }
+
+  return <main className="crm-page">
+    <header className="crm-header">
+      <div><div className="crm-eyebrow"><ContactRound size={16} /> CRM</div><h1>Lead management</h1><p>Track leads from first contact to conversion.</p></div>
+      <button type="button" className="crm-button" onClick={() => refresh()} disabled={busy}><RefreshCw size={15} /> Refresh</button>
+    </header>
+    {error && <p className="crm-alert" role="alert">{error}</p>}
+    {notice && <p className="crm-notice" role="status">{notice}</p>}
+    {busy && !rows && <LoadingBoard label="Loading CRM leads" />}
+    {rows && <>
+      <div className="crm-metrics" aria-label="Lead totals">
+        {METRICS.map(([id, label, Icon]) => <button type="button" key={id} data-tone={id} className="crm-metric" aria-pressed={stage === id} onClick={() => pick(id)}>
+          <span className="crm-metric-icon"><Icon size={19} /></span><span><span>{label}</span><strong>{count.format(id === 'all' ? base.length : totals[id])}</strong></span>
+        </button>)}
+      </div>
+      <div className="crm-layout">
+        <section className="crm-panel crm-leads" aria-label="Lead list">
+          <div className="crm-panel-title"><h2>{METRICS.find(([id]) => id === stage)?.[1] || labels[stage]}</h2>
+            <button type="button" className="crm-text-btn" onClick={() => { setFilters(EMPTY_FILTERS); pick('all'); }}>Clear filters</button></div>
+          <div className="crm-filters">
+            <label className="crm-search"><Search size={16} /><input aria-label="Search leads" type="search" placeholder="Search name, email, phone or position" value={filters.q} onChange={event => change('q', event.target.value)} /></label>
+            <label>Source<select value={filters.source} onChange={event => change('source', event.target.value)}><option value="">All sources</option>{sources.map(source => <option key={source}>{source}</option>)}</select></label>
+            <label>Owner<select value={filters.owner} onChange={event => change('owner', event.target.value)}><option value="">All owners</option>{owners.map(owner => <option key={owner}>{owner}</option>)}</select></label>
+            <label>Received from<input type="date" value={filters.from} max={filters.to || undefined} onChange={event => change('from', event.target.value)} /></label>
+            <label>Received to<input type="date" value={filters.to} min={filters.from || undefined} onChange={event => change('to', event.target.value)} /></label>
+          </div>
+          <div className="crm-table-wrap"><table className="crm-table">
+            <thead><tr><th>Lead</th><th>Stage</th><th>Source / owner</th><th>Reason</th><th>Received</th><th>Action</th></tr></thead>
+            <tbody>{visible.slice(start, start + PAGE).map(lead => <tr key={lead.id}>
+              <td><button type="button" className="crm-text-btn crm-name" onClick={() => setDetails(lead)}>{lead.name || 'Unnamed lead'}</button><small>{lead.email || lead.phone || lead.position}</small></td>
+              <td><span className="crm-stage" data-tone={lead.stage}>{labels[lead.stage]}</span></td>
+              <td>{lead.source || 'Unknown source'}<small>{lead.owner || 'Unassigned'}</small></td>
+              <td className="crm-reason" title={lead.reason}>{lead.reason}</td><td>{lead.date || '—'}</td>
+              <td><button type="button" className="crm-button" onClick={() => setEditing(lead)}>Edit stage</button></td>
+            </tr>)}</tbody>
+          </table></div>
+          {!visible.length && <p className="crm-empty">No leads match this view.</p>}
+          <footer className="crm-pagination"><span>{visible.length ? `${count.format(start + 1)}–${count.format(Math.min(start + PAGE, visible.length))} of ${count.format(visible.length)}` : '0 leads'}</span>
+            <div><button type="button" className="crm-icon-btn" aria-label="Previous page" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={17} /></button><span>Page {currentPage + 1} of {pages}</span>
+              <button type="button" className="crm-icon-btn" aria-label="Next page" disabled={currentPage + 1 >= pages} onClick={() => setPage(currentPage + 1)}><ChevronRight size={17} /></button></div>
+          </footer>
+        </section>
+        <aside className="crm-insights" aria-label="CRM insights">
+          <section className="crm-panel crm-side"><h2><TrendingUp size={17} /> Pipeline</h2><p className="crm-conversion"><strong>{conversion}%</strong> conversion rate</p>
+            {CRM_STAGES.map(([id, label]) => <button className="crm-pipeline-row" type="button" key={id} data-tone={id} aria-pressed={stage === id} onClick={() => pick(id)}>
+              <span>{label}</span><span>{count.format(totals[id])}</span><span className="crm-track"><i style={{ width: `${base.length ? totals[id] * 100 / base.length : 0}%` }} /></span>
+            </button>)}
+          </section>
+          <section className="crm-panel crm-side"><h2><CalendarClock size={17} /> Upcoming follow-ups</h2>
+            {upcoming.length ? upcoming.map(lead => <button key={lead.id} type="button" className="crm-followup crm-text-btn" onClick={() => setDetails(lead)}><span>{lead.name || 'Unnamed lead'}</span><small>{lead.due}</small></button>) : <p>No upcoming follow-ups in this view.</p>}
+          </section>
+        </aside>
+      </div>
+    </>}
+    {details && <LeadDialog lead={details} requestLead={crmRequest} onClose={() => setDetails(null)} onAssigned={task => setRows(current => current.map(row => row.id === details.id ? { ...row, owner: task.owner } : row))} />}
+    {editing && <StageEditor lead={editing} onClose={() => setEditing(null)} onSave={updated => {
+      setRows(current => current.map(lead => lead.id === editing.id ? { ...lead, stage: updated.stage, reason: updated.reason, revision: updated.revision } : lead));
+      setNotice(`CRM stage saved for ${editing.name || 'this lead'}.`);
+    }} />}
+  </main>;
+}

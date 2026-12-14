@@ -128,7 +128,7 @@ function LeadHistory({ rowId, section, notes, requestLead, chatLead }) {
   </>;
 }
 
-export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions }) {
+export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, reviewActions, onAssigned }) {
   const dialog = useRef(null);
   const titleId = useId();
   const rowId = Number(lead.id);
@@ -162,7 +162,7 @@ export function LeadDialog({ lead, onClose, requestLead = leadStatusRequest, rev
       <div className={`als-dialog-content${reviewActions && section === 'chat' ? ' marketing-transcript' : ''}`} key={section}>
         {section === 'profile' ? (
           profile ? <>
-            {!reviewActions && <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} onAssigned={task => setProfile(current => ({ ...current, task }))} />}
+            {!reviewActions && <SalesAssignmentField rowId={rowId} owner={profile.task?.owner} request={requestLead} onAssigned={task => { setProfile(current => ({ ...current, task })); onAssigned?.(task); }} />}
             <LeadProfile profile={profile} showLocalTime={Boolean(reviewActions)} />
           </> : error ? <>
             <p role="alert">{error}</p>
