@@ -36,6 +36,7 @@ vi.mock('./components/PortalGateway', () => ({
   default: ({ allowedPortals, onSelectPortal }) => <>{allowedPortals.map(id =>
     <button key={id} onClick={() => onSelectPortal(id)}>Open {id}</button>)}</>
 }));
+vi.mock('./components/CrmDashboard', () => ({ default: () => <p>CRM workspace</p> }));
 vi.mock('./components/AtsSheetWorkspace', () => ({ default: () => <p>ATS workspace</p> }));
 vi.mock('./components/ChatSidebar', () => ({ default: () => <p>Chat sidebar</p> }));
 vi.mock('./components/ChatView', () => ({ default: () => null }));
@@ -101,6 +102,14 @@ describe('portal loading', () => {
     expect(loadRemoteAppSettings).not.toHaveBeenCalled();
     expect(refreshTeamUsers).not.toHaveBeenCalled();
     expect(subscribeToRealtimeUpdates).not.toHaveBeenCalled();
+  });
+
+  it('opens CRM from the signed-in home without starting Admin chat requests', async () => {
+    await mount('/');
+    await click('Open crm');
+    expect(window.location.search).toBe('?portal=crm');
+    expect(host.textContent).toContain('CRM workspace');
+    expect(fetchConversations).not.toHaveBeenCalled();
   });
 
   it('starts chat work on entering admin and stops polling on exit', async () => {

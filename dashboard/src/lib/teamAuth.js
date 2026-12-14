@@ -16,6 +16,7 @@ export { BRANCHES, determineLeadBranch, getAccessToken };
 const ATS_ROLES = ['admin', 'sales', 'email_lead', 'ats'];
 const PORTAL_ROLES = {
   admin: ['admin'],
+  crm: ['admin'],
   sales: ['admin', 'sales'],
   email: ['admin', 'email_lead'],
   'email-sales': ['admin'], // and Srikanth (email_lead, see canAccessPortal)

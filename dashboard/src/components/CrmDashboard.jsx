@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowDownRight, BadgeCheck, CalendarClock, ChevronLeft, ChevronRight, ContactRound, Phone, RefreshCw, Search, TrendingUp, UserRoundCheck, UsersRound, X } from 'lucide-react';
+import { ArrowDownRight, BadgeCheck, CalendarClock, ChevronLeft, ChevronRight, ContactRound, House, LogOut, Phone, RefreshCw, Search, TrendingUp, UserRoundCheck, UsersRound, X } from 'lucide-react';
 import { CRM_STAGES } from '../lib/crmStage';
 import { crmRequest } from '../lib/leadStatusClient';
 import { todayInIst } from '../lib/leadAnalytics';
@@ -15,6 +15,7 @@ const labels = Object.fromEntries(CRM_STAGES);
 const count = new Intl.NumberFormat('en-IN');
 const time = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 const PAGE = 25;
+const SOURCE_COLORS = ['#7155e8', '#3678ed', '#13a58c', '#ef8e27', '#a5acc7'];
 const EMPTY_FILTERS = { q: '', owner: '', source: '', from: '', to: '' };
 const optionList = (rows, field, fallback) => [...new Set(rows.map(lead => lead[field] || fallback))].sort((a, b) => a.localeCompare(b));
 
@@ -65,7 +66,7 @@ function StageEditor({ lead, onClose, onSave }) {
   </dialog>;
 }
 
-export default function CrmDashboard() {
+export default function CrmDashboard({ member, onHome, onLogout }) {
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -109,11 +110,35 @@ export default function CrmDashboard() {
   const start = currentPage * PAGE;
   const today = todayInIst();
   const upcoming = base.filter(lead => lead.due >= today && !['converted', 'lost'].includes(lead.stage)).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 5);
+  const sourceCounts = new Map();
+  for (const lead of base) {
+    const source = lead.source || 'Unknown source';
+    sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
+  }
+  const rankedSources = [...sourceCounts].sort((a, b) => b[1] - a[1]);
+  const topSources = rankedSources.slice(0, 4);
+  if (rankedSources.length > 4) topSources.push(['Other sources', rankedSources.slice(4).reduce((sum, [, total]) => sum + total, 0)]);
+  let angle = 0;
+  const sourceSegments = topSources.map(([, total], index) => {
+    const start = angle;
+    angle += total / base.length * 100;
+    return `${SOURCE_COLORS[index]} ${start}% ${angle}%`;
+  });
   const conversion = base.length ? (100 * totals.converted / base.length).toFixed(1) : '0.0';
   function pick(id) { setStage(id); setPage(0); }
   function change(key, value) { setFilters(current => ({ ...current, [key]: value })); setPage(0); }
 
-  return <main className="crm-page">
+  return <div className="crm-workspace">
+    {onHome && <aside className="crm-rail" aria-label="CRM navigation">
+      <div className="crm-brand"><span><ContactRound size={21} /></span><strong>Orbit CRM</strong></div>
+      <button type="button" className="crm-rail-link" onClick={onHome}><House size={17} /> Home</button>
+      <button type="button" className="crm-rail-link" aria-current="page" onClick={() => { setFilters(EMPTY_FILTERS); pick('all'); }}><UsersRound size={17} /> Leads</button>
+      <div className="crm-rail-account">
+        <div className="crm-account-name">{member?.name || 'Orbit admin'}</div>
+        <button type="button" className="crm-rail-link" onClick={onLogout}><LogOut size={17} /> Sign out</button>
+      </div>
+    </aside>}
+    <main className="crm-page">
     <header className="crm-header">
       <div><div className="crm-eyebrow"><ContactRound size={16} /> CRM</div><h1>Lead management</h1><p>Track leads from first contact to conversion.</p></div>
       <button type="button" className="crm-button" onClick={() => refresh()} disabled={busy}><RefreshCw size={15} /> Refresh</button>
@@ -126,6 +151,9 @@ export default function CrmDashboard() {
         {METRICS.map(([id, label, Icon]) => <button type="button" key={id} data-tone={id} className="crm-metric" aria-pressed={stage === id} onClick={() => pick(id)}>
           <span className="crm-metric-icon"><Icon size={19} /></span><span><span>{label}</span><strong>{count.format(id === 'all' ? base.length : totals[id])}</strong></span>
         </button>)}
+        <div className="crm-metric crm-rate" data-tone="rate">
+          <span className="crm-metric-icon"><TrendingUp size={19} /></span><span><span>Conversion rate</span><strong>{conversion}%</strong></span>
+        </div>
       </div>
       <div className="crm-layout">
         <section className="crm-panel crm-leads" aria-label="Lead list">
@@ -141,7 +169,8 @@ export default function CrmDashboard() {
           <div className="crm-table-wrap"><table className="crm-table">
             <thead><tr><th>Lead</th><th>Stage</th><th>Source / owner</th><th>Reason</th><th>Received</th><th>Action</th></tr></thead>
             <tbody>{visible.slice(start, start + PAGE).map(lead => <tr key={lead.id}>
-              <td><button type="button" className="crm-text-btn crm-name" onClick={() => setDetails(lead)}>{lead.name || 'Unnamed lead'}</button><small>{lead.email || lead.phone || lead.position}</small></td>
+              <td><div className="crm-lead-cell"><span aria-hidden="true" className="crm-avatar" data-tone={lead.stage}>{lead.name?.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() || '–'}</span>
+                <div><button type="button" className="crm-text-btn crm-name" onClick={() => setDetails(lead)}>{lead.name || 'Unnamed lead'}</button><small>{lead.email || lead.phone || lead.position}</small></div></div></td>
               <td><span className="crm-stage" data-tone={lead.stage}>{labels[lead.stage]}</span></td>
               <td>{lead.source || 'Unknown source'}<small>{lead.owner || 'Unassigned'}</small></td>
               <td className="crm-reason" title={lead.reason}>{lead.reason}</td><td>{lead.date || '—'}</td>
@@ -155,10 +184,19 @@ export default function CrmDashboard() {
           </footer>
         </section>
         <aside className="crm-insights" aria-label="CRM insights">
-          <section className="crm-panel crm-side"><h2><TrendingUp size={17} /> Pipeline</h2><p className="crm-conversion"><strong>{conversion}%</strong> conversion rate</p>
+          <section className="crm-panel crm-side"><h2><TrendingUp size={17} /> Lead status</h2>
             {CRM_STAGES.map(([id, label]) => <button className="crm-pipeline-row" type="button" key={id} data-tone={id} aria-pressed={stage === id} onClick={() => pick(id)}>
               <span>{label}</span><span>{count.format(totals[id])}</span><span className="crm-track"><i style={{ width: `${base.length ? totals[id] * 100 / base.length : 0}%` }} /></span>
             </button>)}
+          </section>
+          <section className="crm-panel crm-side"><h2>Lead sources</h2>
+            {topSources.length ? <>
+              <div className="crm-donut" aria-hidden="true" style={{ '--crm-segments': sourceSegments.join(', ') }}>
+                <div><strong>{count.format(base.length)}</strong><small>Total</small></div>
+              </div>
+              <ul className="crm-source-legend">{topSources.map(([source, total], index) =>
+                <li key={index}><i style={{ background: SOURCE_COLORS[index] }} /><span title={source}>{source}</span><strong>{count.format(total)}</strong></li>)}</ul>
+            </> : <p>No sources in this view.</p>}
           </section>
           <section className="crm-panel crm-side"><h2><CalendarClock size={17} /> Upcoming follow-ups</h2>
             {upcoming.length ? upcoming.map(lead => <button key={lead.id} type="button" className="crm-followup crm-text-btn" onClick={() => setDetails(lead)}><span>{lead.name || 'Unnamed lead'}</span><small>{lead.due}</small></button>) : <p>No upcoming follow-ups in this view.</p>}
@@ -171,5 +209,6 @@ export default function CrmDashboard() {
       setRows(current => current.map(lead => lead.id === editing.id ? { ...lead, stage: updated.stage, reason: updated.reason, revision: updated.revision } : lead));
       setNotice(`CRM stage saved for ${editing.name || 'this lead'}.`);
     }} />}
-  </main>;
+    </main>
+  </div>;
 }

@@ -2,7 +2,6 @@ import {
   MessageSquare, 
   BarChart3,
   ListChecks,
-  ContactRound,
   Flame, 
   Settings, 
   LogOut, 
@@ -105,10 +104,6 @@ export default function NavigationRail({
         <button type="button" onClick={() => setCurrentTab('lead-status')} aria-current={currentTab === 'lead-status' ? 'page' : undefined}
           style={{ background: 'none', border: 'none', display: 'grid', justifyItems: 'center', gap: 2, cursor: 'pointer', padding: '4px 8px', color: currentTab === 'lead-status' ? 'var(--wa-green)' : 'var(--wa-icon-default)' }}>
           <ListChecks size={19} /><span style={{ fontSize: 10 }}>Lead Status</span>
-        </button>
-        <button type="button" className="orbit-crm-nav" aria-current={currentTab === 'crm' ? 'page' : undefined}
-          onClick={() => setCurrentTab('crm')} style={{ background: 'none', border: 0, display: 'grid', justifyItems: 'center', gap: 2, padding: '4px 8px', color: currentTab === 'crm' ? 'var(--wa-green)' : 'var(--wa-icon-default)' }}>
-          <ContactRound size={19} /><span style={{ fontSize: 10 }}>CRM</span>
         </button>
         {/* Analytics Tab */}
         <button
@@ -311,11 +306,6 @@ export default function NavigationRail({
           <ListChecks size={22} />
         </button>
 
-        <button type="button" title="CRM" aria-label="CRM" aria-current={currentTab === 'crm' ? 'page' : undefined}
-          onClick={() => setCurrentTab('crm')} className="hover-scale"
-          style={{ width: 46, height: 46, display: 'grid', placeItems: 'center', borderRadius: 12, background: currentTab === 'crm' ? 'var(--wa-active-bg)' : 'transparent', color: currentTab === 'crm' ? 'var(--wa-green)' : 'var(--wa-icon-default)' }}>
-          <ContactRound size={22} />
-        </button>
 
         {/* Hot Leads Quick Tab */}
         <button

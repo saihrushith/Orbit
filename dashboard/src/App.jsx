@@ -106,7 +106,7 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 // Every card of the gateway (an email account sees only its own email dashboard).
 // The sales@ mailbox as the email screen shows it (name in the side bar and on emails written from the dashboard).
 const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
-const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales'];
+const GATEWAY_PORTALS = ['crm', 'ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales'];
 
 export default function App() {
   // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
@@ -114,7 +114,7 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'crm' || p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -230,6 +230,8 @@ export default function App() {
       document.title = 'Sign in • Orbit AU';
     } else if (portalMode === 'gateway') {
       document.title = 'Orbit AU • Workspaces';
+    } else if (portalMode === 'crm') {
+      document.title = 'Orbit AU • CRM';
     } else if (portalMode === 'admin') {
       document.title = adminSession 
         ? `Orbit AU • Admin Command Center (${conversations.length} Candidates)`
@@ -694,6 +696,13 @@ export default function App() {
   // ============================================================================
   // RENDER 3: SALES TEAM PORTAL (daily tasks and followups for Vivek, Deeksha and Harry; admins see everyone's)
   // ============================================================================
+  if (portalMode === 'crm') {
+    return <LoadingBoundary><CrmDashboard member={member} onHome={() => switchPortalMode('gateway')} onLogout={async () => {
+      await handleLogout();
+      switchPortalMode('gateway');
+    }} /></LoadingBoundary>;
+  }
+
   if (portalMode === 'sales') {
     return (
       <>
@@ -929,7 +938,7 @@ export default function App() {
         {/* Main Work Area */}
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
           {/* 1. Navigation Rail (Desktop: left rail. Mobile: bottom bar when browsing conversation list) */}
-          {(!isMobile || ['crm', 'lead-status'].includes(currentTab) || (!activeConversationId && currentTab !== 'analytics')) && (
+          {(!isMobile || currentTab === 'lead-status' || (!activeConversationId && currentTab !== 'analytics')) && (
             <NavigationRail
               isMobile={isMobile}
               currentTab={currentTab}
@@ -954,9 +963,7 @@ export default function App() {
           )}
 
           {/* Main Content Area based on Tab */}
-          {currentTab === 'crm' ? (
-            <LoadingBoundary><CrmDashboard /></LoadingBoundary>
-          ) : currentTab === 'lead-status' ? (
+          {currentTab === 'lead-status' ? (
             <LoadingBoundary><AdminLeadStatuses /></LoadingBoundary>
           ) : currentTab === 'analytics' ? (
             <LoadingBoundary>
