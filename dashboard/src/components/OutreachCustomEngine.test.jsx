@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import OutreachCustomEngine from './OutreachCustomEngine';
-import { applyGaps, istSendAt } from '../lib/outreachCustom';
+import { applyGaps, filterContacts, istSendAt, nextFollowups, sentDays } from '../lib/outreachCustom';
 import { outreachCustom } from '../lib/emailClient';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,4 +45,16 @@ it('reads a chosen date as India time and puts edited gaps into the drafts', () 
   const drafts = { lists: { hospitality: { steps: [{ subject: 'a' }, { subject: 'b' }] } } };
   expect(applyGaps(drafts, { 'hospitality:1': 5 }).lists.hospitality.steps[1]).toEqual({ subject: 'b', gap: 5 });
   expect(() => applyGaps(drafts, { 'hospitality:1': 0 })).toThrow('1 to 90');
+});
+
+it('filters by the day the last email went out and names the next follow-up date', () => {
+  const sentAt = [null, '2026-12-11T05:00:00.000Z', '2026-12-11T19:00:00.000Z'];
+  const people = sentAt.map((lastSent, i) => ({ ...contact(i + 2, lastSent ? 1 : 0), lastSent }));
+  expect(sentDays(people)).toEqual([['2026-12-12', 1], ['2026-12-11', 1]]);
+  expect(filterContacts(people, { sent: '2026-12-11' }).map(item => item.row)).toEqual([3]);
+  const lists = [{ key: 'hospitality', label: 'Hospitality', total: 4, ready: 4, gaps: [0, 2, 3, 3] }];
+  const week = { weekdays: [1, 2, 3, 4, 5], holidays: [] };
+  expect(nextFollowups([people[1]], lists, '2026-12-14', week)[0].text).toContain('Follow-up 2 goes automatically on Thu');
+  expect(nextFollowups([people[1]], lists, '2026-12-14', week)[0].text).toContain('17 Dec');
+  expect(nextFollowups([people[1]], lists, '2026-12-14', { ...week, holidays: ['2026-12-15'] })[0].text).toContain('18 Dec');
 });

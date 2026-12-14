@@ -34,3 +34,13 @@ export function outreachSchedule(mailbox, value) {
   return { paused, cadenceSeconds, startHour, endHour, weekdays: [...new Set(weekdays)], gaps,
     holidays: [...new Set(holidays)].sort(), dailyLimits };
 }
+
+// The day (YYYY-MM-DD) that is this many sending days after another: weekdays chosen for sending, holidays skipped.
+export function addWorkingDays(fromDay, days, { weekdays, holidays }) {
+  const date = new Date(`${fromDay}T00:00:00Z`);
+  for (let count = 0; count < days; ) {
+    date.setUTCDate(date.getUTCDate() + 1);
+    if (weekdays.includes(date.getUTCDay()) && !holidays.includes(date.toISOString().slice(0, 10))) count++;
+  }
+  return date.toISOString().slice(0, 10);
+}

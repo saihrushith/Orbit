@@ -1,4 +1,4 @@
-import { outreachSchedule } from '../../dashboard/src/lib/outreachAutomation.js';
+import { addWorkingDays, outreachSchedule } from '../../dashboard/src/lib/outreachAutomation.js';
 import { outreachLists, outreachSteps } from '../../dashboard/src/lib/outreachEmail.js';
 
 // Decides who is due. Lists, follow-ups and gaps come from the drafts saved on the Drafts page.
@@ -14,15 +14,6 @@ const dayOf = value => {
 };
 
 export const sentColumn = step => step ? `Follow-up ${step} Sent Date` : 'Main Sent Date';
-
-function eligibleDay(fromDay, gap, working) {
-  const date = new Date(fromDay + 'T00:00:00Z');
-  for (let count = 0; count < gap; ) {
-    date.setUTCDate(date.getUTCDate() + 1);
-    if (working(date)) count++;
-  }
-  return date.toISOString().slice(0, 10);
-}
 
 const STOPPED = ['responded', 'bounced', 'do not contact', 'completed', 'invalid', 'disabled'];
 
@@ -55,7 +46,7 @@ function firstRows(rows) {
 }
 
 // The next email of one contact, the day it falls due, and why it can never go (if so).
-function rowStage(row, list, { today, working, firstRow }) {
+function rowStage(row, list, { today, schedule, firstRow }) {
   const email = normalize(row.Email);
   const status = normalize(row.Status);
   let step = 0;
@@ -65,7 +56,7 @@ function rowStage(row, list, { today, working, firstRow }) {
     step = 1;
     while (step < list.total && clean(row[sentColumn(step)])) step++;
     const previousDay = dayOf(row[sentColumn(step - 1)]);
-    due = previousDay && step < list.total ? eligibleDay(previousDay, list.gaps[step], working) : null;
+    due = previousDay && step < list.total ? addWorkingDays(previousDay, list.gaps[step], schedule) : null;
     if (status !== 'not responded') reason = 'stopped';
     else if (step >= list.total) reason = 'sequence_complete';
     else if (!previousDay) reason = 'invalid_sent_date';
@@ -112,7 +103,7 @@ export function planOutreach({ mailbox, rows, drafts, automation, now = new Date
   for (const row of rows) {
     const list = lists.get(row._list);
     if (!list) continue;
-    let { email, step, due, reason } = rowStage(row, list, { today, working, firstRow });
+    let { email, step, due, reason } = rowStage(row, list, { today, schedule, firstRow });
     if (!reason && due > today) reason = 'not_due';
     else if (!reason && step === 0 && emailed.has(email)) reason = 'already_emailed';
     else if (!reason && claimed.has(`${email}:${step}`)) reason = 'held';
@@ -134,14 +125,13 @@ export function customCandidates({ mailbox, rows, drafts, automation, now = new 
   if (!today) throw new Error('Invalid planning date');
   if (!drafts?.lists) throw new Error('Missing outreach drafts');
   const schedule = outreachSchedule(mailbox, automation);
-  const working = workingCalendar(schedule);
   const firstRow = firstRows(rows);
   const lists = listsFor(mailbox, drafts, schedule);
   const items = [];
   for (const row of rows) {
     const list = lists.get(row._list);
     if (!list) continue;
-    let { email, step, due, reason } = rowStage(row, list, { today, working, firstRow });
+    let { email, step, due, reason } = rowStage(row, list, { today, schedule, firstRow });
     if (!reason && step === 0 && emailed.has(email)) reason = 'already_emailed';
     else if (!reason && claimed.has(`${email}:${step}`)) reason = 'held';
     else if (!reason && queued.has(email)) reason = 'custom_queued';
