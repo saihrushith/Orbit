@@ -507,6 +507,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
   setMailbox(mailbox, account); // before any load below reads the mailbox's tables
   const openEmailContacts = outreach === 'maria' && new URLSearchParams(window.location.search).get('sheet') === 'email_contacts';
   const [view, setView] = useState(openEmailContacts ? 'sheet' : 'overview');
+  const readOnly = Boolean(member?.recruiterDemo);
   const [messages, setMessages] = useState(null);
   const pendingSent = useRef([]);
   const [leads, setLeads] = useState(null);
@@ -537,7 +538,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>{nameOf()}</span></div></div>
         <div className="st-group">
           <div className="st-group-title">Campaign</div>
-          {[...(outreach ? [['drafts', 'Drafts', FileText], ['delivery', 'Mail operations', BarChart3], ['automation', 'Automation settings', Settings], ['custom', 'Custom engine', Send], ...(member?.role === 'admin' ? [['connection', 'Mailbox connection', Settings]] : [])] : []), ...VIEWS.filter(v => !hide.includes(v[0])), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
+          {[...(outreach ? [['drafts', 'Drafts', FileText], ['delivery', 'Mail operations', BarChart3], ['automation', 'Automation settings', Settings], ['custom', 'Custom engine', Send], ...(!readOnly && member?.role === 'admin' ? [['connection', 'Mailbox connection', Settings]] : [])] : []), ...VIEWS.filter(v => !hide.includes(v[0]) && !(readOnly && v[0] === 'compose')), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
         </div>
         <div className="st-side-foot">
           <div className="st-me"><span className="st-avatar sm">{initials(member?.name || nameOf())}</span><div><b>{member?.name || nameOf()}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
@@ -551,7 +552,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         {extras.find(x => x.key === view) ? extras.find(x => x.key === view).node : view === 'drafts' && outreach ? (
           <Suspense fallback={<Loading />}><OutreachDrafts mailbox={outreach} /></Suspense>
         ) : view === 'delivery' && outreach ? (
-          <Suspense fallback={<Loading />}><OutreachDeliveryHistory key={outreach} mailbox={outreach} admin={member?.role === 'admin'} /></Suspense>
+          <Suspense fallback={<Loading />}><OutreachDeliveryHistory key={outreach} mailbox={outreach} admin={!readOnly && member?.role === 'admin'} /></Suspense>
         ) : view === 'automation' && outreach ? (
           <Suspense fallback={<Loading />}><OutreachAutomation mailbox={outreach} /></Suspense>
         ) : view === 'custom' && outreach ? (

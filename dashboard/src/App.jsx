@@ -110,13 +110,14 @@ const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displ
 const GATEWAY_PORTALS = ['crm', 'ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales'];
 
 export default function App() {
+  if (window.__orbitRecruiter) return <OrbitApp recruiter={window.__orbitRecruiter} />;
   if (new URLSearchParams(window.location.search).get('portal') === 'recruiter-demo') {
     return <LoadingBoundary><RecruiterDemoPortal /></LoadingBoundary>;
   }
   return <OrbitApp />;
 }
 
-function OrbitApp() {
+function OrbitApp({ recruiter }) {
   // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
   const [portalMode, setPortalMode] = useState(() => {
     try {
@@ -270,6 +271,7 @@ function OrbitApp() {
   // Update URL search param cleanly when portal changes
   const switchPortalMode = (newMode) => {
     setPortalMode(newMode);
+    if (recruiter) return;
     try {
       const url = new URL(window.location);
       if (newMode === 'gateway') {
@@ -644,6 +646,10 @@ function OrbitApp() {
 
   // Signing out of any portal ends the Orbit DB session and clears cached candidate data
   const handleLogout = async () => {
+    if (recruiter) {
+      window.parent.postMessage('orbit-recruiter-signout', recruiter.origin);
+      return;
+    }
     await signOutTeamMember();
     setMember(null);
     setConversations([]);
@@ -678,7 +684,7 @@ function OrbitApp() {
   if (!member) {
     return <>
       <TeamAuthModal portal="gateway" onLoginSuccess={handleLoginSuccess} />
-      <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+      {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
       <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
       <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
     </>;
@@ -694,7 +700,7 @@ function OrbitApp() {
             allowedPortals={GATEWAY_PORTALS.filter(p => canAccessPortal(member, p))}
           />
         </LoadingBoundary>
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -705,7 +711,7 @@ function OrbitApp() {
   // RENDER 3: SALES TEAM PORTAL (daily tasks and followups for Vivek, Deeksha and Harry; admins see everyone's)
   // ============================================================================
   if (portalMode === 'crm') {
-    return <LoadingBoundary><CrmDashboard member={member} onHome={() => switchPortalMode('gateway')} onLogout={async () => {
+    return <LoadingBoundary><CrmDashboard member={member} demoRows={recruiter?.rows} onHome={() => switchPortalMode('gateway')} onLogout={async () => {
       await handleLogout();
       switchPortalMode('gateway');
     }} /></LoadingBoundary>;
@@ -721,7 +727,7 @@ function OrbitApp() {
         ) : (
           <TeamAuthModal portal="sales" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -741,7 +747,7 @@ function OrbitApp() {
         ) : (
           <TeamAuthModal portal="admin" grant="analytics" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -769,7 +775,7 @@ function OrbitApp() {
         ) : (
           <TeamAuthModal portal="admin" grant="content" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -791,7 +797,7 @@ function OrbitApp() {
         ) : (
           <TeamAuthModal portal="mail" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -813,7 +819,7 @@ function OrbitApp() {
             onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
           <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
           <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </>
@@ -831,7 +837,7 @@ function OrbitApp() {
             onLogout={handleEmailLogout}
           />
         </LoadingBoundary>
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -849,7 +855,7 @@ function OrbitApp() {
             onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
           <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
           <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </>
@@ -873,7 +879,7 @@ function OrbitApp() {
             onLogout={handleEmailLogout}
           />
         </LoadingBoundary>
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </div>
@@ -889,7 +895,7 @@ function OrbitApp() {
       return (
         <>
           <EmailAuthModal portal="email-sales" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
           <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
           <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </>
@@ -908,7 +914,7 @@ function OrbitApp() {
             onLogout={handleEmailLogout}
           />
         </LoadingBoundary>
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </div>
@@ -927,7 +933,7 @@ function OrbitApp() {
             onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
           <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
           <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </>
@@ -1009,6 +1015,7 @@ function OrbitApp() {
               {/* 3. WhatsApp Chat View: On mobile, rendered full screen with back button */}
               {(!isMobile || activeConversationId) && (
                 <ChatView
+                  readOnly={Boolean(recruiter)}
                   isMobile={isMobile}
                   conversation={activeConversation}
                   messages={messages}
@@ -1023,7 +1030,7 @@ function OrbitApp() {
               )}
 
               {/* 4. Lead Intelligence CRM Side Drawer (Full screen modal on mobile) */}
-              {isDrawerOpen && activeConversation && (
+              {!recruiter && isDrawerOpen && activeConversation && (
                 <LeadDetailsDrawer
                   isMobile={isMobile}
                   canAssign={member?.role === 'admin'}
@@ -1114,7 +1121,7 @@ function OrbitApp() {
           conversations={conversations}
         />
 
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         <ThankYouModal 
