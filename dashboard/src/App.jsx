@@ -21,6 +21,7 @@ const PortalGateway = lazy(() => import('./components/PortalGateway'));
 const ChatSidebar = lazy(() => import('./components/ChatSidebar'));
 const ChatView = lazy(() => import('./components/ChatView'));
 const CrmDashboard = lazy(() => import('./components/CrmDashboard'));
+const RecruiterDemoPortal = lazy(() => import('./components/RecruiterDemoPortal'));
 const AdminLeadStatuses = lazy(() => import('./components/AdminLeadStatuses'));
 const LeadDetailsDrawer = lazy(() => import('./components/LeadDetailsDrawer'));
 const AdminTeamApprovalsModal = lazy(() => import('./components/AdminTeamApprovalsModal'));
@@ -109,6 +110,13 @@ const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displ
 const GATEWAY_PORTALS = ['crm', 'ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales'];
 
 export default function App() {
+  if (new URLSearchParams(window.location.search).get('portal') === 'recruiter-demo') {
+    return <LoadingBoundary><RecruiterDemoPortal /></LoadingBoundary>;
+  }
+  return <OrbitApp />;
+}
+
+function OrbitApp() {
   // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
   const [portalMode, setPortalMode] = useState(() => {
     try {

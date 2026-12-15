@@ -67,9 +67,10 @@ function StageEditor({ lead, onClose, onSave }) {
   </dialog>;
 }
 
-export default function CrmDashboard({ member, onHome, onLogout }) {
-  const [rows, setRows] = useState(null);
-  const [busy, setBusy] = useState(true);
+export default function CrmDashboard({ member, onHome, onLogout, demoRows }) {
+  const readOnly = demoRows !== undefined;
+  const [rows, setRows] = useState(demoRows ?? null);
+  const [busy, setBusy] = useState(!readOnly);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -88,10 +89,35 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
     finally { if (!signal?.aborted) setBusy(false); }
   }, []);
   useEffect(() => {
+    if (readOnly) return;
     const controller = new AbortController();
     refresh(controller.signal);
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, readOnly]);
+  const requestDemoLead = useCallback(async (operation, { rowId, section }) => {
+    const row = demoRows.find(lead => lead.id === rowId);
+    if (!row) throw new Error('Sample lead is unavailable.');
+    if (operation === 'profile') return {
+      lead: {
+        Email: row.email, Position: row.position, References: row.source, Date: row.date,
+        'Assigned To': row.owner, 'Qualified Lead': row.qualified ? 'Yes' : 'No',
+        'Latest Comments': row.reason
+      },
+      task: { owner: row.owner, due_date: row.due },
+      reason: row.reason
+    };
+    if (operation !== 'history') throw new Error('Recruiter access is read-only.');
+    const entries = {
+      chat: row.source === 'WhatsApp' && { sender_name: row.name, body: `Hi, can you share more information about ${row.position.toLowerCase()}?` },
+      activity: row.stage !== 'new' && { kind: 'saved', detail: row.reason },
+      calls: row.stage === 'contacted' && { direction: 'out', duration_sec: 115 },
+      comments: { detail: row.reason },
+      ats: { column_name: 'Assigned To', new_value: row.owner },
+      status: row.stage !== 'new' && { old_value: 'New', new_value: labels[row.stage] }
+    };
+    const entry = entries[section];
+    return { rows: entry ? [{ id: rowId, at: `${row.date}T09:30:00Z`, person: row.owner, ...entry }] : [], hasMore: false };
+  }, [demoRows]);
 
   const base = useMemo(() => (rows || []).filter(lead => {
     const q = filters.q.trim().toLowerCase();
@@ -131,9 +157,9 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
   function change(key, value) { setFilters(current => ({ ...current, [key]: value })); setPage(0); }
 
   return <div className="crm-workspace">
-    {onHome && <aside className="crm-rail" aria-label="CRM navigation">
+    {(onHome || onLogout) && <aside className="crm-rail" aria-label="CRM navigation">
       <div className="crm-brand"><span><ContactRound size={21} /></span><strong>Orbit CRM</strong></div>
-      <button type="button" className="crm-rail-link" onClick={onHome}><House size={17} /> Home</button>
+      {onHome && <button type="button" className="crm-rail-link" onClick={onHome}><House size={17} /> Home</button>}
       <button type="button" className="crm-rail-link" aria-current="page" onClick={() => { setFilters(EMPTY_FILTERS); pick('all'); }}><UsersRound size={17} /> Leads</button>
       <div className="crm-rail-account">
         <div className="crm-account-name">{member?.name || 'Orbit admin'}</div>
@@ -143,7 +169,8 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
     <main className="crm-page">
     <header className="crm-header">
       <div><div className="crm-eyebrow"><ContactRound size={16} /> CRM</div><h1>Lead management</h1><p>Track leads from first contact to conversion.</p></div>
-      <button type="button" className="crm-button" onClick={() => refresh()} disabled={busy}><RefreshCw size={15} /> Refresh</button>
+      {readOnly ? <span className="crm-demo-label">Recruiter access · Sample data</span>
+        : <button type="button" className="crm-button" onClick={() => refresh()} disabled={busy}><RefreshCw size={15} /> Refresh</button>}
     </header>
     {error && <p className="crm-alert" role="alert">{error}</p>}
     {notice && <p className="crm-notice" role="status">{notice}</p>}
@@ -166,14 +193,14 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
             <label>Received to<input type="date" value={filters.to} min={filters.from || undefined} onChange={event => change('to', event.target.value)} /></label>
           </div>
           <div className="crm-table-wrap"><table className="crm-table">
-            <thead><tr><th>Lead</th><th>Stage</th><th>Source / owner</th><th>Reason</th><th>Received</th><th>Action</th></tr></thead>
+            <thead><tr><th>Lead</th><th>Stage</th><th>Source / owner</th><th>Reason</th><th>Received</th>{!readOnly && <th>Action</th>}</tr></thead>
             <tbody>{visible.slice(start, start + pageSize).map(lead => <tr key={lead.id}>
               <td><div className="crm-lead-cell"><span aria-hidden="true" className="crm-avatar" data-tone={lead.stage}>{lead.name?.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() || '–'}</span>
                 <div><button type="button" className="crm-text-btn crm-name" onClick={() => setDetails(lead)}>{lead.name || 'Unnamed lead'}</button><small>{lead.email || lead.phone || lead.position}</small></div></div></td>
               <td><span className="crm-stage" data-tone={lead.stage}>{labels[lead.stage]}</span></td>
               <td>{lead.source || 'Unknown source'}<small>{lead.owner || 'Unassigned'}</small></td>
               <td className="crm-reason" title={lead.reason}>{lead.reason}</td><td>{lead.date || '—'}</td>
-              <td><button type="button" className="crm-button" onClick={() => setEditing(lead)}>Edit stage</button></td>
+              {!readOnly && <td><button type="button" className="crm-button" onClick={() => setEditing(lead)}>Edit stage</button></td>}
             </tr>)}</tbody>
           </table></div>
           {!visible.length && <p className="crm-empty">No leads match this view.</p>}
@@ -208,8 +235,8 @@ export default function CrmDashboard({ member, onHome, onLogout }) {
         </aside>
       </div>
     </>}
-    {details && <LeadDialog className="crm-lead-dialog" lead={details} requestLead={crmRequest} onClose={() => setDetails(null)} onAssigned={task => setRows(current => current.map(row => row.id === details.id ? { ...row, owner: task.owner } : row))} />}
-    {editing && <StageEditor lead={editing} onClose={() => setEditing(null)} onSave={updated => {
+    {details && <LeadDialog className="crm-lead-dialog" lead={details} readOnly={readOnly} requestLead={readOnly ? requestDemoLead : crmRequest} onClose={() => setDetails(null)} onAssigned={task => setRows(current => current.map(row => row.id === details.id ? { ...row, owner: task.owner } : row))} />}
+    {!readOnly && editing && <StageEditor lead={editing} onClose={() => setEditing(null)} onSave={updated => {
       setRows(current => current.map(lead => lead.id === editing.id ? { ...lead, stage: updated.stage, reason: updated.reason, revision: updated.revision } : lead));
       setNotice(`CRM stage saved for ${editing.name || 'this lead'}.`);
     }} />}
