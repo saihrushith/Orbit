@@ -39,11 +39,12 @@ function fixtures(rows, today) {
   const emailContacts = rows.map(row => ({
     id: row.id, row_number: row.id, 'Full name': row.name, 'First Name': row.name.split(' ')[0], Email: row.email,
     'Company Name': 'Sample Organisation ' + row.id, Date: row.date, name: row.name, full_name: row.name,
-    email: row.email, status: row.stage === 'new' ? 'Pending' : 'Not Responded', company_name: 'Sample Organisation ' + row.id
+    email: row.email, contact_name: row.name, role: 'Sample contact', status: row.stage === 'new' ? 'Pending' : 'Not Responded',
+    company: 'Sample Organisation ' + row.id
   }));
   const mail = (mailbox) => rows.slice(0, 9).map((row, index) => ({
     id: mailbox + '-' + row.id, thread_id: mailbox + '-thread-' + row.id, date: nowAt(row.date),
-    direction: index % 3 === 0 ? 'sent' : 'received', folder: index % 3 === 0 ? 'sent' : 'inbox',
+    direction: index % 3 === 0 ? 'outbound' : 'inbound', folder: index % 3 === 0 ? 'sent' : 'inbox',
     sender_email: index % 3 === 0 ? mailbox + '@example.com' : row.email, sender_name: row.name,
     recipient_email: index % 3 === 0 ? row.email : mailbox + '@example.com',
     subject: index % 3 === 0 ? 'Next steps after your enquiry' : 'Re: Next steps after your enquiry',
@@ -124,7 +125,14 @@ function readMail(body, data, today) {
   const { action } = body;
   if (action === 'overview') return { account: { from_email: 'deeksha@example.com', from_name: 'Deeksha' }, cap: 60, sentToday: 12 };
   if (action === 'webinar') {
-    const config = { campaign: 'sample-confirmation', name: 'Registration confirmation', title: 'First steps for new applicants', subject: 'Your webinar registration', points: ['How to prepare', 'What happens next'] };
+    const config = {
+      campaign: 'sample-confirmation', name: 'Registration confirmation', title: 'First steps for new applicants',
+      subject: 'Your webinar registration', greeting: 'Hi {{first_name}},', intro: 'Thanks for registering for the sample webinar.',
+      headline: '', startUtc: nowAt(addDays(today, 7)), dateText: 'Next week · 4:15 PM Melbourne time',
+      host: 'Sample Advisor', zoomUrl: 'https://example.com/', meetingId: '', passcode: '', posterUrl: '',
+      description: 'A guide to preparing for your first consultation.', points: ['How to prepare', 'What happens next'],
+      closing: 'We look forward to seeing you.', questionsTo: '', signature: 'Sample team'
+    };
     const rows = data.ats.slice(0, 4).map(row => ({ 'Full Name': row['Full Name'], Email: row.Email, 'In Australia': 'Yes' }));
     const numbers = { total: rows.length, eligible: rows.length, sent: 0, notSent: rows.length, queued: 0, failed: 0, inAustralia: rows.length, outside: 0, perDay: [{ day: today, n: rows.length }], byVisa: [], byCourse: [], byInterest: [] };
     return { selected: config.campaign, config, rows, numbers, emails: [config], perEmail: { [config.campaign]: numbers }, log: [], state: { paused: true, running: false } };
@@ -165,9 +173,9 @@ function readMail(body, data, today) {
 }
 
 export function createRecruiterTransport(rows, origin, today = todayInIst()) {
-  const settings = Object.values(OUTREACH_MAILBOXES).map(box => ({
+  const settings = Object.entries(OUTREACH_MAILBOXES).map(([mailbox, box]) => ({
     key: box.key,
-    value: JSON.stringify({ lists: Object.fromEntries(box.lists.map(list => [list.key, {
+    value: JSON.stringify({ sender: mailbox === 'maria' ? 'Maria' : 'Sales', footer: { signature: 'Sample team', logo: '', disclaimer: '' }, lists: Object.fromEntries(box.lists.map(list => [list.key, {
       perDay: 60, steps: [
         { subject: templates[0].subject, body: templates[0].body },
         { subject: 'Following up on your enquiry', body: 'Hi {First Name}, did you have any questions about next steps?', gap: 3 }
