@@ -1,0 +1,527 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Database, Plus, RefreshCw, X, KeyRound, Table2 } from 'lucide-react';
+import { databaseRequest } from '../lib/atsClient';
+import './DatabasePanel.css';
+
+const label = (date) =>
+  date ? new Date(date).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : 'Pending';
+const initial = (scope) => ({
+  scope,
+  alias: '',
+  reference: scope === 'marketing' ? 'Marketing Leads' : 'Migration Leads',
+  zone: 'Asia/Kolkata',
+  format: 'dd/MM/yyyy',
+  key: '',
+  maps: [],
+  headers: [],
+  doc: '',
+  tab: '',
+});
+const canonical = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+const aliases = {
+  name: 'Full Name',
+  fullname: 'Full Name',
+  emailaddress: 'Email',
+  mobile: 'PhoneNumber',
+  phone: 'PhoneNumber',
+  country: 'Region',
+  jobtitle: 'Position',
+};
+function suggestions(headers, fields) {
+  const used = new Set();
+  return headers.flatMap((source) => {
+    const target = fields.find((f) => canonical(f) === canonical(source) || f === aliases[canonical(source)]);
+    if (!target || used.has(target)) return [];
+    used.add(target);
+    return [
+      {
+        source,
+        target,
+        type: target.includes('Email')
+          ? 'Email'
+          : target.includes('Date')
+            ? 'Date'
+            : target === 'PhoneNumber'
+              ? 'Phone'
+              : 'Trim',
+        write: false,
+      },
+    ];
+  });
+}
+const options = (values) => values.map((value) => <option key={value}>{value}</option>);
+
+export default function DatabasePanel({ scope, close }) {
+  const dialog = useRef(null);
+  const [page, go] = useState('Schema'),
+    [data, setData] = useState(null),
+    [busy, setBusy] = useState(false);
+  const [error, fail] = useState(''),
+    [query, search] = useState(''),
+    [selected, pick] = useState('');
+  const [config, set] = useState(initial(scope)),
+    [tabs, setTabs] = useState([]),
+    [preview, show] = useState(null);
+  const [notice, notify] = useState('');
+  const load = async () => setData(await databaseRequest('catalog'));
+  async function run(work) {
+    setBusy(true);
+    fail('');
+    notify('');
+    try {
+      await work();
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    dialog.current.showModal();
+    run(load);
+  }, []);
+  function change(values) {
+    set({ ...config, ...values });
+    show(null);
+    fail('');
+  }
+  function map(source, values) {
+    const maps = config.maps.filter((m) => m.source !== source);
+    const m = { source, type: 'Trim', write: false, ...config.maps.find((m) => m.source === source), ...values };
+    change({ maps: m.target ? [...maps, m] : maps });
+  }
+  const filtered =
+    data?.tables.filter((t) =>
+      [t.schema, t.name, ...t.columns.map((c) => c.name)].join(' ').toLowerCase().includes(query.toLowerCase()),
+    ) || [];
+  const table = filtered.find((t) => t.schema + '.' + t.name === selected) || filtered[0];
+  const current = data?.connections.filter((c) => c.config.scope === scope) || [];
+  const inspectTabs = async () => {
+    const result = await databaseRequest('tabs', { doc: config.doc });
+    setTabs(result.tabs);
+    change({ ...initial(scope), doc: config.doc, zone: result.zone || 'Asia/Kolkata' });
+  };
+  const inspectHeaders = async () => {
+    const { headers } = await databaseRequest('headers', { config });
+    change({ headers, key: '', maps: suggestions(headers, data.fields) });
+  };
+  function field(name, title, values) {
+    return (
+      <label>
+        {title}
+        {values ? (
+          <select value={config[name]} onChange={(e) => change({ [name]: e.target.value })}>
+            {options(values)}
+          </select>
+        ) : (
+          <input value={config[name]} onChange={(e) => change({ [name]: e.target.value })} />
+        )}
+      </label>
+    );
+  }
+  return (
+    <dialog ref={dialog} className="odb" onCancel={close} aria-label="ATS database">
+      <header>
+        <Database size={23} />
+        <div>
+          <small>ATS / {scope === 'marketing' ? 'Marketing' : 'Migration'}</small>
+          <h2>Database & sheets</h2>
+        </div>
+        <button disabled={busy} onClick={() => run(load)}>
+          <RefreshCw size={15} /> Refresh
+        </button>
+        <button onClick={close} aria-label="Close database">
+          <X size={18} />
+        </button>
+      </header>
+      <nav>
+        {['Schema', 'Connections', 'Add sheet'].map((p) => (
+          <button
+            key={p}
+            disabled={busy}
+            aria-pressed={page === p}
+            onClick={() => {
+              go(p);
+              fail('');
+              notify('');
+            }}
+          >
+            {p === 'Add sheet' && <Plus size={15} />}
+            {p}
+          </button>
+        ))}
+      </nav>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {busy && <small role="status">Working…</small>}
+      {data && (
+        <fieldset disabled={busy}>
+          {page === 'Schema' && (
+            <div className="odb-grid">
+              <aside>
+                <input
+                  aria-label="Search schema"
+                  placeholder="Find table or column"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+                <small>{filtered.length} tables and views</small>
+                {filtered.map((t) => (
+                  <button
+                    key={t.schema + '.' + t.name}
+                    aria-pressed={table === t}
+                    onClick={() => pick(t.schema + '.' + t.name)}
+                  >
+                    <Table2 size={14} />
+                    {t.schema}.{t.name}
+                  </button>
+                ))}
+              </aside>
+              {table ? (
+                <section>
+                  <h3>
+                    {table.schema}.{table.name}
+                  </h3>
+                  <small>
+                    {table.columns.length} columns · ~{Number(table.estimate).toLocaleString()} rows estimated ·
+                    Declared foreign keys only
+                  </small>
+                  {table.schema === 'public' && table.name === 'ats' && (
+                    <p>Migration and Marketing share these fields. References determines the workspace.</p>
+                  )}
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Column</th>
+                        <th>Type</th>
+                        <th>Required</th>
+                        <th>References</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {table.columns.map((c) => (
+                        <tr key={c.name}>
+                          <td>
+                            {c.primary && <KeyRound size={14} aria-label="Primary key" />} {c.name}
+                          </td>
+                          <td>{c.type}</td>
+                          <td>{c.required ? 'Yes' : 'No'}</td>
+                          <td>{c.links?.join(', ') || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              ) : (
+                <p>No matching tables.</p>
+              )}
+            </div>
+          )}
+          {page === 'Connections' && (
+            <section>
+              <h3>{scope === 'marketing' ? 'Marketing' : 'Migration'} imports</h3>
+              {!current.length && <p>No custom sources yet. Add a sheet to map columns to ATS.</p>}
+              {current.map((c) => (
+                <article key={c.id}>
+                  <h3>
+                    {c.config.alias} · {c.enabled ? 'Enabled' : 'Paused'}
+                  </h3>
+                  <small>
+                    {c.config.tab} → ATS · Key {c.config.key} · {c.config.zone} · Last success {label(c.checked)}
+                  </small>
+                  {c.stats && (
+                    <p>
+                      {c.stats.rows} rows · {c.stats.added} added · {c.stats.updated} updated · {c.stats.written}{' '}
+                      cells written back
+                    </p>
+                  )}
+                  {c.error && <p role="alert">{c.error}</p>}
+                  <details>
+                    <summary>Column mapping</summary>
+                    {c.config.maps.map((m) => (
+                      <p key={m.source}>
+                        {m.source} {m.write ? '↔' : '→'} {m.target} · {m.type}
+                      </p>
+                    ))}
+                  </details>
+                  <button
+                    onClick={() =>
+                      run(async () => {
+                        await databaseRequest('toggle', { id: c.id, enabled: !c.enabled });
+                        await load();
+                      })
+                    }
+                  >
+                    {c.enabled ? 'Pause' : 'Resume'}
+                  </button>
+                  <button
+                    disabled={!c.enabled || !data.connected}
+                    onClick={() =>
+                      run(async () => {
+                        try {
+                          await databaseRequest('retry', { id: c.id });
+                        } finally {
+                          await load();
+                        }
+                      })
+                    }
+                  >
+                    Sync now
+                  </button>
+                </article>
+              ))}
+              <h3>Registered Google tabs · all workspaces</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tab</th>
+                    <th>Table</th>
+                    <th>Connection</th>
+                    <th>Last check</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.registered.map((s) => (
+                    <tr key={s.table_name}>
+                      <td>{s.tab}</td>
+                      <td>{s.table_name}</td>
+                      <td>{s.direct ? 'Direct' : 'Existing sync'}</td>
+                      <td>{s.issue ? 'Needs review' : label(s.checked_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+          {page === 'Add sheet' && (
+            <section>
+              <h3>1. Select a Google tab</h3>
+              <label>
+                Known spreadsheet{' '}
+                <select
+                  value=""
+                  disabled={!data.connected}
+                  onChange={(e) => {
+                    setTabs([]);
+                    change({ ...initial(scope), doc: e.target.value });
+                  }}
+                >
+                  <option value="">Choose a file or enter its ID below</option>
+                  {[
+                    ...new Set(
+                      [...data.registered, ...data.connections.map((c) => c.config)]
+                        .map((s) => s.doc)
+                        .filter(Boolean),
+                    ),
+                  ].map((doc) => (
+                    <option key={doc} value={doc}>
+                      {[...data.registered, ...data.connections.map((c) => c.config)]
+                        .filter((s) => s.doc === doc)
+                        .map((s) => s.tab)
+                        .join(', ')
+                        .slice(0, 70)}{' '}
+                      · {doc.slice(-6)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!data.connected && (
+                <p role="status">
+                  Google not connected. Enable the Sheets API, share the spreadsheet with the service account as
+                  Editor and configure ATS_GOOGLE_JSON_BASE64 in Hostinger. Existing connections keep running.
+                </p>
+              )}
+              <div className="odb-row">
+                <label>
+                  Spreadsheet ID or URL
+                  <input
+                    value={config.doc}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      setTabs([]);
+                      change({ ...initial(scope), doc: raw.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1] || raw });
+                    }}
+                  />
+                </label>
+                <button disabled={!data.connected || !config.doc} onClick={() => run(inspectTabs)}>
+                  Fetch tabs
+                </button>
+                {!!tabs.length && (
+                  <>
+                    <label>
+                      Tab name
+                      <select
+                        value={config.tab}
+                        onChange={(e) => {
+                          const tab = e.target.value;
+                          change({
+                            tab,
+                            gid: tabs.find((t) => t.title === tab)?.sheetId,
+                            alias: tab,
+                            headers: [],
+                            maps: [],
+                            key: '',
+                          });
+                        }}
+                      >
+                        <option value="">Select tab</option>
+                        {options(tabs.map((t) => t.title))}
+                      </select>
+                    </label>
+                    <button disabled={!config.tab} onClick={() => run(inspectHeaders)}>
+                      Fetch columns
+                    </button>
+                  </>
+                )}
+              </div>
+              {!!config.headers.length && (
+                <>
+                  <h3>2. Define the source</h3>
+                  <div className="odb-row">
+                    {field('alias', 'Source alias')}
+                    {field('reference', 'ATS References')}
+                    <label>
+                      Unique row ID
+                      <select
+                        value={config.key}
+                        onChange={(e) =>
+                          change({
+                            key: e.target.value,
+                            maps: config.maps.map((m) =>
+                              m.source === e.target.value ? { ...m, write: false } : m,
+                            ),
+                          })
+                        }
+                      >
+                        <option value="">Choose stable column</option>
+                        {options(config.headers)}
+                      </select>
+                    </label>
+                    {field(
+                      'zone',
+                      'Source time zone',
+                      Array.from(
+                        new Set([config.zone, 'Asia/Kolkata', 'UTC', ...Intl.supportedValuesOf('timeZone')]),
+                      ),
+                    )}
+                    {field('format', 'Input date format', [
+                      'dd/MM/yyyy',
+                      'MM/dd/yyyy',
+                      'yyyy-MM-dd',
+                      'dd-MM-yyyy',
+                    ])}
+                  </div>
+                  <p>
+                    Use an ID that never changes. Times use HH:mm and convert to India time. Dates without a time
+                    keep their calendar day.
+                  </p>
+                  <h3>3. Map and normalize columns</h3>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Google header</th>
+                        <th>ATS field</th>
+                        <th>Normalization</th>
+                        <th>Write back</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {config.headers.map((source) => {
+                        const m = config.maps.find((m) => m.source === source);
+                        return (
+                          <tr key={source}>
+                            <td>{source}</td>
+                            <td>
+                              <select
+                                aria-label={'Target ' + source}
+                                value={m?.target || ''}
+                                onChange={(e) => map(source, { target: e.target.value })}
+                              >
+                                <option value="">Ignore</option>
+                                {options(data.fields)}
+                              </select>
+                            </td>
+                            <td>
+                              <select
+                                aria-label={'Normalize ' + source}
+                                disabled={!m}
+                                value={m?.type || 'Trim'}
+                                onChange={(e) => map(source, { type: e.target.value })}
+                              >
+                                {options(data.types)}
+                              </select>
+                            </td>
+                            <td>
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  checked={!!m?.write}
+                                  disabled={!m || source === config.key}
+                                  onChange={(e) => map(source, { write: e.target.checked })}
+                                />{' '}
+                                Two-way
+                              </label>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <p>
+                    Only linked rows sync back. Each new source ID creates a new ATS lead, even if that email
+                    already exists in another source. Do not import a tab already feeding ATS.
+                  </p>
+                  <button
+                    disabled={!config.key || !config.maps.length}
+                    onClick={() => run(async () => show(await databaseRequest('preview', { config })))}
+                  >
+                    Preview import
+                  </button>
+                  {preview && (
+                    <>
+                      <h3>4. Review {preview.count} new leads</h3>
+                      <table>
+                        <thead>
+                          <tr>
+                            {config.maps.map((m) => (
+                              <th key={m.source}>{m.target}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {preview.examples.map((row, i) => (
+                            <tr key={i}>
+                              {config.maps.map((m) => (
+                                <td key={m.source}>{row[m.target]}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <button
+                        className="odb-primary"
+                        onClick={() =>
+                          run(async () => {
+                            await databaseRequest('save', { config, token: preview.token });
+                            set(initial(scope));
+                            setTabs([]);
+                            show(null);
+                            go('Connections');
+                            notify('Saved. The first sync is queued. Refresh to check results.');
+                            await load();
+                          })
+                        }
+                      >
+                        Create {preview.count} leads and start sync
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+        </fieldset>
+      )}
+    </dialog>
+  );
+}

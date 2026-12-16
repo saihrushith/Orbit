@@ -264,3 +264,5 @@ async function callFilters(body) {
 export const listSavedFilters = async (scope) => (await callFilters({ action: 'list', scope })).filters;
 export const saveSavedFilter = (scope, name, value) => callFilters({ action: 'save', scope, name, value });
 export const removeSavedFilter = (scope, name) => callFilters({ action: 'remove', scope, name });
+
+export const databaseRequest = (op, options = {}) => callAts({ ...options, action: 'database', op });

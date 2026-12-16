@@ -1,0 +1,192 @@
+dialog.odb {
+  margin: auto;
+  width: min(1150px, 96vw);
+  height: min(780px, 92dvh);
+  padding: 0;
+  border: 1px solid #dce4ec;
+  border-radius: 18px;
+  background: #f7f9fc;
+  color: #1a3049;
+  box-shadow: 0 20px 80px #10234040;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.odb::backdrop {
+  background: #081f3966;
+  backdrop-filter: blur(3px);
+}
+.odb[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.odb :is(header, nav, .odb-row) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.odb header,
+.odb nav {
+  background: white;
+  padding: 12px 22px;
+  border-bottom: 1px solid #e3e9f1;
+}
+.odb header div {
+  flex: 1;
+}
+.odb h2 {
+  margin: 1px 0;
+  font-size: 20px;
+}
+.odb h3 {
+  margin: 14px 0 8px;
+  font-size: 16px;
+}
+.odb small {
+  display: block;
+  color: #536681;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.odb button,
+.odb select,
+.odb input {
+  background: white;
+  color: inherit;
+  border: 1px solid #d3dde8;
+  border-radius: 8px;
+  font: inherit;
+  padding: 8px 10px;
+  max-width: 100%;
+}
+.odb button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.odb button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.odb nav button,
+.odb aside button {
+  border-color: transparent;
+  background: transparent;
+}
+.odb button:hover:enabled,
+.odb button[aria-pressed='true'] {
+  background: #e1f5ef;
+  color: #00604e;
+}
+.odb .odb-primary {
+  background: #00785f;
+  color: white;
+}
+.odb fieldset {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  border: none;
+  padding: 16px;
+  margin: 0;
+}
+.odb-grid {
+  display: grid;
+  height: 100%;
+  grid-template-columns: 265px minmax(0, 1fr);
+  gap: 14px;
+}
+.odb section,
+.odb aside,
+.odb article {
+  background: white;
+  border: 1px solid #dce4ed;
+  border-radius: 12px;
+  padding: 14px;
+  overflow: auto;
+}
+.odb article {
+  margin: 10px auto;
+}
+.odb aside button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.odb aside input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.odb table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.odb td,
+.odb th {
+  border-bottom: 1px solid #e5ebef;
+  padding: 10px;
+  text-align: left;
+}
+.odb th {
+  background: #eff4fa;
+  color: #40526a;
+}
+.odb p {
+  margin: 12px 0;
+}
+.odb [role='alert'],
+.odb [role='status'] {
+  background: #fff4dd;
+  color: #774900;
+  padding: 10px 18px;
+  margin: 6px;
+  border-radius: 8px;
+}
+.odb [role='alert'] {
+  background: #ffece9;
+  color: #922e24;
+}
+.odb-row {
+  align-items: end !important;
+}
+.odb-row label {
+  flex: 1;
+  min-width: 175px;
+  font-size: 12px;
+}
+.odb-row :is(input, select) {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 14px;
+}
+.odb details {
+  margin: 12px 0;
+}
+.odb summary {
+  cursor: pointer;
+}
+@media (max-width: 700px) {
+  .odb-grid {
+    grid-template-columns: 100%;
+    grid-template-rows: 175px minmax(240px, 1fr);
+  }
+  .odb header,
+  .odb nav {
+    gap: 4px;
+    padding: 7px;
+  }
+  .odb fieldset {
+    padding: 5px;
+  }
+  .odb button {
+    font-size: 12px;
+  }
+}

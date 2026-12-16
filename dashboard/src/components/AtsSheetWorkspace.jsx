@@ -35,6 +35,7 @@ const SEL_HEADER_TINT = `linear-gradient(${SEL_HEADER}, ${SEL_HEADER})`;
 // longer than this without a check means it stopped.
 const staleAfterMs = (sheet) => (sheet === 'ats' ? 2 * 60_000 : 20 * 60_000);
 const PINNED_SHEET = 'ats';
+const DatabasePanel = lazy(() => import("./DatabasePanel"));
 const AtsAnalytics = lazy(() => import('./AtsAnalytics'));
 const SalesBoard = lazy(() => import('./SalesBoard'));
 const MetaAdsReport = lazy(() => import('./MetaAdsReport'));
@@ -1017,6 +1018,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
 }
 
 function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, embedded, analytics, sales, report, migration, calls, scope, headerAction, children }) {
+  const [database, setDatabase] = useState(false);
   const isMobile = useIsMobile();
   return (
     <div style={{ width: embedded ? '100%' : '100vw', height: embedded ? '100%' : '100vh', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: 'var(--wa-app-bg)' }}>
@@ -1031,6 +1033,8 @@ function Shell({ member, onSwitchPortal, onLogout, sheets, sheet, onOpenSheet, e
           </div>
         </div>
         {headerAction}
+        {!embedded && scope && !member?.recruiterDemo && member?.role === "admin" && <button style={toolbarButton} onClick={() => setDatabase(true)}>Database</button>}
+        {database && <Suspense fallback={<span>Opening…</span>}><DatabasePanel scope={scope} close={() => setDatabase(false)} /></Suspense>}
         {!embedded && member?.name && !isMobile && <span style={{ fontSize: '12.5px', color: 'var(--wa-text-secondary)', whiteSpace: 'nowrap' }}>{member.name}</span>}
         {!embedded && <button style={toolbarButton} onClick={onLogout} aria-label="Sign out" title="Sign out"><LogOut size={14} />{!isMobile && 'Sign out'}</button>}
       </div>

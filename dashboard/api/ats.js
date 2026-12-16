@@ -1,3 +1,4 @@
+import { directRequest } from './_lib/directDatabase.js';
 import { fetchAts } from './_lib/atsTransport.js';
 import { usesDirectDatabase } from './_lib/directDatabase.js';
 import {
@@ -203,6 +204,15 @@ export default async function handler(req, res) {
     assertSameOrigin(req);
     const { member } = await requireTeamMember(req, undefined, { allowCustom: true });
     rateLimit(`ats:${member.id}`, 120, 60_000);
+    if (req.body?.action === 'database') {
+      if (member.recruiterDemo || member.role !== 'admin') throw new HttpError(403, 'Only administrators can manage database connections.');
+      const { op, config, id, enabled, doc, token } = req.body;
+      const response = await directRequest('studio/database', { op, config, id, enabled, doc, token, actor: member.id });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) throw new HttpError(response.status === 400 ? 400 : 502,
+        result?.error || 'The database connection is unavailable.');
+      return res.status(200).json(result);
+    }
     const validated = validateAtsRequest(req.body);
     const request = isCustom(member) ? await checkCustom(validated, member) : scopeAppend(validated, member);
     const updatesLeadStatus = request.table === 'ats' && request.action === 'update' && request.column === LEAD_STATUS_COLUMN;
