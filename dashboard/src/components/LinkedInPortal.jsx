@@ -92,16 +92,10 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
     return undefined;
   };
   const test = () => act(() => linkedin('schedule', { links, body: form.body, test: true }), 'Test started. The result shows in the list in about a minute. Nothing is sent.');
+  // The same tab, not a pop-up: browsers block those or leave them blank. The sign-in page comes back here when it is done.
   const openLogin = async () => {
-    // Opened straight from the click, so the browser does not block it.
-    const tab = window.open('', '_blank');
-    setError('');
-    try {
-      const { url } = await linkedin('login');
-      if (!tab) throw new Error('Your browser blocked the sign-in page. Allow pop-ups for this site and try again.');
-      tab.opener = null;
-      tab.location.replace(url);
-    } catch (e) { tab?.close(); setError(e.message); }
+    setBusy(true); setError('');
+    try { window.location.assign((await linkedin('login')).url); } catch (e) { setError(e.message); setBusy(false); }
   };
   const openShot = async (item) => {
     setError('');
@@ -159,7 +153,7 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
               {account.signed_in && (account.paused_reason
                 ? !['checkpoint', 'signed_out'].includes(account.paused_reason) && <button type="button" className="st-btn" disabled={busy} onClick={() => act(() => linkedin('settings', { paused: false }), 'Sending is on again.')}><Play size={14} />Resume</button>
                 : <button type="button" className="st-btn" disabled={busy} onClick={() => act(() => linkedin('settings', { paused: true }), 'Sending is paused.')}><Pause size={14} />Pause</button>)}
-              <button type="button" className={`st-btn ${account.signed_in && !['checkpoint', 'restricted'].includes(account.paused_reason) ? '' : 'primary'}`} onClick={openLogin}><KeyRound size={14} />{account.signed_in ? 'Open LinkedIn' : 'Sign in to LinkedIn'}</button>
+              <button type="button" className={`st-btn ${account.signed_in && !['checkpoint', 'restricted'].includes(account.paused_reason) ? '' : 'primary'}`} disabled={busy} onClick={openLogin}><KeyRound size={14} />{account.signed_in ? 'Open LinkedIn' : 'Sign in to LinkedIn'}</button>
             </>}
           </div>
         </section>

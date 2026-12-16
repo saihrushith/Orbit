@@ -5,13 +5,13 @@ main{max-width:1280px;margin:auto;padding:16px}
 h1{font-size:18px;margin:0}header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 p{margin:4px 0 0;color:#524c3d}button{font:inherit;font-weight:600;padding:8px 14px;border:1px solid #cfc8b8;border-radius:8px;background:#fff;cursor:pointer}
 button.main{background:#1f6b52;border-color:#1f6b52;color:#fff}button:disabled{opacity:.5}.grow{flex:1;min-width:260px}
-#view{display:block;width:100%;aspect-ratio:1280/800;background:#fff;border:1px solid #cfc8b8;border-radius:8px;cursor:default}
+#wrap{overflow-x:auto}#view{display:block;width:100%;min-width:960px;aspect-ratio:1280/800;background:#fff;border:1px solid #cfc8b8;border-radius:8px;cursor:default}
 #view:focus{outline:3px solid #1f6b52}#msg{min-height:21px;margin-bottom:8px;font-weight:600}
 </style></head><body><main>
-<header><div class="grow"><h1>Sign in to LinkedIn</h1><p>This is the browser on your own server. Click a box in the picture and type as normal. Orbit does not save your password.</p></div>
-<button id="back">Back</button><button class="main" id="done" disabled>I am signed in</button></header>
-<p id="msg" role="status">Opening the browser…</p>
-<img id="view" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" tabindex="0" alt="Live view of the server browser" draggable="false">
+<header><div class="grow"><h1>Sign in to LinkedIn</h1><p>This is the browser on your own server. Orbit does not save your password.</p></div>
+<button id="back">Back one page</button><button class="main" id="done" disabled>I am signed in</button></header>
+<p id="msg" role="status">Opening LinkedIn. This takes a few seconds…</p>
+<div id="wrap"><img id="view" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" tabindex="0" alt="Live view of the server browser" draggable="false"></div>
 </main><script>
 const base = location.pathname.replace(/\/login\/?$/, ''), $ = id => document.getElementById(id), view = $('view');
 let live = false, queue = Promise.resolve();
@@ -44,7 +44,7 @@ $('back').onclick = () => send({ type: 'back' });
 $('done').onclick = async () => {
   $('done').disabled = true; say('Checking…');
   const out = await call('/login/done').then(r => r.json()).catch(() => ({}));
-  if (out.success) { live = false; view.remove(); $('back').remove(); $('done').remove(); say('Signed in. You can close this page.'); return; }
+  if (out.success) { live = false; view.remove(); $('back').remove(); $('done').remove(); say('Signed in. Taking you back to Orbit…'); setTimeout(() => history.back(), 1500); return; }
   say(out.error || 'Could not check. Please try again.'); $('done').disabled = false;
 };
 (async () => {
@@ -52,6 +52,7 @@ $('done').onclick = async () => {
   const res = await call('/login/start', { ticket }).catch(() => null), out = await res?.json().catch(() => ({}));
   if (!res?.ok) return say(out?.error || 'Could not open the browser. Open this page again from the dashboard.');
   live = true; $('done').disabled = false;
-  say('Sign in below, including any code or check LinkedIn asks for. Then press "I am signed in".'); frames();
+  $('wrap').scrollLeft = ($('wrap').scrollWidth - $('wrap').clientWidth) / 2; // LinkedIn's form is in the middle
+  say('Click a box in the picture and sign in with your LinkedIn email and password, not Google or Apple. Then press "I am signed in".'); frames();
 })();
 </script></body></html>

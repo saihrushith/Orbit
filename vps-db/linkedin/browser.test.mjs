@@ -117,9 +117,10 @@ test('the sign-in page shows the browser, passes typing on, and its link works o
   await new Promise(done => server.listen(port, done));
   try {
     const link = `${origin}/login#${ticketFor(secret, String(Date.now() + 60_000), randomBytes(16).toString('hex'))}`;
-    const person = await chrome.newPage({ viewport: { width: 1280, height: 1000 } });
+    const person = await chrome.newPage({ viewport: { width: 500, height: 900 } }); // a narrow window
+    await person.goto(`${origin}/health`); // where the person came from
     await person.goto(link);
-    await person.getByText('Sign in below').waitFor();
+    await person.getByText('Click a box in the picture').waitFor();
     assert.equal(loginActive(), true);
     const view = person.locator('#view');
     await view.waitFor();
@@ -136,8 +137,9 @@ test('the sign-in page shows the browser, passes typing on, and its link works o
     assert.equal(loginActive(), true);
     signedIn = true;
     await person.getByRole('button', { name: 'I am signed in' }).click();
-    await person.getByText('You can close this page').waitFor();
+    await person.getByText('Taking you back to Orbit').waitFor();
     assert.equal(loginActive(), false);
+    await person.waitForURL(`${origin}/health`);
     assert.ok(queries.some(q => q.includes('signed_in = true')));
     const again = await chrome.newPage();
     await again.goto(link);
