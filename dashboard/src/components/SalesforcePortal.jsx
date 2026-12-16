@@ -55,7 +55,7 @@ const enquiryColumns = [
 const contactFields = ['SCSCHAMPS__Last_Name__c', 'SCSCHAMPS__MobilePhone__c', 'SCSCHAMPS__Email__c', 'SCSCHAMPS__Designation__c', 'SCSCHAMPS__Alternate_Email__c'];
 const enquiryFieldByName = new Map(fields.map(field => [field.name, field]));
 
-function EnquiryForm({ record, opportunity, confirmation, close, saved }) {
+function EnquiryForm({ record, opportunity, confirmation, close, saved, readOnly }) {
   const [form, setForm] = useState(() => ({ ...DEFAULT_FIELDS, ...(opportunity ? { Opportunity_Name__c: opportunity.id } : {}), ...record?.values }));
   const [slot, setSlot] = useState(() => followupParts(record?.values.FollowupDate_Time__c));
   const [error, setError] = useState('');
@@ -123,7 +123,7 @@ function EnquiryForm({ record, opportunity, confirmation, close, saved }) {
   }
 
   return <dialog className="sf-dialog" aria-labelledby="sf-enquiry-title" ref={element => { if (element && !element.open) element.showModal(); }} onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
-    <form onSubmit={event => { event.preventDefault(); void save(); }}>
+    <form onSubmit={event => { event.preventDefault(); if (!readOnly) void save(); }}>
       <header>
         <div><h2 id="sf-enquiry-title">{record ? titleForCode(record) : 'New enquiry'}</h2>
           {record && <p>{[record.source_code, record.values.Region__c, stateLabel[record.sync_state]].filter(Boolean).join(' · ')}</p>}
@@ -131,7 +131,7 @@ function EnquiryForm({ record, opportunity, confirmation, close, saved }) {
         <button type="button" className="sf-icon-button" aria-label="Close enquiry" disabled={busy} onClick={close}><X size={20} /></button>
       </header>
       <div className="sf-editor-body">
-        <fieldset disabled={busy} className="sf-fields">
+        <fieldset disabled={busy || readOnly} className="sf-fields">
           <section aria-labelledby="sf-details-heading">
             <h3 id="sf-details-heading" className="sf-form-heading">Enquiry details</h3>
             <div className="sf-form-grid">
@@ -147,9 +147,9 @@ function EnquiryForm({ record, opportunity, confirmation, close, saved }) {
       <footer>
         {error ? <p role="alert" className="sf-error">{error}</p> : confirmation && <p role="status" className="sf-notice">{confirmation}</p>}
         <div className="sf-editor-actions">
-          <button type="button" disabled={busy} onClick={close}>Cancel</button>
-          {!record && <button type="button" disabled={busy} onClick={event => { if (event.currentTarget.form.reportValidity()) void save(true); }}>Save &amp; New</button>}
-          <button type="submit" className="sf-primary" disabled={busy}>{busy ? 'Saving to Salesforce…' : 'Save'}</button>
+          <button type="button" disabled={busy} onClick={close}>{readOnly ? 'Close' : 'Cancel'}</button>
+          {!readOnly && !record && <button type="button" disabled={busy} onClick={event => { if (event.currentTarget.form.reportValidity()) void save(true); }}>Save &amp; New</button>}
+          {!readOnly && <button type="submit" className="sf-primary" disabled={busy}>{busy ? 'Saving to Salesforce…' : 'Save'}</button>}
         </div>
       </footer>
     </form>
@@ -292,6 +292,7 @@ function Reports({ opportunity }) {
 }
 
 export default function SalesforcePortal({ member, onBack, onLogout }) {
+  const readOnly = Boolean(member?.recruiterDemo);
   const [view, setView] = useState('crm');
   const [sourceRows, setSourceRows] = useState([]);
   const [rows, setRows] = useState([]);
@@ -366,7 +367,7 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
         <div className="st-head-tools">
           {view !== 'reports' && <button type="button" className="st-btn" disabled={busy} onClick={() => { setNotice(''); void load(view); }}>
             <RefreshCw size={16} className={busy ? 'st-spin' : ''} /> Refresh</button>}
-          <button type="button" className="st-btn primary" onClick={() => { setNotice(''); setSelected(null); }}><Plus size={17} /> New enquiry</button>
+          {!readOnly && <button type="button" className="st-btn primary" onClick={() => { setNotice(''); setSelected(null); }}><Plus size={17} /> New enquiry</button>}
         </div>
       </header>
       {notice && selected === undefined && <p role="status" className="sf-notice">{notice}</p>}
@@ -386,7 +387,7 @@ export default function SalesforcePortal({ member, onBack, onLogout }) {
           : <EnquiryList rows={filtered} filtered={Boolean(needle || statusFilter)} busy={busy} onOpen={setSelected} />}
       </>}
     </main>
-    {selected !== undefined && <EnquiryForm key={formVersion} record={selected} opportunity={opportunity}
+    {selected !== undefined && <EnquiryForm key={formVersion} record={selected} opportunity={opportunity} readOnly={readOnly}
       confirmation={selected === null ? notice : ''} close={() => setSelected(undefined)}
       saved={openAnother => {
         if (openAnother) setFormVersion(version => version + 1);

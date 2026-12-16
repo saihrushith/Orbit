@@ -6,9 +6,9 @@ import App from './App';
 import { fetchConversations, fetchMessages, loadRemoteAppSettings, subscribeToRealtimeUpdates } from './lib/dbClient';
 import { refreshTeamUsers } from './lib/teamAuth';
 
-const { admin, unsubscribe } = vi.hoisted(() => ({
+const { admin, unsubscribe, currentMember, login } = vi.hoisted(() => ({
   admin: { id: 'admin', role: 'admin', status: 'approved' },
-  unsubscribe: vi.fn()
+  unsubscribe: vi.fn(), currentMember: vi.fn(), login: vi.fn()
 }));
 
 vi.mock('./lib/dbClient', async (importOriginal) => ({
@@ -22,7 +22,8 @@ vi.mock('./lib/dbClient', async (importOriginal) => ({
 vi.mock('./lib/teamAuth', async (importOriginal) => ({
   ...await importOriginal(),
   getCachedMember: () => admin,
-  getCurrentMember: async () => admin,
+  getCurrentMember: currentMember,
+  loginTeamMember: login,
   onAuthStateChange: () => () => {},
   refreshTeamUsers: vi.fn(async () => []),
   autoAssignConversations: conversations => conversations
@@ -32,8 +33,10 @@ vi.mock('./lib/sheetsClient', async (importOriginal) => ({
   fetchAllGoogleSheetsCandidates: vi.fn(async () => ({}))
 }));
 vi.mock('./components/PortalGateway', () => ({
-  default: ({ onSelectPortal }) => <button onClick={() => onSelectPortal('admin')}>Open admin</button>
+  default: ({ allowedPortals, onSelectPortal }) => <>{allowedPortals.map(id =>
+    <button key={id} onClick={() => onSelectPortal(id)}>Open {id}</button>)}</>
 }));
+vi.mock('./components/CrmDashboard', () => ({ default: () => <p>CRM workspace</p> }));
 vi.mock('./components/AtsSheetWorkspace', () => ({ default: () => <p>ATS workspace</p> }));
 vi.mock('./components/ChatSidebar', () => ({ default: () => <p>Chat sidebar</p> }));
 vi.mock('./components/ChatView', () => ({ default: () => null }));
@@ -51,6 +54,7 @@ describe('portal loading', () => {
     host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
     localStorage.clear();
+    currentMember.mockResolvedValue(admin);
   });
   afterEach(() => {
     act(() => root.unmount());
@@ -68,6 +72,27 @@ describe('portal loading', () => {
     await act(async () => button.click());
   };
 
+  it('shows a generic sign-in before the workspace picker and limits the picker to the signed-in account', async () => {
+    currentMember.mockResolvedValue(null);
+    await mount('/?portal=admin');
+    expect(host.textContent).toContain('Sign in to Orbit AU');
+    expect(host.textContent).not.toContain('Admin Command Center');
+    expect(host.textContent).not.toContain('Open email');
+    login.mockResolvedValue({ success: true, user: { name: 'Rahul', role: 'email_lead', status: 'approved' } });
+    await act(async () => {
+      const fields = [['input[type=email]', 'rahul@example.com'], ['input[type=password]', 'example-password']];
+      for (const [selector, value] of fields) {
+        const input = host.querySelector(selector);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await act(async () => host.querySelector('form').requestSubmit());
+    expect(login).toHaveBeenCalledWith(expect.objectContaining({ portal: 'gateway' }));
+    expect(host.textContent).toContain('Open email');
+    expect(host.textContent).not.toContain('Open admin');
+  });
+
   it('keeps chat and settings requests out of the ATS portal, including with a remembered chat', async () => {
     localStorage.setItem('orbit_active_conv_id', 'recent');
     await mount('/?portal=ats');
@@ -77,6 +102,14 @@ describe('portal loading', () => {
     expect(loadRemoteAppSettings).not.toHaveBeenCalled();
     expect(refreshTeamUsers).not.toHaveBeenCalled();
     expect(subscribeToRealtimeUpdates).not.toHaveBeenCalled();
+  });
+
+  it('opens CRM from the signed-in home without starting Admin chat requests', async () => {
+    await mount('/');
+    await click('Open crm');
+    expect(window.location.search).toBe('?portal=crm');
+    expect(host.textContent).toContain('CRM workspace');
+    expect(fetchConversations).not.toHaveBeenCalled();
   });
 
   it('starts chat work on entering admin and stops polling on exit', async () => {

@@ -1,3 +1,4 @@
+import { LoadingProgress } from './LoadingProgress';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, AlarmClock, Archive, ArrowLeft, BadgeCheck, CalendarOff, ArrowRight, Ban, BarChart3, CalendarCheck, Check, Copy, Download, Eye, History, Inbox, LayoutDashboard, ListChecks, LogOut,
@@ -314,10 +315,9 @@ function LeadDrawer({ task, lead, today, holidays, canEdit, adminActing, isAdmin
 }
 
 // ---- The list of one queue ---------------------------------------------------------------------------------------------------------
-function TaskTable({ rows, today, holidays, onOpen, q, queue, loading, isAdmin, times, selected, onToggle, onToggleAll }) {
+function TaskTable({ rows, today, holidays, onOpen, q, queue, isAdmin, times, selected, onToggle, onToggleAll }) {
   const [shown, setShown] = useState(SHOWN);
   useEffect(() => setShown(SHOWN), [q, rows.length]);
-  if (loading) return <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
   if (!rows.length) {
     const [title, text] = q ? ['No lead matches your search', 'Try another name, phone number, email or comment.'] : queue === 'due' ? ['No due leads for these dates', 'First calls and overdue follow-ups appear here.'] : ['No leads for these dates', 'Choose a different date range.'];
     return <div className="st-listwrap"><div className="st-empty"><ListChecks size={26} /><b>{title}</b><p>{text}</p></div></div>;
@@ -1229,7 +1229,7 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
   useEffect(() => { if (['tasks', 'settings', 'leads'].includes(view)) load(); }, [load, view]);
   useEffect(() => {
     if (view !== 'tasks') return undefined;
-    const t = setInterval(() => load(true), REFRESH_MS);
+    const t = setInterval(() => { if (!document.hidden) load(true); }, REFRESH_MS);
     const midnight = Date.parse(salesDayStart(addDays(salesDayOf(), 1)));
     const midnightRefresh = setTimeout(() => load(true), Math.max(0, midnight - Date.now()));
     return () => { clearInterval(t); clearTimeout(midnightRefresh); };
@@ -1447,7 +1447,9 @@ export default function TasksBoard({ member, onSwitchPortal, onLogout }) {
             {moveNote && <p className="st-note" role="status" style={{ marginBottom: 10 }}>{moveNote}</p>}
             {data && selected.size > 0 && <TransferBar count={selected.size} total={list.length} targets={transferTargets} busy={moveBusy} onTransfer={transfer} onSelectAll={() => setSelected(new Set(list.map(r => r.task.lead_id)))} onClear={() => setSelected(new Set())} />}
             {currentContactSearch?.error && <p role="alert">Contact search failed. {currentContactSearch.error}</p>}
-            {(data || !error) && <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} loading={!data || (contactQuery && !currentContactSearch)} />}
+            <LoadingProgress loading={!data || (contactQuery && !currentContactSearch)} failed={Boolean(error)} label="Loading sales leads">
+              {(data || !error) && <TaskTable selected={selected} onToggle={toggleOne} onToggleAll={toggleAll} rows={list} today={today} holidays={holidays} onOpen={setOpenId} q={needle || (chip !== 'all' ? chip : '')} queue={tab} isAdmin={isAdmin} times={data?.times} />}
+            </LoadingProgress>
           </>
         )}
       </main>

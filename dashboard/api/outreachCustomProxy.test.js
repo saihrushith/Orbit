@@ -41,3 +41,11 @@ it('says the server needs updating when the worker has no custom routes, and ref
   expect(old.data.error).toContain('Update the mail worker');
   expect((await request({ mailbox: 'deeksha', action: 'customJobs' })).code).toBe(400);
 });
+
+it('never retries Sales through a webhook when the mail worker is missing', async () => {
+  vi.stubEnv('ORBIT_MAIL_WORKER_SALES_URL', '');
+  vi.stubGlobal('fetch', vi.fn());
+  const result = await request({ mailbox: 'sales', to: 'someone@example.com', subject: 'test', text: 'test' });
+  expect(result.code).toBe(503);
+  expect(fetch).not.toHaveBeenCalled();
+});

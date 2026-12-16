@@ -5,7 +5,7 @@ import { act } from 'react-dom/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  fetchEmailMessages: vi.fn(), fetchEmailLeads: vi.fn(), sendEmailReply: vi.fn(), composeNewEmail: vi.fn(),
+  fetchEmailBodies: vi.fn(), enrichEmailMessage: vi.fn(row => row), fetchEmailMessages: vi.fn(), fetchEmailLeads: vi.fn(), sendEmailReply: vi.fn(), composeNewEmail: vi.fn(),
   updateMessageClassification: vi.fn(), markEmailReadStatus: vi.fn(), deleteEmailMessage: vi.fn(), setMailbox: vi.fn(), getAccountConfig: vi.fn(() => ({ displayName: 'Maria', email: 'maria@x.com' }))
 }));
 vi.mock('../lib/emailClient', () => mocks);
@@ -30,6 +30,29 @@ const click = async (el) => { await act(async () => { el.dispatchEvent(new Mouse
 const byText = (sel, t) => [...host.querySelectorAll(sel)].find(e => e.textContent.includes(t));
 
 describe('EmailDashboard', () => {
+  it('shows loading progress until Maria’s mailbox is ready', async () => {
+    let finish;
+    mocks.fetchEmailMessages.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await act(async () => root.render(<EmailDashboard outreach="maria" member={{ name: 'Admin', role: 'admin' }} />));
+    expect(document.body.querySelector('[role=progressbar]').getAttribute('aria-label')).toBe('Loading mailbox');
+    expect(document.body.querySelector('.orbit-loading__info').textContent).toContain('1%');
+    expect(document.body.querySelector('.orbit-loading-layer').parentElement).toBe(document.body);
+    expect(document.body.querySelector('.orbit-loading__done')).toBeNull();
+    await act(async () => finish(msgs));
+    expect(document.body.querySelector('[role=progressbar]')).toBeNull();
+    expect(document.body.querySelector('.orbit-loading__done').textContent).toContain('100%');
+  });
+
+  it('loads Maria’s message HTML only after a conversation opens', async () => {
+    mocks.fetchEmailBodies.mockResolvedValue([{ id: 'a', body_html: '<p>Full original reply</p>' }]);
+    await act(async () => root.render(<EmailDashboard outreach="maria" member={{ name: 'Admin', role: 'admin' }} />));
+    expect(mocks.fetchEmailMessages).toHaveBeenCalledWith('all', { deferBodies: true });
+    expect(mocks.fetchEmailBodies).not.toHaveBeenCalled();
+    await click(byText('button', 'Interested in nurses'));
+    expect(mocks.fetchEmailBodies).toHaveBeenCalledWith(['a', 'b']);
+    expect(host.querySelector('[role=dialog]').textContent).toContain('Full original reply');
+  });
+
   it('overview shows the sends and the latest replies', async () => {
     await render();
     expect(host.textContent).toContain('Sent');

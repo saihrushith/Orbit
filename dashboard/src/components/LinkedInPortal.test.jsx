@@ -70,6 +70,7 @@ describe('LinkedIn messages', () => {
     const who = (role, portals = []) => ({ id: 1, name: 'Vivek', role, status: 'approved', access: { portals } });
     expect(canAccessPortal(who('admin'), 'linkedin')).toBe(true);
     expect(canAccessPortal(who('sales'), 'linkedin')).toBe(false);
+    expect(canAccessPortal({ ...who('admin'), recruiterDemo: true }, 'linkedin')).toBe(false);
     expect(canAccessPortal(who('custom', ['linkedin']), 'linkedin')).toBe(true);
     expect(canAccessPortal(who('custom', ['content']), 'linkedin')).toBe(false);
   });

@@ -1,0 +1,111 @@
+.recruiter-login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: #f6f6fc;
+  color: #18213a;
+}
+
+.recruiter-login form {
+  width: min(100%, 26rem);
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 5vw, 2rem);
+}
+
+.recruiter-login h1 {
+  font-size: 1.55rem;
+  margin: 0;
+}
+
+.recruiter-login p {
+  margin: .3rem 0 0;
+}
+
+.recruiter-login label {
+  display: grid;
+  gap: .35rem;
+  font-weight: 550;
+}
+
+.recruiter-login input {
+  min-width: 0;
+  padding: .65rem .75rem;
+  border: 1px solid #d7dbe5;
+  border-radius: .45rem;
+  font: inherit;
+}
+
+.crm-demo-label {
+  align-self: start;
+  border-radius: .5rem;
+  padding: .5rem .75rem;
+  background: #eeeafe;
+  color: #42279d;
+  font-size: .85rem;
+  font-weight: 650;
+}
+
+.recruiter-login .crm-panel {
+  background: #fff;
+  border: 1px solid #dfe2ec;
+  border-radius: 1rem;
+}
+
+.recruiter-login .crm-brand,
+.recruiter-login .crm-brand span {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+.recruiter-login .crm-brand span {
+  color: #5946b9;
+}
+
+.recruiter-login .crm-primary {
+  background: #5b46c0;
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
+  border: 0;
+  padding: .65rem;
+  border-radius: .45rem;
+  cursor: pointer;
+}
+
+.recruiter-workspaces {
+  width: 100%;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.recruiter-workspaces-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  background: #ece8ff;
+  color: #3d2a90;
+  padding: .45rem 1rem;
+  font-size: .82rem;
+  font-weight: 700;
+}
+
+.recruiter-workspaces iframe {
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.recruiter-workspaces-bar button {
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #cfc5fa;
+  border-radius: .35rem;
+  padding: .3rem .55rem;
+  cursor: pointer;
+}

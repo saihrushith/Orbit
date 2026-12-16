@@ -103,7 +103,7 @@ const toolbarButton = {
 // allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
 // scope: 'marketing' | 'migration' shows only that dashboard's ATS rows (by Reference) and its own analytics; none shows every row.
 // addableTables: sheets where this person may paste new rows even without being an admin (an email dashboard's contact lists).
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet, extraSheets = NO_SHEETS }) {
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet, outreach, extraSheets = NO_SHEETS }) {
   const [sheet, setSheet] = useState(() => { const last = initialSheet || rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
@@ -131,8 +131,9 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const [scroll, setScroll] = useState({ top: 0, height: 600 });
   // Admin only: who copied each row's phone number and how long the Latest Comments took afterwards ({ [rowId]: { by, at, commentAt } }).
   const isAdmin = member?.role === 'admin';
+  const readOnly = Boolean(member?.recruiterDemo);
   const limited = isCustom(member); // a custom login: its own leads only, no reports and no deleting
-  const canAdd = isAdmin || addableTables.includes(sheet) || (sheet === PINNED_SHEET && canAddAtsRows(member));
+  const canAdd = !readOnly && (isAdmin || addableTables.includes(sheet) || (sheet === PINNED_SHEET && canAddAtsRows(member)));
   const [copyInfo, setCopyInfo] = useState({});
   const [copyLoaded, setCopyLoaded] = useState(false); // until the first answer arrives the hover note must not claim "Not copied"
   const tipPos = useRef({ x: 0, y: 0 });
@@ -195,7 +196,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   // now it is asked up to 3 times, and if it still fails the tabs are shown without row counts.
   useEffect(() => {
     let off = false;
-    const attempt = (n) => listSheets()
+    const attempt = (n) => listSheets(outreach)
       .then(res => { if (!off) setSheets(shownSheets(res, allowedTables, extraSheets)); })
       .catch(() => {
         if (off) return;
@@ -299,7 +300,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   }, []);
   const sheetAge = sheetSync?.lagMs == null ? null : sheetSync.lagMs + Math.max(0, now - sheetSync.at);
   const dbOnly = isDbOnlySheet(sheet);   // no Google Sheet behind it, so nothing to wait for
-  const sheetStale = !dbOnly && Boolean(sheetSync) && (sheetAge === null || sheetAge > staleAfterMs(sheet));
+  const sheetStale = !readOnly && !dbOnly && Boolean(sheetSync) && (sheetAge === null || sheetAge > staleAfterMs(sheet));
   const sheetLabel = sheets.find(s => s.table_name === sheet)?.label || (sheet === PINNED_SHEET ? 'ATS' : sheet);
 
   const updateView = useCallback((next) => {
@@ -412,13 +413,14 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
 
   // ---- editing ----
   const startEdit = useCallback((rowId, column, initialDraft) => {
+    if (readOnly) return;
     const row = data?.rows.find(r => Number(r[pk]) === rowId);
     if (!row) return;
     const original = cellText(row[column]);
     setExtra([]);
     setSelected({ rowId, column });
     setEditing({ rowId, column, original, draft: initialDraft ?? original });
-  }, [data, pk]);
+  }, [data, pk, readOnly]);
 
   const setCellLocally = useCallback((rowId, column, value) => {
     setData(prev => prev && ({
@@ -556,6 +558,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   };
 
   const clearSelection = () => {
+    if (readOnly) return;
     if (rowsSelected) { deleteSelectedRows(); return; }
     if (!ranges.length) return;
     if (!multiCell && !manyRanges) { startEdit(selected.rowId, selected.column, ''); return; }
@@ -788,7 +791,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         <button style={toolbarButton} onClick={downloadCsv} disabled={!visibleRows.length} title={hasFilters ? 'Download the rows shown, with your filters applied' : 'Download all rows'}>
           <Download size={14} />Download{hasFilters ? ' filtered' : ''} ({visibleRows.length})
         </button>
-        {rowsSelected && (
+        {rowsSelected && !readOnly && (
           <button style={{ ...toolbarButton, color: '#b91c1c', borderColor: '#fca5a5' }} onClick={deleteSelectedRows} disabled={isDeleting} title="Delete the selected rows, here and in the Google Sheet">
             <Trash2 size={14} />Delete {rowsSelectedCount} row{rowsSelectedCount === 1 ? '' : 's'}
           </button>
@@ -821,7 +824,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
         aria-label={`${sheetLabel} sheet`}
         aria-rowcount={visibleRows.length}
         onKeyDown={handleGridKeyDown}
-        onPaste={handleGridPaste}
+        onPaste={readOnly ? undefined : handleGridPaste}
         onCopy={handleGridCopy}
         onScroll={(e) => { setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight }); setRowTip(null); }}
         className="ats-grid-scroll"
@@ -997,7 +1000,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
             setAddPanel(null);
             showToast('success', addedMessage(result, sheetLabel));
             refresh({ quiet: true });
-            listSheets().then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => {});
+            listSheets(outreach).then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => {});
           }}
         />
       )}

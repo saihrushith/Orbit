@@ -215,3 +215,17 @@ test('dashboard reads and writes through HTTP to PostgreSQL without n8n', { skip
   assert.equal(removed.body.deleted, 1);
   assert.equal((await pool.query("SELECT 1 FROM ats_edit_log WHERE action = 'delete'")).rowCount, 1);
 });
+
+test('outreach instance limits the API and directory to marketing tables', async t => {
+  const pool = { query: async sql => {
+    assert.match(sql, /email_teaching|el_s_pilot/);
+    assert.doesNotMatch(sql, /sl_it_companies|public\."ats"/);
+    return { rows: [{ tables: [] }] };
+  }};
+  const base = await listen(createOrbitServer({ key, pool, outreachOnly: true }), t);
+  assert.equal((await post(base, '/data', {}, key)).status, 404);
+  assert.equal((await post(base, '/ats', { action: 'load', table: 'ats', user }, key)).status, 403);
+  assert.equal((await post(base, '/ats', { action: 'tables', user }, key)).status, 403);
+  assert.equal((await post(base, '/ats', { action: 'tables', outreach: 'maria', user }, key)).status, 200);
+  assert.equal((await post(base, '/ats', { action: 'version', table: 'el_s_pilot', user }, key)).status, 200);
+});

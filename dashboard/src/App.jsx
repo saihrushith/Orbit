@@ -1,12 +1,12 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy } from 'react';
+import { LoadingBoundary, LoadingBoard } from './components/LoadingProgress';
 import NavigationRail from './components/NavigationRail';
 import SettingsModal from './components/SettingsModal';
 import NewChatModal from './components/NewChatModal';
 import useIsMobile from './hooks/useIsMobile';
 
 // Enterprise Multi-Portal & Production Components
-import PortalGateway from './components/PortalGateway';
-import { SALESFORCE_ONLY_ROLE, blockedPortals, emailMailboxOf, isCustom } from './lib/portalAccess';
+
 import TeamAuthModal from './components/TeamAuthModal';
 import AutoFollowupModal from './components/AutoFollowupModal';
 import CookieConsentBanner from './components/CookieConsentBanner';
@@ -17,8 +17,11 @@ import NotFoundPage from './components/NotFoundPage';
 import EmailAuthModal from './components/EmailAuthModal';
 
 // The largest views load on demand so each portal only downloads what it uses
+const PortalGateway = lazy(() => import('./components/PortalGateway'));
 const ChatSidebar = lazy(() => import('./components/ChatSidebar'));
 const ChatView = lazy(() => import('./components/ChatView'));
+const CrmDashboard = lazy(() => import('./components/CrmDashboard'));
+const RecruiterDemoPortal = lazy(() => import('./components/RecruiterDemoPortal'));
 const AdminLeadStatuses = lazy(() => import('./components/AdminLeadStatuses'));
 const LeadDetailsDrawer = lazy(() => import('./components/LeadDetailsDrawer'));
 const AdminTeamApprovalsModal = lazy(() => import('./components/AdminTeamApprovalsModal'));
@@ -62,7 +65,6 @@ import {
   getTeamUsers,
   refreshTeamUsers,
   getCurrentMember,
-  getCachedMember,
   onAuthStateChange,
   signOutTeamMember,
   canAccessPortal,
@@ -106,29 +108,32 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 // Every card of the gateway (an email account sees only its own email dashboard).
 // The sales@ mailbox as the email screen shows it (name in the side bar and on emails written from the dashboard).
 const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
-const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'linkedin', 'salesforce', 'email', 'email-sales'];
-
-function PortalLoading() {
-  return <p role="status" style={{ padding: '24px', color: 'var(--wa-text-muted)' }}>Loading workspace…</p>;
-}
+const GATEWAY_PORTALS = ['crm', 'ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'linkedin', 'salesforce', 'email', 'email-sales'];
 
 export default function App() {
+  if (window.__orbitRecruiter) return <OrbitApp recruiter={window.__orbitRecruiter} />;
+  if (new URLSearchParams(window.location.search).get('portal') === 'recruiter-demo') {
+    return <LoadingBoundary><RecruiterDemoPortal /></LoadingBoundary>;
+  }
+  return <OrbitApp />;
+}
+
+function OrbitApp({ recruiter }) {
   // Determine Portal from URL Query (?portal=admin | ?portal=sales) or Gateway
   const [portalMode, setPortalMode] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'linkedin' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'crm' || p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'linkedin' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
 
   // One Orbit DB Auth session; each portal is available if the member's role allows it
-  const [member, setMember] = useState(() => getCachedMember());
-  const [authChecked, setAuthChecked] = useState(() => !!getCachedMember());
+  const [member, setMember] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const adminSession = useMemo(() => (canAccessPortal(member, 'admin') ? { user: member, portal: 'admin' } : null), [member]);
   const salesforceSession = canAccessPortal(member, 'salesforce') ? { user: member, portal: 'salesforce' } : null;
-  const salesforceOnly = member?.role === SALESFORCE_ONLY_ROLE;
   const chatMemberId = portalMode === 'admin' ? adminSession?.user.id : undefined;
   const salesSession = useMemo(() => (canAccessPortal(member, 'sales') ? { user: member, portal: 'sales' } : null), [member]);
   const mailSession = useMemo(() => (canAccessPortal(member, 'mail') ? { user: member, portal: 'mail' } : null), [member]);
@@ -232,8 +237,12 @@ export default function App() {
 
   // Synchronize dynamic document.title per page view (Item 3 from checklist)
   useEffect(() => {
-    if (portalMode === 'gateway') {
-      document.title = 'Orbit AU • Access Gateway | Dual-Branch WhatsApp CRM';
+    if (!member && portalMode !== '404') {
+      document.title = 'Sign in • Orbit AU';
+    } else if (portalMode === 'gateway') {
+      document.title = 'Orbit AU • Workspaces';
+    } else if (portalMode === 'crm') {
+      document.title = 'Orbit AU • CRM';
     } else if (portalMode === 'admin') {
       document.title = adminSession 
         ? `Orbit AU • Admin Command Center (${conversations.length} Candidates)`
@@ -247,7 +256,7 @@ export default function App() {
     } else if (portalMode === '404') {
       document.title = '404 • Route Not Found | Orbit AU Command Center';
     }
-  }, [portalMode, adminSession, salesSession, mailSession, analyticsSession, conversations.length]);
+  }, [member, portalMode, adminSession, salesSession, mailSession, analyticsSession, conversations.length]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -264,6 +273,7 @@ export default function App() {
   // Update URL search param cleanly when portal changes
   const switchPortalMode = (newMode) => {
     setPortalMode(newMode);
+    if (recruiter) return;
     try {
       const url = new URL(window.location);
       if (newMode === 'gateway') {
@@ -638,6 +648,10 @@ export default function App() {
 
   // Signing out of any portal ends the Orbit DB session and clears cached candidate data
   const handleLogout = async () => {
+    if (recruiter) {
+      window.parent.postMessage('orbit-recruiter-signout', recruiter.origin);
+      return;
+    }
     await signOutTeamMember();
     setMember(null);
     setConversations([]);
@@ -665,29 +679,30 @@ export default function App() {
   // RENDER 2: PORTAL GATEWAY (Item 2 from checklist: Primary CTA above fold)
   // ============================================================================
   // Wait for the stored session check before showing a portal or its login screen
-  if (!authChecked && portalMode !== 'gateway') {
-    return <PortalLoading />;
+  if (!authChecked) {
+    return <LoadingBoard label="Checking your session" />;
   }
 
-  if (portalMode === 'gateway' || (salesforceOnly && portalMode !== 'salesforce') || (isCustom(member) && !canAccessPortal(member, portalMode))) {
+  if (!member) {
+    return <>
+      <TeamAuthModal portal="gateway" onLoginSuccess={handleLoginSuccess} />
+      {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
+      <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+      <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+    </>;
+  }
+
+  if (portalMode === 'gateway' || !canAccessPortal(member, portalMode)) {
     return (
       <>
-        <PortalGateway
-          onSelectPortal={(chosen) => switchPortalMode(chosen)}
-          adminSession={adminSession}
-          salesSession={salesSession}
-          mailSession={mailSession}
-          emailSession={emailSession}
-          emailSalesSession={emailSalesSession}
-          analyticsSession={analyticsSession}
-          contentSession={contentSession}
-          linkedinSession={linkedinSession}
-          salesforceSession={salesforceSession}
-          atsSession={atsSession}
-          atsMarketingSession={atsMarketingSession}
-          hiddenPortals={salesforceOnly || isCustom(member) || emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !adminSession ? ['salesforce'] : []), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : []), ...(member && !canAccessPortal(member, 'linkedin') ? ['linkedin'] : [])]}
-        />
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        <LoadingBoundary>
+          <PortalGateway
+            onSelectPortal={switchPortalMode}
+            onLogout={handleLogout}
+            allowedPortals={GATEWAY_PORTALS.filter(p => canAccessPortal(member, p))}
+          />
+        </LoadingBoundary>
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -697,17 +712,24 @@ export default function App() {
   // ============================================================================
   // RENDER 3: SALES TEAM PORTAL (daily tasks and followups for Vivek, Deeksha and Harry; admins see everyone's)
   // ============================================================================
+  if (portalMode === 'crm') {
+    return <LoadingBoundary><CrmDashboard member={member} demoRows={recruiter?.rows} onHome={() => switchPortalMode('gateway')} onLogout={async () => {
+      await handleLogout();
+      switchPortalMode('gateway');
+    }} /></LoadingBoundary>;
+  }
+
   if (portalMode === 'sales') {
     return (
       <>
         {salesSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <SalesTasksPortal member={salesSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="sales" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -721,13 +743,13 @@ export default function App() {
     return (
       <>
         {analyticsSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <AnalyticsPortal member={analyticsSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="admin" grant="analytics" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -739,9 +761,9 @@ export default function App() {
   // ============================================================================
   if (portalMode === 'salesforce') {
     return salesforceSession ? (
-      <Suspense fallback={<PortalLoading />}>
+      <LoadingBoundary>
         <SalesforcePortal member={salesforceSession.user} onBack={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-      </Suspense>
+      </LoadingBoundary>
     ) : <TeamAuthModal portal="salesforce" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />;
   }
 
@@ -749,13 +771,13 @@ export default function App() {
     return (
       <>
         {contentSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <ContentPortal member={contentSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="admin" grant="content" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -766,13 +788,13 @@ export default function App() {
     return (
       <>
         {linkedinSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <LinkedInPortal member={linkedinSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="admin" grant="linkedin" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -786,15 +808,15 @@ export default function App() {
     return (
       <>
         {mailSession ? (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <div style={{ width: '100%', height: '100vh', display: 'flex', minHeight: 0 }}>
               <MailBoard member={mailSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
             </div>
-          </Suspense>
+          </LoadingBoundary>
         ) : (
           <TeamAuthModal portal="mail" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -816,7 +838,7 @@ export default function App() {
             onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
           <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
           <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </>
@@ -825,7 +847,7 @@ export default function App() {
 
     return (
       <>
-        <Suspense fallback={<PortalLoading />}>
+        <LoadingBoundary>
           <AtsSheetWorkspace
             key={scope}
             member={session.user}
@@ -833,8 +855,8 @@ export default function App() {
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}
           />
-        </Suspense>
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        </LoadingBoundary>
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
@@ -852,7 +874,7 @@ export default function App() {
             onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
           <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
           <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </>
@@ -868,15 +890,15 @@ export default function App() {
         overflow: 'hidden',
         backgroundColor: '#f3f2f1'
       }}>
-        <Suspense fallback={<PortalLoading />}>
+        <LoadingBoundary>
           <EmailDashboard
             member={emailSession.user}
             outreach="maria"
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}
           />
-        </Suspense>
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        </LoadingBoundary>
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </div>
@@ -892,7 +914,7 @@ export default function App() {
       return (
         <>
           <EmailAuthModal portal="email-sales" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
           <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
           <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </>
@@ -900,7 +922,7 @@ export default function App() {
     }
     return (
       <div style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: '#f3f2f1' }}>
-        <Suspense fallback={<PortalLoading />}>
+        <LoadingBoundary>
           <EmailDashboard
             key="sales"
             member={emailSalesSession.user}
@@ -910,8 +932,8 @@ export default function App() {
             onSwitchPortal={() => switchPortalMode('gateway')}
             onLogout={handleEmailLogout}
           />
-        </Suspense>
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        </LoadingBoundary>
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </div>
@@ -930,7 +952,7 @@ export default function App() {
             onLoginSuccess={handleLoginSuccess}
             onBackToGateway={() => switchPortalMode('gateway')}
           />
-          <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+          {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
           <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
           <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         </>
@@ -975,9 +997,9 @@ export default function App() {
 
           {/* Main Content Area based on Tab */}
           {currentTab === 'lead-status' ? (
-            <Suspense fallback={<PortalLoading />}><AdminLeadStatuses /></Suspense>
+            <LoadingBoundary><AdminLeadStatuses /></LoadingBoundary>
           ) : currentTab === 'analytics' ? (
-            <Suspense fallback={<PortalLoading />}>
+            <LoadingBoundary>
               <AnalyticsHub
                 conversations={conversations}
                 onSelectConversation={(id) => {
@@ -986,9 +1008,9 @@ export default function App() {
                 }}
                 onLogout={handleLogout}
               />
-            </Suspense>
+            </LoadingBoundary>
           ) : (
-            <Suspense fallback={<PortalLoading />}>
+            <LoadingBoundary>
               {/* 2. Chats Sidebar: On mobile, rendered full width when no chat is open */}
               {(!isMobile || !activeConversationId) && (
                 <ChatSidebar
@@ -1012,6 +1034,7 @@ export default function App() {
               {/* 3. WhatsApp Chat View: On mobile, rendered full screen with back button */}
               {(!isMobile || activeConversationId) && (
                 <ChatView
+                  readOnly={Boolean(recruiter)}
                   isMobile={isMobile}
                   conversation={activeConversation}
                   messages={messages}
@@ -1026,7 +1049,7 @@ export default function App() {
               )}
 
               {/* 4. Lead Intelligence CRM Side Drawer (Full screen modal on mobile) */}
-              {isDrawerOpen && activeConversation && (
+              {!recruiter && isDrawerOpen && activeConversation && (
                 <LeadDetailsDrawer
                   isMobile={isMobile}
                   canAssign={member?.role === 'admin'}
@@ -1040,7 +1063,7 @@ export default function App() {
                   onUpdateLead={handleUpdateLead}
                 />
               )}
-            </Suspense>
+            </LoadingBoundary>
           )}
         </div>
 
@@ -1100,7 +1123,7 @@ export default function App() {
         />
 
         {isTeamApprovalsOpen && (
-          <Suspense fallback={<PortalLoading />}>
+          <LoadingBoundary>
             <AdminTeamApprovalsModal
               isOpen={isTeamApprovalsOpen}
               onClose={() => setIsTeamApprovalsOpen(false)}
@@ -1108,7 +1131,7 @@ export default function App() {
               onUpdateConversations={setConversations}
               currentUser={member}
             />
-          </Suspense>
+          </LoadingBoundary>
         )}
 
         <AutoFollowupModal
@@ -1117,7 +1140,7 @@ export default function App() {
           conversations={conversations}
         />
 
-        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
         <ThankYouModal 

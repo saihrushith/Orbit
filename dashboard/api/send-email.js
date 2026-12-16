@@ -15,8 +15,6 @@ const MAX_BODY_CHARS = 500_000;
 
 // Deeksha's mailbox sends through the n8n workflow "Email send - Deeksha (dashboard)", which holds her SMTP credential (nothing of hers is kept here).
 const DEEKSHA_WEBHOOK = (process.env.ORBIT_MAIL_SEND_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-mail-send-deeksha';
-// The sales@ mailbox (Srikanth) sends the same way through "Email send - sales@ (dashboard)", which holds the sales@ SMTP credential.
-const SALES_WEBHOOK = (process.env.ORBIT_MAIL_SEND_SALES_URL || '').trim() || 'https://n8n.srv2003019.hstgr.cloud/webhook/orbit-mail-send-sales';
 async function sendViaDeeksha(message, url = DEEKSHA_WEBHOOK) {
   const key = (process.env.ORBIT_ATS_WEBHOOK_KEY || '').trim();
   if (!key) throw new HttpError(500, 'The mail service is not configured yet (ORBIT_ATS_WEBHOOK_KEY is missing).');
@@ -144,14 +142,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: true, messageId: result.messageId, message: result.message });
     }
 
-    if (viaSales) {
-      if (attachments.length) throw new HttpError(400, 'Files cannot be attached from the sales@ mailbox yet. Send it without files.');
-      const message = { to: toList, cc: ccList, subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef || '' };
-      if (req.body?.exact === true) message.exact = true;   // a Drafts-page test: sent like the automation's own emails
-      const out = await sendViaDeeksha(message, SALES_WEBHOOK);
-      console.log(`Email sent by ${member.email} from the sales@ mailbox to ${toList[0]}`);
-      return res.status(200).json({ success: true, messageId: out.messageId || '' });
-    }
+    if (viaSales) throw new HttpError(503, 'The Sales mail worker is not configured. No email was sent.');
 
     if (viaDeeksha) {
       const message = { to: toList, cc: ccList, subject: subject.replace(/[\r\n]+/g, ' '), html: html || '', text: text || '', inReplyTo: threadRef || '' };

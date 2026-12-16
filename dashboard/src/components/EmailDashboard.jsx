@@ -1,8 +1,10 @@
+import { LoadingBoard, LoadingProgress } from './LoadingProgress';
 import EmailWritingEditor from './EmailWritingEditor';
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { CalendarClock } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BarChart3, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Settings, Table2, Trash2, Users, X, Send } from 'lucide-react';
 import {
-  composeNewEmail, deleteEmailMessage, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
+  composeNewEmail, deleteEmailMessage, enrichEmailMessage, fetchEmailBodies, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
 } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis, isOutbound, outboundKind } from '../lib/emailAnalytics';
 import { isFlatWrapper, readableText } from '../lib/emailText';
@@ -22,6 +24,7 @@ import { getDb } from '../lib/dbClient';
 const AtsSheetWorkspace = lazy(() => import('./AtsSheetWorkspace'));
 const OutreachDrafts = lazy(() => import('./OutreachDrafts'));
 const OutreachDeliveryHistory = lazy(() => import('./OutreachDeliveryHistory'));
+const OutreachFollowupGaps = lazy(() => import('./OutreachFollowupGaps'));
 const OutreachAutomation = lazy(() => import('./OutreachAutomation'));
 const OutreachMailboxConnection = lazy(() => import('./OutreachMailboxConnection'));
 const OutreachCustomEngine = lazy(() => import('./OutreachCustomEngine'));
@@ -69,7 +72,7 @@ const Strip = ({ items }) => (
   </dl>
 );
 const Empty = ({ title, text }) => <div className="st-empty"><Mail size={26} /><b>{title}</b><p>{text}</p></div>;
-const Loading = () => <div className="st-listwrap"><div className="st-skel" aria-label="Loading">{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div></div>;
+const Loading = () => <LoadingBoard label="Loading email workspace" />;
 
 // ---- Overview ---------------------------------------------------------------------------------------------------------------------------
 function Overview({ messages, leads, onOpen, onGo, single }) {
@@ -262,9 +265,23 @@ const Attached = ({ mail }) => (Array.isArray(mail.headers?.attachments) && mail
   ? <p className="st-hint" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 0' }}><Paperclip size={14} />{mail.headers.attachments.map(a => `${a.name}${a.size ? ` (${sizeText(a.size)})` : ''}`).join(', ')}</p>
   : null);
 
-function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
+function MailDrawer({ mail, all, onClose, onChanged, onSent, deferBodies }) {
   const inbound = !isOutbound(mail);
   const thread = useMemo(() => all.filter(m => m.thread_id && m.thread_id === mail.thread_id && m.id !== mail.id).sort((a, b) => String(a.date).localeCompare(String(b.date))), [all, mail]);
+  const missingBodyIds = useMemo(() => deferBodies ? [mail, ...thread].filter(message => !Object.hasOwn(message, 'body_html')).map(message => message.id).join(',') : '', [deferBodies, mail, thread]);
+  const [bodies, setBodies] = useState({});
+  const [bodyError, setBodyError] = useState('');
+  const [bodyRetry, setBodyRetry] = useState(0);
+  useEffect(() => {
+    if (!missingBodyIds) return;
+    let live = true;
+    setBodyError('');
+    fetchEmailBodies(missingBodyIds.split(','))
+      .then(rows => { if (live) setBodies(Object.fromEntries(rows.map(row => [row.id, row]))); })
+      .catch(() => { if (live) setBodyError('Could not load the full message.'); });
+    return () => { live = false; };
+  }, [missingBodyIds, bodyRetry]);
+  const htmlOf = message => bodyHtml(bodies[message.id] ? enrichEmailMessage({ ...message, ...bodies[message.id] }) : message);
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
   const [replyHtml, setReplyHtml] = useState('');
@@ -297,10 +314,12 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
               <div className="mm-split">{['Hot', 'Warm', 'Cold', 'Neutral'].map(c => <button key={c} type="button" className={`st-chip`} aria-pressed={(mail.lead_class || 'Neutral') === c} disabled={busy} onClick={() => classify(c)}>{c}</button>)}</div>
             </section>
           )}
-          <section className="st-sec"><h3>Message</h3><div className="mm-body" dangerouslySetInnerHTML={{ __html: bodyHtml(mail) }} /><Attached mail={mail} /></section>
+          <section className="st-sec"><h3>Message</h3><div className="mm-body" dangerouslySetInnerHTML={{ __html: htmlOf(mail) }} /><Attached mail={mail} /></section>
+          {missingBodyIds && !bodyError && !Object.keys(bodies).length && <p className="st-hint" role="status">Loading full messages…</p>}
+          {bodyError && <p className="st-hint" role="alert">{bodyError} <button type="button" className="st-btn sm" onClick={() => setBodyRetry(n => n + 1)}>Retry</button></p>}
           {thread.length > 0 && (
             <section className="st-sec"><h3>Earlier in this conversation</h3>
-              <div className="mm-thread">{thread.map(m => <div key={m.id} className="mm-body" style={{ maxHeight: 200 }}><div className="st-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isOutbound(m) ? `${nameOf()} sent` : `${m.sender_name || m.sender_email} wrote`} · {formatIstTime(m.date)}</div><div dangerouslySetInnerHTML={{ __html: bodyHtml(m) }} /></div>)}</div>
+              <div className="mm-thread">{thread.map(m => <div key={m.id} className="mm-body" style={{ maxHeight: 200 }}><div className="st-muted" style={{ fontSize: 12, marginBottom: 8 }}>{isOutbound(m) ? `${nameOf()} sent` : `${m.sender_name || m.sender_email} wrote`} · {formatIstTime(m.date)}</div><div dangerouslySetInnerHTML={{ __html: htmlOf(m) }} /></div>)}</div>
             </section>
           )}
           {replying && (
@@ -321,7 +340,7 @@ function MailDrawer({ mail, all, onClose, onChanged, onSent }) {
   );
 }
 
-function InboxView({ messages, setMessages, open, setOpen }) {
+function InboxView({ messages, setMessages, open, setOpen, deferBodies }) {
   const [folder, setFolder] = useState('inbox');
   const [q, setQ] = useState('');
   const [unread, setUnread] = useState(false);
@@ -357,7 +376,7 @@ function InboxView({ messages, setMessages, open, setOpen }) {
           );
         })}
       </div>
-      {open && <MailDrawer key={open.id} mail={open} all={messages} onClose={() => setOpen(null)}
+      {open && <MailDrawer key={open.id} mail={open} all={messages} deferBodies={deferBodies} onClose={() => setOpen(null)}
         onChanged={(m, gone) => { setMessages(list => list.map(x => (x.id === m.id ? { ...x, ...m } : x))); if (!gone) setOpen(m); }}
         onSent={(sent) => setMessages(list => [sent, ...list])} />}
     </>
@@ -444,7 +463,7 @@ function ComposeView({ onSent }) {
 
 // ---- The screen -------------------------------------------------------------------------------------------------------------------------
 const VIEWS = [['overview', 'Overview', LayoutDashboard], ['analytics', 'Analytics', BarChart3], ['inbox', 'Inbox', Inbox], ['contacts', 'Contacts', Users], ['compose', 'New email', PenLine], ['sheet', 'Sheet', Table2]];
-const SUB = { custom: 'Send any first email or follow-up now or on a date, and set the follow-up gaps · India time', delivery: 'Delivery status, recipient checks and worker errors', connection: 'SMTP and IMAP settings for the Orbit worker', automation: 'Sending schedule and daily limits', drafts: 'Sectors, their emails and versions, the footer, and a preview', overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The contact lists: paste rows copied from Excel or Google Sheets with Add rows' };
+const SUB = { gaps: 'Set the delay between automatic emails for each sector', custom: 'Send any first email or follow-up now or on a date, and set the follow-up gaps · India time', delivery: 'Delivery status, recipient checks and worker errors', connection: 'SMTP and IMAP settings for the Orbit worker', automation: 'Sending schedule and daily limits', drafts: 'Sectors, their emails and versions, the footer, and a preview', overview: 'Sends, replies and where the campaign stands · India time', analytics: 'Month by month and day by day · India time', inbox: 'Replies and sent mail', contacts: 'Everyone in the email campaign', compose: 'Write one email', sheet: 'The contact lists: paste rows copied from Excel or Google Sheets with Add rows' };
 
 // The contact lists of a cold-email mailbox, with a tab for every sector added on the Drafts page.
 function OutreachSheets({ mailbox, member, initialSheet, onBack, onLogout }) {
@@ -478,7 +497,7 @@ function OutreachSheets({ mailbox, member, initialSheet, onBack, onLogout }) {
     <Suspense fallback={<Loading />}>
       {failed && <div role="alert" style={{ padding: '8px 12px', marginBottom: 8, borderRadius: 8, fontSize: 13, background: 'var(--wa-header-bg)', color: 'var(--wa-text-primary)' }}>Could not load the sectors added on the Drafts page, so their tabs are missing. Refresh the page to try again.</div>}
       <div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}>
-        <AtsSheetWorkspace embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables].filter(t => !removed.includes(t))} extraSheets={sectors} initialSheet={initialSheet}
+        <AtsSheetWorkspace key={mailbox} outreach={mailbox} embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables].filter(t => !removed.includes(t))} extraSheets={sectors} initialSheet={initialSheet}
           addableTables={[...emailAddableTables(member), ...(['email_lead', 'custom'].includes(member?.role) ? tables : [])]} onSwitchPortal={onBack} onLogout={onLogout} />
       </div>
     </Suspense>
@@ -490,14 +509,28 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
   setMailbox(mailbox, account); // before any load below reads the mailbox's tables
   const openEmailContacts = outreach === 'maria' && new URLSearchParams(window.location.search).get('sheet') === 'email_contacts';
   const [view, setView] = useState(openEmailContacts ? 'sheet' : 'overview');
+  const readOnly = Boolean(member?.recruiterDemo);
   const [messages, setMessages] = useState(null);
-  const [leads, setLeads] = useState([]);
+  const pendingSent = useRef([]);
+  const [leads, setLeads] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
-  const load = useCallback(() => {
-    Promise.all([fetchEmailMessages('all'), fetchEmailLeads()]).then(([m, l]) => { setMessages(m); setLeads(l); }).catch(e => setError(e.message));
-  }, []);
-  useEffect(() => { load(); }, [load]);
+  const needsMessages = ['overview', 'analytics', 'inbox'].includes(view);
+  const needsLeads = ['overview', 'analytics', 'contacts'].includes(view);
+  const loaded = useRef({});
+  useEffect(() => {
+    const start = (key, needed, request, save) => {
+      if (!needed || loaded.current[key]) return;
+      loaded.current[key] = request().then(save).catch(e => setError(e.message));
+    };
+    start('messages', needsMessages, () => fetchEmailMessages('all', { deferBodies: Boolean(outreach) }), results => {
+      const ids = new Set(results.map(row => row.id));
+      const sent = pendingSent.current.filter(message => !ids.has(message.id));
+      pendingSent.current = [];
+      setMessages([...sent, ...results]);
+    });
+    start('leads', needsLeads, fetchEmailLeads, setLeads);
+  }, [needsMessages, needsLeads, outreach]);
   const go = (v, m) => { setView(v); if (m) setOpen(m); };
   const unread = messages ? messages.filter(m => !isOutbound(m) && !m.is_read && m.folder !== 'deleted').length : 0;
   return (
@@ -507,7 +540,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         <div className="st-brand"><span className="st-mark"><Mail size={20} /></span><div><b>Email</b><span>{nameOf()}</span></div></div>
         <div className="st-group">
           <div className="st-group-title">Campaign</div>
-          {[...(outreach ? [['drafts', 'Drafts', FileText], ['delivery', 'Mail operations', BarChart3], ['automation', 'Automation settings', Settings], ['custom', 'Custom engine', Send], ...(member?.role === 'admin' ? [['connection', 'Mailbox connection', Settings]] : [])] : []), ...VIEWS.filter(v => !hide.includes(v[0])), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
+          {[...(outreach ? [['drafts', 'Drafts', FileText], ['delivery', 'Mail operations', BarChart3], ['automation', 'Automation settings', Settings], ['gaps', 'Follow-up gaps', CalendarClock], ['custom', 'Custom engine', Send], ...(!readOnly && member?.role === 'admin' ? [['connection', 'Mailbox connection', Settings]] : [])] : []), ...VIEWS.filter(v => !hide.includes(v[0]) && !(readOnly && v[0] === 'compose')), ...extras.map(x => [x.key, x.label, x.icon])].map(([key, label, Icon]) => <button key={key} type="button" className="st-nav" aria-current={view === key} onClick={() => setView(key)}><Icon size={16} />{label}{key === 'inbox' && unread > 0 && <small style={{ marginLeft: 'auto' }}>{nf.format(unread)}</small>}</button>)}
         </div>
         <div className="st-side-foot">
           <div className="st-me"><span className="st-avatar sm">{initials(member?.name || nameOf())}</span><div><b>{member?.name || nameOf()}</b><span>{member?.role === 'admin' ? 'Admin' : 'Email'}</span></div></div>
@@ -516,16 +549,18 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         </div>
       </nav>
       <main className="st-main">
-        <header className="st-head"><div><h1>{(extras.find(x => x.key === view)?.title) || (view === 'drafts' ? 'Drafts' : view === 'automation' ? 'Automation settings' : view === 'connection' ? 'Mailbox connection' : view === 'custom' ? 'Custom engine' : view === 'delivery' ? 'Mail operations' : VIEWS.find(v => v[0] === view)?.[1])}</h1><p>{extras.find(x => x.key === view)?.sub || SUB[view]}</p></div></header>
+        <header className="st-head"><div><h1>{(extras.find(x => x.key === view)?.title) || (view === 'gaps' ? 'Follow-up gaps' : view === 'drafts' ? 'Drafts' : view === 'automation' ? 'Automation settings' : view === 'connection' ? 'Mailbox connection' : view === 'custom' ? 'Custom engine' : view === 'delivery' ? 'Mail operations' : VIEWS.find(v => v[0] === view)?.[1])}</h1><p>{extras.find(x => x.key === view)?.sub || SUB[view]}</p></div></header>
         {error && <p role="alert" className="st-alert">{error}</p>}
         {extras.find(x => x.key === view) ? extras.find(x => x.key === view).node : view === 'drafts' && outreach ? (
           <Suspense fallback={<Loading />}><OutreachDrafts mailbox={outreach} /></Suspense>
         ) : view === 'delivery' && outreach ? (
-          <Suspense fallback={<Loading />}><OutreachDeliveryHistory key={outreach} mailbox={outreach} admin={member?.role === 'admin'} /></Suspense>
+          <Suspense fallback={<Loading />}><OutreachDeliveryHistory key={outreach} mailbox={outreach} admin={!readOnly && member?.role === 'admin'} /></Suspense>
+        ) : view === 'gaps' && outreach ? (
+          <Suspense fallback={<Loading />}><OutreachFollowupGaps key={outreach} mailbox={outreach} readOnly={readOnly} /></Suspense>
         ) : view === 'automation' && outreach ? (
-          <Suspense fallback={<Loading />}><OutreachAutomation mailbox={outreach} /></Suspense>
+          <Suspense fallback={<Loading />}><OutreachAutomation mailbox={outreach} readOnly={readOnly} /></Suspense>
         ) : view === 'custom' && outreach ? (
-          <Suspense fallback={<Loading />}><OutreachCustomEngine key={outreach} mailbox={outreach} /></Suspense>
+          <Suspense fallback={<Loading />}><OutreachCustomEngine key={outreach} mailbox={outreach} readOnly={readOnly} /></Suspense>
         ) : view === 'connection' && outreach && member?.role === 'admin' ? (
           <Suspense fallback={<Loading />}><OutreachMailboxConnection key={outreach} mailbox={outreach} /></Suspense>
         ) : view === 'sheet' && outreach ? (
@@ -537,14 +572,14 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
           </div>
         ) : view === 'sheet' ? (
           <Suspense fallback={<Loading />}><div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}><AtsSheetWorkspace embedded member={member} allowedTables={OUTREACH_MAILBOX.maria.sheets} addableTables={emailAddableTables(member)} onSwitchPortal={() => setView('overview')} onLogout={onLogout} /></div></Suspense>
-        ) : !messages ? <Loading /> : (
-          <>
-            {view === 'overview' && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}
-            {view === 'analytics' && <AnalyticsView messages={messages} leads={leads} single={single} />}
-            {view === 'inbox' && <InboxView messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
-            {view === 'contacts' && <ContactsView leads={leads} />}
-            {view === 'compose' && <ComposeView onSent={(m) => setMessages(list => [m, ...list])} />}
-          </>
+        ) : (
+          <LoadingProgress loading={Boolean((needsMessages && !messages) || (needsLeads && !leads))} failed={Boolean(error)} label="Loading mailbox">
+            {view === 'overview' && messages && leads && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}
+            {view === 'analytics' && messages && leads && <AnalyticsView messages={messages} leads={leads} single={single} />}
+            {view === 'inbox' && messages && <InboxView deferBodies={Boolean(outreach)} messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
+            {view === 'contacts' && leads && <ContactsView leads={leads} />}
+            {view === 'compose' && <ComposeView onSent={(m) => { if (messages) setMessages(list => [m, ...list]); else pendingSent.current.unshift(m); }} />}
+          </LoadingProgress>
         )}
       </main>
     </div>

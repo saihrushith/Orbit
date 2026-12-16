@@ -1,3 +1,4 @@
+import { CRM_SETTING_PREFIX } from '../src/lib/crmStage.js';
 // The dashboard's database access. Every call needs a signed-in, approved team member; the rules below decide
 // which tables each person may change. The query itself is checked again by the private n8n data API.
 import { HttpError } from './_lib/errors.js';
@@ -68,6 +69,10 @@ export function denied(member, request) {
     case 'app_settings':
       if (write) {
         const values = Array.isArray(request.values) ? request.values : [request.values];
+        if (values.some(row => row?.key?.startsWith?.(CRM_SETTING_PREFIX))
+          || (request.filters || []).some(filter => filter.col === 'key' && filter.value?.startsWith?.(CRM_SETTING_PREFIX))) {
+          return 'Use CRM to change these stages';
+        }
         if (values.some(row => MAIL_CONNECTION_KEYS.has(row?.key))
           || (request.filters || []).some(filter => filter.col === 'key' && MAIL_CONNECTION_KEYS.has(filter.value))) {
           return 'Use Mailbox connection to change these settings';
@@ -92,7 +97,7 @@ export function denied(member, request) {
 // Secrets (the WhatsApp token) are only ever used by the server, never sent to a browser.
 export function redact(request, data) {
   if (request.table !== 'app_settings' || !data?.rows) return data;
-  return { ...data, rows: data.rows.map(r => (SECRET_SETTINGS.has(r.key) ? { ...r, value: r.value ? '••••••••' : '' } : r)) };
+  return { ...data, rows: data.rows.filter(r => !r.key?.startsWith(CRM_SETTING_PREFIX)).map(r => (SECRET_SETTINGS.has(r.key) ? { ...r, value: r.value ? '••••••••' : '' } : r)) };
 }
 
 export default async function handler(req, res) {
@@ -130,8 +135,13 @@ export default async function handler(req, res) {
     if (request.table === 'app_settings' && ['select', 'update', 'delete'].includes(request.op)) {
       request.filters = [...(request.filters || []), ...[...MAIL_CONNECTION_KEYS].map(value => ({ col: 'key', op: 'neq', value }))];
     }
-    const data = await callData({ op: 'query', request });
-    return res.status(200).json({ success: true, data: redact(request, data) });
+    const columns = request.table === 'app_settings' && request.op === 'select' && request.columns
+      ? (Array.isArray(request.columns) ? request.columns : String(request.columns).split(',')).map(column => String(column).trim()).filter(Boolean)
+      : [];
+    const addKey = columns.length > 0 && !columns.includes('*') && !columns.includes('key');
+    const data = redact(request, await callData({ op: 'query', request: addKey ? { ...request, columns: [...columns, 'key'] } : request }));
+    if (addKey && data?.rows) data.rows = data.rows.map(({ key, ...row }) => row);
+    return res.status(200).json({ success: true, data });
   } catch (err) {
     return sendError(res, err);
   }

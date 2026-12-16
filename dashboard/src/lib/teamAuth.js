@@ -16,6 +16,7 @@ export { BRANCHES, determineLeadBranch, getAccessToken };
 const ATS_ROLES = ['admin', 'sales', 'email_lead', 'ats'];
 const PORTAL_ROLES = {
   admin: ['admin'],
+  crm: ['admin'],
   sales: ['admin', 'sales'],
   email: ['admin', 'email_lead'],
   'email-sales': ['admin'], // and Srikanth (email_lead, see canAccessPortal)
@@ -32,6 +33,7 @@ const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
+  if (member.recruiterDemo && portal === 'linkedin') return false; // the walkthrough has no sample LinkedIn data
   if (member.role === SALESFORCE_ONLY_ROLE) return portal === 'salesforce';
   if (isCustom(member)) return hasPortal(member, portal);
   // Email accounts (Rahul, Srikanth) open their own email dashboard and nothing else.
@@ -207,7 +209,7 @@ export async function loginTeamMember({ email, password, portal = 'sales' }) {
     };
   }
 
-  if (!canAccessPortal(member, portal)) {
+  if (portal !== 'gateway' && !canAccessPortal(member, portal)) {
     await client.auth.signOut();
     return {
       success: false,

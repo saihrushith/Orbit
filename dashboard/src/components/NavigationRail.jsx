@@ -306,6 +306,7 @@ export default function NavigationRail({
           <ListChecks size={22} />
         </button>
 
+
         {/* Hot Leads Quick Tab */}
         <button
           id="nav-hotleads-btn"

@@ -41,3 +41,24 @@ it.each([['maria', 'Teaching', 100], ['sales', 'Hospitality', 240]])(
     host.remove();
   }
 );
+
+it.each([['maria', 'healthcare', 'Healthcare'], ['sales', 'hospitality', 'Hospitality']])(
+  'saves a follow-up gap separately from the sending cadence for %s', async (mailbox, sector, label) => {
+    const key = 'email_drafts_' + mailbox;
+    const steps = [{ subject: 'First' }, { subject: 'Second', gap: 2 }];
+    rows.set(key, { value: JSON.stringify({ lists: { [sector]: { steps } } }) });
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    await act(async () => root.render(<OutreachAutomation mailbox={mailbox} />));
+    const input = host.querySelector('[aria-label="' + label + ' follow-up 1 gap"]');
+    expect(input.value).toBe('2');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '6');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Save gaps').click());
+    expect(JSON.parse(rows.get(key).value).lists[sector].steps).toEqual([steps[0], { subject: 'Second', gap: 6 }]);
+    await act(async () => root.unmount());
+    rows.delete(key);
+  }
+);

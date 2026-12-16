@@ -1,3 +1,4 @@
+import OutreachFollowupGaps from './OutreachFollowupGaps';
 import React, { useEffect, useState } from 'react';
 import { getDb } from '../lib/dbClient';
 import { automationKey, outreachSchedule } from '../lib/outreachAutomation';
@@ -10,7 +11,7 @@ const scheduleFields = [
   ['endHour', 'End hour (IST)', 1, 24]
 ];
 
-export default function OutreachAutomation({ mailbox }) {
+export default function OutreachAutomation({ mailbox, readOnly = false }) {
   const [settings, setSettings] = useState(null);
   const [holidayText, setHolidayText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,8 +67,9 @@ export default function OutreachAutomation({ mailbox }) {
   if (!settings) return <p role={error ? 'alert' : 'status'}>{error || 'Loading automation settings…'}</p>;
   const lists = outreachLists(mailbox, drafts).filter(list => !list.archived);
   return (
+    <div style={{ display: 'grid', gap: 18, minWidth: 0 }}>
+      <OutreachFollowupGaps key={mailbox} mailbox={mailbox} readOnly={readOnly} />
     <form onSubmit={save} style={{ maxWidth: 780 }}>
-      <p className="st-hint" style={{ marginBottom: 14 }}>Follow-up gaps for every sector are on the Custom engine page. There you can also send any email on a day you choose.</p>
       <section className="st-panel">
         <header><h3>Sending schedule</h3></header>
         <div className="st-body">
@@ -109,5 +111,6 @@ export default function OutreachAutomation({ mailbox }) {
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
     </form>
+    </div>
   );
 }

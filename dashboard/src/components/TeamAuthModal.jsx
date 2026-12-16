@@ -43,6 +43,7 @@ export default function TeamAuthModal({
   const [regSuccessMessage, setRegSuccessMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  const isGateway = portal === 'gateway';
   const isAdmin = portal === 'admin';
   const isSalesforce = portal === 'salesforce';
   const isAts = portal === 'ats' || portal === 'ats-marketing';
@@ -149,13 +150,14 @@ export default function TeamAuthModal({
       left: 0,
       right: 0,
       bottom: 0,
-      backgroundColor: 'rgba(8, 14, 17, 0.85)',
-      backdropFilter: 'blur(8px)',
+      backgroundColor: isGateway ? 'var(--wa-app-bg)' : 'rgba(8, 14, 17, 0.85)',
+      backdropFilter: isGateway ? undefined : 'blur(8px)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
       zIndex: 200,
       padding: '20px',
+      overflowY: 'auto',
       fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
     }}>
       <div style={{
@@ -164,8 +166,9 @@ export default function TeamAuthModal({
         borderRadius: '20px',
         width: '460px',
         maxWidth: '100%',
+        maxHeight: '100%',
+        overflowY: 'auto',
         boxShadow: 'var(--shadow-xl)',
-        overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column'
       }}>
@@ -213,7 +216,7 @@ export default function TeamAuthModal({
               marginBottom: '12px',
               border: `1px solid ${isAdmin ? 'rgba(0, 168, 132, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`
             }}>
-              {isAdmin ? <ShieldCheck size={28} /> : <Users size={28} />}
+              {isAdmin || isGateway ? <ShieldCheck size={28} /> : <Users size={28} />}
             </div>
 
             <h2 style={{
@@ -222,7 +225,7 @@ export default function TeamAuthModal({
               color: 'var(--wa-text-primary)',
               margin: '0 0 6px 0'
             }}>
-              {isAdmin ? 'Admin Command Center' : isSalesforce ? 'Salesforce Data' : isAts ? atsName : 'Sales Team Workspace'}
+              {isGateway ? 'Sign in to Orbit AU' : isAdmin ? 'Admin Command Center' : isSalesforce ? 'Salesforce Data' : isAts ? atsName : 'Sales Team Workspace'}
             </h2>
 
             <p style={{
@@ -231,7 +234,7 @@ export default function TeamAuthModal({
               margin: 0,
               lineHeight: 1.4
             }}>
-              {isAdmin
+              {isGateway ? 'Use your Orbit account to continue.' : isAdmin
                 ? 'Sign in with your executive credentials to access all branches and user approvals.'
                 : isSalesforce ? 'Sign in to manage Salesforce enquiries.'
                 : isAts
@@ -441,7 +444,7 @@ export default function TeamAuthModal({
                   boxShadow: `0 4px 14px ${isAdmin ? 'rgba(0, 168, 132, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`
                 }}
               >
-                <span>{isLoading ? 'Verifying...' : `Sign In to ${isAdmin ? 'Admin Dashboard' : isSalesforce ? 'Salesforce Data' : isAts ? atsName : 'Sales Workspace'}`}</span>
+                <span>{isLoading ? 'Verifying...' : isGateway ? 'Sign in' : `Sign In to ${isAdmin ? 'Admin Dashboard' : isSalesforce ? 'Salesforce Data' : isAts ? atsName : 'Sales Workspace'}`}</span>
                 <ArrowRight size={16} />
               </button>
               <button

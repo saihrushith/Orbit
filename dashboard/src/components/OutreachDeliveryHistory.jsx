@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, AlertCircle, CheckCircle2, Clock3, ExternalLink, RefreshCw, Search } from 'lucide-react';
+import { Activity, AlertCircle, CheckCircle2, Clock3, RefreshCw, Search } from 'lucide-react';
 import { fetchOutreachDeliveryActivity } from '../lib/emailClient';
 import { formatIstTime } from '../lib/phoneCopy';
 
-const workflowIds = { maria: 'JszcI6NXAt4FYRb5', sales: 'M8SpczHWATHVUZ8m' };
 const outcomes = {
   INVALID_ADDRESS: 'Invalid email address', DOMAIN_NOT_FOUND: 'Recipient domain does not exist',
   DOMAIN_REFUSES_MAIL: 'Recipient domain does not accept mail', DOMAIN_ACCEPTS_MAIL: 'Domain accepts mail',
@@ -13,7 +12,7 @@ const outcomes = {
 const states = { sending: 'Awaiting confirmation', sent: 'Sent', needs_review: 'Needs review' };
 const issue = item => Boolean(item.error_code || item.state === 'needs_review');
 
-export default function OutreachDeliveryHistory({ mailbox, admin }) {
+export default function OutreachDeliveryHistory({ mailbox }) {
   const [history, setHistory] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -59,17 +58,7 @@ export default function OutreachDeliveryHistory({ mailbox, admin }) {
           <span className="st-hint" role="status" style={{ marginLeft: 'auto' }}>{workerState}</span>
           <button type="button" className="st-btn sm" disabled={busy} onClick={() => load()}><RefreshCw size={14} />Refresh</button>
         </header>
-        <div className="st-body" style={{ display: 'grid', gap: 12 }}>
-          {error && <p className="st-alert" role="alert">{error}{history ? ' Showing the last available data.' : ''}</p>}
-          {history && !history.campaignEnabled && (
-            <p className="st-hint">Keep the existing campaign published until Orbit passes its send, reply, and Sent folder checks. Switch one mailbox at a time.</p>
-          )}
-          {admin && <div className="st-row">
-            <a className="st-btn" href={`https://n8n.srv2003019.hstgr.cloud/workflow/${workflowIds[mailbox]}`} target="_blank" rel="noreferrer">
-              Open n8n workflow <ExternalLink size={14} />
-            </a>
-          </div>}
-        </div>
+        {error && <p className="st-alert" role="alert">{error}{history ? ' Showing the last available data.' : ''}</p>}
       </section>
       {history?.active && <>
         <dl className="st-strip" style={{ margin: 0 }}>

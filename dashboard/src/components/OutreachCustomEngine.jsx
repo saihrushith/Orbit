@@ -12,7 +12,7 @@ const MOST = 1000;
 const counted = reasons => Object.entries(reasons ?? {}).map(([reason, count]) => `${count} ${reasonLabels[reason] || reason}`).join(', ');
 
 // Send any first email or follow-up to the people you pick, today or on a date you choose.
-export default function OutreachCustomEngine({ mailbox }) {
+export default function OutreachCustomEngine({ mailbox, readOnly = false }) {
   const [data, setData] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [filters, setFilters] = useState({ list: '', step: '', sent: '', search: '' });
@@ -237,7 +237,7 @@ export default function OutreachCustomEngine({ mailbox }) {
         </table></div> : <div className="st-body st-hint">Nothing sent from here yet.</div>}
       </section>
 
-      <OutreachFollowupGaps mailbox={mailbox} onSaved={load} />
+      <OutreachFollowupGaps mailbox={mailbox} onSaved={load} readOnly={readOnly} />
     </div>
   );
 }

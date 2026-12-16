@@ -115,8 +115,21 @@ async function inSheetTransaction(pool, table, operation) {
   }
 }
 
-export async function runAts(pool, sheets, body) {
+const lists = new Map([
+  ['maria', ['email_contacts', 'email_universities', 'email_teaching', 'email_contacts_all', 'email_contacts_completed']],
+  ['sales', ['sl_it_companies', 'sl_construction', 'sl_hospitality', 'sl_completed']],
+]);
+
+export async function runAts(pool, sheets, body, outreachOnly = false) {
   const request = prepare(body);
+  if (outreachOnly) {
+    if (request.action === 'tables' && lists.has(body.outreach)) {
+      request.sheets = request.sheets.filter(s => lists.get(body.outreach).includes(s.table));
+    } else if (request.action === 'tables' || (![...lists.values()].flat().includes(request.table) &&
+               !/^el_[ms]_[a-z0-9_]{1,30}$/.test(request.table))) {
+      throw new RequestError(403, 'Unknown outreach sheet');
+    }
+  }
   const checked = { 'Check request': request };
   switch (request.action) {
     case 'tables': {
