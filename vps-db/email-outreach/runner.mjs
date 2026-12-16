@@ -190,7 +190,15 @@ export async function deliverStep(db, config, send, { drafts, contact, table, ro
   const testing = drafts.lists[list].versions?.length > 1;
   const active = activeVersions(drafts.lists[list]);
   const version = step ? String(contact.Version ?? '').trim() || 'A' : active[Math.floor(Math.random() * active.length)];
-  const rendered = renderOutreach(drafts, list, step, contact, Array.from({ length: step }, (_, i) => contact[sentColumn(i)]), version);
+  let previous = null;
+  if (step > 0) {
+    const result = await db.query(`SELECT envelope, finished_at FROM public.orbit_outreach_delivery
+      WHERE mailbox = $1 AND recipient = $2 AND list_table = $3 AND list_row = $4
+        AND step < $5 AND state = 'sent' ORDER BY step DESC LIMIT 1`, [mailbox, recipient, table, row, step]);
+    const last = result.rows[0];
+    if (last?.envelope?.html) previous = { ...last.envelope, date: last.finished_at };
+  }
+  const rendered = renderOutreach(drafts, list, step, contact, [], version, previous);
   if (!rendered) return 'draft_missing';
   const messageId = `<orbit-${createHash('sha256').update(`${mailbox}:${recipient}:${step}`).digest('hex')}@${address.split('@')[1]}>`;
   const thread = await getThread(db, mailbox, recipient, []);

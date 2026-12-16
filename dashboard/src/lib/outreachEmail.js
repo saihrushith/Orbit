@@ -113,7 +113,7 @@ function outreachFooterHtml(drafts, k, values) {
     : outreachParagraphs(footer.signature || '', values);
 }
 
-function renderOutreach(drafts, list, step, row, sent, version) {
+function renderOutreach(drafts, list, step, row, sent, version, previous) {
   const steps = outreachSteps(drafts, list).map(s => outreachVersionStep(s, version));
   if (!(step >= 0 && step < steps.length)) return null;
   const values = outreachValues(row);
@@ -129,7 +129,12 @@ function renderOutreach(drafts, list, step, row, sent, version) {
   const to = outreachEsc(String((row && (row.Email || row['Email ID'])) || '').trim());
   const rule = '<div style="border-top:1px solid #999;margin:18px 0 10px 0;"></div>';
   let inner = bodyOf(step);
-  for (let k = step - 1; k >= 0; k--) {
+  // The last automated envelope already contains its thread. Only a draft preview
+  // (undefined) may rebuild the example thread from editable templates.
+  if (previous?.html) {
+    inner += rule + `<p><b>From:</b> ${outreachEsc(previous.fromName || sender)}<br><b>Sent:</b> ${outreachEsc(outreachDate(previous.date))}<br><b>To:</b> ${to}<br><b>Subject:</b> ${outreachEsc(previous.subject || '')}</p>` + previous.html;
+  }
+  for (let k = previous === undefined ? step - 1 : -1; k >= 0; k--) {
     inner += rule + `<p style="margin:0 0 10px 0;"><b>From:</b> ${outreachEsc(sender)}<br><b>Sent:</b> ${outreachEsc(outreachDate((sent || [])[k]))}<br><b>To:</b> ${to}<br><b>Subject:</b> ${outreachEsc(subjectOf(k))}</p>` + bodyOf(k);
   }
   return {

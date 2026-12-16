@@ -163,11 +163,14 @@ test('a contact keeps the version given with the first email, even after it is s
     assert.equal(sent[0].subject, 'Other subject');
     const contact = (await db.query('SELECT data FROM contacts')).rows[0].data;
     assert.equal(contact.Version, 'B');
+    steps[0].alt.B.subject = 'Edited after delivery';
     await save(['B']);
     // the send stamps the real clock; move it back so the follow-up is due on the pretend date below
     await db.query(`UPDATE contacts SET data = data || '{"Main Sent Date":"2026-12-07T03:30:00Z"}'`);
     await sendCampaignStep(db, config, async message => sent.push(message), new Date('2026-12-09T09:00:00+05:30'));
     assert.match(sent[1].text, /Other follow-up/);
+    assert.ok(sent[1].html.includes(sent[0].html));
+    assert.ok(!sent[1].html.includes('Edited after delivery'));
   } finally { await db.close(); }
 });
 
