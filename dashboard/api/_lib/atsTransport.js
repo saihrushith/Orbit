@@ -1,11 +1,15 @@
+import { OUTREACH_MAILBOX, isSectorTable } from '../../src/lib/portalAccess.js';
 import { directRequest, usesDirectDatabase } from './directDatabase.js';
 import { HttpError } from './errors.js';
 
 export async function fetchAts(member, request) {
   const body = { ...request, user: { id: member.id, email: member.email, name: member.name } };
-  // Teaching, sectors added from the dashboard and the sheet directory use the live Sheets API registry
-  // (the direct service only knows the tables it was built with).
-  if (usesDirectDatabase() && request.table !== 'email_teaching' && !/^el_/.test(request.table || '') && request.action !== 'tables') {
+  // Never retry an outreach write through the shared webhook.
+  if (request.outreach || ['maria', 'sales'].some(box =>
+    OUTREACH_MAILBOX[box].sheets.includes(request.table) || isSectorTable(box, request.table))) {
+    return directRequest('outreach/ats', body);
+  }
+  if (usesDirectDatabase() && request.action !== 'tables') {
     const response = await directRequest('ats', body);
     if (response.status !== 424 || !['update', 'append'].includes(request.action)) return response;
     const result = await response.clone().json().catch(() => null);

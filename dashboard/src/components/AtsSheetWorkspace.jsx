@@ -103,7 +103,7 @@ const toolbarButton = {
 // allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
 // scope: 'marketing' | 'migration' shows only that dashboard's ATS rows (by Reference) and its own analytics; none shows every row.
 // addableTables: sheets where this person may paste new rows even without being an admin (an email dashboard's contact lists).
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet, extraSheets = NO_SHEETS }) {
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet, outreach, extraSheets = NO_SHEETS }) {
   const [sheet, setSheet] = useState(() => { const last = initialSheet || rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
   const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
@@ -196,7 +196,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   // now it is asked up to 3 times, and if it still fails the tabs are shown without row counts.
   useEffect(() => {
     let off = false;
-    const attempt = (n) => listSheets()
+    const attempt = (n) => listSheets(outreach)
       .then(res => { if (!off) setSheets(shownSheets(res, allowedTables, extraSheets)); })
       .catch(() => {
         if (off) return;
@@ -1000,7 +1000,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
             setAddPanel(null);
             showToast('success', addedMessage(result, sheetLabel));
             refresh({ quiet: true });
-            listSheets().then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => {});
+            listSheets(outreach).then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => {});
           }}
         />
       )}

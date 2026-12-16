@@ -497,7 +497,7 @@ function OutreachSheets({ mailbox, member, initialSheet, onBack, onLogout }) {
     <Suspense fallback={<Loading />}>
       {failed && <div role="alert" style={{ padding: '8px 12px', marginBottom: 8, borderRadius: 8, fontSize: 13, background: 'var(--wa-header-bg)', color: 'var(--wa-text-primary)' }}>Could not load the sectors added on the Drafts page, so their tabs are missing. Refresh the page to try again.</div>}
       <div style={{ height: 'calc(100vh - 140px)', minHeight: 400 }}>
-        <AtsSheetWorkspace embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables].filter(t => !removed.includes(t))} extraSheets={sectors} initialSheet={initialSheet}
+        <AtsSheetWorkspace key={mailbox} outreach={mailbox} embedded member={member} allowedTables={[...OUTREACH_MAILBOX[mailbox].sheets, ...tables].filter(t => !removed.includes(t))} extraSheets={sectors} initialSheet={initialSheet}
           addableTables={[...emailAddableTables(member), ...(['email_lead', 'custom'].includes(member?.role) ? tables : [])]} onSwitchPortal={onBack} onLogout={onLogout} />
       </div>
     </Suspense>

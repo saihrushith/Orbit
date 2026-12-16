@@ -41,12 +41,14 @@ async function readObject(req) {
   return value;
 }
 
-export function createOrbitServer({ pool, key, sheets = createSheetsClient() }) {
+export function createOrbitServer({ pool, key, sheets = createSheetsClient(), outreachOnly = false }) {
   if (typeof key !== 'string' || Buffer.byteLength(key) < 32) {
     throw new Error('ORBIT_DIRECT_DB_KEY must be at least 32 bytes');
   }
   const expected = hash(key);
-  const operations = new Map([
+  const operations = outreachOnly ? new Map([
+    ['/ats', body => runAts(pool, null, body, true)],
+  ]) : new Map([
     ['/data', body => runData(pool, body)],
     ['/ats', body => runAts(pool, sheets, body)],
     ['/content', body => runContent(pool, body)],
@@ -91,7 +93,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     options: '-c timezone=UTC -c standard_conforming_strings=on',
   });
   pool.on('error', error => console.error('Orbit database connection closed', error.code ?? error.name));
-  const server = createOrbitServer({ pool, key: process.env.ORBIT_DIRECT_DB_KEY?.trim() });
+  const outreachOnly = process.env.ORBIT_OUTREACH_ONLY === '1';
+  if (outreachOnly && process.env.HEALTHCARE_SYNC_MODE) {
+    const { startSync } = await import('./healthcare.mjs');
+    startSync(pool);
+  }
+  const server = createOrbitServer({ pool, outreachOnly, key: process.env.ORBIT_DIRECT_DB_KEY?.trim() });
   server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
   function stop() {
     server.close(() => pool.end());

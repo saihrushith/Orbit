@@ -40,6 +40,7 @@ const isText = (v, max) => typeof v === 'string' && v.length <= max;
 // Report tabs are private: they never leave the database. n8n also checks the sheet against its own list.
 export function validateAtsRequest(body) {
   const request = validateAction(body);
+  if (request.action === 'tables' && ['maria', 'sales'].includes(body.outreach)) return { ...request, outreach: body.outreach };
   if (request.action === 'tables' || request.action === 'analytics') return request;
   const table = body?.table ?? 'ats';
   if (typeof table !== 'string' || !/^[a-z0-9_]{1,63}$/.test(table) || table.startsWith('report_')) {
@@ -214,6 +215,10 @@ export default async function handler(req, res) {
 
     let upstream;
     try {
+      if (request.outreach && ((emailMailboxOf(member) && emailMailboxOf(member) !== request.outreach) ||
+          (isCustom(member) && !grantedMailboxes(member).includes(request.outreach)))) {
+        throw new HttpError(403, 'This mailbox is not part of your access');
+      }
       upstream = await fetchAts(member, request);
     } catch (netErr) {
       if (netErr instanceof HttpError) throw netErr;

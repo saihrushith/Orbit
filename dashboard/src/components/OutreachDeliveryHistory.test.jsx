@@ -22,7 +22,7 @@ it('reports disabled sending and filters recorded delivery issues', async () => 
   try {
     await act(async () => root.render(<OutreachDeliveryHistory mailbox="maria" admin />));
     expect(host.textContent).toContain('Sending disabled');
-    expect(host.querySelector('a').href).toContain('/workflow/JszcI6NXAt4FYRb5');
+    expect(host.querySelector('a')).toBeNull();
     expect(host.querySelectorAll('tbody tr')).toHaveLength(2);
     await act(async () => {
       const status = host.querySelector('select');

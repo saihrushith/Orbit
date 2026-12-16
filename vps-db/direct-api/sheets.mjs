@@ -4,7 +4,7 @@ import { RequestError } from './errors.mjs';
 export function createSheetsClient(credentialsFile = process.env.GOOGLE_APPLICATION_CREDENTIALS) {
   if (!credentialsFile) return null;
   const auth = new GoogleAuth({
-    keyFilename: credentialsFile,
+    ...(typeof credentialsFile === 'string' ? { keyFilename: credentialsFile } : { credentials: credentialsFile }),
     scopes: ['https://www.googleapis.com/auth/spreadsheets']
   });
   return async (method, url, body) => {

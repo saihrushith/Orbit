@@ -1,0 +1,91 @@
+services:
+  orbit-outreach-sheets:
+    image: node:24-alpine
+    user: "1000:1000"
+    restart: unless-stopped
+    init: true
+    environment:
+      - ORBIT_OUTREACH_ONLY=1
+      - HEALTHCARE_SYNC_MODE
+      - HEALTHCARE_GOOGLE_JSON_BASE64
+      - PGHOST
+      - PGPORT
+      - PGDATABASE
+      - PGUSER
+      - PGPASSWORD
+      - ORBIT_DIRECT_DB_KEY
+    networks: [n8n]
+    volumes: [outreach_d1bf3a07fb:/home/node]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        export npm_config_cache=/home/node/.npm
+        cd /home/node
+        if [ ! -f orbit-release.tar.gz ]; then
+          node --input-type=commonjs <<'ORBIT_BOOTSTRAP'
+        const { createServer } = require('node:http');
+        const { createHash, timingSafeEqual } = require('node:crypto');
+        const { writeFileSync, renameSync } = require('node:fs');
+        const hash = v => createHash('sha256').update(v).digest();
+        const authorization = hash('Bearer ' + process.env.ORBIT_DIRECT_DB_KEY);
+        const sha = 'd1bf3a07fb6870bf1c8b5438522047b74bdd64444aa635613642a552f6380412';
+        const server = createServer({ requestTimeout: 10000 }, async (req, res) => {
+          if (req.url !== '/bootstrap' || req.method !== 'POST' ||
+              !timingSafeEqual(hash(req.headers.authorization || ''), authorization)) {
+            res.writeHead(404).end();
+            return;
+          }
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+            size += chunk.length;
+            if (size > 500000) {
+              req.resume();
+              res.writeHead(413).end();
+              return;
+            }
+            chunks.push(chunk);
+          }
+          const archive = Buffer.concat(chunks);
+          if (hash(archive).toString('hex') !== sha) {
+            res.writeHead(422).end();
+            return;
+          }
+          writeFileSync('orbit-release.tar.part', archive, { mode: 0o600 });
+          renameSync('orbit-release.tar.part', 'orbit-release.tar.gz');
+          res.writeHead(201, { Connection: 'close' }).end('stored');
+          server.close();
+        });
+        server.listen(8080, '0.0.0.0');
+        ORBIT_BOOTSTRAP
+        fi
+        if [ ! -f /home/node/orbit-ready ]; then
+          mkdir -p /home/node/app
+          tar xzf /home/node/orbit-release.tar.gz -C /home/node/app
+          cd /home/node/app/vps-db/direct-api
+          npm ci --omit=dev --no-audit --no-fund
+          touch /home/node/orbit-ready
+        fi
+        cd /home/node/app/vps-db/direct-api
+        exec node server.mjs
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: n8n_default
+      traefik.http.routers.orbit-outreach-sheets.rule: "Host(`n8n.srv2003019.hstgr.cloud`) && PathPrefix(`/orbit-direct-db/outreach/`)"
+      traefik.http.routers.orbit-outreach-sheets.priority: "250"
+      traefik.http.routers.orbit-outreach-sheets.entrypoints: websecure
+      traefik.http.routers.orbit-outreach-sheets.tls: "true"
+      traefik.http.routers.orbit-outreach-sheets.middlewares: orbit-outreach-strip
+      traefik.http.middlewares.orbit-outreach-strip.stripprefix.prefixes: /orbit-direct-db/outreach
+      traefik.http.services.orbit-outreach-sheets.loadbalancer.server.port: "8080"
+networks:
+  n8n:
+    external: true
+    name: n8n_default
+
+volumes:
+  outreach_d1bf3a07fb:
+

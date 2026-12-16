@@ -33,7 +33,7 @@ async function callAts(body) {
 }
 
 // The sheets this person can open (Reports are never listed): [{ table_name, label, row_count, sheet_checked_at }].
-export const listSheets = () => callAts({ action: 'tables' });
+export const listSheets = outreach => callAts({ action: 'tables', outreach });
 // Website traffic from Google Analytics for the Migration dashboard: { totals, daily, sourceMedium, campaigns, landingPages, countries }.
 // The automatic first-contact emails to Migration leads: status, queue and what was sent in the picked days; switch on/off; queue the failed ones again.
 export const autoMailStats = (from, to) => callMail({ action: 'autoStats', from, to });
