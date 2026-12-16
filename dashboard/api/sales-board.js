@@ -2,6 +2,7 @@ import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } 
 import { callData } from './_lib/orbitData.js';
 import { handleSalesforceEnquiries } from './_lib/salesforceEnquiries.js';
 import { handleContent } from './_lib/contentStudio.js';
+import { handleLinkedin } from './_lib/linkedin.js';
 import { COUNTED_REFERENCES } from '../src/lib/salesReferences.js';
 import { SALESFORCE_ONLY_ROLE, hasPortal, isCustom } from '../src/lib/portalAccess.js';
 import { scopeOfReference } from '../src/lib/atsScope.js';
@@ -86,11 +87,12 @@ export default async function handler(req, res) {
     assertSameOrigin(req);
     const salesforce = req.body?.action === 'salesforce';
     const { member } = await requireTeamMember(req, salesforce ? ['admin', SALESFORCE_ONLY_ROLE] : ['admin'], { allowCustom: true });
-    const needs = salesforce ? 'salesforce' : req.body?.action === 'content' ? 'content' : null;
+    const needs = salesforce ? 'salesforce' : ['content', 'linkedin'].includes(req.body?.action) ? req.body.action : null;
     if (isCustom(member) && !hasPortal(member, needs)) throw new HttpError(403, 'This is not part of your access');
     rateLimit(`sales:${member.id}`, 120, 60_000);
     // The Content studio (social posts and blogs) shares this admin-only endpoint: the API folder is at the host's limit of 12 functions.
     if (req.body?.action === 'content') return res.status(200).json(await handleContent(req.body));
+    if (req.body?.action === 'linkedin') return res.status(200).json(await handleLinkedin(req.body, member));
     if (salesforce) return res.status(200).json(await handleSalesforceEnquiries(req.body));
     const request = validateSalesRequest(req.body);
 

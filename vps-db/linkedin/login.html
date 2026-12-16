@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>LinkedIn sign-in</title>
+<style>
+body{margin:0;background:#f4f2ec;color:#1f1b14;font:14px/1.5 system-ui,sans-serif}
+main{max-width:1280px;margin:auto;padding:16px}
+h1{font-size:18px;margin:0}header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+p{margin:4px 0 0;color:#524c3d}button{font:inherit;font-weight:600;padding:8px 14px;border:1px solid #cfc8b8;border-radius:8px;background:#fff;cursor:pointer}
+button.main{background:#1f6b52;border-color:#1f6b52;color:#fff}button:disabled{opacity:.5}.grow{flex:1;min-width:260px}
+#view{display:block;width:100%;aspect-ratio:1280/800;background:#fff;border:1px solid #cfc8b8;border-radius:8px;cursor:default}
+#view:focus{outline:3px solid #1f6b52}#msg{min-height:21px;margin-bottom:8px;font-weight:600}
+</style></head><body><main>
+<header><div class="grow"><h1>Sign in to LinkedIn</h1><p>This is the browser on your own server. Click a box in the picture and type as normal. Orbit does not save your password.</p></div>
+<button id="back">Back</button><button class="main" id="done" disabled>I am signed in</button></header>
+<p id="msg" role="status">Opening the browser…</p>
+<img id="view" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" tabindex="0" alt="Live view of the server browser" draggable="false">
+</main><script>
+const base = location.pathname.replace(/\/login\/?$/, ''), $ = id => document.getElementById(id), view = $('view');
+let live = false, queue = Promise.resolve();
+const call = (path, body) => fetch(base + path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+const say = text => { $('msg').textContent = text; };
+async function frames() {
+  while (live) {
+    try {
+      const res = await fetch(base + '/login/frame', { credentials: 'same-origin', cache: 'no-store' });
+      if (res.status === 401) { live = false; say('This sign-in page has expired. Open it again from the dashboard.'); break; }
+      if (res.ok) { const url = URL.createObjectURL(await res.blob()), old = view.src; view.src = url; if (old) URL.revokeObjectURL(old); }
+    } catch { /* tries again */ }
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+// Input goes in order, one after the other.
+const send = input => { if (live) queue = queue.then(() => call('/login/input', input)).catch(() => {}); };
+const at = e => { const r = view.getBoundingClientRect(); return { x: Math.round((e.clientX - r.left) / r.width * 1280), y: Math.round((e.clientY - r.top) / r.height * 800) }; };
+view.addEventListener('click', e => { view.focus({ preventScroll: true }); send({ type: 'click', ...at(e) }); });
+view.addEventListener('wheel', e => { e.preventDefault(); send({ type: 'wheel', ...at(e), dy: Math.max(-800, Math.min(800, e.deltaY)) }); }, { passive: false });
+view.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey) { if (e.key.toLowerCase() === 'a') { e.preventDefault(); send({ type: 'key', key: 'ControlOrMeta+A' }); } return; }
+  const named = ['Enter', 'Tab', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Escape'].includes(e.key);
+  if (e.key.length !== 1 && !named) return;
+  e.preventDefault();
+  send(named ? { type: 'key', key: (e.shiftKey && e.key === 'Tab' ? 'Shift+' : '') + e.key } : { type: 'text', text: e.key });
+});
+document.addEventListener('paste', e => { const text = e.clipboardData.getData('text'); if (text && document.activeElement === view) { e.preventDefault(); send({ type: 'text', text: text.slice(0, 500) }); } });
+$('back').onclick = () => send({ type: 'back' });
+$('done').onclick = async () => {
+  $('done').disabled = true; say('Checking…');
+  const out = await call('/login/done').then(r => r.json()).catch(() => ({}));
+  if (out.success) { live = false; view.remove(); $('back').remove(); $('done').remove(); say('Signed in. You can close this page.'); return; }
+  say(out.error || 'Could not check. Please try again.'); $('done').disabled = false;
+};
+(async () => {
+  const ticket = location.hash.slice(1); history.replaceState(null, '', location.pathname);
+  const res = await call('/login/start', { ticket }).catch(() => null), out = await res?.json().catch(() => ({}));
+  if (!res?.ok) return say(out?.error || 'Could not open the browser. Open this page again from the dashboard.');
+  live = true; $('done').disabled = false;
+  say('Sign in below, including any code or check LinkedIn asks for. Then press "I am signed in".'); frames();
+})();
+</script></body></html>

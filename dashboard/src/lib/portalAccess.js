@@ -20,7 +20,8 @@ export const GRANTABLE_PORTALS = [
   ['email', 'Email • Marketing (Maria)'],
   ['email-sales', 'Email • sales@'],
   ['salesforce', 'Sales Force'],
-  ['content', 'Content studio']
+  ['content', 'Content studio'],
+  ['linkedin', 'LinkedIn messages']
 ];
 export const hasPortal = (member, portal) => isCustom(member) && Boolean(member.access?.portals?.includes(portal));
 export const hasAtsPortal = (member) => hasPortal(member, 'ats') || hasPortal(member, 'ats-marketing');

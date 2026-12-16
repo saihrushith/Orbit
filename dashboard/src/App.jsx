@@ -28,6 +28,7 @@ const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
 const AnalyticsPortal = lazy(() => import('./components/AnalyticsPortal'));
 const SalesforcePortal = lazy(() => import('./components/SalesforcePortal'));
 const ContentPortal = lazy(() => import('./components/ContentPortal'));
+const LinkedInPortal = lazy(() => import('./components/LinkedInPortal'));
 const MailBoard = lazy(() => import('./components/MailBoard'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
@@ -105,7 +106,7 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 // Every card of the gateway (an email account sees only its own email dashboard).
 // The sales@ mailbox as the email screen shows it (name in the side bar and on emails written from the dashboard).
 const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
-const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales'];
+const GATEWAY_PORTALS = ['ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'linkedin', 'salesforce', 'email', 'email-sales'];
 
 function PortalLoading() {
   return <p role="status" style={{ padding: '24px', color: 'var(--wa-text-muted)' }}>Loading workspace…</p>;
@@ -117,7 +118,7 @@ export default function App() {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'linkedin' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -135,6 +136,7 @@ export default function App() {
   const emailSalesSession = useMemo(() => (canAccessPortal(member, 'email-sales') ? { user: member, portal: 'email-sales' } : null), [member]);
   const analyticsSession = useMemo(() => (canAccessPortal(member, 'analytics') ? { user: member, portal: 'analytics' } : null), [member]);
   const contentSession = useMemo(() => (canAccessPortal(member, 'content') ? { user: member, portal: 'content' } : null), [member]);
+  const linkedinSession = useMemo(() => (canAccessPortal(member, 'linkedin') ? { user: member, portal: 'linkedin' } : null), [member]);
   const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
   const atsMarketingSession = useMemo(() => (canAccessPortal(member, 'ats-marketing') ? { user: member, portal: 'ats-marketing' } : null), [member]);
 
@@ -679,10 +681,11 @@ export default function App() {
           emailSalesSession={emailSalesSession}
           analyticsSession={analyticsSession}
           contentSession={contentSession}
+          linkedinSession={linkedinSession}
           salesforceSession={salesforceSession}
           atsSession={atsSession}
           atsMarketingSession={atsMarketingSession}
-          hiddenPortals={salesforceOnly || isCustom(member) || emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !adminSession ? ['salesforce'] : []), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : [])]}
+          hiddenPortals={salesforceOnly || isCustom(member) || emailMailboxOf(member) ? GATEWAY_PORTALS.filter(p => !canAccessPortal(member, p)) : [...blockedPortals(member), ...(member && !adminSession ? ['salesforce'] : []), ...(member && !canAccessPortal(member, 'email-sales') ? ['email-sales'] : []), ...(member && !canAccessPortal(member, 'mail') ? ['mail'] : []), ...(member && !canAccessPortal(member, 'analytics') ? ['analytics'] : []), ...(member && !canAccessPortal(member, 'content') ? ['content'] : []), ...(member && !canAccessPortal(member, 'linkedin') ? ['linkedin'] : [])]}
         />
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
@@ -751,6 +754,23 @@ export default function App() {
           </Suspense>
         ) : (
           <TeamAuthModal portal="admin" grant="content" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
+        )}
+        <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
+        <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
+        <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+      </>
+    );
+  }
+
+  if (portalMode === 'linkedin') {
+    return (
+      <>
+        {linkedinSession ? (
+          <Suspense fallback={<PortalLoading />}>
+            <LinkedInPortal member={linkedinSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
+          </Suspense>
+        ) : (
+          <TeamAuthModal portal="admin" grant="linkedin" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
         <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, BarChart3, Database, FileSpreadsheet, ListChecks, Mail, MailCheck, PenSquare, ShieldCheck } from 'lucide-react';
+import { ArrowRight, BarChart3, Database, FileSpreadsheet, ListChecks, Mail, MailCheck, MessageSquareShare, PenSquare, ShieldCheck } from 'lucide-react';
 
 // The front door: one short card per workspace. "Signed in" comes from the one Orbit DB session.
 // The ATS is shown in two dashboards with the same features and logins: leads whose Reference has "marketing" in it
@@ -13,6 +13,7 @@ export default function PortalGateway({
   emailSalesSession,
   analyticsSession,
   contentSession,
+  linkedinSession,
   salesforceSession,
   atsSession,
   atsMarketingSession,
@@ -27,6 +28,7 @@ export default function PortalGateway({
     { id: 'analytics', title: 'Analytics', text: 'Meta ads and Google Analytics: marketing, migration and combined reports.', Icon: BarChart3, color: '#e8590c', session: analyticsSession },
     { id: 'salesforce', title: 'Salesforce Data', text: 'Create and manage business enquiries.', Icon: Database, color: '#226594', session: salesforceSession },
     { id: 'content', title: 'Content studio', text: 'Social posts and blogs: preview, approve and send back.', Icon: PenSquare, color: '#7c3aed', session: contentSession },
+    { id: 'linkedin', title: 'LinkedIn', text: 'Schedule messages to your LinkedIn connections.', Icon: MessageSquareShare, color: '#0a66c2', session: linkedinSession },
     { id: 'email', title: 'Email • Maria', text: 'Healthcare and Universities campaigns, drafts and replies.', Icon: Mail, color: '#0078d4', session: emailSession },
     { id: 'email-sales', title: 'Email • Sales', text: 'IT companies, Construction and Hospitality campaigns from sales@.', Icon: Mail, color: '#5b4bc4', session: emailSalesSession }
   ];

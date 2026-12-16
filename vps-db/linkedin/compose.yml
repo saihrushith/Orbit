@@ -1,0 +1,69 @@
+services:
+  worker:
+    image: mcr.microsoft.com/playwright:v1.66.0-noble
+    user: pwuser
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 1500m
+    cpus: 0.75
+    pids_limit: 384
+    shm_size: 256m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    env_file: [/docker/orbit-direct-api/.env]
+    environment:
+      HOME: /home/pwuser
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"
+      RELEASE_SHA: 9107930a7e71a1223a7791b730050a96437d28b104658437a6568ad4567f2b69
+      ORBIT_LINKEDIN_PROFILE: /home/pwuser/linkedin-profile
+      ORBIT_LINKEDIN_ORIGIN: https://n8n.srv2003019.hstgr.cloud
+      ORBIT_LINKEDIN_PREFIX: /orbit-linkedin
+    volumes: ["linkedin_home:/home/pwuser"]
+    networks: [orbit]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: n8n_default
+      traefik.http.routers.orbit-linkedin.rule: "Host(`n8n.srv2003019.hstgr.cloud`) && PathPrefix(`/orbit-linkedin/`)"
+      traefik.http.routers.orbit-linkedin.priority: "200"
+      traefik.http.routers.orbit-linkedin.entrypoints: websecure
+      traefik.http.routers.orbit-linkedin.tls: "true"
+      traefik.http.routers.orbit-linkedin.middlewares: orbit-linkedin-strip
+      traefik.http.middlewares.orbit-linkedin-strip.stripprefix.prefixes: /orbit-linkedin
+      traefik.http.services.orbit-linkedin.loadbalancer.server.port: "8080"
+    command:
+      - /bin/bash
+      - -c
+      - |
+        set -eu
+        app=/home/pwuser/release-$$RELEASE_SHA
+        mkdir -p "$$app"
+        cd "$$app"
+        if [ ! -f ready ]; then
+        node --input-type=commonjs <<'ORBIT_RECEIVE'
+        const { createServer } = require('node:http');
+        const { createHash } = require('node:crypto');
+        const { writeFileSync } = require('node:fs');
+        const server = createServer({ requestTimeout: 20000 }, async (req, res) => {
+          if (req.method !== 'POST' || req.url !== '/release') return res.writeHead(404).end();
+          const chunks = []; let size = 0;
+          for await (const chunk of req) { size += chunk.length; if (size > 300000) return req.destroy(); chunks.push(chunk); }
+          const body = Buffer.concat(chunks);
+          if (createHash('sha256').update(body).digest('hex') !== process.env.RELEASE_SHA) return res.writeHead(422).end();
+          for (const [name, text] of Object.entries(JSON.parse(body))) writeFileSync(name, text);
+          res.writeHead(201, { Connection: 'close' }).end('stored');
+          server.close();
+        });
+        server.listen(8080, '0.0.0.0', () => console.log('waiting for the release'));
+        ORBIT_RECEIVE
+        npm install --no-audit --no-fund
+        touch ready
+        fi
+        exec node service.mjs
+volumes:
+  linkedin_home:
+networks:
+  orbit:
+    external: true
+    name: n8n_default
