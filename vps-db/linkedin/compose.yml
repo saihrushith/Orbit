@@ -16,7 +16,7 @@ services:
       HOME: /home/pwuser
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       NPM_CONFIG_UPDATE_NOTIFIER: "false"
-      RELEASE_SHA: 9107930a7e71a1223a7791b730050a96437d28b104658437a6568ad4567f2b69
+      RELEASE_SHA: 028a5422b0b09b0d88a163a186b6dec1e23a42f5d459e3efe8601f65e837044e
       ORBIT_LINKEDIN_PROFILE: /home/pwuser/linkedin-profile
       ORBIT_LINKEDIN_ORIGIN: https://n8n.srv2003019.hstgr.cloud
       ORBIT_LINKEDIN_PREFIX: /orbit-linkedin
