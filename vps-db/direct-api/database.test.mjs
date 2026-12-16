@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { databaseService } from './database.mjs';
+import { planRows, normalize, validate } from './mappings.mjs';
+const config = {
+  scope: 'marketing',
+  reference: 'Marketing Leads',
+  alias: 'March',
+  zone: 'America/New_York',
+  format: 'yyyy-MM-dd',
+  doc: 'testing_document_id_1234',
+  gid: 42,
+  tab: 'First',
+  key: 'ID',
+  headers: ['ID', 'Address'],
+  maps: [{ source: 'Address', target: 'Email', type: 'Email', write: true }],
+};
+test('scope, identity and conflicting edits', () => {
+  assert.throws(() => validate({ ...config, scope: 'migration' }, config.headers, ['Email']));
+  assert.throws(() =>
+    planRows(
+      config,
+      [
+        ['a', 'me@example.com'],
+        ['a', 'me@example.com'],
+      ],
+      [],
+    ),
+  );
+  const links = [
+    { source_key: 'a', snapshot: { Email: 'me@example.com' }, current: { Email: 'new@example.com' } },
+  ];
+  assert.throws(() => planRows(config, [], links));
+  assert.throws(() => planRows(config, [['a', 'other@example.com']], links));
+  assert.equal(planRows(config, [['a', 'me@example.com']], links).writes[0].output, 'new@example.com');
+});
+test('normalize time, keep date-only dates, reject DST gaps and overlaps', () => {
+  assert.equal(normalize('2026-05-01 22:30', 'Date and time', config), '02/05/2026 08:00');
+  assert.equal(normalize('2026-05-01', 'Date', config), '01/05/2026');
+  for (const d of ['2026-03-08 02:30', '2026-11-01 01:30'])
+    assert.throws(() => normalize(d, 'Date and time', config));
+});
+test(
+  'catalog, preview, import, retry, two-way edits and pause',
+  { skip: !process.env.PGLITE_MODULE },
+  async () => {
+    const { PGlite } = await import(process.env.PGLITE_MODULE);
+    const pg = new PGlite();
+    await pg.exec(
+      'CREATE TABLE ats(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,"Email" text,"References" text); CREATE TABLE sync_tabs(table_name text, doc text,tab text,sheet_id bigint); CREATE TABLE sync_status(table_name text,checked_at timestamptz,note text)',
+    );
+    const db = {
+      query: async (sql, args) => {
+        if (sql.includes('CREATE SCHEMA')) return pg.exec(sql);
+        const r = await pg.query(sql, args);
+        return { ...r, rowCount: r.rows.length || r.affectedRows };
+      },
+      connect: async () => db,
+      release: () => {},
+    };
+    const lines = [config.headers, ['12', 'A@example.com']];
+    const properties = { sheetId: 42, title: 'First', gridProperties: { columnCount: 3, rowCount: 10 } };
+    const service = await databaseService(
+      db,
+      async (method, url, body) => {
+        if (method === 'POST') {
+          lines[1][1] = body.requests[0].updateCells.rows[0].values[0].userEnteredValue.stringValue;
+          return {};
+        }
+        return {
+          properties: { timeZone: 'Asia/Kolkata' },
+          sheets: [
+            {
+              properties,
+              data: [
+                { rowData: lines.map((row) => ({ values: row.map((formattedValue) => ({ formattedValue })) })) },
+              ],
+            },
+          ],
+        };
+      },
+      false,
+    );
+    const catalog = await service({ op: 'catalog' });
+    assert.ok(catalog.tables.some((t) => t.name === 'ats'));
+    assert.ok(catalog.tables.find((t) => t.name === 'links').columns[0].links.length);
+    const { token } = await service({ op: 'preview', config });
+    await assert.rejects(service({ op: 'save', config, token: 'stale' }));
+    const { id } = await service({ op: 'save', config, token });
+    await assert.rejects(service({ op: 'save', config, token }));
+    const retry = () => service({ op: 'retry', id });
+    assert.equal((await retry()).stats.added, 1);
+    assert.equal((await retry()).stats.added, 0);
+    lines[1][1] = 'b@example.com';
+    assert.equal((await retry()).stats.updated, 1);
+    await pg.query('UPDATE ats SET "Email"=$1', ['c@example.com']);
+    await retry();
+    assert.equal(lines[1][1], 'c@example.com');
+    await service({ op: 'toggle', enabled: false, id });
+    await assert.rejects(retry());
+    await pg.close();
+  },
+);

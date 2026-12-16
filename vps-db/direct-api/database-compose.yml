@@ -1,0 +1,90 @@
+services:
+  orbit-ats-database:
+    image: node:24-alpine
+    user: "1000:1000"
+    restart: unless-stopped
+    init: true
+    environment:
+      - ATS_DATABASE_ONLY=1
+      - DIRECT_SYNC_TABLES
+      - ATS_GOOGLE_JSON_BASE64
+      - PGHOST
+      - PGPORT
+      - PGDATABASE
+      - PGUSER
+      - PGPASSWORD
+      - ORBIT_DIRECT_DB_KEY
+    networks: [n8n]
+    volumes: [studio_56ad67101f:/home/node]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        export npm_config_cache=/home/node/.npm
+        cd /home/node
+        if [ ! -f orbit-release.tar.gz ]; then
+          node --input-type=commonjs <<'ORBIT_BOOTSTRAP'
+        const { createServer } = require('node:http');
+        const { createHash, timingSafeEqual } = require('node:crypto');
+        const { writeFileSync, renameSync } = require('node:fs');
+        const hash = v => createHash('sha256').update(v).digest();
+        const authorization = hash('Bearer ' + process.env.ORBIT_DIRECT_DB_KEY);
+        const sha = '56ad67101f69dad2f3e63e059ad91267650998b0d6428fa819189abd8379c76f';
+        const server = createServer({ requestTimeout: 10000 }, async (req, res) => {
+          if (req.url !== '/bootstrap' || req.method !== 'POST' ||
+              !timingSafeEqual(hash(req.headers.authorization || ''), authorization)) {
+            res.writeHead(404).end();
+            return;
+          }
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+            size += chunk.length;
+            if (size > 500000) {
+              req.resume();
+              res.writeHead(413).end();
+              return;
+            }
+            chunks.push(chunk);
+          }
+          const archive = Buffer.concat(chunks);
+          if (hash(archive).toString('hex') !== sha) {
+            res.writeHead(422).end();
+            return;
+          }
+          writeFileSync('orbit-release.tar.part', archive, { mode: 0o600 });
+          renameSync('orbit-release.tar.part', 'orbit-release.tar.gz');
+          res.writeHead(201, { Connection: 'close' }).end('stored');
+          server.close();
+        });
+        server.listen(8080, '0.0.0.0');
+        ORBIT_BOOTSTRAP
+        fi
+        if [ ! -f /home/node/orbit-ready ]; then
+          mkdir -p /home/node/app
+          tar xzf /home/node/orbit-release.tar.gz -C /home/node/app
+          cd /home/node/app/vps-db/direct-api
+          npm ci --omit=dev --no-audit --no-fund
+          touch /home/node/orbit-ready
+        fi
+        cd /home/node/app/vps-db/direct-api
+        exec node server.mjs
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: n8n_default
+      traefik.http.routers.orbit-ats-database.rule: "Host(`n8n.srv2003019.hstgr.cloud`) && PathPrefix(`/orbit-direct-db/studio/`)"
+      traefik.http.routers.orbit-ats-database.priority: "250"
+      traefik.http.routers.orbit-ats-database.entrypoints: websecure
+      traefik.http.routers.orbit-ats-database.tls: "true"
+      traefik.http.routers.orbit-ats-database.middlewares: orbit-ats-db-strip
+      traefik.http.middlewares.orbit-ats-db-strip.stripprefix.prefixes: /orbit-direct-db/studio
+      traefik.http.services.orbit-ats-database.loadbalancer.server.port: "8080"
+networks:
+  n8n:
+    external: true
+    name: n8n_default
+
+volumes:
+  studio_56ad67101f:
