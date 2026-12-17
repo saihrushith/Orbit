@@ -151,7 +151,10 @@ export default function DatabasePanel({ scope, close }) {
   };
   const inspectHeaders = async () => {
     const { headers } = await databaseRequest('headers', { config });
-    change({ headers, key: '', maps: suggestions(headers, data.fields) });
+    const maps = suggestions(headers, data.fields);
+    if (data.fields.includes('Status') && !maps.some((m) => m.target === 'Status'))
+      maps.push({ target: 'Status', fixed: 'Sourced', type: 'Trim', write: false });
+    change({ headers, key: '', maps });
   };
   function field(name, title, values) {
     return (
@@ -315,6 +318,7 @@ export default function DatabasePanel({ scope, close }) {
                     {c.config.maps.map((m) => (
                       <p key={m.target}>
                         {m.source || 'Fixed · ' + m.fixed} {m.write ? '↔' : '→'} {m.target} · {m.type}
+                        {m.fallback && ' · If blank: ' + m.fallback}
                       </p>
                     ))}
                   </details>
@@ -486,7 +490,7 @@ export default function DatabasePanel({ scope, close }) {
                   <h3>2. Define the source</h3>
                   <div className="odb-row">
                     {field('alias', 'Source alias')}
-                    {field('reference', 'ATS References')}
+
                     <label>
                       Unique row ID
                       <select
@@ -524,9 +528,9 @@ export default function DatabasePanel({ scope, close }) {
                   </p>
                   <h3>3. Choose what goes into each ATS column</h3>
                   <p>
-                    Map Email or PhoneNumber from the sheet. Fixed values are set when a lead is created.
-                    Leave unused fields blank. References uses the workspace value above. Internal IDs are
-                    automatic.
+                    Select a sheet column or type a value for every new lead. When both are set, the text
+                    fills empty cells on new leads only. A two-way edit can later update the sheet. Include an
+                    email or phone for each lead. Internal IDs are automatic.
                   </p>
                   <p>
                     {config.maps.length} of {data.fields.length} fields selected ·{' '}
@@ -536,12 +540,29 @@ export default function DatabasePanel({ scope, close }) {
                     <thead>
                       <tr>
                         <th>ATS column</th>
-                        <th>Value from Google Sheets or fixed text</th>
+                        <th>Google Sheet column</th>
+                        <th>Default for new leads</th>
                         <th>Format</th>
                         <th>Sync</th>
                       </tr>
                     </thead>
                     <tbody>
+                      <tr>
+                        <td>
+                          <strong>References</strong>
+                        </td>
+                        <td>Workspace source</td>
+                        <td>
+                          <input
+                            aria-label="ATS References"
+                            maxLength={100}
+                            value={config.reference}
+                            onChange={(e) => change({ reference: e.target.value })}
+                          />
+                        </td>
+                        <td>Text</td>
+                        <td>On creation</td>
+                      </tr>
                       {data.fields.map((target) => {
                         const m = config.maps.find((x) => x.target === target);
                         const fixed = m?.fixed !== undefined;
@@ -560,24 +581,22 @@ export default function DatabasePanel({ scope, close }) {
                               <select
                                 style={{ maxWidth: '340px' }}
                                 aria-label={'Source for ' + target}
-                                value={fixed ? 'fixed' : m ? String(config.headers.indexOf(m.source)) : ''}
+                                value={m?.source ? String(config.headers.indexOf(m.source)) : ''}
                                 onChange={(e) => {
                                   const v = e.target.value;
+                                  const value = m?.fixed ?? m?.fallback ?? '';
                                   map(
                                     target,
-                                    v === 'fixed'
-                                      ? { fixed: '' }
-                                      : v === ''
-                                        ? {}
-                                        : { source: config.headers[Number(v)] },
+                                    v === ''
+                                      ? value
+                                        ? { fixed: value }
+                                        : {}
+                                      : { source: config.headers[Number(v)], fallback: value },
                                     true,
                                   );
                                 }}
                               >
-                                <option value="">Leave blank</option>
-                                {!['Email', 'AlternateEmail', 'PhoneNumber'].includes(target) && (
-                                  <option value="fixed">Enter a fixed value…</option>
-                                )}
+                                <option value="">No sheet column</option>
                                 <optgroup label="Sheet columns">
                                   {config.headers.map((h, i) => {
                                     const used = config.maps.find(
@@ -592,15 +611,20 @@ export default function DatabasePanel({ scope, close }) {
                                   })}
                                 </optgroup>
                               </select>
-                              {fixed && (
-                                <input
-                                  aria-label={'Fixed ' + target}
-                                  placeholder={'Enter ' + target}
-                                  value={m.fixed}
-                                  maxLength={2000}
-                                  onChange={(e) => map(target, { fixed: e.target.value })}
-                                />
-                              )}
+                            </td>
+                            <td>
+                              <input
+                                aria-label={'Default for ' + target}
+                                placeholder={m?.source ? 'If blank' : 'Optional text'}
+                                maxLength={2000}
+                                value={m?.fixed ?? m?.fallback ?? ''}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  if (m?.source) map(target, { fallback: value });
+                                  else if (value) map(target, { fixed: value });
+                                  else map(target, {}, true);
+                                }}
+                              />
                             </td>
                             <td>
                               {m && (
@@ -648,6 +672,7 @@ export default function DatabasePanel({ scope, close }) {
                   </p>
                   <button
                     disabled={
+                      !config.reference.trim() ||
                       !config.key ||
                       !config.maps.some((m) => m.target === 'Email' || m.target === 'PhoneNumber') ||
                       config.maps.some((m) => m.fixed !== undefined && !m.fixed.trim())
@@ -659,9 +684,25 @@ export default function DatabasePanel({ scope, close }) {
                   {preview && (
                     <>
                       <h3>4. Review {preview.count} new leads</h3>
+                      {preview.count > 1 &&
+                        config.maps.some(
+                          (m) =>
+                            ['Email', 'AlternateEmail', 'PhoneNumber'].includes(m.target) &&
+                            (m.fixed || m.fallback?.trim()),
+                        ) && (
+                          <p role="alert">
+                            <strong>Check contact details.</strong> A typed email or phone can be shared by
+                            multiple leads. Check that this is intentional before importing.
+                          </p>
+                        )}
+                      <p>
+                        Showing {preview.examples.length} of {preview.count} leads. Edit any value above to
+                        prepare a new preview.
+                      </p>
                       <table>
                         <thead>
                           <tr>
+                            <th>References</th>
                             {config.maps.map((m) => (
                               <th key={m.target}>{m.target}</th>
                             ))}
@@ -670,6 +711,7 @@ export default function DatabasePanel({ scope, close }) {
                         <tbody>
                           {preview.examples.map((row, i) => (
                             <tr key={i}>
+                              <td>{config.reference.trim()}</td>
                               {config.maps.map((m) => (
                                 <td key={m.target}>{row[m.target]}</td>
                               ))}
