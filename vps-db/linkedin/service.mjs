@@ -6,7 +6,7 @@ import { apiKey } from './keys.mjs';
 import * as queue from './queue.mjs';
 
 const hash = value => createHash('sha256').update(String(value)).digest();
-const OPERATIONS = { list: queue.list, due: queue.due, schedule: queue.schedule, edit: queue.edit, cancel: queue.cancel, sent: queue.sent, replied: queue.replied };
+const OPERATIONS = { list: queue.list, due: queue.due, schedule: queue.schedule, edit: queue.edit, cancel: queue.cancel, sent: queue.sent, replied: queue.replied, savePlan: queue.savePlan, deletePlan: queue.deletePlan };
 
 async function readJson(req) {
   let size = 0;
@@ -37,7 +37,7 @@ export function createApi({ pool, secret }) {
     };
     try {
       if (req.url === '/health' && req.method === 'GET') {
-        await pool.query('SELECT 1');
+        await pool.query('SELECT 1 FROM public.work_holidays LIMIT 1'); // another part of Orbit owns it; follow-ups need to read it
         return json(200, { success: true });
       }
       const name = req.url.startsWith('/api/') ? req.url.slice(5) : '';

@@ -66,6 +66,40 @@ describe('LinkedIn messages', () => {
     open.mockRestore();
   });
 
+  it('uses a saved set, and stops its follow-ups when they reply', async () => {
+    const plan = { id: 3, name: 'Nurses', steps: [{ body: 'First text', days: 0 }, { body: 'Second text', days: 2 }] };
+    const followup = { ...message, id: 9, body: 'Second text', step: 1, followups: 1, thread: 4 };
+    const first = { ...message, state: 'sent', step: 0, followups: 1, thread: 4 };
+    linkedin.mockImplementation(async (op) => (op === 'list' ? { messages: [followup, first], plans: [plan] } : op === 'sent' ? { next: '2026-12-21T03:45:00.000Z' } : { added: 1 }));
+    await render(<LinkedInPortal member={{ name: 'Sai' }} />);
+    expect(box.textContent).toContain('Follow-up 1, 2 days laterSecond text');
+    await type(box.querySelector('textarea'), 'linkedin.com/in/b2');
+    await type(box.querySelector('input[type=date]'), '2026-12-21');
+    await type(box.querySelector('input[type=time]'), '09:15');
+    await act(async () => button('Schedule message').click());
+    expect(linkedin).toHaveBeenCalledWith('schedule', { links: ['linkedin.com/in/b2'], planId: 3, sendAt: '2026-12-21T03:45:00.000Z' });
+    await act(async () => button('I sent it').click());
+    expect(box.textContent).toContain('Next follow-up: 21 Dec');
+    await act(async () => button('They replied').click());
+    expect(linkedin).toHaveBeenCalledWith('replied', { id: 9 });
+  });
+
+  it('saves a first message with follow-ups', async () => {
+    answer([]);
+    await render(<LinkedInPortal member={{ name: 'Sai' }} />);
+    await act(async () => button('New saved messages').click());
+    const dialog = box.querySelector('[role=dialog]');
+    await type(dialog.querySelector('input:not([type=number])'), 'Nurses');
+    const [one, two] = dialog.querySelectorAll('textarea');
+    await type(one, 'Hello');
+    expect(button('Save').disabled).toBe(true); // the follow-up is still empty
+    await type(two, 'Any news?');
+    await type(dialog.querySelector('input[type=number]'), '3');
+    await act(async () => button('Save').click());
+    expect(linkedin).toHaveBeenCalledWith('savePlan', { id: undefined, name: 'Nurses', steps: [{ body: 'Hello', days: 0 }, { body: 'Any news?', days: 3 }] });
+    expect(box.querySelector('[role=dialog]')).toBe(null);
+  });
+
   it('reads links, times and statuses', () => {
     expect(readLinks('a.com linkedin.com/in/x1, linkedin.com/company/y')).toEqual({ links: ['linkedin.com/in/x1'], wrong: ['a.com', 'linkedin.com/company/y'] });
     expect(istInputs('2026-12-20T20:00:00Z')).toEqual({ date: '2026-12-21', time: '01:30' });

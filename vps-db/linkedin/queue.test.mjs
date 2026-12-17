@@ -12,6 +12,7 @@ const soon = () => new Date(Date.now() + 3_600_000).toISOString();
 
 async function fixture(before = '') {
   const pg = new PGlite();
+  await pg.exec('CREATE TABLE IF NOT EXISTS work_holidays (day date PRIMARY KEY, name text)');
   if (before) await pg.exec(before);
   await pg.exec(schema);
   await pg.exec(schema); // runs at every start
@@ -52,6 +53,54 @@ test('schedules, reminds only the person who scheduled it, and keeps what they d
   await queue.edit(pool, { id: b.id, body: 'New', sendAt: soon() });
   await queue.cancel(pool, { id: b.id });
   await assert.rejects(queue.edit(pool, { id: b.id, body: 'x', sendAt: soon() }), /has changed/);
+});
+
+const istDay = (ms) => new Date(ms + 19_800_000).toISOString().slice(0, 10);
+
+test('a saved set follows up on working days until they reply', async () => {
+  const { pg, pool } = await fixture();
+  const steps = [{ body: 'First' }, { body: 'Second', days: 2 }, { body: 'Third', days: 5 }];
+  const { id: planId } = await queue.savePlan(pool, { name: ' Nurses ', steps });
+  for (const wrong of [[], [{ body: ' ' }], [{ body: 'a' }, { body: 'b' }], [{ body: 'a' }, { body: 'b', days: 0 }], Array(6).fill({ body: 'a', days: 1 })]) {
+    await assert.rejects(queue.savePlan(pool, { name: 'x', steps: wrong }), { status: 400 });
+  }
+  const sendAt = soon();
+  const job = { links: ['linkedin.com/in/a1', 'linkedin.com/in/b2'], planId, sendAt, actor: '1', actorName: 'Sai' };
+  assert.deepEqual(await queue.schedule(pool, job), { added: 2 });
+  assert.deepEqual(await queue.schedule(pool, { ...job, sendAt: new Date(Date.parse(sendAt) + 60_000).toISOString() }), { added: 0 }); // already waiting
+  await queue.savePlan(pool, { id: planId, name: 'Nurses', steps: [{ body: 'Changed' }] }); // people already started keep their messages
+
+  // The second day from now is a holiday, so the follow-up comes on the next day that is neither that nor a Sunday.
+  const day = 86_400_000;
+  await pg.query('INSERT INTO work_holidays VALUES ($1)', [istDay(Date.now() + 2 * day)]);
+  let wanted = Date.now() + 3 * day;
+  if (new Date(wanted + 19_800_000).getUTCDay() === 0) wanted += day;
+  const of = async (slug) => (await queue.list(pool)).messages.filter(m => m.profile_url.includes(slug)).sort((x, y) => x.id - y.id);
+  const [a] = await of('a1');
+  const [b] = await of('b2');
+  assert.deepEqual([a.body, a.step, a.followups], ['First', 0, 2]);
+  const { next } = await queue.sent(pool, { id: a.id });
+  assert.equal(istDay(next.getTime()), istDay(wanted));
+  assert.equal(istDay(next.getTime()) + next.toISOString().slice(10), istDay(wanted) + sendAt.slice(10)); // the same time of day
+  await assert.rejects(queue.sent(pool, { id: a.id }), /has changed/); // pressing twice does not add a second follow-up
+  let talk = await of('a1');
+  assert.deepEqual(talk.map(m => [m.body, m.state, m.step, m.followups, m.thread, m.actor]), [['First', 'sent', 0, 2, a.id, '1'], ['Second', 'scheduled', 1, 2, a.id, '1']]);
+
+  await queue.sent(pool, { id: talk[1].id });
+  talk = await of('a1');
+  await queue.replied(pool, { id: talk[2].id }); // pressed on the waiting follow-up
+  talk = await of('a1');
+  assert.deepEqual(talk.map(m => [m.body, m.state, Boolean(m.replied_at)]), [['First', 'sent', false], ['Second', 'sent', true], ['Third', 'cancelled', false]]);
+  await assert.rejects(queue.replied(pool, { id: a.id }), /has changed/);
+  await assert.rejects(queue.replied(pool, { id: b.id }), /has changed/); // nothing was sent to b yet
+  assert.equal((await of('b2'))[0].state, 'scheduled');
+
+  await queue.sent(pool, { id: b.id });
+  await queue.sent(pool, { id: (await of('b2'))[1].id });
+  assert.deepEqual(await queue.sent(pool, { id: (await of('b2'))[2].id }), { next: null }); // the last one ends it
+  await queue.deletePlan(pool, { id: planId });
+  await assert.rejects(queue.schedule(pool, job), /were deleted/);
+  assert.deepEqual((await queue.list(pool)).plans, []);
 });
 
 test('upgrades the table the automatic sender used, keeping its messages', async () => {

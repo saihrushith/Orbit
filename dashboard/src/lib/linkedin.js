@@ -1,6 +1,10 @@
 // What the LinkedIn page shows: statuses in plain words, and reading pasted profile links.
 // The server (vps-db/linkedin/queue.mjs) checks every link and time again.
 export const MAX_MESSAGE = 3000;
+export const MAX_FOLLOWUPS = 4;
+export const FOLLOWUP_DAYS = 2; // days after the message before it, unless changed; like the sales tasks
+
+export const stepLabel = (m) => (m.step ? `Follow-up ${m.step} of ${m.followups}` : 'First message');
 
 export function readLinks(text) {
   const all = [...new Set(String(text || '').split(/[\s,;]+/).filter(Boolean))];
@@ -21,10 +25,11 @@ export function messageStatus(m, now) {
   return isDue(m, now) ? { label: 'Ready to send', tone: 'amber' } : { label: 'Scheduled', tone: 'blue' };
 }
 
-export const FILTERS = [['all', 'All messages'], ['due', 'Ready to send'], ['waiting', 'Scheduled'], ['sent', 'Sent'], ['replied', 'Replied']];
+export const FILTERS = [['all', 'All messages'], ['due', 'Ready to send'], ['waiting', 'Scheduled'], ['followups', 'Follow-ups'], ['sent', 'Sent'], ['replied', 'Replied']];
 export function inFilter(m, filter, now) {
   if (filter === 'due') return isDue(m, now);
   if (filter === 'waiting') return m.state === 'scheduled' && !isDue(m, now);
+  if (filter === 'followups') return m.state === 'scheduled' && m.step > 0;
   if (filter === 'sent') return m.state === 'sent';
   if (filter === 'replied') return Boolean(m.replied_at);
   return true;

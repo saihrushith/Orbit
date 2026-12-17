@@ -3,7 +3,7 @@
 import { createHmac } from 'node:crypto';
 import { HttpError } from './errors.js';
 
-const OPERATIONS = new Set(['list', 'due', 'schedule', 'edit', 'cancel', 'sent', 'replied']);
+const OPERATIONS = new Set(['list', 'due', 'schedule', 'edit', 'cancel', 'sent', 'replied', 'savePlan', 'deletePlan']);
 
 function connection() {
   const secret = process.env.ORBIT_DIRECT_DB_KEY?.trim();
