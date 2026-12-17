@@ -208,7 +208,44 @@ async function run(pool, google, id, drive, actor) {
 
 // Existing registered tables retain their own three-way merge and conflict archive.
 // Opt in only AFTER removing the corresponding jobs from the previous scheduler.
-async function registered(pool, google) {
+export async function selectWriter(doc, google, drive) {
+  check(/^[\w-]{15,150}$/.test(doc), 'Invalid registered spreadsheet ID.');
+  for (const [name, get] of [
+    ['Service account', () => google],
+    ['OAuth', () => drive?.registeredAccount()],
+  ]) {
+    try {
+      const client = await get();
+      if (client && (await client.canEdit(doc))) return { client, name };
+    } catch {
+      /* Metadata checks only. Never retry writes with another credential. */
+    }
+  }
+  throw new RequestError(400, 'Could not verify editor access. Check Google sharing and retry.');
+}
+
+export async function checkRegistered(pool, google, drive, doc) {
+  const { rows } = await pool.query(
+    'SELECT table_name,tab,sheet_id,synced_at FROM public.sync_tabs WHERE doc=$1',
+    [doc],
+  );
+  check(rows.length, 'Unknown registered spreadsheet.');
+  const { client, name } = await selectWriter(doc, google, drive);
+  const meta = await client('GET', root + doc + '?fields=sheets(properties(sheetId,title))');
+  return {
+    success: true,
+    writer: name,
+    tabs: rows.map((r) => ({
+      table: r.table_name,
+      ready: Boolean(
+        r.synced_at &&
+        r.sheet_id != null &&
+        meta.sheets.some((s) => s.properties.sheetId === Number(r.sheet_id) && s.properties.title === r.tab),
+      ),
+    })),
+  };
+}
+async function registered(pool, google, drive) {
   if (!legacy.size) return;
   const rows = (
     await pool.query(
@@ -236,7 +273,8 @@ async function registered(pool, google) {
     try {
       const lock = await db.query('SELECT pg_try_advisory_lock(hashtext($1)) AS ok', ['sync:' + doc]);
       if (!lock.rows[0].ok) continue;
-      const fetchSheet = () => google('GET', engine.readUrl(doc, tabs));
+      const { client } = await selectWriter(doc, google, drive);
+      const fetchSheet = () => client('GET', engine.readUrl(doc, tabs));
       const response = await fetchSheet();
       check(
         tabs.every((t) =>
@@ -253,7 +291,7 @@ async function registered(pool, google) {
       if (plan.requests.length) {
         const latest = await fetchSheet();
         check(digest(response) === digest(latest), 'The spreadsheet changed during sync.');
-        await google('POST', root + doc + ':batchUpdate', { requests: plan.requests });
+        await client('POST', root + doc + ':batchUpdate', { requests: plan.requests });
       }
       await db.query(plan.apply_sql);
     } catch (e) {
@@ -281,7 +319,7 @@ export async function databaseService(pool, google, schedule = true) {
           console.error('Mapping failed', id, e.name);
         }
       }
-      if (google) await registered(pool, google);
+      await registered(pool, google, drive);
     } catch (e) {
       console.error('Sync unavailable', e.name);
     } finally {
@@ -290,6 +328,7 @@ export async function databaseService(pool, google, schedule = true) {
   }
   if ((google || drive) && schedule) void tick();
   return async ({ op, config, id, actor, token, enabled, doc, raw, property }) => {
+    if (op === 'registeredAccess') return checkRegistered(pool, google, drive, doc);
     if (op?.startsWith('drive')) {
       check(drive, 'Drive storage unavailable.');
       return drive.handle({ op, actor: String(actor), config, raw });

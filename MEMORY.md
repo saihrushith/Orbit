@@ -30,3 +30,7 @@ Google sign-in is distinct from permissions on an individual file. Test a spread
 ## Drive OAuth
 
 Each real admin may set up a Google Web application for Orbit Outreach in ATS → Database → Google Drive. Use the exact redirect URI https://orbit-plum-sigma.vercel.app/api/ats. Enable Sheets and Drive, and grant the sign-in email access under Audience if the project is in testing. External apps in testing may require reauthorization after seven days. OAuth tokens and the client are encrypted per admin with ATS_VAULT_KEY. Keep that key across releases. Disconnect pauses the owner's Drive sources and clears the stored refresh token. Revoke the provider grant in Google Account if necessary. The original service account and existing registered tables remain separate. Previewing a file does not authorize importing its rows. Use a disposable file for live OAuth checks.
+
+## Registered tab checks
+
+Database → Connections → Check registered access checks file-level edit permission, tab IDs, titles and previous sync timestamps. It never writes. The service account is preferred. If it cannot verify editor access, ATS_REGISTERED_GOOGLE_EMAIL selects exactly one connected admin account by verified Google email. The scheduler uses the same selection before reading a document and never retries a write through another credential. Protected ranges may still prevent edits. DIRECT_SYNC_TABLES remains the independent handoff switch. Do not enable a table until its existing job is removed and drained.

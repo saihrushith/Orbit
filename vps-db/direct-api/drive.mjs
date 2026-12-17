@@ -207,6 +207,23 @@ export async function openDrive(pool, secret, makeClient = (c) => new OAuth2Clie
     handle,
     status,
     access,
+    async registeredAccount() {
+      const email = process.env.ATS_REGISTERED_GOOGLE_EMAIL?.trim().toLowerCase();
+      if (!email) return null;
+      const { rows } = await pool.query(
+        'SELECT actor,account FROM orbit_mapping.drive_accounts WHERE account IS NOT NULL',
+      );
+      const matches = rows.filter((r) => read(r.actor, r.account)?.email?.toLowerCase() === email);
+      if (matches.length !== 1) return null;
+      const { sheets, request } = await access(matches[0].actor);
+      sheets.canEdit = async (doc) =>
+        (
+          await request(
+            api + 'files/' + encodeURIComponent(doc) + '?supportsAllDrives=true&fields=capabilities(canEdit)',
+          )
+        ).capabilities?.canEdit === true;
+      return sheets;
+    },
     async bind(actor, config) {
       const { account } = await get(actor);
       check(account && /^[\w-]{15,150}$/.test(config.doc), 'Choose a Google file.');

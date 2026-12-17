@@ -64,6 +64,32 @@ export default function DatabasePanel({ scope, close }) {
   const [config, set] = useState(initial(scope)),
     [tabs, setTabs] = useState([]),
     [preview, show] = useState(null);
+  const [access, setAccess] = useState({});
+  async function checkAccess() {
+    const docs = [...new Set(data.registered.map((s) => s.doc).filter(Boolean))];
+    setAccess({});
+    let ready = 0;
+    for (const doc of docs) {
+      const labels = {};
+      try {
+        const result = await databaseRequest('registeredAccess', { doc });
+        for (const t of result.tabs) {
+          labels[t.table] = t.ready ? result.writer + ' · Editor' : 'Check tab ID or baseline';
+          if (t.ready) ready++;
+        }
+      } catch {
+        for (const s of data.registered.filter((s) => s.doc === doc)) labels[s.table_name] = 'Access not verified';
+      }
+      setAccess((previous) => ({ ...previous, ...labels }));
+    }
+    notify(
+      'Verified editor access and tab IDs for ' +
+        ready +
+        ' of ' +
+        data.registered.length +
+        ' tabs. No data was changed.',
+    );
+  }
   const [notice, notify] = useState('');
   const load = async () => setData(await databaseRequest('catalog'));
   async function run(work) {
@@ -296,12 +322,18 @@ export default function DatabasePanel({ scope, close }) {
                 </article>
               ))}
               <h3>Registered Google tabs · all workspaces</h3>
+              <button onClick={() => run(checkAccess)}>Check registered access</button>
+              <small>
+                Read-only check of file permissions and tab IDs using the service account and designated Google
+                account. No sync changes.
+              </small>
               <table>
                 <thead>
                   <tr>
                     <th>Tab</th>
                     <th>Table</th>
                     <th>Connection</th>
+                    <th>Direct access</th>
                     <th>Last check</th>
                   </tr>
                 </thead>
@@ -311,6 +343,7 @@ export default function DatabasePanel({ scope, close }) {
                       <td>{s.tab}</td>
                       <td>{s.table_name}</td>
                       <td>{s.direct ? 'Direct' : 'Existing sync'}</td>
+                      <td>{access[s.table_name] || 'Not checked'}</td>
                       <td>{s.issue ? 'Needs review' : label(s.checked_at)}</td>
                     </tr>
                   ))}

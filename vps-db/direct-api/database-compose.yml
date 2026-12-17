@@ -7,6 +7,7 @@ services:
     environment:
       - ATS_DATABASE_ONLY=1
       - ATS_VAULT_KEY
+      - ATS_REGISTERED_GOOGLE_EMAIL
       - DIRECT_SYNC_TABLES
       - ATS_GOOGLE_JSON_BASE64
       - PGHOST
@@ -16,7 +17,7 @@ services:
       - PGPASSWORD
       - ORBIT_DIRECT_DB_KEY
     networks: [n8n]
-    volumes: [studio_bef83b229b:/home/node]
+    volumes: [studio_e6d42dc803:/home/node]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     command:
@@ -32,7 +33,7 @@ services:
         const { writeFileSync, renameSync } = require('node:fs');
         const hash = v => createHash('sha256').update(v).digest();
         const authorization = hash('Bearer ' + process.env.ORBIT_DIRECT_DB_KEY);
-        const sha = 'bef83b229b93041dbb41f1dcb002e147dde7106b3db034dededdf58ab90c3240';
+        const sha = 'e6d42dc803199f70adf61bb2b9f33027fe0513b799f45178613c0916ec653ec5';
         const server = createServer({ requestTimeout: 10000 }, async (req, res) => {
           if (req.url !== '/bootstrap' || req.method !== 'POST' ||
               !timingSafeEqual(hash(req.headers.authorization || ''), authorization)) {
@@ -88,4 +89,4 @@ networks:
     name: n8n_default
 
 volumes:
-  studio_bef83b229b:
+  studio_e6d42dc803:
