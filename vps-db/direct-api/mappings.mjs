@@ -98,8 +98,7 @@ export function validate(config, headers, available) {
           m.fixed.length <= 2000 &&
           !m.fixed.trim().startsWith('=') &&
           !m.source &&
-          !m.write &&
-          !['Email', 'PhoneNumber', 'AlternateEmail'].includes(m.target)
+          !m.write
         : headers.includes(m.source) && m.source && !columns.has(m.source)) &&
         fields.includes(m.target) &&
         available.includes(m.target) &&
@@ -107,6 +106,14 @@ export function validate(config, headers, available) {
         types.includes(m.type),
       'Each source and ATS field may be mapped once.',
     );
+    if (m.fallback !== undefined)
+      check(
+        m.source &&
+          typeof m.fallback === 'string' &&
+          m.fallback.length <= 2000 &&
+          !m.fallback.trim().startsWith('='),
+        'Invalid default text for ' + m.target,
+      );
     check(!m.write || m.source !== key, 'The identity column cannot be written back.');
     targets.add(m.target);
     if (m.source) columns.add(m.source);
@@ -133,6 +140,7 @@ export function planRows(config, lines, links) {
     seen.add(id);
     const prior = known.get(id);
     check(!prior || prior.current, 'Linked ATS record missing at row ' + row);
+
     const base = {},
       patch = {};
     for (const m of maps) {
@@ -145,6 +153,15 @@ export function planRows(config, lines, links) {
         throw new RequestError(400, 'Row ' + row + ', ' + name + '. ' + e.message);
       }
       const current = String(prior?.current?.[name] ?? '');
+      // Track blank source cells separately so a later sheet value replaces the default.
+      if (!value && m.fallback?.trim() && (!prior || prior.snapshot._defaults?.[name])) {
+        try {
+          value = normalize(m.fallback, m.type, config);
+        } catch (e) {
+          throw new RequestError(400, 'Default for ' + name + '. ' + e.message);
+        }
+        (base._defaults ??= {})[name] = true;
+      }
       if (!prior || value !== prior.snapshot[name]) {
         check(
           !prior || current === prior.snapshot[name] || value === current,
@@ -158,6 +175,7 @@ export function planRows(config, lines, links) {
           'ATS value cannot round-trip at row ' + row + ', ' + name,
         );
         writes.push({ row, col, output });
+        if (base._defaults) delete base._defaults[name];
         value = current;
       }
       base[name] = value;
@@ -165,9 +183,17 @@ export function planRows(config, lines, links) {
     check(base.Email || base.PhoneNumber, 'Missing contact at row ' + row);
     if (!prior) added++;
     else if (Object.keys(patch).length) updated++;
-    if (!prior || maps.some((m) => base[m.target] !== prior.snapshot[m.target]))
+    if (
+      !prior ||
+      maps.some(
+        ({ target }) =>
+          base[target] !== prior.snapshot[target] ||
+          base._defaults?.[target] !== prior.snapshot._defaults?.[target],
+      )
+    )
       changes.push({ id, patch, base, prior });
-    if (examples.length < 5) examples.push(base);
+    if (examples.length < 5)
+      examples.push(Object.fromEntries(maps.map(({ target }) => [target, base[target]])));
   }
   check(
     [...known.keys()].every((id) => seen.has(id)),

@@ -130,3 +130,32 @@ test('fixed position and owner are insert defaults and cannot write back', () =>
   maps[1].write = true;
   assert.throws(() => validate(cfg, cfg.headers, available));
 });
+test('manual contacts and insert defaults preview, retry, then accept sheet changes', () => {
+  const cfg = {
+    ...config,
+    maps: [
+      { target: 'Email', type: 'Email', fixed: 'A@example.org', write: false },
+      { target: 'Region', source: 'Address', fallback: 'India', type: 'Trim', write: true },
+    ],
+  };
+  validate(cfg, cfg.headers, ['Email', 'Region']);
+  const first = planRows(
+    cfg,
+    [
+      ['1', ''],
+      ['2', 'Australia'],
+    ],
+    [],
+  );
+  assert.deepEqual(first.examples, [
+    { Email: 'a@example.org', Region: 'India' },
+    { Email: 'a@example.org', Region: 'Australia' },
+  ]);
+  const { base, patch } = first.changes[0];
+  const links = [{ source_key: '1', snapshot: base, current: patch }];
+  const retry = planRows(cfg, [['1', '']], links);
+  assert.deepEqual(retry.writes, []);
+  assert.deepEqual(retry.changes, []);
+  assert.equal(planRows(cfg, [['1', 'Canada']], links).changes[0].patch.Region, 'Canada');
+  assert.throws(() => planRows({ ...cfg, maps: [{ ...cfg.maps[0], fixed: 'invalid' }] }, [['1', '']], []));
+});
