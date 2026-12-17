@@ -1,26 +1,17 @@
 services:
   worker:
-    image: mcr.microsoft.com/playwright:v1.66.0-noble
-    user: pwuser
+    image: node:24-alpine
+    user: node
     init: true
     restart: unless-stopped
-    stop_grace_period: 60s
-    mem_limit: 1500m
-    cpus: 0.75
-    pids_limit: 384
-    shm_size: 256m
+    mem_limit: 256m
+    pids_limit: 128
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     env_file: [/docker/orbit-direct-api/.env]
     environment:
-      HOME: /home/pwuser
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       NPM_CONFIG_UPDATE_NOTIFIER: "false"
-      RELEASE_SHA: a39ec67472e4e2383ae67a939586d67d64f255c7737bbede6e6c79e07691fc15
-      ORBIT_LINKEDIN_PROFILE: /home/pwuser/linkedin-profile
-      ORBIT_LINKEDIN_ORIGIN: https://n8n.srv2003019.hstgr.cloud
-      ORBIT_LINKEDIN_PREFIX: /orbit-linkedin
-    volumes: ["linkedin_home:/home/pwuser"]
+      RELEASE_SHA: 47b51c78f998227ad61056eb7697183cc8cb9a9d7b4875827058739911670bfc
     networks: [orbit]
     labels:
       traefik.enable: "true"
@@ -33,11 +24,11 @@ services:
       traefik.http.middlewares.orbit-linkedin-strip.stripprefix.prefixes: /orbit-linkedin
       traefik.http.services.orbit-linkedin.loadbalancer.server.port: "8080"
     command:
-      - /bin/bash
+      - /bin/sh
       - -c
       - |
         set -eu
-        app=/home/pwuser/release-$$RELEASE_SHA
+        app=/home/node/release-$$RELEASE_SHA
         mkdir -p "$$app"
         cd "$$app"
         if [ ! -f ready ]; then
@@ -61,8 +52,6 @@ services:
         touch ready
         fi
         exec node service.mjs
-volumes:
-  linkedin_home:
 networks:
   orbit:
     external: true

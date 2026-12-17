@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy } from 'react';
 import { LoadingBoundary, LoadingBoard } from './components/LoadingProgress';
+import LinkedInAlerts from './components/LinkedInAlerts';
 import NavigationRail from './components/NavigationRail';
 import SettingsModal from './components/SettingsModal';
 import NewChatModal from './components/NewChatModal';
@@ -115,7 +116,7 @@ export default function App() {
   if (new URLSearchParams(window.location.search).get('portal') === 'recruiter-demo') {
     return <LoadingBoundary><RecruiterDemoPortal /></LoadingBoundary>;
   }
-  return <OrbitApp />;
+  return <><OrbitApp /><LinkedInAlerts /></>;
 }
 
 function OrbitApp({ recruiter }) {

@@ -1,27 +1,31 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Image as ImageIcon, KeyRound, LogOut, MessageSquareShare, Pause, Pencil, Play, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, Bell, Check, Copy, LogOut, MessageSquareReply, MessageSquareShare, Pencil, RefreshCw, X } from 'lucide-react';
 import { TASKS_CSS } from './tasksStyles';
 import { linkedin } from '../lib/atsClient';
 import { istSendAt, istToday } from '../lib/outreachCustom';
-import { ACCOUNT_STOPS, FILTERS, MAX_MESSAGE, inFilter, istInputs, istWhen, messageStatus, profileLabel, readLinks } from '../lib/linkedin';
+import { FILTERS, MAX_MESSAGE, inFilter, isDue, istInputs, istWhen, messageStatus, profileLabel, readLinks } from '../lib/linkedin';
 
 const CSS = `
 .li-form{display:grid;gap:14px;max-width:760px}
 .li-form .st-label{display:grid;gap:4px}
 .li-form .st-row{gap:12px;align-items:end;flex-wrap:wrap}
-.li-account{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.li-account p{flex:1;min-width:220px;margin:0}
+.li-due{display:grid;margin:0;padding:0;list-style:none}
+.li-due li{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--st-line)}
+.li-due li:last-child{border-bottom:0}
+.li-due .what{flex:1;min-width:220px}
+.li-due .what b{font-weight:500}
+.li-due .what p{margin:4px 0 0;color:var(--st-ink-2);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.li-alerts{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}
 .li-table td{height:auto;padding-top:10px;padding-bottom:10px;vertical-align:top}
 .li-table tbody tr{cursor:default}
 .li-table td.msg{white-space:normal;min-width:240px;max-width:420px;overflow-wrap:anywhere}
-.li-table td.why{white-space:normal;min-width:180px;max-width:300px}
-.li-shot{flex:1;min-height:0;overflow:auto;padding:16px;background:var(--st-hover)}
-.li-shot img{display:block;max-width:100%;margin:auto;border:1px solid var(--st-line-2)}
 `;
 
-const emptyForm = () => ({ links: '', body: '', date: istToday(), time: '10:00' });
+const emptyForm = () => ({ links: '', body: '', date: istToday(), time: '' });
+const alertState = () => ('Notification' in window ? Notification.permission : 'unsupported');
 
-function Dialog({ title, onClose, children, foot, style }) {
+function EditDialog({ item, busy, error, onClose, onSave }) {
+  const [form, setForm] = useState(() => ({ body: item.body, ...istInputs(item.send_at) }));
   const ref = useRef(null);
   useEffect(() => {
     ref.current?.focus();
@@ -29,32 +33,41 @@ function Dialog({ title, onClose, children, foot, style }) {
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   }, [onClose]);
+  const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
+  const title = `Message to ${profileLabel(item.profile_url)}`;
   return (
     <div className="st-scrim center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="st-modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} style={style}>
+      <div className="st-modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} style={{ width: 'min(620px,100%)', height: 'auto' }}>
         <header className="st-d-head"><h2>{title}</h2><button type="button" className="st-btn ghost icon" style={{ marginLeft: 'auto' }} aria-label="Close" onClick={onClose}><X size={16} /></button></header>
-        {children}
-        {foot && <footer className="st-d-foot">{foot}</footer>}
+        <div className="st-d-body li-form">
+          {error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{error}</p>}
+          <label className="st-label">Message<textarea className="st-input" rows={8} maxLength={MAX_MESSAGE} value={form.body} onChange={set('body')} /></label>
+          <div className="st-row">
+            <label className="st-label">Date<input className="st-input" type="date" min={istToday()} value={form.date} onChange={set('date')} /></label>
+            <label className="st-label">Time (IST)<input className="st-input" type="time" value={form.time} onChange={set('time')} /></label>
+          </div>
+        </div>
+        <footer className="st-d-foot"><button type="button" className="st-btn" onClick={onClose}>Close</button><button type="button" className="st-btn primary" disabled={busy || !form.body.trim()} onClick={() => onSave(form)}>Save</button></footer>
       </div>
     </div>
   );
 }
 
+// Orbit keeps the message and the time; the person sends it from their own LinkedIn.
 export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
-  const [data, setData] = useState(null);
+  const [messages, setMessages] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [filter, setFilter] = useState('all');
   const [editing, setEditing] = useState(null);
-  const [shot, setShot] = useState(null);
-  const [cap, setCap] = useState('');
+  const [opened, setOpened] = useState(() => new Set()); // profiles opened from here, waiting for "I sent it"
+  const [alerts, setAlerts] = useState(alertState);
 
   const load = useCallback(async () => {
     try {
-      const out = await linkedin('list');
-      setData(out);
+      setMessages((await linkedin('list')).messages || []);
       setError('');
     } catch (e) { setError(e.message); }
   }, []);
@@ -68,7 +81,7 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
     setBusy(true); setError(''); setNotice('');
     try {
       const out = await work();
-      if (done) setNotice(typeof done === 'function' ? done(out) : done);
+      setNotice(typeof done === 'function' ? done(out) : done);
       await load();
       return true;
     } catch (e) {
@@ -78,11 +91,11 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
   };
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
 
-  const account = data?.account;
-  const messages = data?.messages || [];
+  const all = messages || [];
+  const due = all.filter(m => isDue(m));
+  const shown = all.filter(m => inFilter(m, filter));
   const { links, wrong } = readLinks(form.links);
-  const ready = links.length > 0 && !wrong.length && form.body.trim() !== '' && form.body.length <= MAX_MESSAGE;
-  const stop = account && (!account.signed_in ? ACCOUNT_STOPS.signed_out : account.paused_reason && (ACCOUNT_STOPS[account.paused_reason] || ACCOUNT_STOPS.manual));
+  const ready = links.length > 0 && !wrong.length && form.body.trim() !== '' && form.date && form.time;
 
   const schedule = async () => {
     const sendAt = istSendAt(form.date, form.time);
@@ -91,30 +104,27 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
     if (ok) setForm(f => ({ ...f, links: '' }));
     return undefined;
   };
-  const test = () => act(() => linkedin('schedule', { links, body: form.body, test: true }), 'Test started. The result shows in the list in about a minute. Nothing is sent.');
-  // The same tab, not a pop-up: browsers block those or leave them blank. The sign-in page comes back here when it is done.
-  const openLogin = async () => {
-    setBusy(true); setError('');
-    try { window.location.assign((await linkedin('login')).url); } catch (e) { setError(e.message); setBusy(false); }
+  const copyAndOpen = async (m) => {
+    setError(''); setNotice('');
+    try {
+      await navigator.clipboard.writeText(m.body);
+      setNotice('Message copied. In LinkedIn, press Message, paste it with Ctrl+V and send it. Then come back and press "I sent it".');
+    } catch { setError('The message could not be copied. Copy it from the list below, then paste it in LinkedIn.'); }
+    window.open(m.profile_url, '_blank', 'noopener');
+    setOpened(s => new Set(s).add(m.id));
   };
-  const openShot = async (item) => {
-    setError('');
-    try { setShot({ item, image: (await linkedin('shot', { id: item.id })).image }); } catch (e) { setError(e.message); }
-  };
-  const closeShot = useCallback(() => setShot(null), []);
   const closeEdit = useCallback(() => setEditing(null), []);
-  const saveEdit = async () => {
-    const sendAt = istSendAt(editing.date, editing.time);
+  const saveEdit = async (f) => {
+    const sendAt = istSendAt(f.date, f.time);
     if (!sendAt) return setError('Pick a date and time.');
-    if (await act(() => linkedin('edit', { id: editing.id, body: editing.body, sendAt }), 'Message updated.')) setEditing(null);
+    if (await act(() => linkedin('edit', { id: editing.id, body: f.body, sendAt }), 'Message updated.')) setEditing(null);
     return undefined;
   };
-  const cancel = (item) => {
-    if (window.confirm(`Cancel the message to ${item.person_name || profileLabel(item.profile_url)}?`)) act(() => linkedin('cancel', { id: item.id }), 'Message cancelled.');
+  const cancel = (m) => {
+    if (window.confirm(`Cancel the message to ${profileLabel(m.profile_url)}?`)) act(() => linkedin('cancel', { id: m.id }), 'Message cancelled.');
   };
-  const saveCap = () => act(() => linkedin('settings', { dailyCap: Number(cap) }), 'Daily limit saved.').then(ok => ok && setCap(''));
+  const markSent = (m) => act(() => linkedin('sent', { id: m.id }), `Marked as sent to ${profileLabel(m.profile_url)}.`);
 
-  const shown = messages.filter(m => inFilter(m, filter));
   return (
     <div className="st">
       <style>{TASKS_CSS}{CSS}</style>
@@ -124,7 +134,7 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
           <div className="st-group-title">Show</div>
           {FILTERS.map(([key, label]) => (
             <button key={key} type="button" className="st-nav" aria-current={filter === key} onClick={() => setFilter(key)}>
-              {label}<small className="st-nav-count">{messages.filter(m => inFilter(m, key)).length}</small>
+              {label}<small className="st-nav-count">{all.filter(m => inFilter(m, key)).length}</small>
             </button>
           ))}
         </div>
@@ -136,27 +146,31 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
       </nav>
       <main className="st-main">
         <header className="st-head">
-          <div><h1>LinkedIn messages</h1><p>Sent to your connections at the time you set · India time</p></div>
+          <div><h1>LinkedIn messages</h1><p>Orbit tells you when it is time. You send it from your own LinkedIn · India time</p></div>
           <div className="st-head-tools"><button type="button" className="st-btn" disabled={busy} onClick={load}><RefreshCw size={14} />Refresh</button></div>
         </header>
         {error && !editing && <p role="alert" className="st-alert">{error}</p>}
         {notice && <p role="status" className="st-preview" style={{ marginBottom: 16 }}>{notice}</p>}
 
-        <section className="st-panel">
-          <header><h3>Account</h3></header>
-          <div className="st-body li-account">
-            {!account ? <p className="st-hint">{error ? 'The account could not be loaded.' : 'Loading'}</p> : <>
-              <p><span className={`st-dot ${stop ? 'red' : 'green'}`} />{stop || `Signed in and sending. ${account.today} of ${account.daily_cap} used for today.`}</p>
-              <label className="st-label st-row">Daily limit
-                <input className="st-input" type="number" min="1" max="25" style={{ width: 64 }} value={cap === '' ? account.daily_cap : cap} onChange={e => setCap(e.target.value)} /></label>
-              {cap !== '' && Number(cap) !== account.daily_cap && <button type="button" className="st-btn" disabled={busy} onClick={saveCap}>Save limit</button>}
-              {account.signed_in && (account.paused_reason
-                ? !['checkpoint', 'signed_out'].includes(account.paused_reason) && <button type="button" className="st-btn" disabled={busy} onClick={() => act(() => linkedin('settings', { paused: false }), 'Sending is on again.')}><Play size={14} />Resume</button>
-                : <button type="button" className="st-btn" disabled={busy} onClick={() => act(() => linkedin('settings', { paused: true }), 'Sending is paused.')}><Pause size={14} />Pause</button>)}
-              <button type="button" className={`st-btn ${account.signed_in && !['checkpoint', 'restricted'].includes(account.paused_reason) ? '' : 'primary'}`} disabled={busy} onClick={openLogin}><KeyRound size={14} />{account.signed_in ? 'Open LinkedIn' : 'Sign in to LinkedIn'}</button>
-            </>}
-          </div>
-        </section>
+        {alerts === 'default' && <div className="li-alerts"><button type="button" className="st-btn" onClick={async () => setAlerts(await Notification.requestPermission())}><Bell size={14} />Turn on alerts</button><p className="st-hint">So you are told even when another tab is in front. Orbit must be open in a tab.</p></div>}
+        {alerts === 'denied' && <p className="st-hint" style={{ marginBottom: 20 }}>Alerts are blocked for this site in your browser. Allow notifications in the site settings beside the address. Until then, the reminder shows only inside Orbit.</p>}
+
+        {due.length > 0 && (
+          <section className="st-panel">
+            <header><h3>Ready to send</h3></header>
+            <ul className="li-due">{due.map(m => {
+              const who = profileLabel(m.profile_url);
+              const went = opened.has(m.id);
+              return (
+                <li key={m.id}>
+                  <div className="what"><b>{who}</b> <span className="st-muted">{istWhen(m.send_at)}</span><p>{m.body}</p></div>
+                  <button type="button" className={`st-btn ${went ? '' : 'primary'}`} aria-label={`Copy the message and open ${who}`} onClick={() => copyAndOpen(m)}><Copy size={14} />{went ? 'Copy and open again' : 'Copy and open profile'}</button>
+                  <button type="button" className={`st-btn ${went ? 'primary' : ''}`} aria-label={`I sent the message to ${who}`} disabled={busy} onClick={() => markSent(m)}><Check size={14} />I sent it</button>
+                </li>
+              );
+            })}</ul>
+          </section>
+        )}
 
         <section className="st-panel">
           <header><h3>New message</h3></header>
@@ -170,31 +184,31 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
               <label className="st-label">Date<input className="st-input" type="date" min={istToday()} value={form.date} onChange={set('date')} required /></label>
               <label className="st-label">Time (IST)<input className="st-input" type="time" value={form.time} onChange={set('time')} required /></label>
               <button type="submit" className="st-btn primary" disabled={busy || !ready}>{links.length > 1 ? `Schedule ${links.length} messages` : 'Schedule message'}</button>
-              <button type="button" className="st-btn" disabled={busy || !ready || links.length !== 1 || Boolean(stop)} onClick={test}>Test without sending</button>
             </div>
-            <p className="st-hint">Only people already connected to the account can be messaged. Messages go one at a time, at least 3 minutes apart.</p>
           </form>
         </section>
 
         <section className="st-panel">
           <header><h3>{FILTERS.find(f => f[0] === filter)[1]}</h3></header>
-          {!shown.length ? <div className="st-empty"><b>{data ? 'No messages here' : 'Loading'}</b></div> : (
+          {!shown.length ? <div className="st-empty"><b>{messages ? 'No messages here' : error ? 'The list could not be loaded' : 'Loading'}</b></div> : (
             <div className="st-scroll"><table className="st-table li-table">
-              <thead><tr><th>Person</th><th>Message</th><th>Time (IST)</th><th>Status</th><th>Details</th><th /></tr></thead>
+              <thead><tr><th>Profile</th><th>Message</th><th>Time (IST)</th><th>Status</th><th>Scheduled by</th><th /></tr></thead>
               <tbody>{shown.map(m => {
                 const status = messageStatus(m);
-                const who = m.person_name || profileLabel(m.profile_url);
+                const who = profileLabel(m.profile_url);
                 return (
                   <tr key={m.id}>
                     <td><a href={m.profile_url} target="_blank" rel="noopener noreferrer">{who}</a></td>
                     <td className="msg"><span className="st-clamp" title={m.body}>{m.body}</span></td>
                     <td>{istWhen(m.send_at)}</td>
                     <td><span className={`st-tag ${status.tone}`}><i /><span>{status.label}</span></span></td>
-                    <td className="why">{m.reason || (m.replied_at ? `Reply seen ${istWhen(m.replied_at)}` : '')}</td>
+                    <td>{m.actor_name}</td>
                     <td><div className="st-row" style={{ flexWrap: 'nowrap' }}>
-                      {m.has_shot && <button type="button" className="st-btn sm icon" aria-label={`See the LinkedIn page for ${who}`} title="See the LinkedIn page" onClick={() => openShot(m)}><ImageIcon size={14} /></button>}
-                      {m.state === 'scheduled' && !m.test_only && <button type="button" className="st-btn sm icon" aria-label={`Edit the message to ${who}`} title="Edit" onClick={() => { setError(''); setEditing({ id: m.id, who, body: m.body, ...istInputs(m.send_at) }); }}><Pencil size={14} /></button>}
-                      {m.state === 'scheduled' && <button type="button" className="st-btn sm icon" aria-label={`Cancel the message to ${who}`} title="Cancel" disabled={busy} onClick={() => cancel(m)}><X size={14} /></button>}
+                      {m.state === 'scheduled' && <>
+                        <button type="button" className="st-btn sm icon" aria-label={`Edit the message to ${who}`} title="Edit" onClick={() => { setError(''); setEditing(m); }}><Pencil size={14} /></button>
+                        <button type="button" className="st-btn sm icon" aria-label={`Cancel the message to ${who}`} title="Cancel" disabled={busy} onClick={() => cancel(m)}><X size={14} /></button>
+                      </>}
+                      {m.state === 'sent' && !m.replied_at && <button type="button" className="st-btn sm" disabled={busy} onClick={() => act(() => linkedin('replied', { id: m.id }), `Marked as replied: ${who}.`)}><MessageSquareReply size={14} />They replied</button>}
                     </div></td>
                   </tr>
                 );
@@ -203,24 +217,7 @@ export default function LinkedInPortal({ member, onSwitchPortal, onLogout }) {
           )}
         </section>
       </main>
-      {editing && (
-        <Dialog title={`Message to ${editing.who}`} onClose={closeEdit} style={{ width: 'min(620px,100%)', height: 'auto' }}
-          foot={<><button type="button" className="st-btn" onClick={closeEdit}>Close</button><button type="button" className="st-btn primary" disabled={busy || !editing.body.trim()} onClick={saveEdit}>Save</button></>}>
-          <div className="st-d-body li-form">
-            {error && <p role="alert" className="st-alert" style={{ margin: 0 }}>{error}</p>}
-            <label className="st-label">Message<textarea className="st-input" rows={8} maxLength={MAX_MESSAGE} value={editing.body} onChange={e => setEditing(s => ({ ...s, body: e.target.value }))} /></label>
-            <div className="st-row">
-              <label className="st-label">Date<input className="st-input" type="date" min={istToday()} value={editing.date} onChange={e => setEditing(s => ({ ...s, date: e.target.value }))} /></label>
-              <label className="st-label">Time (IST)<input className="st-input" type="time" value={editing.time} onChange={e => setEditing(s => ({ ...s, time: e.target.value }))} /></label>
-            </div>
-          </div>
-        </Dialog>
-      )}
-      {shot && (
-        <Dialog title={`LinkedIn page: ${shot.item.person_name || profileLabel(shot.item.profile_url)}`} onClose={closeShot}>
-          <div className="li-shot"><img src={`data:image/jpeg;base64,${shot.image}`} alt="The LinkedIn page when the worker finished this message" /></div>
-        </Dialog>
-      )}
+      {editing && <EditDialog key={editing.id} item={editing} busy={busy} error={error} onClose={closeEdit} onSave={saveEdit} />}
     </div>
   );
 }

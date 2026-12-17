@@ -5,69 +5,76 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/atsClient', () => ({ linkedin: vi.fn() }));
 vi.mock('../../api/_lib/orbitData.js', () => ({ callData: vi.fn(), getDb: () => null }));
+vi.mock('../lib/teamAuth', async (original) => ({ ...await original(), getCachedMember: vi.fn() }));
 
 import { linkedin } from '../lib/atsClient';
 import { istInputs, messageStatus, readLinks } from '../lib/linkedin';
-import { canAccessPortal } from '../lib/teamAuth';
+import { canAccessPortal, getCachedMember } from '../lib/teamAuth';
 import { handleLinkedin } from '../../api/_lib/linkedin.js';
-import { apiKey, ticketFor } from '../../../vps-db/linkedin/keys.mjs';
+import { apiKey } from '../../../vps-db/linkedin/keys.mjs';
+import LinkedInAlerts from './LinkedInAlerts';
 import LinkedInPortal from './LinkedInPortal';
 
-const message = { id: 4, profile_url: 'https://www.linkedin.com/in/asha/', person_name: 'Asha Rao', body: 'Hi', send_at: '2026-12-20T04:30:00Z', state: 'scheduled', test_only: false };
-const account = { signed_in: true, paused_reason: null, daily_cap: 15, today: 2 };
+const ago = new Date(Date.now() - 60_000).toISOString();
+const message = { id: 4, profile_url: 'https://www.linkedin.com/in/asha/', body: 'Hi Asha', send_at: ago, state: 'scheduled', actor_name: 'Sai' };
+const who = (role, portals = []) => ({ id: 1, name: 'Vivek', role, status: 'approved', access: { portals } });
 let root, box;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const show = async (data) => {
-  linkedin.mockImplementation(async (op) => (op === 'list' ? { success: true, ...data } : { success: true, added: 2 }));
+const render = async (element) => {
   box = document.body.appendChild(document.createElement('div'));
   root = createRoot(box);
-  await act(async () => root.render(<LinkedInPortal member={{ name: 'Sai' }} />));
+  await act(async () => root.render(element));
 };
 const button = (text) => [...box.querySelectorAll('button')].find(b => b.textContent.trim() === text);
 const type = (el, value) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 });
+beforeEach(() => linkedin.mockReset());
+afterEach(async () => { if (root) await act(async () => root.unmount()); box?.remove(); root = null; vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('LinkedIn messages', () => {
-  beforeEach(() => linkedin.mockReset());
-  afterEach(async () => { if (root) await act(async () => root.unmount()); box?.remove(); root = null; });
+  const answer = (messages) => linkedin.mockImplementation(async (op) => (op === 'list' ? { messages } : { added: 2 }));
 
   it('schedules every pasted link at the chosen India time', async () => {
-    await show({ messages: [message], account });
-    expect(box.textContent).toContain('2 of 15 used for today');
-    expect(box.textContent).toContain('20 Dec');
+    answer([]);
+    await render(<LinkedInPortal member={{ name: 'Sai' }} />);
     const [links, body] = box.querySelectorAll('textarea');
     await type(links, 'https://www.linkedin.com/in/a1/\nlinkedin.com/in/b2');
     await type(body, 'Hello');
     await type(box.querySelector('input[type=date]'), '2026-12-21');
+    expect(button('Schedule 2 messages').disabled).toBe(true); // no time yet
     await type(box.querySelector('input[type=time]'), '09:15');
     await act(async () => button('Schedule 2 messages').click());
     expect(linkedin).toHaveBeenCalledWith('schedule', { links: ['https://www.linkedin.com/in/a1/', 'linkedin.com/in/b2'], body: 'Hello', sendAt: '2026-12-21T03:45:00.000Z' });
     expect(box.textContent).toContain('2 messages scheduled for 21 Dec');
   });
 
-  it('says why nothing is sent, and offers Resume only where resuming is right', async () => {
-    await show({ messages: [], account: { ...account, paused_reason: 'checkpoint' } });
-    expect(box.textContent).toContain('asking for a security check');
-    expect(button('Resume')).toBeUndefined();
-    await act(async () => root.unmount());
-    await show({ messages: [], account: { ...account, paused_reason: 'manual' } });
-    expect(button('Resume')).toBeTruthy();
-    await act(async () => root.unmount());
-    await show({ messages: [], account: { ...account, signed_in: false } });
-    expect(button('Sign in to LinkedIn')).toBeTruthy();
+  it('copies the message, opens the profile, and is sent only when the person says so', async () => {
+    answer([message]);
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    await render(<LinkedInPortal member={{ name: 'Sai' }} />);
+    expect(box.textContent).toContain('Ready to send');
+    await act(async () => button('Copy and open profile').click());
+    expect(writeText).toHaveBeenCalledWith('Hi Asha');
+    expect(open).toHaveBeenCalledWith(message.profile_url, '_blank', 'noopener');
+    expect(linkedin).not.toHaveBeenCalledWith('sent', expect.anything());
+    await act(async () => button('I sent it').click());
+    expect(linkedin).toHaveBeenCalledWith('sent', { id: 4 });
+    open.mockRestore();
   });
 
   it('reads links, times and statuses', () => {
     expect(readLinks('a.com linkedin.com/in/x1, linkedin.com/company/y')).toEqual({ links: ['linkedin.com/in/x1'], wrong: ['a.com', 'linkedin.com/company/y'] });
     expect(istInputs('2026-12-20T20:00:00Z')).toEqual({ date: '2026-12-21', time: '01:30' });
+    expect(messageStatus(message).label).toBe('Ready to send');
+    expect(messageStatus({ ...message, send_at: '2999-01-01T00:00:00Z' }).label).toBe('Scheduled');
     expect(messageStatus({ state: 'sent', replied_at: 'x' }).label).toBe('Replied');
-    expect(messageStatus({ state: 'failed', test_only: true }).label).toBe('Test failed');
   });
 
   it('is for admins and logins that were given it', () => {
-    const who = (role, portals = []) => ({ id: 1, name: 'Vivek', role, status: 'approved', access: { portals } });
     expect(canAccessPortal(who('admin'), 'linkedin')).toBe(true);
     expect(canAccessPortal(who('sales'), 'linkedin')).toBe(false);
     expect(canAccessPortal({ ...who('admin'), recruiterDemo: true }, 'linkedin')).toBe(false);
@@ -76,12 +83,35 @@ describe('LinkedIn messages', () => {
   });
 });
 
-describe('the connection to the worker', () => {
+describe('the alert on every page', () => {
+  it('shows a notification and a reminder once a message is due', async () => {
+    getCachedMember.mockReturnValue(who('admin'));
+    linkedin.mockResolvedValue({ due: [{ id: 4, send_at: ago }] });
+    const shown = vi.fn();
+    vi.stubGlobal('Notification', Object.assign(function Notification(title) { shown(title); }, { permission: 'granted' }));
+    await render(<LinkedInAlerts />);
+    expect(shown).toHaveBeenCalledExactlyOnceWith('1 LinkedIn message is ready to send');
+    expect(box.textContent).toContain('1 LinkedIn message is ready to send');
+    await act(async () => button('Later').click());
+    expect(box.textContent).toBe('');
+  });
+
+  it('asks nothing for people without the page', async () => {
+    for (const member of [null, who('sales')]) {
+      getCachedMember.mockReturnValue(member);
+      await render(<LinkedInAlerts />);
+      expect(linkedin).not.toHaveBeenCalled();
+      await act(async () => root.unmount());
+      root = null;
+    }
+  });
+});
+
+describe('the connection to the server', () => {
   const secret = 's'.repeat(40);
   beforeEach(() => { vi.stubEnv('ORBIT_DIRECT_DB_KEY', secret); vi.stubEnv('ORBIT_DIRECT_DB_URL', 'https://server.example.test/orbit-direct-db'); });
-  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-  it('uses the key and the sign-in link the worker expects, and the signed-in person as the actor', async () => {
+  it('uses the key the server expects, and the signed-in person as the actor', async () => {
     const fetched = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, added: 1 }) }));
     vi.stubGlobal('fetch', fetched);
     await handleLinkedin({ action: 'linkedin', op: 'schedule', links: ['x'], actor: 'someone else' }, { id: 7, name: 'Sai' });
@@ -89,15 +119,11 @@ describe('the connection to the worker', () => {
     expect(url).toBe('https://server.example.test/orbit-linkedin/api/schedule');
     expect(options.headers['x-orbit-linkedin-key']).toBe(apiKey(secret));
     expect(JSON.parse(options.body)).toEqual({ links: ['x'], actor: '7', actorName: 'Sai' });
-    const { url: link } = await handleLinkedin({ op: 'login' }, { id: 7 });
-    const ticket = link.split('#')[1];
-    const [expires, nonce] = ticket.split('.');
-    expect(ticket).toBe(ticketFor(secret, expires, nonce));
-    await expect(handleLinkedin({ op: '../login' }, { id: 7 })).rejects.toThrow('Unknown action');
+    for (const op of ['login', '../login', 'settings']) await expect(handleLinkedin({ op }, { id: 7 })).rejects.toThrow('Unknown action');
   });
 
-  it('passes on the worker\'s reason', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ success: false, error: 'Pick another day.' }) })));
-    await expect(handleLinkedin({ op: 'schedule' }, { id: 7 })).rejects.toMatchObject({ status: 409, message: 'Pick another day.' });
+  it('passes on the server\'s reason', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ success: false, error: 'This message has changed.' }) })));
+    await expect(handleLinkedin({ op: 'edit' }, { id: 7 })).rejects.toMatchObject({ status: 409, message: 'This message has changed.' });
   });
 });

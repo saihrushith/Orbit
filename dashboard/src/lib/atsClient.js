@@ -89,7 +89,7 @@ export const contentReject = (row) => callSales({ action: 'content', op: 'reject
 export const contentIdeas = (kind) => callSales({ action: 'content', op: 'ideas', kind });
 export const contentFromTitles = (titles, kinds, notes) => callSales({ action: 'content', op: 'fromTitles', titles, kinds, notes });
 export const contentCaption = (title, content) => callSales({ action: 'content', op: 'caption', title, content });
-// LinkedIn messages (admins only): the schedule and the account they go out from.
+// LinkedIn messages (admins only): what to send, and when to remind the person who sends it.
 export const linkedin = (op, input = {}) => callSales({ ...input, action: 'linkedin', op });
 // Sales tasks (api/tasks.js): Vivek, Deeksha and Harry work their leads; admins see everyone's and the numbers.
 async function callTasks(body, signal) {

@@ -19,7 +19,7 @@ export default function PortalGateway({
     { id: 'analytics', title: 'Analytics', text: 'Meta ads and Google Analytics: marketing, migration and combined reports.', Icon: BarChart3, color: '#e8590c' },
     { id: 'salesforce', title: 'Salesforce Data', text: 'Create and manage business enquiries.', Icon: Database, color: '#226594' },
     { id: 'content', title: 'Content studio', text: 'Social posts and blogs: preview, approve and send back.', Icon: PenSquare, color: '#7c3aed' },
-    { id: 'linkedin', title: 'LinkedIn', text: 'Schedule messages to your LinkedIn connections.', Icon: MessageSquareShare, color: '#0a66c2' },
+    { id: 'linkedin', title: 'LinkedIn', text: 'Plan LinkedIn messages and be told when to send them.', Icon: MessageSquareShare, color: '#0a66c2' },
     { id: 'email', title: 'Email • Maria', text: 'Healthcare and Universities campaigns, drafts and replies.', Icon: Mail, color: '#0078d4' },
     { id: 'email-sales', title: 'Email • Sales', text: 'IT companies, Construction and Hospitality campaigns from sales@.', Icon: Mail, color: '#5b4bc4' }
   ];

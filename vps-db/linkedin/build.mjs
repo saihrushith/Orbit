@@ -1,11 +1,11 @@
-// Writes what the server needs: release.json (the worker's files) and compose.yml, which names that release by its SHA-256.
+// Writes what the server needs: release.json (the service's files) and compose.yml, which names that release by its SHA-256.
 // A new server start waits for one upload and takes only a body with exactly that hash, so no key is needed to deliver it:
 //   node build.mjs, deploy compose.yml as project orbit-linkedin, then
 //   curl --data-binary @release.json https://n8n.srv2003019.hstgr.cloud/orbit-linkedin/release
 // The database login and the shared dashboard key come from the direct API's settings file that is already on the server.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-const files = ['worker.sql', 'queue.mjs', 'keys.mjs', 'linkedin.mjs', 'service.mjs', 'login.html'];
+const files = ['worker.sql', 'queue.mjs', 'keys.mjs', 'service.mjs'];
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const { dependencies } = JSON.parse(read('./package.json'));
 const release = JSON.stringify({ ...Object.fromEntries(files.map(name => [name, read(name)])), 'package.json': JSON.stringify({ type: 'module', private: true, dependencies }) });
@@ -14,27 +14,18 @@ writeFileSync(new URL('./release.json', import.meta.url), release);
 
 const compose = `services:
   worker:
-    image: mcr.microsoft.com/playwright:v${dependencies.playwright}-noble
-    user: pwuser
+    image: node:24-alpine
+    user: node
     init: true
     restart: unless-stopped
-    stop_grace_period: 60s
-    mem_limit: 1500m
-    cpus: 0.75
-    pids_limit: 384
-    shm_size: 256m
+    mem_limit: 256m
+    pids_limit: 128
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     env_file: [/docker/orbit-direct-api/.env]
     environment:
-      HOME: /home/pwuser
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       NPM_CONFIG_UPDATE_NOTIFIER: "false"
       RELEASE_SHA: ${sha}
-      ORBIT_LINKEDIN_PROFILE: /home/pwuser/linkedin-profile
-      ORBIT_LINKEDIN_ORIGIN: https://n8n.srv2003019.hstgr.cloud
-      ORBIT_LINKEDIN_PREFIX: /orbit-linkedin
-    volumes: ["linkedin_home:/home/pwuser"]
     networks: [orbit]
     labels:
       traefik.enable: "true"
@@ -47,11 +38,11 @@ const compose = `services:
       traefik.http.middlewares.orbit-linkedin-strip.stripprefix.prefixes: /orbit-linkedin
       traefik.http.services.orbit-linkedin.loadbalancer.server.port: "8080"
     command:
-      - /bin/bash
+      - /bin/sh
       - -c
       - |
         set -eu
-        app=/home/pwuser/release-$$RELEASE_SHA
+        app=/home/node/release-$$RELEASE_SHA
         mkdir -p "$$app"
         cd "$$app"
         if [ ! -f ready ]; then
@@ -75,8 +66,6 @@ const compose = `services:
         touch ready
         fi
         exec node service.mjs
-volumes:
-  linkedin_home:
 networks:
   orbit:
     external: true

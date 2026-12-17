@@ -1,5 +1,5 @@
 // What the LinkedIn page shows: statuses in plain words, and reading pasted profile links.
-// The worker (vps-db/linkedin/queue.mjs) checks every link and limit again.
+// The server (vps-db/linkedin/queue.mjs) checks every link and time again.
 export const MAX_MESSAGE = 3000;
 
 export function readLinks(text) {
@@ -13,34 +13,22 @@ export function profileLabel(url) {
   try { return decodeURIComponent(slug); } catch { return slug; }
 }
 
-const STATUS = {
-  scheduled: ['Scheduled', 'blue'], sending: ['Sending now', 'blue'], sent: ['Sent', 'green'], tested: ['Test passed, not sent', 'green'],
-  failed: ['Not sent', 'red'], needs_review: ['Check on LinkedIn', 'amber'], missed: ['Missed', 'red'], cancelled: ['Cancelled', '']
-};
-export function messageStatus(m) {
-  if (m.state === 'sent' && m.replied_at) return { label: 'Replied', tone: 'green' };
-  if (m.test_only && m.state !== 'tested' && m.state !== 'cancelled') return { label: m.state === 'failed' ? 'Test failed' : 'Testing', tone: m.state === 'failed' ? 'red' : 'blue' };
-  const [label, tone] = STATUS[m.state] || [m.state, ''];
-  return { label, tone };
+export const isDue = (m, now = Date.now()) => m.state === 'scheduled' && Date.parse(m.send_at) <= now;
+
+export function messageStatus(m, now) {
+  if (m.state === 'sent') return m.replied_at ? { label: 'Replied', tone: 'green' } : { label: 'Sent', tone: 'green' };
+  if (m.state === 'cancelled') return { label: 'Cancelled', tone: '' };
+  return isDue(m, now) ? { label: 'Ready to send', tone: 'amber' } : { label: 'Scheduled', tone: 'blue' };
 }
 
-export const FILTERS = [['all', 'All messages'], ['waiting', 'Scheduled'], ['sent', 'Sent'], ['replied', 'Replied'], ['problem', 'Needs attention']];
-export function inFilter(m, filter) {
-  if (filter === 'waiting') return ['scheduled', 'sending'].includes(m.state);
+export const FILTERS = [['all', 'All messages'], ['due', 'Ready to send'], ['waiting', 'Scheduled'], ['sent', 'Sent'], ['replied', 'Replied']];
+export function inFilter(m, filter, now) {
+  if (filter === 'due') return isDue(m, now);
+  if (filter === 'waiting') return m.state === 'scheduled' && !isDue(m, now);
   if (filter === 'sent') return m.state === 'sent';
   if (filter === 'replied') return Boolean(m.replied_at);
-  if (filter === 'problem') return ['failed', 'needs_review', 'missed'].includes(m.state);
   return true;
 }
-
-// Why nothing is being sent, and what to do about it.
-export const ACCOUNT_STOPS = {
-  signed_out: 'Not signed in to LinkedIn, so nothing is being sent. Sign in to start.',
-  checkpoint: 'Stopped: LinkedIn is asking for a security check. Open LinkedIn and complete it.',
-  restricted: 'Stopped: LinkedIn has restricted this account. Open LinkedIn to read its notice before you resume.',
-  layout: 'Stopped: LinkedIn\'s page did not look as expected two times in a row. Nothing more is sent until this is fixed.',
-  manual: 'Paused. Scheduled messages wait until you resume. Any more than 6 hours late will be marked missed.'
-};
 
 const WHEN = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 export const istWhen = (iso) => WHEN.format(new Date(iso));

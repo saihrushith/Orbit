@@ -1,10 +1,9 @@
-// LinkedIn messages. The queue and the signed-in browser live in the worker on the server (vps-db/linkedin); this passes requests on.
+// LinkedIn messages that people send themselves. The list is kept by a small service on the server (vps-db/linkedin); this passes requests on.
 // Both sides derive their key from ORBIT_DIRECT_DB_KEY, which the dashboard and the server already share.
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { HttpError } from './errors.js';
 
-const OPERATIONS = new Set(['list', 'schedule', 'edit', 'cancel', 'settings', 'shot']);
-const TICKET_MS = 2 * 60_000;
+const OPERATIONS = new Set(['list', 'due', 'schedule', 'edit', 'cancel', 'sent', 'replied']);
 
 function connection() {
   const secret = process.env.ORBIT_DIRECT_DB_KEY?.trim();
@@ -18,15 +17,8 @@ function connection() {
 
 export async function handleLinkedin(body, member) {
   const { action, op, ...input } = body;
-  const { secret, base } = connection();
-  if (op === 'login') {
-    // A one-time link to the sign-in page. It sits after the # so it never reaches a server log.
-    const expires = Date.now() + TICKET_MS;
-    const nonce = randomBytes(16).toString('hex');
-    const proof = createHmac('sha256', secret).update(`orbit-linkedin-login|${expires}|${nonce}`).digest('hex');
-    return { success: true, url: `${base}/login#${expires}.${nonce}.${proof}` };
-  }
   if (!OPERATIONS.has(op)) throw new HttpError(400, 'Unknown action');
+  const { secret, base } = connection();
   let res;
   try {
     res = await fetch(`${base}/api/${op}`, {
@@ -37,10 +29,10 @@ export async function handleLinkedin(body, member) {
       signal: AbortSignal.timeout(20_000)
     });
   } catch {
-    throw new HttpError(502, 'Could not reach the LinkedIn worker. Please try again.');
+    throw new HttpError(502, 'Could not reach the LinkedIn list. Please try again.');
   }
   const payload = await res.json().catch(() => null);
   if (res.ok && payload?.success) return payload;
   const ours = [400, 404, 409].includes(res.status) && payload?.error;
-  throw new HttpError(ours ? res.status : 502, payload?.error && res.status !== 401 ? payload.error : 'The LinkedIn worker is not available right now.');
+  throw new HttpError(ours ? res.status : 502, payload?.error && res.status !== 401 ? payload.error : 'The LinkedIn list is not available right now.');
 }

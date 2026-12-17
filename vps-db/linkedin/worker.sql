@@ -1,32 +1,21 @@
--- LinkedIn messages scheduled from the dashboard. One account, one message at a time.
+-- LinkedIn messages a person sends themself, with the time Orbit reminds them.
 CREATE TABLE IF NOT EXISTS public.orbit_linkedin_message (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   profile_url text NOT NULL,
-  person_name text,
   body text NOT NULL,
   send_at timestamptz NOT NULL,
-  -- a test opens the profile, writes the message and stops before Send
-  test_only boolean NOT NULL DEFAULT false,
-  state text NOT NULL DEFAULT 'scheduled'
-    CHECK (state IN ('scheduled','sending','sent','tested','failed','needs_review','missed','cancelled')),
-  reason text,
+  state text NOT NULL DEFAULT 'scheduled',
   actor text NOT NULL,
   actor_name text,
   created_at timestamptz NOT NULL DEFAULT now(),
-  attempted_at timestamptz,
   finished_at timestamptz,
-  replied_at timestamptz,
-  shot bytea
+  replied_at timestamptz
 );
-CREATE UNIQUE INDEX IF NOT EXISTS orbit_linkedin_message_once ON public.orbit_linkedin_message (profile_url, send_at, test_only) WHERE state IN ('scheduled','sending');
-CREATE INDEX IF NOT EXISTS orbit_linkedin_message_due ON public.orbit_linkedin_message (send_at, id) WHERE state = 'scheduled';
-
-CREATE TABLE IF NOT EXISTS public.orbit_linkedin_state (
-  id boolean PRIMARY KEY DEFAULT true CHECK (id),
-  signed_in boolean NOT NULL DEFAULT false,
-  paused_reason text,
-  daily_cap smallint NOT NULL DEFAULT 15 CHECK (daily_cap BETWEEN 1 AND 25),
-  replies_checked_at timestamptz,
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-INSERT INTO public.orbit_linkedin_state (id) VALUES (true) ON CONFLICT DO NOTHING;
+-- The automatic sender is gone: what only it used goes too, and anything it left unsent needs a person.
+ALTER TABLE public.orbit_linkedin_message DROP CONSTRAINT IF EXISTS orbit_linkedin_message_state_check;
+UPDATE public.orbit_linkedin_message SET state = 'cancelled' WHERE state NOT IN ('scheduled','sent','cancelled');
+ALTER TABLE public.orbit_linkedin_message ADD CONSTRAINT orbit_linkedin_message_state_check CHECK (state IN ('scheduled','sent','cancelled'));
+ALTER TABLE public.orbit_linkedin_message DROP COLUMN IF EXISTS test_only, DROP COLUMN IF EXISTS person_name,
+  DROP COLUMN IF EXISTS reason, DROP COLUMN IF EXISTS attempted_at, DROP COLUMN IF EXISTS shot;
+DROP TABLE IF EXISTS public.orbit_linkedin_state;
+CREATE UNIQUE INDEX IF NOT EXISTS orbit_linkedin_message_same ON public.orbit_linkedin_message (profile_url, send_at) WHERE state = 'scheduled';
