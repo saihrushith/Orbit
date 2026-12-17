@@ -32,7 +32,7 @@ const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
 const available = async (db) =>
   (
     await db.query(
-      "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='ats' AND data_type IN ('text','character varying')",
+      "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='ats' AND data_type IN ('text','character varying') ORDER BY ordinal_position",
     )
   ).rows
     .map((r) => r.column_name)
@@ -48,7 +48,10 @@ async function inspect(google, doc) {
     'GET',
     root + doc + '?fields=properties(timeZone),sheets(properties(sheetId,title,gridProperties))',
   );
-  return { zone: r.properties.timeZone, tabs: r.sheets.map((s) => s.properties).filter((s) => s.gridProperties) };
+  return {
+    zone: r.properties.timeZone,
+    tabs: r.sheets.map((s) => s.properties).filter((s) => s.gridProperties),
+  };
 }
 
 async function read(google, config) {
@@ -98,10 +101,13 @@ async function prepare(db, google, config, id) {
     gid,
   ]);
   check(!busy.rowCount, 'This tab already belongs to a database table.');
-  check(digest(config.headers) === digest(data.headers), 'Headers changed. Fetch and review the columns again.');
+  check(
+    digest(config.headers) === digest(data.headers),
+    'Headers changed. Fetch and review the columns again.',
+  );
   validate(config, data.headers, await available(db));
   for (const row of data.lines) {
-    for (const col of [config.key, ...config.maps.map((m) => m.source)]) {
+    for (const col of [config.key, ...config.maps.map((m) => m.source).filter(Boolean)]) {
       check(
         !String(row[data.headers.indexOf(col)] ?? '').startsWith('='),
         'Mapped columns must contain values, not formulas.',
@@ -152,7 +158,12 @@ async function apply(db, google, source) {
             ') RETURNING id',
           values,
         );
-        await db.query('INSERT INTO orbit_mapping.links VALUES ($1,$2,$3,$4)', [id, key, result.rows[0].id, base]);
+        await db.query('INSERT INTO orbit_mapping.links VALUES ($1,$2,$3,$4)', [
+          id,
+          key,
+          result.rows[0].id,
+          base,
+        ]);
       } else {
         const rc = await db.query('SELECT to_jsonb(a) AS record FROM public.ats a WHERE id=$1 FOR UPDATE', [
           prior.ats_id,
@@ -163,7 +174,9 @@ async function apply(db, google, source) {
         );
         if (cols.length)
           await db.query(
-            'UPDATE public.ats SET ' + cols.map((c, i) => quote(c) + '=$' + (i + 2)).join(',') + ' WHERE id=$1',
+            'UPDATE public.ats SET ' +
+              cols.map((c, i) => quote(c) + '=$' + (i + 2)).join(',') +
+              ' WHERE id=$1',
             [prior.ats_id, ...Object.values(patch)],
           );
         await db.query('UPDATE orbit_mapping.links SET snapshot=$3 WHERE source=$1 AND source_key=$2', [
@@ -174,7 +187,10 @@ async function apply(db, google, source) {
       }
     }
     const stats = { rows: plan.count, added: plan.added, updated: plan.updated, written: plan.writes.length };
-    await db.query('UPDATE orbit_mapping.sources SET checked=now(),error=null,stats=$2 WHERE id=$1', [id, stats]);
+    await db.query('UPDATE orbit_mapping.sources SET checked=now(),error=null,stats=$2 WHERE id=$1', [
+      id,
+      stats,
+    ]);
     await db.query('COMMIT');
     return stats;
   } catch (e) {
@@ -188,7 +204,8 @@ async function run(pool, google, id, drive, actor) {
   try {
     const lock = await db.query("SELECT pg_try_advisory_lock(hashtext('ats-map:'||$1::text)) AS ok", [id]);
     check(lock.rows[0].ok, 'Already syncing. Refresh shortly.');
-    const source = (await db.query('SELECT * FROM orbit_mapping.sources WHERE id=$1 AND enabled', [id])).rows[0];
+    const source = (await db.query('SELECT * FROM orbit_mapping.sources WHERE id=$1 AND enabled', [id]))
+      .rows[0];
     check(source, 'Connection paused or missing.');
     check(
       !source.config.oauth || !actor || source.actor === String(actor),
@@ -366,7 +383,10 @@ export async function databaseService(pool, google, schedule = true) {
           .filter((c) => !c.config.oauth || c.actor === String(actor))
           .map(({ actor, ...rest }) => rest),
         drive: drive && (await drive.status(actor)),
-        registered: [...registry.values()].map((s) => ({ ...s, direct: !!google && legacy.has(s.table_name) })),
+        registered: [...registry.values()].map((s) => ({
+          ...s,
+          direct: !!google && legacy.has(s.table_name),
+        })),
         connected: !!google,
         vault: vault?.status(),
         fields: await available(pool),
@@ -389,7 +409,8 @@ export async function databaseService(pool, google, schedule = true) {
     if (op === 'retry') return { success: true, stats: await run(pool, google, id, drive, actor) };
     check(op === 'preview' || op === 'save', 'Unknown operation.');
     const plan = await prepare(pool, client, config);
-    if (op === 'preview') return { success: true, examples: plan.examples, count: plan.count, token: plan.token };
+    if (op === 'preview')
+      return { success: true, examples: plan.examples, count: plan.count, token: plan.token };
     check(token === plan.token, 'The sheet or mapping has changed. Preview again.');
     const saved = await pool.query(
       'INSERT INTO orbit_mapping.sources(doc,gid,config,actor) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id',

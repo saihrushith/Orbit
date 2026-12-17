@@ -21,6 +21,10 @@ const initial = (scope) => ({
 });
 const canonical = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const aliases = {
+  workemail: 'Email',
+  submittedatutc: 'Date',
+  whichvisatypeareyoulookingfor: 'Position',
+  visatype: 'Position',
   name: 'Full Name',
   fullname: 'Full Name',
   emailaddress: 'Email',
@@ -78,7 +82,8 @@ export default function DatabasePanel({ scope, close }) {
           if (t.ready) ready++;
         }
       } catch {
-        for (const s of data.registered.filter((s) => s.doc === doc)) labels[s.table_name] = 'Access not verified';
+        for (const s of data.registered.filter((s) => s.doc === doc))
+          labels[s.table_name] = 'Access not verified';
       }
       setAccess((previous) => ({ ...previous, ...labels }));
     }
@@ -113,14 +118,29 @@ export default function DatabasePanel({ scope, close }) {
     show(null);
     fail('');
   }
-  function map(source, values) {
-    const maps = config.maps.filter((m) => m.source !== source);
-    const m = { source, type: 'Trim', write: false, ...config.maps.find((m) => m.source === source), ...values };
-    change({ maps: m.target ? [...maps, m] : maps });
+  function map(target, values, reset = false) {
+    const maps = config.maps.filter((m) => m.target !== target);
+    const m = {
+      target,
+      type: target.includes('Email')
+        ? 'Email'
+        : target.includes('Date')
+          ? 'Date'
+          : target === 'PhoneNumber'
+            ? 'Phone'
+            : 'Trim',
+      write: false,
+      ...(!reset && config.maps.find((m) => m.target === target)),
+      ...values,
+    };
+    change({ maps: m.source || m.fixed !== undefined ? [...maps, m] : maps });
   }
   const filtered =
     data?.tables.filter((t) =>
-      [t.schema, t.name, ...t.columns.map((c) => c.name)].join(' ').toLowerCase().includes(query.toLowerCase()),
+      [t.schema, t.name, ...t.columns.map((c) => c.name)]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.toLowerCase()),
     ) || [];
   const table = filtered.find((t) => t.schema + '.' + t.name === selected) || filtered[0];
   const current = data?.connections.filter((c) => c.config.scope === scope) || [];
@@ -190,7 +210,9 @@ export default function DatabasePanel({ scope, close }) {
               drive={data.drive}
               run={run}
               load={load}
-              known={new Set([...data.registered, ...data.connections.map((c) => c.config)].map((s) => s.doc))}
+              known={
+                new Set([...data.registered, ...data.connections.map((c) => c.config)].map((s) => s.doc))
+              }
               select={async (f) => {
                 const config = {
                   ...initial(scope),
@@ -234,8 +256,8 @@ export default function DatabasePanel({ scope, close }) {
                     {table.schema}.{table.name}
                   </h3>
                   <small>
-                    {table.columns.length} columns · ~{Number(table.estimate).toLocaleString()} rows estimated ·
-                    Declared foreign keys only
+                    {table.columns.length} columns · ~{Number(table.estimate).toLocaleString()} rows estimated
+                    · Declared foreign keys only
                   </small>
                   {table.schema === 'public' && table.name === 'ats' && (
                     <p>Migration and Marketing share these fields. References determines the workspace.</p>
@@ -278,20 +300,21 @@ export default function DatabasePanel({ scope, close }) {
                     {c.config.alias} · {c.enabled ? 'Enabled' : 'Paused'}
                   </h3>
                   <small>
-                    {c.config.tab} → ATS · Key {c.config.key} · {c.config.zone} · Last success {label(c.checked)}
+                    {c.config.tab} → ATS · Key {c.config.key} · {c.config.zone} · Last success{' '}
+                    {label(c.checked)}
                   </small>
                   {c.stats && (
                     <p>
-                      {c.stats.rows} rows · {c.stats.added} added · {c.stats.updated} updated · {c.stats.written}{' '}
-                      cells written back
+                      {c.stats.rows} rows · {c.stats.added} added · {c.stats.updated} updated ·{' '}
+                      {c.stats.written} cells written back
                     </p>
                   )}
                   {c.error && <p role="alert">{c.error}</p>}
                   <details>
                     <summary>Column mapping</summary>
                     {c.config.maps.map((m) => (
-                      <p key={m.source}>
-                        {m.source} {m.write ? '↔' : '→'} {m.target} · {m.type}
+                      <p key={m.target}>
+                        {m.source || 'Fixed · ' + m.fixed} {m.write ? '↔' : '→'} {m.target} · {m.type}
                       </p>
                     ))}
                   </details>
@@ -324,8 +347,8 @@ export default function DatabasePanel({ scope, close }) {
               <h3>Registered Google tabs · all workspaces</h3>
               <button onClick={() => run(checkAccess)}>Check registered access</button>
               <small>
-                Read-only check of file permissions and tab IDs using the service account and designated Google
-                account. No sync changes.
+                Read-only check of file permissions and tab IDs using the service account and designated
+                Google account. No sync changes.
               </small>
               <table>
                 <thead>
@@ -401,8 +424,9 @@ export default function DatabasePanel({ scope, close }) {
                   </label>
                   {!data.connected && (
                     <p role="status">
-                      Google not connected. Enable the Sheets API, share the spreadsheet with the service account
-                      as Editor and open Google credentials to save the key. Existing connections keep running.
+                      Google not connected. Enable the Sheets API, share the spreadsheet with the service
+                      account as Editor and open Google credentials to save the key. Existing connections keep
+                      running.
                     </p>
                   )}
                 </>
@@ -417,7 +441,10 @@ export default function DatabasePanel({ scope, close }) {
                         onChange={(e) => {
                           const raw = e.target.value.trim();
                           setTabs([]);
-                          change({ ...initial(scope), doc: raw.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1] || raw });
+                          change({
+                            ...initial(scope),
+                            doc: raw.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1] || raw,
+                          });
                         }}
                       />
                     </label>
@@ -492,55 +519,118 @@ export default function DatabasePanel({ scope, close }) {
                     ])}
                   </div>
                   <p>
-                    Use an ID that never changes. Times use HH:mm and convert to India time. Dates without a time
-                    keep their calendar day.
+                    Use an ID that never changes. Times use HH:mm and convert to India time. Dates without a
+                    time keep their calendar day.
                   </p>
-                  <h3>3. Map and normalize columns</h3>
+                  <h3>3. Choose what goes into each ATS column</h3>
+                  <p>
+                    Map Email or PhoneNumber from the sheet. Fixed values are set when a lead is created.
+                    Leave unused fields blank. References uses the workspace value above. Internal IDs are
+                    automatic.
+                  </p>
+                  <p>
+                    {config.maps.length} of {data.fields.length} fields selected ·{' '}
+                    {config.maps.filter((m) => m.write).length} two-way
+                  </p>
                   <table>
                     <thead>
                       <tr>
-                        <th>Google header</th>
-                        <th>ATS field</th>
-                        <th>Normalization</th>
-                        <th>Write back</th>
+                        <th>ATS column</th>
+                        <th>Value from Google Sheets or fixed text</th>
+                        <th>Format</th>
+                        <th>Sync</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {config.headers.map((source) => {
-                        const m = config.maps.find((m) => m.source === source);
+                      {data.fields.map((target) => {
+                        const m = config.maps.find((x) => x.target === target);
+                        const fixed = m?.fixed !== undefined;
                         return (
-                          <tr key={source}>
-                            <td>{source}</td>
+                          <tr key={target}>
                             <td>
-                              <select
-                                aria-label={'Target ' + source}
-                                value={m?.target || ''}
-                                onChange={(e) => map(source, { target: e.target.value })}
-                              >
-                                <option value="">Ignore</option>
-                                {options(data.fields)}
-                              </select>
+                              <strong>
+                                {target === 'PhoneNumber'
+                                  ? 'Phone number'
+                                  : target === 'AlternateEmail'
+                                    ? 'Alternate email'
+                                    : target}
+                              </strong>
                             </td>
                             <td>
                               <select
-                                aria-label={'Normalize ' + source}
-                                disabled={!m}
-                                value={m?.type || 'Trim'}
-                                onChange={(e) => map(source, { type: e.target.value })}
+                                style={{ maxWidth: '340px' }}
+                                aria-label={'Source for ' + target}
+                                value={fixed ? 'fixed' : m ? String(config.headers.indexOf(m.source)) : ''}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  map(
+                                    target,
+                                    v === 'fixed'
+                                      ? { fixed: '' }
+                                      : v === ''
+                                        ? {}
+                                        : { source: config.headers[Number(v)] },
+                                    true,
+                                  );
+                                }}
                               >
-                                {options(data.types)}
+                                <option value="">Leave blank</option>
+                                {!['Email', 'AlternateEmail', 'PhoneNumber'].includes(target) && (
+                                  <option value="fixed">Enter a fixed value…</option>
+                                )}
+                                <optgroup label="Sheet columns">
+                                  {config.headers.map((h, i) => {
+                                    const used = config.maps.find(
+                                      (x) => x.source === h && x.target !== target,
+                                    );
+                                    return (
+                                      <option key={h} value={i} disabled={!!used}>
+                                        {h}
+                                        {used ? ' (used for ' + used.target + ')' : ''}
+                                      </option>
+                                    );
+                                  })}
+                                </optgroup>
                               </select>
-                            </td>
-                            <td>
-                              <label>
+                              {fixed && (
                                 <input
-                                  type="checkbox"
-                                  checked={!!m?.write}
-                                  disabled={config.readOnly || !m || source === config.key}
-                                  onChange={(e) => map(source, { write: e.target.checked })}
-                                />{' '}
-                                Two-way
-                              </label>
+                                  aria-label={'Fixed ' + target}
+                                  placeholder={'Enter ' + target}
+                                  value={m.fixed}
+                                  maxLength={2000}
+                                  onChange={(e) => map(target, { fixed: e.target.value })}
+                                />
+                              )}
+                            </td>
+                            <td>
+                              {m && (
+                                <select
+                                  aria-label={'Format ' + target}
+                                  value={m.type}
+                                  onChange={(e) => map(target, { type: e.target.value })}
+                                >
+                                  {options(data.types)}
+                                </select>
+                              )}
+                            </td>
+                            <td>
+                              {fixed
+                                ? 'On creation'
+                                : m &&
+                                  (m.source === config.key ? (
+                                    'ID · read only'
+                                  ) : config.readOnly ? (
+                                    'Import only'
+                                  ) : (
+                                    <label>
+                                      <input
+                                        type="checkbox"
+                                        checked={!!m.write}
+                                        onChange={(e) => map(target, { write: e.target.checked })}
+                                      />{' '}
+                                      Two-way
+                                    </label>
+                                  ))}
                             </td>
                           </tr>
                         );
@@ -548,11 +638,20 @@ export default function DatabasePanel({ scope, close }) {
                     </tbody>
                   </table>
                   <p>
+                    Unused sheet columns ·{' '}
+                    {config.headers.filter((h) => !config.maps.some((m) => m.source === h)).join(', ') ||
+                      'None'}
+                  </p>
+                  <p>
                     Only linked rows sync back. Each new source ID creates a new ATS lead, even if that email
                     already exists in another source. Do not import a tab already feeding ATS.
                   </p>
                   <button
-                    disabled={!config.key || !config.maps.length}
+                    disabled={
+                      !config.key ||
+                      !config.maps.some((m) => m.target === 'Email' || m.target === 'PhoneNumber') ||
+                      config.maps.some((m) => m.fixed !== undefined && !m.fixed.trim())
+                    }
                     onClick={() => run(async () => show(await databaseRequest('preview', { config })))}
                   >
                     Preview import
@@ -564,7 +663,7 @@ export default function DatabasePanel({ scope, close }) {
                         <thead>
                           <tr>
                             {config.maps.map((m) => (
-                              <th key={m.source}>{m.target}</th>
+                              <th key={m.target}>{m.target}</th>
                             ))}
                           </tr>
                         </thead>
@@ -572,7 +671,7 @@ export default function DatabasePanel({ scope, close }) {
                           {preview.examples.map((row, i) => (
                             <tr key={i}>
                               {config.maps.map((m) => (
-                                <td key={m.source}>{row[m.target]}</td>
+                                <td key={m.target}>{row[m.target]}</td>
                               ))}
                             </tr>
                           ))}

@@ -73,7 +73,11 @@ test(
             {
               properties,
               data: [
-                { rowData: lines.map((row) => ({ values: row.map((formattedValue) => ({ formattedValue })) })) },
+                {
+                  rowData: lines.map((row) => ({
+                    values: row.map((formattedValue) => ({ formattedValue })),
+                  })),
+                },
               ],
             },
           ],
@@ -101,3 +105,28 @@ test(
     await pg.close();
   },
 );
+test('fixed position and owner are insert defaults and cannot write back', () => {
+  const maps = [
+    ...config.maps,
+    ...['Position', 'Assigned To'].map((target) => ({
+      target,
+      fixed: ' Example ',
+      type: 'Trim',
+      write: false,
+    })),
+  ];
+  const cfg = { ...config, maps },
+    available = maps.map((m) => m.target);
+  validate(cfg, cfg.headers, available);
+  const rows = [['1', 'a@example.org']];
+  const { base, patch } = planRows(cfg, rows, []).changes[0];
+  assert.equal(patch.Position, 'Example');
+  assert.equal(patch['Assigned To'], 'Example');
+  const next = planRows(cfg, rows, [
+    { source_key: '1', snapshot: base, current: { ...base, Position: 'Changed' } },
+  ]);
+  assert.deepEqual(next.changes, []);
+  assert.deepEqual(next.writes, []);
+  maps[1].write = true;
+  assert.throws(() => validate(cfg, cfg.headers, available));
+});
