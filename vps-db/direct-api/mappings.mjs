@@ -14,6 +14,14 @@ export const fields = [
   'PhoneNumber',
   'Region',
   'Position',
+  'Status',
+  'Qualified Lead',
+  'Sales Qualified Lead',
+  'Lead Relevancy',
+  'Top Priority',
+  'Category',
+  'Assigned To',
+  'Lead Status',
   'New Comments',
   'Latest Comments',
   'Date',
@@ -52,7 +60,9 @@ export function normalize(value, type, config, reverse = false) {
         d.isValid && d.toFormat(format) === v && (!time || d.getPossibleOffsets().length === 1),
         'Invalid or ambiguous date. Check the format and time zone.',
       );
-      return (time ? d.setZone(reverse ? config.zone : 'Asia/Kolkata') : d).toFormat(reverse ? source : target);
+      return (time ? d.setZone(reverse ? config.zone : 'Asia/Kolkata') : d).toFormat(
+        reverse ? source : target,
+      );
     }
     default:
       check(false, 'Choose a normalization rule.');
@@ -82,9 +92,15 @@ export function validate(config, headers, available) {
     columns = new Set();
   for (const m of maps) {
     check(
-      headers.includes(m.source) &&
-        m.source &&
-        !columns.has(m.source) &&
+      (Object.hasOwn(m, 'fixed')
+        ? typeof m.fixed === 'string' &&
+          m.fixed.trim() &&
+          m.fixed.length <= 2000 &&
+          !m.fixed.trim().startsWith('=') &&
+          !m.source &&
+          !m.write &&
+          !['Email', 'PhoneNumber', 'AlternateEmail'].includes(m.target)
+        : headers.includes(m.source) && m.source && !columns.has(m.source)) &&
         fields.includes(m.target) &&
         available.includes(m.target) &&
         !targets.has(m.target) &&
@@ -93,7 +109,7 @@ export function validate(config, headers, available) {
     );
     check(!m.write || m.source !== key, 'The identity column cannot be written back.');
     targets.add(m.target);
-    columns.add(m.source);
+    if (m.source) columns.add(m.source);
   }
   check(targets.has('Email') || targets.has('PhoneNumber'), 'Map an email or phone for the lead.');
 }
@@ -124,7 +140,7 @@ export function planRows(config, lines, links) {
       const name = m.target;
       let value;
       try {
-        value = normalize(line[col], m.type, config);
+        value = normalize(m.fixed ?? line[col], m.type, config);
       } catch (e) {
         throw new RequestError(400, 'Row ' + row + ', ' + name + '. ' + e.message);
       }
