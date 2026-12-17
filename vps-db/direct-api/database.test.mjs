@@ -195,3 +195,17 @@ test('combined comments preserve label order, skip blanks and never send a combi
   m.parts.push(m.parts[0]);
   assert.throws(check);
 });
+test('mixed ISO imports, numeric date choices, offsets and precision on writeback', () => {
+  const cfg = { ...config, format: 'auto' };
+  const stamp = '2026-12-02T05:51:41.922Z';
+  for (const format of ['auto', 'iso', 'dd/MM/yyyy']) {
+    assert.equal(normalize(stamp, 'Date', { ...cfg, format }), '02/12/2026');
+    assert.equal(normalize(stamp, 'Date and time', { ...cfg, format }), '02/12/2026 11:21');
+  }
+  assert.equal(normalize('2026-12-02T23:30:00-04:00', 'Date', cfg), '03/12/2026');
+  assert.equal(normalize('03/12/2026', 'Date', cfg, true, stamp), '2026-12-03T05:51:41.922Z');
+  assert.equal(normalize('13/12/2026 5:01 PM', 'Date and time', cfg), '14/12/2026 03:31');
+  assert.throws(() => normalize('02/12/2026', 'Date', cfg));
+  assert.equal(normalize('02/12/2026', 'Date', { ...cfg, format: 'MM/dd/yyyy' }), '12/02/2026');
+  assert.throws(() => normalize('2026-02-30T11:00:00Z', 'Date', cfg));
+});

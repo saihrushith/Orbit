@@ -12,7 +12,7 @@ const initial = (scope) => ({
   alias: '',
   reference: scope === 'marketing' ? 'Marketing Leads' : 'Migration Leads',
   zone: 'Asia/Kolkata',
-  format: 'dd/MM/yyyy',
+  format: 'auto',
   key: '',
   maps: [],
   headers: [],
@@ -518,17 +518,26 @@ export default function DatabasePanel({ scope, close }) {
                         new Set([config.zone, 'Asia/Kolkata', 'UTC', ...Intl.supportedValuesOf('timeZone')]),
                       ),
                     )}
-                    {field('format', 'Input date format', [
-                      'dd/MM/yyyy',
-                      'MM/dd/yyyy',
-                      'yyyy-MM-dd',
-                      'dd-MM-yyyy',
-                    ])}
+                    <label>
+                      Input date format
+                      <select value={config.format} onChange={(e) => change({ format: e.target.value })}>
+                        <option value="auto">Auto-detect (including ISO 8601)</option>
+                        <option value="iso">ISO 8601 · 2026-12-02T05:51:41.922Z</option>
+                        <option value="dd/MM/yyyy">Day first · 02/12/2026</option>
+                        <option value="MM/dd/yyyy">Month first · 12/02/2026</option>
+                        <option value="yyyy-MM-dd">Year first · 2026-12-02</option>
+                        <option value="dd-MM-yyyy">Day first · 02-12-2026</option>
+                        <option value="MM-dd-yyyy">Month first · 12-02-2026</option>
+                        <option value="yyyy/MM/dd">Year first · 2026/12/02</option>
+                      </select>
+                    </label>
                   </div>
                   <p>
-                    Use an ID that never changes. Times use HH:mm and convert to India time. Dates without a
-                    time keep their calendar day.
+                    Use a stable row ID. Timestamps with Z or an offset convert to India time. Other times use
+                    the source time zone. Dates without times keep their day. For 02/12/2026, choose day first
+                    or month first.
                   </p>
+                  <p>2026-12-02T05:51:41.922Z → Date: 02/12/2026 · Date and time: 02/12/2026 11:21 IST</p>
                   <h3>3. Choose what goes into each ATS column</h3>
                   <p>
                     Select a sheet column or type a value for every new lead. When both are set, the text

@@ -28,7 +28,93 @@ export const fields = [
   'Screening Date',
   'Candidate Follow-up Date',
 ];
-export function normalize(value, type, config, reverse = false) {
+const india = 'Asia/Kolkata';
+const dateFormats = [
+  'auto',
+  'iso',
+  'dd/MM/yyyy',
+  'MM/dd/yyyy',
+  'yyyy-MM-dd',
+  'dd-MM-yyyy',
+  'MM-dd-yyyy',
+  'yyyy/MM/dd',
+];
+const isoStamp = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(:\d\d(?:\.\d{1,9})?)?(Z|[+-]\d\d:?\d\d)?$/i;
+const dateError =
+  'Invalid or ambiguous date. Choose day first or month first under Input date format and check the source time zone.';
+function timestamp(match, zone) {
+  const [, day, clock, seconds = '', offset = ''] = match;
+  if (offset.length > 1) check(/^[+-](?:[01]\d|2[0-3]):?[0-5]\d$/.test(offset), dateError);
+  const d = DateTime.fromISO(day + 'T' + clock + seconds + offset.toUpperCase(), { zone, setZone: true });
+  check(
+    d.isValid &&
+      d.toFormat('yyyy-MM-dd HH:mm') === day + ' ' + clock &&
+      (offset || d.getPossibleOffsets().length === 1),
+    dateError,
+  );
+  return d;
+}
+
+function dateValue(v, time, config, reverse, original) {
+  const target = 'dd/MM/yyyy' + (time ? ' HH:mm' : '');
+  const stamp = isoStamp.exec(reverse ? String(original ?? '').trim() : v);
+  if (!reverse && stamp) return timestamp(stamp, config.zone).setZone(india).toFormat(target);
+  if (reverse) {
+    const d = DateTime.fromFormat(v, target, { zone: india });
+    check(d.isValid && d.toFormat(target) === v, dateError);
+    if (stamp) {
+      // ATS edits only the visible components. Keep the source offset and sub-minute precision.
+      const prior = timestamp(stamp, config.zone);
+      const local = prior.setZone(india);
+      const changed = local
+        .set({
+          year: d.year,
+          month: d.month,
+          day: d.day,
+          ...(time ? { hour: d.hour, minute: d.minute } : {}),
+        })
+        .setZone(prior.zone);
+      return (
+        changed.toFormat('yyyy-MM-dd') +
+        stamp[0][10] +
+        changed.toFormat('HH:mm') +
+        (stamp[3] || '') +
+        (stamp[4] || '')
+      );
+    }
+    if (config.format === 'iso') return time ? d.toUTC().toISO() : d.toISODate();
+    const format = config.format === 'auto' ? 'yyyy-MM-dd' : config.format;
+    return (time ? d.setZone(config.zone) : d).toFormat(format + (time ? ' HH:mm' : ''));
+  }
+  const m = /^(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})(?:[ T](\d{1,2}):(\d\d)(?::(\d\d))?\s*(am|pm)?)?$/i.exec(v);
+  check(m, dateError);
+  const [, a, sep, b, c, h, min, sec, ampm] = m;
+  const yearFirst = a.length === 4;
+  if (config.format === 'iso')
+    check(yearFirst && sep === '-' && !h && b.length === 2 && c.length === 2, dateError);
+  check((yearFirst ? c.length <= 2 : c.length === 4) && (!time || h), dateError);
+  let monthFirst = config.format.startsWith('MM');
+  if (!yearFirst && (config.format === 'auto' || config.format.startsWith('yyyy'))) {
+    check(+a > 12 || +b > 12 || +a === +b, dateError);
+    monthFirst = +b > 12;
+  }
+  if (ampm) check(+h >= 1 && +h <= 12, dateError);
+  const hour = ampm ? (+h % 12) + (ampm.toLowerCase() === 'pm' ? 12 : 0) : +(h || 0);
+  const d = DateTime.fromObject(
+    {
+      year: +(yearFirst ? a : c),
+      month: +(yearFirst || !monthFirst ? b : a),
+      day: +(yearFirst ? c : monthFirst ? b : a),
+      hour,
+      minute: +(min || 0),
+      second: +(sec || 0),
+    },
+    { zone: h ? config.zone : 'UTC' },
+  );
+  check(d.isValid && d.hour === hour && (!h || d.getPossibleOffsets().length === 1), dateError);
+  return (h ? d.setZone(india) : d).toFormat(target);
+}
+export function normalize(value, type, config, reverse = false, original) {
   const raw = String(value ?? '');
   const v = raw.trim();
   if (!v) return '';
@@ -50,20 +136,8 @@ export function normalize(value, type, config, reverse = false) {
     case 'Uppercase':
       return v.toUpperCase();
     case 'Date':
-    case 'Date and time': {
-      const time = type !== 'Date';
-      const source = config.format + (time ? ' HH:mm' : '');
-      const target = 'dd/MM/yyyy' + (time ? ' HH:mm' : '');
-      const format = reverse ? target : source;
-      const d = DateTime.fromFormat(v, format, { zone: reverse ? 'Asia/Kolkata' : config.zone });
-      check(
-        d.isValid && d.toFormat(format) === v && (!time || d.getPossibleOffsets().length === 1),
-        'Invalid or ambiguous date. Check the format and time zone.',
-      );
-      return (time ? d.setZone(reverse ? config.zone : 'Asia/Kolkata') : d).toFormat(
-        reverse ? source : target,
-      );
-    }
+    case 'Date and time':
+      return dateValue(v, type !== 'Date', config, reverse, original);
     default:
       check(false, 'Choose a normalization rule.');
   }
@@ -81,9 +155,7 @@ export function validate(config, headers, available) {
   );
   check(typeof alias === 'string' && alias.trim() && alias.length <= 100, 'Enter a source alias.');
   check(
-    DateTime.now().setZone(zone).isValid &&
-      typeof zone === 'string' &&
-      ['dd/MM/yyyy', 'MM/dd/yyyy', 'yyyy-MM-dd', 'dd-MM-yyyy'].includes(format),
+    DateTime.now().setZone(zone).isValid && typeof zone === 'string' && dateFormats.includes(format),
     'Check date and timezone.',
   );
   check(headers.includes(key) && key, 'Choose a stable unique key.');
@@ -206,7 +278,7 @@ export function planRows(config, lines, links) {
         );
         if (!prior || current !== value) patch[name] = value;
       } else if (m.write && current !== value) {
-        const output = normalize(current, m.type, config, true);
+        const output = normalize(current, m.type, config, true, line[col]);
         check(
           normalize(output, m.type, config) === current,
           'ATS value cannot round-trip at row ' + row + ', ' + name,
