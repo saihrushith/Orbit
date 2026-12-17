@@ -159,3 +159,39 @@ test('manual contacts and insert defaults preview, retry, then accept sheet chan
   assert.equal(planRows(cfg, [['1', 'Canada']], links).changes[0].patch.Region, 'Canada');
   assert.throws(() => planRows({ ...cfg, maps: [{ ...cfg.maps[0], fixed: 'invalid' }] }, [['1', '']], []));
 });
+test('combined comments preserve label order, skip blanks and never send a combined answer back', () => {
+  const m = {
+    target: 'New Comments',
+    type: 'Text',
+    write: false,
+    parts: [
+      { source: 'Age', label: 'Age' },
+      { source: 'Country', label: 'Current Country' },
+      { source: 'Visa', label: 'Visa Interested:' },
+    ],
+  };
+  const c = {
+    ...config,
+    headers: [...config.headers, 'Visa', 'Age', 'Country'],
+    maps: [...config.maps, m, { target: 'Region', source: 'Country', type: 'Trim' }],
+  };
+  const check = () => validate(c, c.headers, ['Email', 'New Comments', 'Region']);
+  check();
+  const rows = [['1', 'a@example.org', 'No', '37', 'Australia']];
+  const first = planRows(c, rows, []);
+  assert.equal(first.examples[0]['New Comments'], 'Age: 37\nCurrent Country: Australia\nVisa Interested: No');
+  const { base } = first.changes[0];
+  const links = [{ source_key: '1', snapshot: base, current: base }];
+  rows[0][3] = '';
+  assert.equal(
+    planRows(c, rows, links).changes[0].patch['New Comments'],
+    'Current Country: Australia\nVisa Interested: No',
+  );
+  links[0].current = { ...base, 'New Comments': 'manual' };
+  assert.throws(() => planRows(c, rows, links), /Both sides/);
+  m.write = true;
+  assert.throws(check);
+  m.write = false;
+  m.parts.push(m.parts[0]);
+  assert.throws(check);
+});

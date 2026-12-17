@@ -133,7 +133,7 @@ export default function DatabasePanel({ scope, close }) {
       ...(!reset && config.maps.find((m) => m.target === target)),
       ...values,
     };
-    change({ maps: m.source || m.fixed !== undefined ? [...maps, m] : maps });
+    change({ maps: m.parts || m.source || m.fixed !== undefined ? [...maps, m] : maps });
   }
   const filtered =
     data?.tables.filter((t) =>
@@ -317,7 +317,10 @@ export default function DatabasePanel({ scope, close }) {
                     <summary>Column mapping</summary>
                     {c.config.maps.map((m) => (
                       <p key={m.target}>
-                        {m.source || 'Fixed · ' + m.fixed} {m.write ? '↔' : '→'} {m.target} · {m.type}
+                        {m.parts?.map((p) => p.label + ' ← ' + p.source).join(' · ') ||
+                          m.source ||
+                          'Fixed · ' + m.fixed}{' '}
+                        {m.write ? '↔' : '→'} {m.target} · {m.type}
                         {m.fallback && ' · If blank: ' + m.fallback}
                       </p>
                     ))}
@@ -565,6 +568,132 @@ export default function DatabasePanel({ scope, close }) {
                       </tr>
                       {data.fields.map((target) => {
                         const m = config.maps.find((x) => x.target === target);
+                        if (m?.parts) {
+                          const update = (parts) => map(target, { parts });
+                          const move = (i, j) => {
+                            const parts = [...m.parts];
+                            [parts[i], parts[j]] = [parts[j], parts[i]];
+                            update(parts);
+                          };
+                          return (
+                            <tr key={target}>
+                              <td>
+                                <strong>New Comments</strong>
+                                <p>Import only</p>
+                              </td>
+                              <td colSpan={4}>
+                                <strong>Combine columns</strong>
+                                <p>
+                                  Each answer appears on its own line as Label: Value. Empty answers are
+                                  skipped. You can reuse columns mapped above.
+                                </p>
+                                {m.parts.map((part, i) => (
+                                  <div key={part.source} className="odb-row">
+                                    <label>
+                                      Sheet column
+                                      <select
+                                        style={{ maxWidth: 280 }}
+                                        value={part.source}
+                                        onChange={(e) =>
+                                          update(
+                                            m.parts.map((p, j) =>
+                                              j === i
+                                                ? {
+                                                    source: e.target.value,
+                                                    label: e.target.value.slice(0, 200),
+                                                  }
+                                                : p,
+                                            ),
+                                          )
+                                        }
+                                      >
+                                        {config.headers.map((h) => (
+                                          <option
+                                            key={h}
+                                            disabled={m.parts.some((p, j) => j !== i && p.source === h)}
+                                          >
+                                            {h}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                    <label>
+                                      Line label
+                                      <input
+                                        value={part.label}
+                                        maxLength={200}
+                                        onChange={(e) =>
+                                          update(
+                                            m.parts.map((p, j) =>
+                                              j === i ? { ...p, label: e.target.value } : p,
+                                            ),
+                                          )
+                                        }
+                                      />
+                                    </label>
+                                    <button
+                                      type="button"
+                                      aria-label={'Move up ' + part.source}
+                                      disabled={!i}
+                                      onClick={() => move(i, i - 1)}
+                                    >
+                                      ↑
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={'Move down ' + part.source}
+                                      disabled={i === m.parts.length - 1}
+                                      onClick={() => move(i, i + 1)}
+                                    >
+                                      ↓
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => update(m.parts.filter((_, j) => j !== i))}
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                ))}
+                                <div className="odb-row">
+                                  <label>
+                                    Add column
+                                    <select
+                                      value=""
+                                      onChange={(e) =>
+                                        update([
+                                          ...m.parts,
+                                          { source: e.target.value, label: e.target.value.slice(0, 200) },
+                                        ])
+                                      }
+                                    >
+                                      <option value="" disabled>
+                                        Choose a column…
+                                      </option>
+                                      {options(
+                                        config.headers.filter((h) => !m.parts.some((p) => p.source === h)),
+                                      )}
+                                    </select>
+                                  </label>
+                                  <label>
+                                    Default if all answers are blank
+                                    <input
+                                      maxLength={2000}
+                                      value={m.fallback || ''}
+                                      onChange={(e) => map(target, { fallback: e.target.value })}
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => map(target, m.fallback ? { fixed: m.fallback } : {}, true)}
+                                  >
+                                    Use single column
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        }
                         const fixed = m?.fixed !== undefined;
                         return (
                           <tr key={target}>
@@ -585,6 +714,18 @@ export default function DatabasePanel({ scope, close }) {
                                 onChange={(e) => {
                                   const v = e.target.value;
                                   const value = m?.fixed ?? m?.fallback ?? '';
+                                  if (v === 'combine')
+                                    return map(
+                                      target,
+                                      {
+                                        parts: m?.source
+                                          ? [{ source: m.source, label: m.source.slice(0, 200) }]
+                                          : [],
+                                        type: 'Text',
+                                        fallback: value,
+                                      },
+                                      true,
+                                    );
                                   map(
                                     target,
                                     v === ''
@@ -597,6 +738,9 @@ export default function DatabasePanel({ scope, close }) {
                                 }}
                               >
                                 <option value="">No sheet column</option>
+                                {target === 'New Comments' && (
+                                  <option value="combine">Combine columns…</option>
+                                )}
                                 <optgroup label="Sheet columns">
                                   {config.headers.map((h, i) => {
                                     const used = config.maps.find(
@@ -663,8 +807,12 @@ export default function DatabasePanel({ scope, close }) {
                   </table>
                   <p>
                     Unused sheet columns ·{' '}
-                    {config.headers.filter((h) => !config.maps.some((m) => m.source === h)).join(', ') ||
-                      'None'}
+                    {config.headers
+                      .filter(
+                        (h) =>
+                          !config.maps.some((m) => m.source === h || m.parts?.some((p) => p.source === h)),
+                      )
+                      .join(', ') || 'None'}
                   </p>
                   <p>
                     Only linked rows sync back. Each new source ID creates a new ATS lead, even if that email
@@ -672,6 +820,9 @@ export default function DatabasePanel({ scope, close }) {
                   </p>
                   <button
                     disabled={
+                      config.maps.some(
+                        (m) => m.parts && (!m.parts.length || m.parts.some((p) => !p.label.trim())),
+                      ) ||
                       !config.reference.trim() ||
                       !config.key ||
                       !config.maps.some((m) => m.target === 'Email' || m.target === 'PhoneNumber') ||
@@ -713,7 +864,12 @@ export default function DatabasePanel({ scope, close }) {
                             <tr key={i}>
                               <td>{config.reference.trim()}</td>
                               {config.maps.map((m) => (
-                                <td key={m.target}>{row[m.target]}</td>
+                                <td
+                                  key={m.target}
+                                  style={{ whiteSpace: 'pre-wrap', minWidth: m.parts ? 280 : undefined }}
+                                >
+                                  {row[m.target]}
+                                </td>
                               ))}
                             </tr>
                           ))}

@@ -91,24 +91,52 @@ export function validate(config, headers, available) {
   const targets = new Set(),
     columns = new Set();
   for (const m of maps) {
-    check(
-      (Object.hasOwn(m, 'fixed')
-        ? typeof m.fixed === 'string' &&
-          m.fixed.trim() &&
-          m.fixed.length <= 2000 &&
-          !m.fixed.trim().startsWith('=') &&
+    if (m.parts !== undefined) {
+      check(
+        m.target === 'New Comments' &&
+          available.includes(m.target) &&
+          !targets.has(m.target) &&
+          !m.write &&
           !m.source &&
-          !m.write
-        : headers.includes(m.source) && m.source && !columns.has(m.source)) &&
-        fields.includes(m.target) &&
-        available.includes(m.target) &&
-        !targets.has(m.target) &&
-        types.includes(m.type),
-      'Each source and ATS field may be mapped once.',
-    );
+          m.fixed === undefined &&
+          m.type === 'Text',
+        'Combined comments are import only.',
+      );
+      check(
+        Array.isArray(m.parts) &&
+          m.parts.length &&
+          m.parts.length <= headers.length &&
+          m.parts.every(
+            (p) =>
+              p?.source &&
+              headers.includes(p.source) &&
+              typeof p.label === 'string' &&
+              p.label.trim() &&
+              p.label.length <= 200 &&
+              !/[\r\n]/.test(p.label),
+          ) &&
+          new Set(m.parts.map((p) => p.source)).size === m.parts.length,
+        'Choose distinct comment columns and a label for each line.',
+      );
+    } else
+      check(
+        (Object.hasOwn(m, 'fixed')
+          ? typeof m.fixed === 'string' &&
+            m.fixed.trim() &&
+            m.fixed.length <= 2000 &&
+            !m.fixed.trim().startsWith('=') &&
+            !m.source &&
+            !m.write
+          : headers.includes(m.source) && m.source && !columns.has(m.source)) &&
+          fields.includes(m.target) &&
+          available.includes(m.target) &&
+          !targets.has(m.target) &&
+          types.includes(m.type),
+        'Each source and ATS field may be mapped once.',
+      );
     if (m.fallback !== undefined)
       check(
-        m.source &&
+        (m.source || m.parts) &&
           typeof m.fallback === 'string' &&
           m.fallback.length <= 2000 &&
           !m.fallback.trim().startsWith('='),
@@ -148,7 +176,16 @@ export function planRows(config, lines, links) {
       const name = m.target;
       let value;
       try {
-        value = normalize(m.fixed ?? line[col], m.type, config);
+        value = m.parts
+          ? m.parts
+              .flatMap(({ source, label }) => {
+                const cell = String(line[headers.indexOf(source)] ?? '')
+                  .trim()
+                  .replace(/\s+/g, ' ');
+                return cell ? [label.trim().replace(/:+$/, '') + ': ' + cell] : [];
+              })
+              .join('\n')
+          : normalize(m.fixed ?? line[col], m.type, config);
       } catch (e) {
         throw new RequestError(400, 'Row ' + row + ', ' + name + '. ' + e.message);
       }

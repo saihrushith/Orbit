@@ -106,8 +106,12 @@ async function prepare(db, google, config, id) {
     'Headers changed. Fetch and review the columns again.',
   );
   validate(config, data.headers, await available(db));
+  const mapped = new Set([
+    config.key,
+    ...config.maps.flatMap((m) => m.parts?.map((p) => p.source) ?? [m.source]).filter(Boolean),
+  ]);
   for (const row of data.lines) {
-    for (const col of [config.key, ...config.maps.map((m) => m.source).filter(Boolean)]) {
+    for (const col of mapped) {
       check(
         !String(row[data.headers.indexOf(col)] ?? '').startsWith('='),
         'Mapped columns must contain values, not formulas.',
