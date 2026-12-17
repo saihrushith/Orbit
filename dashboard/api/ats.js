@@ -207,7 +207,14 @@ export default async function handler(req, res) {
     if (req.body?.action === 'database') {
       if (member.recruiterDemo || member.role !== 'admin') throw new HttpError(403, 'Only administrators can manage database connections.');
       const { op, config, id, enabled, doc, token } = req.body;
-      const response = await directRequest('studio/database', { op, config, id, enabled, doc, token, actor: member.id });
+      const credentials = op === 'googleTest' || op === 'googleSave';
+      if (credentials) {
+        rateLimit('google-key:' + member.id, 12, 60_000);
+        res.setHeader('Cache-Control', 'no-store');
+      }
+      const body = credentials ? { op, doc, raw: req.body.raw, property: req.body.property, actor: member.id }
+        : { op, config, id, enabled, doc, token, actor: member.id };
+      const response = await directRequest('studio/database', body);
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.success) throw new HttpError(response.status === 400 ? 400 : 502,
         result?.error || 'The database connection is unavailable.');

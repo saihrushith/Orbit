@@ -1,3 +1,4 @@
+import { openVault } from './googleVault.mjs';
 import { createSheetsClient } from './sheets.mjs';
 import { RequestError } from './errors.mjs';
 import { check, digest, fields, types, validate, planRows } from './mappings.mjs';
@@ -259,6 +260,8 @@ async function registered(pool, google) {
 
 export async function databaseService(pool, google, schedule = true) {
   await pool.query(setup);
+  const vault = await openVault(pool, process.env.ATS_VAULT_KEY);
+  if (vault?.current()) google = createSheetsClient(vault.current());
   async function tick() {
     try {
       const ids = await pool.query(
@@ -279,7 +282,17 @@ export async function databaseService(pool, google, schedule = true) {
     }
   }
   if (google && schedule) void tick();
-  return async ({ op, config, id, actor, token, enabled, doc }) => {
+  return async ({ op, config, id, actor, token, enabled, doc, raw, property }) => {
+    if (op === 'googleTest' || op === 'googleSave') {
+      check(vault, 'Credential storage is not configured.');
+      const result = await vault.handle({op,raw,actor,doc,property});
+      if (op === 'googleSave') {
+        const start = !google && schedule;
+        google = createSheetsClient(vault.current());
+        if (start) void tick();
+      }
+      return result;
+    }
     if (op === 'catalog') {
       const tables = (await pool.query(schema)).rows;
       const connections = (
@@ -300,6 +313,7 @@ export async function databaseService(pool, google, schedule = true) {
         connections,
         registered: [...registry.values()].map((s) => ({ ...s, direct: !!google && legacy.has(s.table_name) })),
         connected: !!google,
+        vault: vault?.status(),
         fields: await available(pool),
         types,
       };

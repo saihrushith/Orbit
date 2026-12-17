@@ -1,3 +1,4 @@
+import GoogleCredentials from './GoogleCredentials';
 import React, { useEffect, useRef, useState } from 'react';
 import { Database, Plus, RefreshCw, X, KeyRound, Table2 } from 'lucide-react';
 import { databaseRequest } from '../lib/atsClient';
@@ -135,7 +136,7 @@ export default function DatabasePanel({ scope, close }) {
         </button>
       </header>
       <nav>
-        {['Schema', 'Connections', 'Add sheet'].map((p) => (
+        {['Schema', 'Connections', 'Google credentials', 'Add sheet'].map((p) => (
           <button
             key={p}
             disabled={busy}
@@ -156,6 +157,7 @@ export default function DatabasePanel({ scope, close }) {
       {busy && <small role="status">Working…</small>}
       {data && (
         <fieldset disabled={busy}>
+          {page === 'Google credentials' && <GoogleCredentials vault={data.vault} run={run} load={load} />}
           {page === 'Schema' && (
             <div className="odb-grid">
               <aside>
@@ -328,7 +330,7 @@ export default function DatabasePanel({ scope, close }) {
               {!data.connected && (
                 <p role="status">
                   Google not connected. Enable the Sheets API, share the spreadsheet with the service account as
-                  Editor and configure ATS_GOOGLE_JSON_BASE64 in Hostinger. Existing connections keep running.
+                  Editor and open Google credentials to save the key. Existing connections keep running.
                 </p>
               )}
               <div className="odb-row">

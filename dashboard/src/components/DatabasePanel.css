@@ -190,3 +190,4 @@ dialog.odb {
     font-size: 12px;
   }
 }
+.odb-google {overflow-wrap:anywhere}.odb-google input[type=file]{padding:6px}.odb-google button:disabled{cursor:not-allowed}
