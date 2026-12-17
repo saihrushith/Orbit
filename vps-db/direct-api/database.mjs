@@ -1,3 +1,4 @@
+import { openDrive } from './drive.mjs';
 import { openVault } from './googleVault.mjs';
 import { createSheetsClient } from './sheets.mjs';
 import { RequestError } from './errors.mjs';
@@ -182,15 +183,20 @@ async function apply(db, google, source) {
   }
 }
 
-async function run(pool, google, id) {
+async function run(pool, google, id, drive, actor) {
   const db = await pool.connect();
   try {
     const lock = await db.query("SELECT pg_try_advisory_lock(hashtext('ats-map:'||$1::text)) AS ok", [id]);
     check(lock.rows[0].ok, 'Already syncing. Refresh shortly.');
     const source = (await db.query('SELECT * FROM orbit_mapping.sources WHERE id=$1 AND enabled', [id])).rows[0];
     check(source, 'Connection paused or missing.');
+    check(
+      !source.config.oauth || !actor || source.actor === String(actor),
+      'Only the Google connection owner can sync this file.',
+    );
     try {
-      return await apply(db, google, source);
+      const client = source.config.oauth ? (await drive.access(source.actor)).sheets : google;
+      return await apply(db, client, source);
     } catch (e) {
       await db.query('UPDATE orbit_mapping.sources SET error=$2 WHERE id=$1', [id, problem(e)]);
       throw e;
@@ -262,6 +268,7 @@ export async function databaseService(pool, google, schedule = true) {
   await pool.query(setup);
   const vault = await openVault(pool, process.env.ATS_VAULT_KEY);
   if (vault?.current()) google = createSheetsClient(vault.current());
+  const drive = vault && (await openDrive(pool, process.env.ATS_VAULT_KEY));
   async function tick() {
     try {
       const ids = await pool.query(
@@ -269,25 +276,29 @@ export async function databaseService(pool, google, schedule = true) {
       );
       for (const { id } of ids.rows) {
         try {
-          await run(pool, google, id);
+          await run(pool, google, id, drive);
         } catch (e) {
           console.error('Mapping failed', id, e.name);
         }
       }
-      await registered(pool, google);
+      if (google) await registered(pool, google);
     } catch (e) {
       console.error('Sync unavailable', e.name);
     } finally {
       setTimeout(tick, 60000).unref();
     }
   }
-  if (google && schedule) void tick();
+  if ((google || drive) && schedule) void tick();
   return async ({ op, config, id, actor, token, enabled, doc, raw, property }) => {
+    if (op?.startsWith('drive')) {
+      check(drive, 'Drive storage unavailable.');
+      return drive.handle({ op, actor: String(actor), config, raw });
+    }
     if (op === 'googleTest' || op === 'googleSave') {
       check(vault, 'Credential storage is not configured.');
-      const result = await vault.handle({op,raw,actor,doc,property});
+      const result = await vault.handle({ op, raw, actor, doc, property });
       if (op === 'googleSave') {
-        const start = !google && schedule;
+        const start = !google && !drive && schedule;
         google = createSheetsClient(vault.current());
         if (start) void tick();
       }
@@ -296,7 +307,9 @@ export async function databaseService(pool, google, schedule = true) {
     if (op === 'catalog') {
       const tables = (await pool.query(schema)).rows;
       const connections = (
-        await pool.query('SELECT id,config,enabled,checked,error,stats FROM orbit_mapping.sources ORDER BY id')
+        await pool.query(
+          'SELECT actor,id,config,enabled,checked,error,stats FROM orbit_mapping.sources ORDER BY id',
+        )
       ).rows;
       const status = (
         await pool.query(
@@ -310,7 +323,10 @@ export async function databaseService(pool, google, schedule = true) {
       return {
         success: true,
         tables,
-        connections,
+        connections: connections
+          .filter((c) => !c.config.oauth || c.actor === String(actor))
+          .map(({ actor, ...rest }) => rest),
+        drive: drive && (await drive.status(actor)),
         registered: [...registry.values()].map((s) => ({ ...s, direct: !!google && legacy.has(s.table_name) })),
         connected: !!google,
         vault: vault?.status(),
@@ -318,17 +334,22 @@ export async function databaseService(pool, google, schedule = true) {
         types,
       };
     }
-    if (op === 'tabs') return { success: true, ...(await inspect(google, doc)) };
-    if (op === 'headers') return { success: true, headers: (await read(google, config)).headers };
+    const client = config?.oauth === true ? await drive.bind(String(actor), config) : google;
+    check(!config?.oauth || config.oauth === true, 'Invalid Google source.');
+    if (op === 'tabs') return { success: true, ...(await inspect(client, config?.oauth ? config.doc : doc)) };
+    if (op === 'headers') return { success: true, headers: (await read(client, config)).headers };
     if (op === 'toggle') {
       check(typeof enabled === 'boolean', 'Choose pause or resume.');
-      const changed = await pool.query('UPDATE orbit_mapping.sources SET enabled=$2 WHERE id=$1', [id, enabled]);
+      const changed = await pool.query(
+        "UPDATE orbit_mapping.sources SET enabled=$2 WHERE id=$1 AND (config->>'oauth' IS DISTINCT FROM 'true' OR actor=$3)",
+        [id, enabled, String(actor)],
+      );
       check(changed.rowCount, 'Unknown source.');
       return { success: true };
     }
-    if (op === 'retry') return { success: true, stats: await run(pool, google, id) };
+    if (op === 'retry') return { success: true, stats: await run(pool, google, id, drive, actor) };
     check(op === 'preview' || op === 'save', 'Unknown operation.');
-    const plan = await prepare(pool, google, config);
+    const plan = await prepare(pool, client, config);
     if (op === 'preview') return { success: true, examples: plan.examples, count: plan.count, token: plan.token };
     check(token === plan.token, 'The sheet or mapping has changed. Preview again.');
     const saved = await pool.query(

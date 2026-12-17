@@ -1,3 +1,4 @@
+import DriveBrowser from './DriveBrowser';
 import GoogleCredentials from './GoogleCredentials';
 import React, { useEffect, useRef, useState } from 'react';
 import { Database, Plus, RefreshCw, X, KeyRound, Table2 } from 'lucide-react';
@@ -136,7 +137,7 @@ export default function DatabasePanel({ scope, close }) {
         </button>
       </header>
       <nav>
-        {['Schema', 'Connections', 'Google credentials', 'Add sheet'].map((p) => (
+        {['Schema', 'Connections', 'Google Drive', 'Google credentials', 'Add sheet'].map((p) => (
           <button
             key={p}
             disabled={busy}
@@ -158,6 +159,28 @@ export default function DatabasePanel({ scope, close }) {
       {data && (
         <fieldset disabled={busy}>
           {page === 'Google credentials' && <GoogleCredentials vault={data.vault} run={run} load={load} />}
+          {page === 'Google Drive' && (
+            <DriveBrowser
+              drive={data.drive}
+              run={run}
+              load={load}
+              known={new Set([...data.registered, ...data.connections.map((c) => c.config)].map((s) => s.doc))}
+              select={async (f) => {
+                const config = {
+                  ...initial(scope),
+                  doc: f.id,
+                  oauth: true,
+                  fileName: f.name,
+                  readOnly: !f.capabilities?.canEdit,
+                };
+                const res = await databaseRequest('tabs', { config });
+                setTabs(res.tabs);
+                set({ ...config, zone: res.zone || 'Asia/Kolkata' });
+                show(null);
+                go('Add sheet');
+              }}
+            />
+          )}
           {page === 'Schema' && (
             <div className="odb-grid">
               <aside>
@@ -257,7 +280,7 @@ export default function DatabasePanel({ scope, close }) {
                     {c.enabled ? 'Pause' : 'Resume'}
                   </button>
                   <button
-                    disabled={!c.enabled || !data.connected}
+                    disabled={!c.enabled || !(c.config.oauth ? data.drive?.email : data.connected)}
                     onClick={() =>
                       run(async () => {
                         try {
@@ -298,56 +321,78 @@ export default function DatabasePanel({ scope, close }) {
           {page === 'Add sheet' && (
             <section>
               <h3>1. Select a Google tab</h3>
-              <label>
-                Known spreadsheet{' '}
-                <select
-                  value=""
-                  disabled={!data.connected}
-                  onChange={(e) => {
-                    setTabs([]);
-                    change({ ...initial(scope), doc: e.target.value });
-                  }}
-                >
-                  <option value="">Choose a file or enter its ID below</option>
-                  {[
-                    ...new Set(
-                      [...data.registered, ...data.connections.map((c) => c.config)]
-                        .map((s) => s.doc)
-                        .filter(Boolean),
-                    ),
-                  ].map((doc) => (
-                    <option key={doc} value={doc}>
-                      {[...data.registered, ...data.connections.map((c) => c.config)]
-                        .filter((s) => s.doc === doc)
-                        .map((s) => s.tab)
-                        .join(', ')
-                        .slice(0, 70)}{' '}
-                      · {doc.slice(-6)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {!data.connected && (
-                <p role="status">
-                  Google not connected. Enable the Sheets API, share the spreadsheet with the service account as
-                  Editor and open Google credentials to save the key. Existing connections keep running.
-                </p>
+              {config.oauth ? (
+                <article>
+                  {config.fileName} · {config.readOnly ? 'Read only' : 'Editor'} · {data.drive?.email}
+                  <button onClick={() => go('Google Drive')}>Change file</button>
+                  <button
+                    onClick={() => {
+                      set(initial(scope));
+                      setTabs([]);
+                      show(null);
+                    }}
+                  >
+                    Use service account
+                  </button>
+                </article>
+              ) : (
+                <>
+                  <label>
+                    Known spreadsheet{' '}
+                    <select
+                      value=""
+                      disabled={!data.connected}
+                      onChange={(e) => {
+                        setTabs([]);
+                        change({ ...initial(scope), doc: e.target.value });
+                      }}
+                    >
+                      <option value="">Choose a file or enter its ID below</option>
+                      {[
+                        ...new Set(
+                          [...data.registered, ...data.connections.map((c) => c.config)]
+                            .map((s) => s.doc)
+                            .filter(Boolean),
+                        ),
+                      ].map((doc) => (
+                        <option key={doc} value={doc}>
+                          {[...data.registered, ...data.connections.map((c) => c.config)]
+                            .filter((s) => s.doc === doc)
+                            .map((s) => s.tab)
+                            .join(', ')
+                            .slice(0, 70)}{' '}
+                          · {doc.slice(-6)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!data.connected && (
+                    <p role="status">
+                      Google not connected. Enable the Sheets API, share the spreadsheet with the service account
+                      as Editor and open Google credentials to save the key. Existing connections keep running.
+                    </p>
+                  )}
+                </>
               )}
               <div className="odb-row">
-                <label>
-                  Spreadsheet ID or URL
-                  <input
-                    value={config.doc}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      setTabs([]);
-                      change({ ...initial(scope), doc: raw.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1] || raw });
-                    }}
-                  />
-                </label>
-                <button disabled={!data.connected || !config.doc} onClick={() => run(inspectTabs)}>
-                  Fetch tabs
-                </button>
+                {!config.oauth && (
+                  <>
+                    <label>
+                      Spreadsheet ID or URL
+                      <input
+                        value={config.doc}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          setTabs([]);
+                          change({ ...initial(scope), doc: raw.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1] || raw });
+                        }}
+                      />
+                    </label>
+                    <button disabled={!data.connected || !config.doc} onClick={() => run(inspectTabs)}>
+                      Fetch tabs
+                    </button>
+                  </>
+                )}
                 {!!tabs.length && (
                   <>
                     <label>
@@ -458,7 +503,7 @@ export default function DatabasePanel({ scope, close }) {
                                 <input
                                   type="checkbox"
                                   checked={!!m?.write}
-                                  disabled={!m || source === config.key}
+                                  disabled={config.readOnly || !m || source === config.key}
                                   onChange={(e) => map(source, { write: e.target.checked })}
                                 />{' '}
                                 Two-way

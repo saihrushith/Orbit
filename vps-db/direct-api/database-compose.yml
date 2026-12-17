@@ -16,7 +16,7 @@ services:
       - PGPASSWORD
       - ORBIT_DIRECT_DB_KEY
     networks: [n8n]
-    volumes: [studio_fad24c00cb:/home/node]
+    volumes: [studio_bef83b229b:/home/node]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     command:
@@ -32,7 +32,7 @@ services:
         const { writeFileSync, renameSync } = require('node:fs');
         const hash = v => createHash('sha256').update(v).digest();
         const authorization = hash('Bearer ' + process.env.ORBIT_DIRECT_DB_KEY);
-        const sha = 'fad24c00cbe14958416c4439b6fbc02f7e047a81d29a3627d32eb41343e92cdd';
+        const sha = 'bef83b229b93041dbb41f1dcb002e147dde7106b3db034dededdf58ab90c3240';
         const server = createServer({ requestTimeout: 10000 }, async (req, res) => {
           if (req.url !== '/bootstrap' || req.method !== 'POST' ||
               !timingSafeEqual(hash(req.headers.authorization || ''), authorization)) {
@@ -88,4 +88,4 @@ networks:
     name: n8n_default
 
 volumes:
-  studio_fad24c00cb:
+  studio_bef83b229b:

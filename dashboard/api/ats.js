@@ -192,6 +192,18 @@ export async function checkCustom(request, member) {
 }
 
 export default async function handler(req, res) {
+  if (req.method === 'GET' && req.query?.state) {
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('Content-Type','text/html; charset=utf-8');
+    return res.status(200).send(`<!doctype html><title>Orbit Google sign-in</title><p>Return to Orbit to check your connection.</p><script>
+    const q=new URLSearchParams(location.search);
+    history.replaceState({},'',location.pathname);
+    const channel=new BroadcastChannel('orbit-google-'+q.get('state'));
+    channel.postMessage({code:q.get('code'),state:q.get('state')});
+    setTimeout(()=>window.close(),500);
+    </script>`);
+  }
   if (req.body?.action === 'recruiterDemo') return handleRecruiterDemo(req, res);
   if (req.body?.action === 'crm') return handleCrm(req, res);
   if (req.body?.action === 'leadStatus') return handleLeadStatus(req, res, { ...req.body, action: req.body.operation });
@@ -207,7 +219,8 @@ export default async function handler(req, res) {
     if (req.body?.action === 'database') {
       if (member.recruiterDemo || member.role !== 'admin') throw new HttpError(403, 'Only administrators can manage database connections.');
       const { op, config, id, enabled, doc, token } = req.body;
-      const credentials = op === 'googleTest' || op === 'googleSave';
+      res.setHeader('Cache-Control','no-store');
+      const credentials = op === 'googleTest' || op === 'googleSave' || op === 'driveSetup';
       if (credentials) {
         rateLimit('google-key:' + member.id, 12, 60_000);
         res.setHeader('Cache-Control', 'no-store');
