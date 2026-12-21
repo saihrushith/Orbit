@@ -69,3 +69,23 @@ test('says how many are left when the sending hours end first', () => {
   assert.deepEqual(finishEstimate({ pending: 0, now, startHour: 9, endHour: 18, cadenceSeconds: 58, sendsToday: true }), { done: true });
   assert.deepEqual(finishEstimate({ pending: 5, now, startHour: 9, endHour: 18, cadenceSeconds: 58, sendsToday: false }), { at: null, left: 5, reason: 'not_today' });
 });
+
+test('counts Healthcare contacts still in the contact pool as still to come for the first email', async () => {
+  const db = await fixture([{ Email: 'a@x.test' }]);
+  try {
+    await db.exec(`
+      CREATE TABLE email_contacts ("Email" text);
+      CREATE TABLE email_contacts_completed ("Email" text);
+      CREATE TABLE email_contacts_all (id serial, "Email" text, "Picked Date" text);
+      INSERT INTO email_contacts VALUES ('a@x.test');
+      INSERT INTO email_contacts_completed VALUES ('done@x.test');
+      INSERT INTO email_contacts_all ("Email", "Picked Date") VALUES
+        ('p1@x.test', NULL), ('P1@x.test ', ''), ('p2@x.test', ''), -- two people waiting (one listed twice)
+        ('picked@x.test', '04/12/2026'), ('A@x.test', ''), ('done@x.test', ''), ('not an email', '');
+    `);
+    const report = await todayReport(db, config, {}, monday);
+    assert.equal(report.pool, 2);
+    assert.equal(report.rows.find(r => r.step === 0).toCome, 3);
+    assert.equal((await todayReport(db, { mailbox: 'sales' }, {}, monday)).pool ?? 0, 0);
+  } finally { await db.close(); }
+});

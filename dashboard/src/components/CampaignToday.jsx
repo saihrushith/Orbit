@@ -56,7 +56,7 @@ export default function CampaignToday({ load }) {
         <header><h3>Overall</h3><p>All time{shown === 'all' ? '' : ` · ${data.groups.find(g => g.key === shown)?.label}`}</p></header>
         {lines.length ? <Table label="Overall" head={['Sent so far', 'Still to come', 'Replied after it', 'Bounced after it']} lines={lines} total={total} cells={l => [l.sentAll, l.toCome, l.replied, l.bounced]} />
           : <p className="st-body st-hint" style={{ margin: 0 }}>Nothing sent yet.</p>}
-        <p className="st-body st-hint" style={{ margin: 0 }}>Still to come: people whose next email is this one. Replied and bounced count each person once, at the last email they got before it.</p>
+        <p className="st-body st-hint" style={{ margin: 0 }}>Still to come: people whose next email is this one{data.pool && (shown === 'all' || shown === 'healthcare') ? `, including ${data.pool.toLocaleString('en-IN')} Healthcare contacts still in the contact pool, who join the list in batches each working day` : ''}. Replied and bounced count each person once, at the last email they got before it.</p>
       </section>
     </>
   );

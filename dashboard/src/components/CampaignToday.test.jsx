@@ -49,9 +49,18 @@ describe('today and overall', () => {
     expect(today.textContent).toContain('Total12390');
     expect(overall.textContent).toContain('Sent so far');
     expect(box.textContent).toContain('finish around 4:30 pm');
+    expect(box.textContent).not.toContain('contact pool');
     const pick = box.querySelector('select');
     await act(async () => { pick.value = 'uni'; pick.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(box.querySelector('table').textContent).toContain('First email4130');
+  });
+
+  it('says the first email still to come includes the Healthcare contact pool', async () => {
+    await render(<CampaignToday load={async () => fromWorker({ ...worker, pool: 9000 })} />);
+    expect(box.textContent).toContain('including 9,000 Healthcare contacts still in the contact pool');
+    const pick = box.querySelector('select');
+    await act(async () => { pick.value = 'uni'; pick.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(box.textContent).not.toContain('contact pool');
   });
 
   it('shows the reason when the numbers cannot load', async () => {

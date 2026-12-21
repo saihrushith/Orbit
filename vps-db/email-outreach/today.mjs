@@ -47,6 +47,22 @@ export function finishEstimate({ pending, now, startHour, endHour, cadenceSecond
   return { at: new Date(end).toISOString(), left: pending - fits, reason: 'hours_end' };
 }
 
+// Maria's Healthcare contacts still in the contact pool. The pool moves a batch into the list each working day
+// (email_pool_take), so these people get the first email later. Counted the way email_pool_take would pick them.
+async function poolWaiting(db, mailbox) {
+  if (mailbox !== 'maria') return 0;
+  try {
+    const { rows } = await db.query(`SELECT count(DISTINCT lower(btrim(p."Email")))::int AS n FROM public.email_contacts_all p
+      WHERE btrim(coalesce(p."Picked Date", '')) = '' AND p."Email" ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
+        AND NOT EXISTS (SELECT 1 FROM public.email_contacts c WHERE lower(btrim(c."Email")) = lower(btrim(p."Email")))
+        AND NOT EXISTS (SELECT 1 FROM public.email_contacts_completed c WHERE lower(btrim(c."Email")) = lower(btrim(p."Email")))`);
+    return rows[0].n;
+  } catch (error) {
+    if (error.code === '42P01') return 0; // no pool tables
+    throw error;
+  }
+}
+
 export async function todayReport(db, config, _request, now = new Date()) {
   const { mailbox } = config;
   const { drafts, automation } = await getSettings(db, mailbox);
@@ -78,6 +94,8 @@ export async function todayReport(db, config, _request, now = new Date()) {
   }
   for (const item of plan.decisions) if (item.reason === 'eligible') count.add(item.list, item.step, 'pending');
   for (const item of every.items) if (['eligible', 'custom_queued'].includes(item.reason)) count.add(item.list, item.step, 'toCome');
+  const pool = every.lists.some(list => list.key === 'healthcare') ? await poolWaiting(db, mailbox) : 0;
+  if (pool) count.add('healthcare', 0, 'toCome', pool);
   // Refused by the mail server today without a bounce on the contact (e.g. a rejected address).
   const refused = await db.query(`SELECT list_table, step, count(*)::int AS n FROM public.orbit_outreach_delivery
     WHERE mailbox = $1 AND state = 'needs_review' AND (finished_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date GROUP BY 1, 2`, [mailbox, today]);
@@ -87,7 +105,7 @@ export async function todayReport(db, config, _request, now = new Date()) {
   const pending = counted.reduce((sum, r) => sum + r.pending, 0);
   return {
     today, paused: schedule.paused, sendsToday: plan.canSend, startHour: schedule.startHour, endHour: schedule.endHour,
-    cadenceSeconds: schedule.cadenceSeconds, lists: every.lists.filter(list => list.total > 0).map(({ key, label, total }) => ({ key, label, total })), rows: counted,
+    cadenceSeconds: schedule.cadenceSeconds, pool, lists: every.lists.filter(list => list.total > 0).map(({ key, label, total }) => ({ key, label, total })), rows: counted,
     finish: finishEstimate({ pending, now, startHour: schedule.startHour, endHour: schedule.endHour, cadenceSeconds: schedule.cadenceSeconds, sendsToday: plan.canSend })
   };
 }

@@ -9,7 +9,7 @@ export function fromWorker(report) {
   const label = new Map((report.lists || []).map(l => [l.key, l.label]));
   const groups = [...new Set((report.rows || []).map(r => r.list))].map(key => ({ key, label: label.get(key) || key }));
   return {
-    today: report.today, groups, rows: (report.rows || []).map(({ list, ...r }) => ({ group: list, ...r })), finish: report.finish,
+    today: report.today, groups, rows: (report.rows || []).map(({ list, ...r }) => ({ group: list, ...r })), finish: report.finish, pool: report.pool || 0,
     off: report.paused ? 'Sending is paused.' : report.sendsToday === false ? 'Today is not a sending day.' : '',
     hours: report.startHour != null ? `${hourName(report.startHour)} to ${report.endHour === 24 ? 'midnight' : hourName(report.endHour)}` : ''
   };
