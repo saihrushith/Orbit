@@ -32,7 +32,7 @@ vi.mock('./_lib/salesMail.js', async () => ({
   sendSalesMail: vi.fn(async (smtp, mail) => { if (db.failNext) { db.failNext = false; throw new Error('The mail server did not accept the email.'); } db.sent.push(mail); return { messageId: `<m${db.sent.length}@orbit>`, via: 'dashboard' }; })
 }));
 
-const { classifyInbound, contacts, inWindow, problemWith, readTemplates, recordInbound, retryFailed, saveSettings, saveTemplates, setOn, stats, tick } = await import('./_lib/autoMail.js');
+const { classifyInbound, contacts, inWindow, problemWith, readTemplates, recordInbound, retryFailed, saveSettings, saveTemplates, setOn, stats, tick, today } = await import('./_lib/autoMail.js');
 
 // 2026-11-18 11:00 IST (inside the sending hours) and 2026-11-18 21:00 IST (outside)
 const NOON = Date.parse('2026-11-18T11:00:00+05:30');
@@ -276,3 +276,30 @@ describe('the pages of the dashboard', () => {
     await expect(saveSettings({ perDay: 1 })).rejects.toMatchObject({ status: 503 });
   });
 });
+
+describe("today's numbers", () => {
+  it('counts what went, what fails, what waits for today, and all time, per position', async () => {
+    db.tables.app_settings = [{ key: 'auto_mail', value: JSON.stringify({ on: true, perDay: 3, from: '09:00', to: '18:00' }) }];
+    db.tables.ats = [lead(5, { Position: 'Nurse' }), lead(6, { Position: 'Nurse' }), lead(7, { Position: 'Chef' }), lead(8, { Position: 'Chef' })];
+    db.tables.auto_emails = [
+      queue(1, { status: 'sent', at: '2026-11-18T09:30:00+05:30', position: 'Nurse' }),
+      queue(2, { status: 'failed', at: '2026-11-18T09:40:00+05:30', position: 'Chef' }),
+      queue(3, { status: 'sent', at: '2026-11-17T10:00:00+05:30', position: 'Nurse' }),
+      queue(5), queue(6), queue(7), // backlog: newest first, the 3 a day already has 2
+      queue(8, { is_new: true })
+    ];
+    db.tables.dk_email_messages = [
+      { thread_id: 'auto-3', direction: 'inbound', folder: 'inbox', date: '2026-11-17T12:00:00+05:30' },
+      { thread_id: 'auto-1', direction: 'inbound', folder: 'bounced', date: '2026-11-18T10:00:00+05:30' }
+    ];
+    const r = await today(NOON);
+    const of = (p) => r.rows.find(x => x.position === p);
+    expect(of('Nurse')).toEqual({ position: 'Nurse', sent: 1, pending: 0, failed: 1, sentAll: 2, replied: 1, bounced: 1, toSend: 2 });
+    expect(of('Chef')).toEqual({ position: 'Chef', sent: 0, pending: 2, failed: 1, sentAll: 0, replied: 0, bounced: 0, toSend: 3 });
+    expect(r.stillToCome).toBe(4);
+    expect(r.finish).toEqual({ at: new Date(NOON + 2 * 90_000).toISOString(), left: 0 });
+    const night = await today(NIGHT); // only the new lead goes after the hours
+    expect(night.rows.reduce((n, x) => n + x.pending, 0)).toBe(1);
+  });
+});
+

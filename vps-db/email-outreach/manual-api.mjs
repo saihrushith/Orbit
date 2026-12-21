@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { decodeAttachments } from '../../dashboard/src/lib/attachments.js';
 import { sendManualMessage } from './runner.mjs';
+import { todayReport } from './today.mjs';
 import { cancelCustom, customCandidatesFor, customJobs, queueCustom, takeFromPool } from './custom.mjs';
 
 const hash = value => createHash('sha256').update(value).digest();
@@ -45,6 +46,7 @@ async function readJson(req) {
 const custom = {
   candidates: { run: customCandidatesFor },
   jobs: { run: customJobs },
+  today: { run: todayReport },
   queue: { sends: true, run: queueCustom },
   cancel: { run: cancelCustom },
   pool: { sends: true, run: takeFromPool }

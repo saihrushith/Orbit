@@ -37,6 +37,7 @@ export const listSheets = outreach => callAts({ action: 'tables', outreach });
 // Website traffic from Google Analytics for the Migration dashboard: { totals, daily, sourceMedium, campaigns, landingPages, countries }.
 // The automatic first-contact emails to Migration leads: status, queue and what was sent in the picked days; switch on/off; queue the failed ones again.
 export const autoMailStats = (from, to) => callMail({ action: 'autoStats', from, to });
+export const autoMailToday = () => callMail({ action: 'autoToday' });
 export const autoMailOn = (on) => callMail({ action: 'autoOn', on });
 export const autoMailRetry = () => callMail({ action: 'autoRetry' });
 export const autoMailContacts = (status, q, limit) => callMail({ action: 'autoContacts', status, q, limit });

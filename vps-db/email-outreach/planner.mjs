@@ -74,14 +74,15 @@ function rowStage(row, list, { today, schedule, firstRow }) {
 // history: every row including completed ones, for today's count. claimed: "email:step" already in the delivery ledger.
 // emailed: addresses that have had any email from this mailbox. queued: addresses waiting in the Custom engine.
 // extraToday: list -> first emails the Custom engine sent today on top of the daily limit.
-export function planOutreach({ mailbox, rows, drafts, automation, now = new Date(), history = rows, claimed = new Set(), emailed = new Set(), queued = new Set(), extraToday = new Map() }) {
+// wholeDay: plan all of today whatever the hour (for today's numbers; the sender itself keeps to its hours).
+export function planOutreach({ mailbox, rows, drafts, automation, now = new Date(), history = rows, claimed = new Set(), emailed = new Set(), queued = new Set(), extraToday = new Map(), wholeDay = false }) {
   if (!MAILBOXES.includes(mailbox)) throw new Error('Unknown outreach mailbox');
   const today = dayOf(now);
   if (!today) throw new Error('Invalid planning date');
   const schedule = outreachSchedule(mailbox, automation);
   const working = workingCalendar(schedule);
   const hour = Number(hourFormat.format(now));
-  const canSend = !schedule.paused && working(new Date(today + 'T00:00:00Z')) && hour >= schedule.startHour && hour < schedule.endHour;
+  const canSend = !schedule.paused && working(new Date(today + 'T00:00:00Z')) && (wholeDay || (hour >= schedule.startHour && hour < schedule.endHour));
   if (!canSend) return { today, cadenceSeconds: schedule.cadenceSeconds, canSend, decisions: [] };
   if (!drafts?.lists) throw new Error('Missing outreach drafts');
 

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { HttpError, assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_lib/server.js';
-import { contacts, readTemplates, recordInbound, retryFailed, saveSettings, saveTemplates, setOn, stats, tick } from './_lib/autoMail.js';
+import { contacts, readTemplates, recordInbound, retryFailed, saveSettings, saveTemplates, setOn, stats, tick, today as autoToday } from './_lib/autoMail.js';
 import { callData } from './_lib/orbitData.js';
 import { addReminder as webinarNew, overview as webinarOverview, queueAll as webinarQueue, removeEmail as webinarRemove, retryFailed as webinarRetry, saveConfig as webinarSave, sendOne as webinarSendOne, sendTest as webinarTest, sentEmail as webinarMail, setPaused as webinarPause } from './_lib/webinar.js';
 import { addDays, todayInIst } from '../src/lib/leadAnalytics.js';
@@ -68,6 +68,7 @@ export function validateMailRequest(body) {
     case 'templates':
     case 'autoTick':
     case 'autoRetry':
+    case 'autoToday':
       return { action };
     case 'autoInbound': {
       const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -172,7 +173,7 @@ export default async function handler(req, res) {
     const { member } = await requireTeamMember(req, undefined, { allowCustom: true });
     rateLimit(`mail:${member.id}`, 180, 60_000);
     // The Analytics portal shows the numbers of the automatic emails, without the switches.
-    const reportOnly = req.body?.action === 'autoStats' && hasPortal(member, 'analytics');
+    const reportOnly = ['autoStats', 'autoToday'].includes(req.body?.action) && hasPortal(member, 'analytics');
     if (!canUseMail(member) && !reportOnly) throw new HttpError(403, 'The email automation is for Deeksha and admins');
     const request = validateMailRequest(req.body);
     if (request.action === 'webinar') return res.status(200).json({ success: true, ...(await webinarOverview(request.key)) });
@@ -184,6 +185,7 @@ export default async function handler(req, res) {
     if (request.action === 'webinarSend') return res.status(200).json({ success: true, ...(await webinarQueue(request.key)) });
     if (request.action === 'webinarPause') return res.status(200).json({ success: true, ...(await webinarPause(request.paused)) });
     if (request.action === 'webinarRetry') return res.status(200).json({ success: true, ...(await webinarRetry()) });
+    if (request.action === 'autoToday') return res.status(200).json({ success: true, ...(await autoToday()) });
     if (request.action === 'autoStats') return res.status(200).json({ success: true, ...(await stats(request)) });
     if (request.action === 'autoOn') return res.status(200).json({ success: true, ...(await setOn(request.on)) });
     if (request.action === 'autoRetry') return res.status(200).json({ success: true, ...(await retryFailed()) });

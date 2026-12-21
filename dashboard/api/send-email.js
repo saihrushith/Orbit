@@ -33,6 +33,7 @@ async function sendViaDeeksha(message, url = DEEKSHA_WEBHOOK) {
 const CUSTOM_ACTIONS = {
   customCandidates: ['candidates', []],
   customJobs: ['jobs', []],
+  customToday: ['today', []],
   customQueue: ['queue', ['jobId', 'sendAt', 'extra', 'items']],
   customCancel: ['cancel', ['jobId']],
   customPool: ['pool', ['count']]
@@ -52,7 +53,7 @@ async function customEngine(req, member, workerUrl, workerKey) {
   } catch {
     throw new HttpError(502, 'Could not reach the mail worker. Check the queue before trying again.');
   }
-  if (response.status === 404) throw new HttpError(503, 'Update the mail worker on the server to use the Custom engine.');
+  if (response.status === 404) throw new HttpError(503, route === 'today' ? 'Today\'s numbers need the latest mail worker on the server.' : 'Update the mail worker on the server to use the Custom engine.');
   const result = await response.json().catch(() => null);
   if (!response.ok || !result?.success) throw new HttpError([400, 413, 503].includes(response.status) ? response.status : 502, result?.error || 'The mail worker could not do that.');
   return result;

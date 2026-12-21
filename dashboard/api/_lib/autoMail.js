@@ -296,3 +296,52 @@ export async function stats({ from, to }, now = Date.now()) {
     }
   };
 }
+
+// Today and all-time, per Position (Deeksha sends one first email per lead, no follow-ups). "To send today" follows tick(): every new lead in the
+// queue goes today at any hour; the backlog goes newest first inside the sending hours, up to perDay a day (sent and failed both count).
+const AVERAGE_GAP_SECONDS = 90; // tick() waits 60 to 120 s between emails
+export async function today(now = Date.now()) {
+  const cfg = parseConfig(await getSetting(KEY));
+  const day = istDayOf(now);
+  const start = `${day}T00:00:00+05:30`;
+  const on = cfg.on && Boolean(await getSetting(KEY));
+  const [doneToday, queuedNew, backlogDone, everSent, bouncedRows, replyRows, queuedAll] = await Promise.all([
+    select('auto_emails', 'lead_id,status,position', [{ col: 'status', op: 'in', value: ['sent', 'failed'] }, { col: 'at', op: 'gte', value: start }], undefined, 5000),
+    select('auto_emails', 'lead_id', [{ col: 'status', op: 'in', value: ['queued', 'sending'] }, { col: 'is_new', op: 'eq', value: true }], undefined, 5000),
+    count('auto_emails', [{ col: 'is_new', op: 'eq', value: false }, { col: 'status', op: 'in', value: ['sent', 'failed'] }, { col: 'at', op: 'gte', value: start }]),
+    select('auto_emails', 'lead_id,position', [{ col: 'status', op: 'eq', value: 'sent' }], undefined, 20000),
+    select('dk_email_messages', 'thread_id,date', [{ col: 'direction', op: 'eq', value: 'inbound' }, { col: 'folder', op: 'eq', value: 'bounced' }, { col: 'thread_id', op: 'like', value: 'auto-%' }], undefined, 20000),
+    select('dk_email_messages', 'thread_id', [{ col: 'direction', op: 'eq', value: 'inbound' }, { col: 'folder', op: 'eq', value: 'inbox' }, { col: 'thread_id', op: 'like', value: 'auto-%' }], undefined, 20000),
+    count('auto_emails', [{ col: 'status', op: 'in', value: ['queued', 'sending'] }])
+  ]);
+  const minute = (() => { const d = new Date(now + 19_800_000); return d.getUTCHours() * 60 + d.getUTCMinutes(); })();
+  const backlogLeft = on && minute < minutesOf(cfg.to) ? Math.max(0, cfg.perDay - backlogDone) : 0;
+  const backlogToday = backlogLeft ? await select('auto_emails', 'lead_id', [{ col: 'status', op: 'eq', value: 'queued' }, { col: 'is_new', op: 'eq', value: false }], [{ col: 'lead_id', ascending: false }], backlogLeft) : [];
+  const pendingIds = on ? [...queuedNew, ...backlogToday].map(r => r.lead_id) : [];
+  const positionOf = new Map();
+  for (let i = 0; i < pendingIds.length; i += 200) {
+    for (const r of await select('ats', 'id,Position', [{ col: 'id', op: 'in', value: pendingIds.slice(i, i + 200) }], undefined, 200)) positionOf.set(r.id, String(r.Position || '').trim());
+  }
+  const rows = new Map();
+  const add = (position, field) => {
+    const key = String(position || '').trim() || 'No position';
+    if (!rows.has(key)) rows.set(key, { position: key, sent: 0, pending: 0, failed: 0, sentAll: 0, replied: 0, bounced: 0 });
+    rows.get(key)[field] += 1;
+  };
+  const sentPosition = new Map(everSent.map(r => [String(r.lead_id), r.position]));
+  for (const r of doneToday) add(r.position, r.status === 'sent' ? 'sent' : 'failed');
+  for (const id of pendingIds) add(positionOf.get(id), 'pending');
+  for (const r of everSent) add(r.position, 'sentAll');
+  const leadOf = (r) => String(r.thread_id).slice(5);
+  for (const lead of new Set(replyRows.map(leadOf))) if (sentPosition.has(lead)) add(sentPosition.get(lead), 'replied');
+  for (const lead of new Set(bouncedRows.map(leadOf))) if (sentPosition.has(lead)) add(sentPosition.get(lead), 'bounced');
+  for (const r of bouncedRows) if (istDayOf(Date.parse(r.date)) === day && sentPosition.has(leadOf(r))) add(sentPosition.get(leadOf(r)), 'failed');
+  const list = [...rows.values()].map(r => ({ ...r, toSend: r.sent + r.failed + r.pending })).sort((a, b) => b.toSend - a.toSend || b.sentAll - a.sentAll || a.position.localeCompare(b.position));
+  // New leads go at once; the backlog only inside the hours, about one every 90 seconds.
+  const pending = pendingIds.length;
+  const end = Date.parse(`${day}T${cfg.to}:00+05:30`);
+  const from = Math.max(now, Date.parse(`${day}T${cfg.from}:00+05:30`));
+  const finish = !pending ? { done: true } : { at: new Date(Math.min(from + pending * AVERAGE_GAP_SECONDS * 1000, Math.max(end, now))).toISOString(), left: Math.max(0, pending - Math.max(0, Math.floor((end - from) / (AVERAGE_GAP_SECONDS * 1000)))) };
+  if (finish.left) finish.reason = 'hours_end';
+  return { today: day, on, perDay: cfg.perDay, from: cfg.from, to: cfg.to, rows: list, stillToCome: queuedAll, finish };
+}

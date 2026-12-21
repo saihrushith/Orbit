@@ -1,10 +1,10 @@
 import { LoadingBoard, LoadingProgress } from './LoadingProgress';
 import EmailWritingEditor from './EmailWritingEditor';
 import { CalendarClock } from 'lucide-react';
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BarChart3, Download, FileText, Inbox, LayoutDashboard, LogOut, Mail, Paperclip, PenLine, Search, Settings, Table2, Trash2, Users, X, Send } from 'lucide-react';
 import {
-  composeNewEmail, deleteEmailMessage, enrichEmailMessage, fetchEmailBodies, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, sendEmailReply, setMailbox, updateMessageClassification
+  composeNewEmail, deleteEmailMessage, enrichEmailMessage, fetchEmailBodies, fetchEmailLeads, fetchEmailMessages, getAccountConfig, markEmailReadStatus, outreachCustom, sendEmailReply, setMailbox, updateMessageClassification
 } from '../lib/emailClient';
 import { computeDailyBatches, computeEmailKpis, isOutbound, outboundKind } from '../lib/emailAnalytics';
 import { isFlatWrapper, readableText } from '../lib/emailText';
@@ -17,6 +17,9 @@ import { TASKS_CSS } from './tasksStyles';
 import { OUTREACH_MAILBOX, emailAddableTables } from '../lib/portalAccess';
 import { outreachLists } from '../lib/outreachEmail';
 import { getDb } from '../lib/dbClient';
+import CampaignToday from './CampaignToday';
+import { fromAutoMail, fromWorker } from '../lib/campaignToday';
+import { autoMailToday } from '../lib/atsClient';
 
 // The email dashboard. One screen for both mailboxes: Maria's (the office mailbox, email_* tables) and Deeksha's (dk_email_* tables, her own sender).
 // Which one is open is set by the `mailbox` prop; the data, the sender and the signature follow it.
@@ -133,7 +136,7 @@ const cells = (b, depth) => {
   return [b.fresh_sent, ...followKeys(depth).map(key => b[key] || 0), b.total_followups, b.total_sent, b.bounced, b.automated_reply, b.hot, b.warm, b.cold, pct(delivered, b.total_sent), pct(b.hot + b.warm + b.cold, b.total_sent)];
 };
 
-function AnalyticsView({ messages, leads, single }) {
+function AnalyticsView({ messages, leads, single, todayLoad }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [report, setReport] = useState('both');
@@ -169,6 +172,7 @@ function AnalyticsView({ messages, leads, single }) {
   const dayTot = sumRows(shownDays, depth);
   return (
     <>
+      {todayLoad && <CampaignToday load={todayLoad} />}
       <div className="st-head-tools" style={{ margin: '0 0 12px' }}>
         <label className="st-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>From <input type="date" className="st-input" value={from} onChange={e => setFrom(e.target.value)} aria-label="From date (leave To empty for one exact day)" /></label>
         <label className="st-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>To <input type="date" className="st-input" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} aria-label="To date" /></label>
@@ -513,6 +517,8 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
   const [messages, setMessages] = useState(null);
   const pendingSent = useRef([]);
   const [leads, setLeads] = useState(null);
+  // Today's and all-time numbers per step: Maria and sales@ from their mail worker, Deeksha's first emails from the queue.
+  const todayLoad = useCallback(() => (outreach ? outreachCustom(outreach, 'customToday').then(fromWorker) : autoMailToday().then(fromAutoMail)), [outreach]);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
   const needsMessages = ['overview', 'analytics', 'inbox'].includes(view);
@@ -575,7 +581,7 @@ export default function EmailDashboard({ member, onSwitchPortal, onLogout, mailb
         ) : (
           <LoadingProgress loading={Boolean((needsMessages && !messages) || (needsLeads && !leads))} failed={Boolean(error)} label="Loading mailbox">
             {view === 'overview' && messages && leads && <Overview messages={messages} leads={leads} onOpen={(m) => go('inbox', m)} onGo={setView} single={single} />}
-            {view === 'analytics' && messages && leads && <AnalyticsView messages={messages} leads={leads} single={single} />}
+            {view === 'analytics' && messages && leads && <AnalyticsView messages={messages} leads={leads} single={single} todayLoad={outreach || single ? todayLoad : null} />}
             {view === 'inbox' && messages && <InboxView deferBodies={Boolean(outreach)} messages={messages} setMessages={setMessages} open={open} setOpen={setOpen} />}
             {view === 'contacts' && leads && <ContactsView leads={leads} />}
             {view === 'compose' && <ComposeView onSent={(m) => { if (messages) setMessages(list => [m, ...list]); else pendingSent.current.unshift(m); }} />}
