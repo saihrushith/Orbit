@@ -118,7 +118,8 @@ export async function action(db,p,verify){
       select accepted_at from delivery where accepted_at>=current_date-13 union all select accepted_at from manual where accepted_at>=current_date-13
     ) x group by 1)
     select to_char(days.day,'DD Mon') label,coalesce(sent,0) sent from days left join grouped using(day) order by days.day`);
-   return {stats,trend}
+   const sequence=await rows("select step,count(*)::int n from delivery where state='accepted' and accepted_at>=current_date group by step order by step");
+   return {stats,trend,sequence}
  }
  if(op==='history'){
    check(email(p.address));
@@ -151,6 +152,9 @@ export async function action(db,p,verify){
  const search=String(p.search||'').trim().slice(0,200);
  const bounds=[p.from||null,p.to||null];
  const category="coalesce(i.rating,case when i.sender ~* '^(postmaster|mailer-daemon)@' then 'Bounced' when i.subject ~* '^(out of office|automatic reply|auto.reply|away from)' then 'Automated' else 'Neutral' end)";
+ if(op==='message'){
+   return one("select body_text from inbox where mailbox_id=$1 and uid=$2 and uid_validity=$3 and folder='INBOX'",[p.box,p.uid,p.validity])
+ }
  if(op==='triage'){
    check(Array.isArray(p.items)&&p.items.length>0&&p.items.length<=50);
    check(['read','unread','trash','restore','Hot','Warm','Cold','Neutral','Automated','Bounced'].includes(p.change));
@@ -166,7 +170,7 @@ export async function action(db,p,verify){
      select accepted_at stamp,mailbox_id,step from delivery where state='accepted'
      union all select accepted_at,mailbox_id,-1 from manual where state='accepted'
      union all select received_at,mailbox_id,case when ${category}='Bounced' then -3 when ${category}='Automated' then -4 when contact_id is not null then -2 else -5 end from inbox i
-   ) select to_char(stamp,'YYYY-MM-DD') day,step,count(*)::int n from events
+   ) select to_char(stamp,'YYYY-MM-DD') AS day,step,count(*)::int n from events
    where ($1::date is null or stamp >= $1::date) and ($2::date is null or stamp < $2::date+1) and ($3::bigint is null or mailbox_id=$3)
    group by 1,2 order by 1 desc,2`,[...bounds,p.box||null])
  }

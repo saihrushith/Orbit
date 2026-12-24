@@ -61,7 +61,7 @@ try{
  await page.reload();await page.getByText(/Service connected/).waitFor();
  await click('Drafts');await click('Follow-up 2');assert.equal(await page.locator('textarea').first().inputValue(),'New follow up');
  await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
- await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
+ await page.getByText('Edit contact',{exact:true}).first().click();await page.getByLabel('Designation',{exact:true}).first().fill('Director');await click('Save contact');await page.getByText('Contact updated',{exact:true}).waitFor();await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
  await click('Hot');await page.getByText(/messages updated/).waitFor();await click('Close conversation');await click('Hot');await click('Hello');await click('Move to trash');await page.getByRole('region',{name:'Conversation'}).waitFor({state:'hidden'});await click('Trash');await click('Hello');await click('Restore');
  await click('Mail operations');await page.locator('td').filter({hasText:/uncertain/}).first().waitFor();
  await click('Overview');await page.locator('.olab-chart').waitFor();await page.locator('.olab-chart small').last().waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
@@ -71,6 +71,6 @@ try{
  await click('Follow-up gaps');await page.getByText('Sequence calendar').waitFor();
  await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
  await click('Sent');await page.getByRole('button',{name:'manual@example.com'}).waitFor();
- await click('New email');assert.equal(await page.getByRole('button',{name:'Queue message'}).isDisabled(),true);
+ await click('New email');await page.locator('input[type=file]').setInputFiles({name:'test.txt',mimeType:'text/plain',buffer:Buffer.from('test')});await click('test.txt ×');assert.equal(await page.getByRole('button',{name:'Queue message'}).isDisabled(),true);
  console.log('Outreach browser integration passed')
 }finally{await browser?.close();await site?.close();service.kill()}

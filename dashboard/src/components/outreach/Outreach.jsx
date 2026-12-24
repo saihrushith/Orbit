@@ -164,7 +164,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {!info&&!notice&&tab===11&&<p role="status">Loading overview…</p>}
  {info&&tab===11&&<Overview {...{info,refresh}} go={go}/>}
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
- {info&&[5,6,7,9,13,15].includes(tab)&&<Records initial={tab===7?initial:null} key={tab} sentOnly={tab===13} priority={tab===15} op={({5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
+ {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records library={tab===1} initial={tab===7?initial:null} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===8&&<Composer {...{info,execute}}/>}
  {info&&tab===10&&<article><h3>Account and delivery activity</h3>{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</article>}
  {file.error&&<p role="alert">{file.error}</p>}

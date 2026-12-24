@@ -1,4 +1,4 @@
-import {Attach,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
+import {Body,Attach,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
 import {ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Inbox,Clock3,Send,Layers,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
@@ -128,7 +128,9 @@ export function Overview({info,refresh,go}){
        {[[6,'Unconfirmed sends',s.uncertain],[4,'Mailbox sync issues',issues],[5,'Suppressed contacts',s.suppressed]].map(([id,label,n])=><button className="ol-row compact" key={label} onClick={()=>go(id)}>{label}<b>{number(n)}</b><ChevronRight/></button>)}
      </article>
    </div>
-   <Latest {...{refresh,go}}/>
+   <div className="ol-columns"><Latest {...{refresh,go}}/><article><h3>Today by sequence step</h3>
+   {report.sequence?.length?report.sequence.map(({step,n})=><div className="ol-funnel" key={step}><span>{step?'Follow-up '+step:'First email'}</span><meter max={total||1} value={n}/><b>{n}</b></div>):<p>No campaign sends today.</p>}
+   <button onClick={()=>go(9)}>View report</button></article></div>
  </div>
 }
 function HistoryPanel({parent}){
@@ -136,7 +138,7 @@ function HistoryPanel({parent}){
  useEffect(()=>{let done=false;request('history',{address:parent.sender,box:parent.mailbox_id}).then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[parent]);
  return <article><h3>Recent correspondence · {parent.sender}</h3>{error&&<p>{error}</p>}{messages.map((m,i)=><details key={i}><summary>{fmt(m.stamp)} · {m.kind} · {m.subject}</summary><pre>{m.body}</pre></details>)}</article>
 }
-export function Records({op,info,execute,sector,setSector,refresh,sentOnly,priority,initial}){
+export function Records({op,info,execute,sector,setSector,refresh,sentOnly,priority,initial,library}){
  const [when,schedule]=useState('');
  const [filter,set]=useState({state:sentOnly?'accepted':'',month:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,7),offset:0}),[data,setData]=useState(null),[error,fail]=useState(''),[parent,select]=useState(initial||null),[chosen,choose]=useState([]);
  function patch(x){set({...filter,offset:0,...x});select(null);choose([]);setData(null)}
@@ -166,7 +168,7 @@ export function Records({op,info,execute,sector,setSector,refresh,sentOnly,prior
  return <>{op==='analytics'&&<Report {...{info,refresh}}/>}
  {parent&&<div className="ol-reader" role="region" aria-label="Conversation">
  <button onClick={()=>select(null)}>Close conversation</button>
- {inbox&&<article><h3>{parent.subject}</h3><p>{parent.sender} → {parent.address} · {fmt(parent.received_at)} · {parent.category}</p>{actions([parent])}<pre>{parent.body_text}</pre></article>}
+ {inbox&&<article><h3>{parent.subject}</h3><p>{parent.sender} → {parent.address} · {fmt(parent.received_at)} · {parent.category}</p>{actions([parent])}<Body key={key(parent)} parent={parent}/></article>}
  <HistoryPanel key={key(parent)+parent.sender} parent={parent}/>
  {inbox&&!parent.trashed&&<Composer key={key(parent)} {...{parent,info,execute}}/>}</div>}
  <article>
@@ -186,7 +188,7 @@ export function Records({op,info,execute,sector,setSector,refresh,sentOnly,prior
  <button aria-pressed={!!filter.unread} onClick={()=>patch({unread:!filter.unread})}>Unread only</button>
  <button onClick={()=>choose(chosen.length?[]:(data||[]).map(key))}>{chosen.length?'Clear selection':'Select page'}</button></div>
  {chosen.length>0&&actions((data||[]).filter(r=>chosen.includes(key(r))))}</>}
- {op==='contacts'&&<><Sector {...{info,sector,execute}} setSector={s=>{setSector(s);patch({})}}/>
+ {op==='contacts'&&!library&&<><Sector {...{info,sector,execute}} setSector={s=>{setSector(s);patch({})}}/>
  <div className="olab-days"><button onClick={()=>choose(chosen.length?[]:data?.map(c=>c.email)||[])}>Toggle page</button>
  <button disabled={!chosen.length} onClick={()=>{if(window.confirm('Stop future outreach to '+chosen.length+' contacts?'))execute(async()=>{await request('stop',{emails:chosen});patch({});return 'Contacts suppressed'})}}>Stop selected</button></div><details open={priority}><summary>Custom queue · prioritise selected contacts</summary><p>Prioritise these rows at the next 00:30 IST selection after the chosen time. The same fresh limit, contact exclusions and mailbox rules apply. Existing assignments stay unchanged.</p><label>Eligible from · IST<input type="datetime-local" value={when} onChange={e=>schedule(e.target.value)}/></label><div className="olab-days">{[false,true].map(clear=><button key={String(clear)} disabled={!chosen.length} onClick={()=>execute(async()=>{const r=await request("priority",{clear,when,ids:data.filter(c=>chosen.includes(c.email)).map(c=>c.id)});patch({});return r.count+" eligible contacts updated"})}>{clear?"Clear priority":"Prioritise selected"}</button>)}</div></details></>}
  {op==='analytics'&&<><label>Reporting month · IST<input type="month" value={filter.month} onChange={e=>patch({month:e.target.value})}/></label>

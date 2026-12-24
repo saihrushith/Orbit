@@ -71,3 +71,11 @@ export function Latest({refresh,go}){
  return <article><div className="ol-line"><h3>Latest incoming</h3><button onClick={()=>go(8)}>Compose email</button></div>
  {error?<p>{error}</p>:!items.length?<p>New conversations will appear here.</p>:items.map(m=><button className="ol-recent" key={[m.mailbox_id,m.uid_validity,m.uid].join('/')} onClick={()=>go(7,m)}><b>{m.sender}</b><span>{m.subject}</span><span>{m.category}</span></button>)}</article>
 }
+
+export function Body({parent}){
+ const [body,set]=useState(parent.body_text),[error,fail]=useState('');
+ useEffect(()=>{if(parent.body_text?.length<12000)return;let active=true;
+ request('message',{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity}).then(r=>{if(active)set(r.body_text)}).catch(()=>{if(active)fail('Showing a partial message. Refresh to retry.')});
+ return ()=>{active=false}},[parent]);
+ return <>{error&&<p role="alert">{error}</p>}<pre>{body}</pre></>
+}
