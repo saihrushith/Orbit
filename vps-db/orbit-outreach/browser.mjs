@@ -1,0 +1,51 @@
+// Run only against the disposable CI database. Stand in for Orbit login on localhost.
+import {spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
+import assert from 'node:assert/strict';
+if(process.env.CI!=='true'||new URL(process.env.DATABASE_URL).pathname!=='/outreach_test')throw Error('CI test database required');
+const token=randomBytes(32).toString('hex');
+const service=spawn(process.execPath,['../vps-db/orbit-outreach/server.mjs'],{stdio:'inherit',env:{...process.env,OUTREACH_TOKEN:token,MAIL_KEY:randomBytes(32).toString('hex'),SYNC:'off',DELIVERY:'off'}});
+let browser,site;
+try{
+ site=await createServer({server:{host:'127.0.0.1',port:5199,strictPort:true},plugins:[{
+   name:'isolated-outreach-test',
+   configureServer(s){s.middlewares.use('/api/db',async(req,res)=>{
+     let data='';for await(const chunk of req)data+=chunk;
+     const r=await fetch('http://127.0.0.1:8080/outreach',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify(JSON.parse(data).outreach)});
+     res.statusCode=r.status;res.end(await r.text());
+   })},
+   transformIndexHtml:{order:'pre',handler(){return '<div id="root"></div><script type="module" src="/outreach-ci.jsx"></script>'}}
+ }]});
+ await site.listen();
+ browser=await chromium.launch({channel:'chrome',headless:true});
+ const page=await browser.newPage();
+ page.setDefaultTimeout(20000);
+ page.on('pageerror',e=>console.log('Page error',e.message));
+ await page.goto('http://127.0.0.1:5199/');
+ const click=name=>page.getByRole('button',{name,exact:true}).first().click();
+ await page.getByText(/Service connected/).waitFor();
+ assert.equal((await fetch('http://127.0.0.1:8080/outreach',{method:'POST'})).status,403);
+ await click('Contacts');
+ await page.getByLabel('New sector').fill('Browser test');
+ await click('Add sector');
+ await page.getByText('Sector created',{exact:true}).waitFor();
+ await page.locator('input[type=file]').setInputFiles({name:'sample.csv',mimeType:'text/csv',buffer:Buffer.from('Email ID,F1,Website,State\na@fixture.test,Test,fixture.test,WA\nb@fixture.test,Two,fixture.test,VIC')});
+ await click('Check rows');
+ await page.getByText('2 unique contacts').waitFor();
+ await click('Import checked contacts into selected sector');
+ await page.getByText(/2 new contacts/).waitFor();
+ await click('Test queue');await click('Prepare test queue');await page.getByText(/2 selected/).waitFor();
+ await click('Drafts');await click('+ Follow-up');await page.getByLabel('Plain text',{exact:true}).fill('New follow up');await click('Save schedule & drafts');
+ await page.getByText(/Saved\. Existing/).waitFor();
+ await page.reload();await page.getByText(/Service connected/).waitFor();
+ await click('Drafts');await click('Follow-up 2');assert.equal(await page.getByLabel('Plain text',{exact:true}).inputValue(),'New follow up');
+ await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
+ await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();
+ await click('Mail operations');await page.getByText(/uncertain/).last().waitFor();
+ await click('Analytics');await page.locator('meter').first().waitFor();
+ await click('Mailboxes');await page.getByText('Verify account',{exact:true}).waitFor();
+ await click('New email');assert.equal(await page.getByRole('button',{name:'Queue message'}).isDisabled(),true);
+ console.log('Outreach browser integration passed')
+}finally{await browser?.close();await site?.close();service.kill()}

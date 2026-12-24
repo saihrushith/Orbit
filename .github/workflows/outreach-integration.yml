@@ -29,3 +29,17 @@ jobs:
           DATABASE_URL: postgres://postgres:local_test_only@localhost:5432/outreach_test
       - run: npm ci --ignore-scripts && npx vitest run src/components/outreach
         working-directory: dashboard
+      - name: Run browser with local API and delivery disabled
+        working-directory: dashboard
+        env:
+          DATABASE_URL: postgres://postgres:local_test_only@localhost:5432/outreach_test
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          cp ../vps-db/orbit-outreach/browser.mjs ./browser.mjs
+          cat > outreach-ci.jsx <<'EOF'
+          import React from 'react';
+          import {createRoot} from 'react-dom/client';
+          import Outreach from './src/components/outreach/Outreach.jsx';
+          createRoot(document.getElementById('root')).render(<Outreach />);
+          EOF
+          node browser.mjs
