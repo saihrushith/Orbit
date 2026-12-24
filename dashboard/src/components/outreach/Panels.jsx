@@ -1,3 +1,4 @@
+import {ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Inbox,Clock3,Send,Layers,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
 export async function request(op,args={}){
@@ -69,15 +70,61 @@ export function Overview({info,refresh,go}){
  const [report,set]=useState(),[error,fail]=useState('');
  useEffect(()=>{let done=false;request('overview').then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[refresh]);
  if(!report)return <p>{error||'Loading report…'}</p>;
- const {stats:s,trend}=report,peak=Math.max(1,...trend.map(d=>Number(d.sent)));
+ const {stats:s,trend}=report;
  const boxes=info.boxes.filter(b=>b.enabled);
- return <><article className="olab-hero"><h3>Orbit Migration Advisory</h3><b>{(+s.fresh + +s.followups + +s.manual).toLocaleString()} messages accepted today</b>
- <p>{s.fresh} first emails · {s.followups} follow-ups · {s.manual} manual · India time</p>
- <div className="olab-days"><button onClick={()=>go(6)}>Review queue</button><button onClick={()=>go(7)}>Open inbox</button></div></article>
- <section className="olab-stats">{[['Contacts',s.contacts],['Campaign queue',s.pending],['Incoming today',s.incoming],['Enabled accounts',boxes.length]].map(([name,n])=><article key={name}>{name}<b>{Number(n).toLocaleString()}</b></article>)}</section>
- <article><h3>Daily sends · last 14 days</h3><div className="olab-chart">{trend.map(d=><div key={d.label}><small>{d.sent}</small><i style={{height:Math.max(2,128*d.sent/peak)}}/><small>{d.label}</small></div>)}</div></article>
- <article><h3>Needs attention</h3><p>{s.uncertain} uncertain sends · {boxes.filter(b=>b.issue).length} accounts with sync issues · {s.suppressed} suppressed addresses</p>
- <button onClick={()=>go(10)}>View notifications</button></article></>
+ const issues=boxes.filter(b=>b.issue).length;
+ const total=Number(s.fresh)+Number(s.followups)+Number(s.manual);
+ const peak=Math.max(1,...trend.map(d=>Number(d.sent)));
+ const number=n=>Number(n).toLocaleString('en-IN');
+ const v=info.config.value;
+ const schedule=v.settings;
+ const steps=[
+   [Mailbox,'Connect a mailbox',4,boxes.length>0],
+   [Users,'Import contacts',1,Number(s.contacts)>0],
+   [FileText,'Save drafts and schedule',2,!!info.config.version_id]
+ ];
+ const completed=steps.filter(step=>step[3]).length;
+ const date=new Date().toLocaleDateString('en-AU',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long'});
+ return <div className="ol-overview">
+   <div className="ol-heading"><h2>Today</h2><span>{date} · IST</span></div>
+   <div className="ol-metrics">
+     {[[Send,'Emails sent',total,13],[Inbox,'Incoming',s.incoming,7],[Layers,'In queue',s.pending,6],[Users,'Contacts',s.contacts,5],[Mailbox,'Enabled mailboxes',boxes.length,4]].map(([Icon,name,n,id])=>
+       <button key={name} onClick={()=>go(id)}><span><Icon/>{name}</span><b>{number(n)}</b><ArrowUpRight/></button>)}
+   </div>
+   <div className="ol-columns">
+     <article className="ol-volume">
+       <div className="ol-line"><h3>Sending activity</h3><span>Last 14 days</span></div>
+       <div className="ol-chart olab-chart" aria-label="Daily emails sent">
+         {trend.map((d,i)=><div key={d.label} title={d.label+' · '+d.sent+' sent'}>
+           {Number(d.sent)>0&&<small>{number(d.sent)}</small>}
+           <i style={{height:(Number(d.sent)/peak*80)+'%'}}/>
+           <span>{d.label}</span>
+         </div>)}
+         {!trend.some(d=>+d.sent)&&<div className="ol-empty"><Activity/><b>No emails sent in the last 14 days</b><span>Daily totals will appear after your first send.</span></div>}
+       </div>
+       <footer><span>Today’s sends</span>{[['First emails',s.fresh],['Follow-ups',s.followups],['Manual',s.manual]].map(([label,n])=><span key={label}>{label} <b>{number(n)}</b></span>)}</footer>
+     </article>
+     <article>
+       {completed<steps.length?<><div className="ol-line"><h3>Campaign setup</h3><span>{completed} of 3</span></div>
+         <p>Complete these steps before you start sending.</p>
+         {steps.map(([Icon,label,id,done])=><button className="ol-row" key={label} onClick={()=>go(id)}><span className="ol-icon">{done?<Check/>:<Icon/>}</span>{label}<ChevronRight/></button>)}
+         <button className="ol-link" onClick={()=>go(3)}>Preview test queue <ArrowUpRight/></button>
+       </>:<><div className="ol-line"><h3>Mailboxes</h3><span>{boxes.length} enabled</span></div>
+       {boxes.slice(0,4).map(b=><button className="ol-row" onClick={()=>go(4)} key={b.id}><Mailbox/><span className="ol-truncate">{b.address}</span><small>{b.issue?'Check sync':b.checked_at?'Synced':'Waiting'}</small></button>)}
+       <button className="ol-link" onClick={()=>go(4)}>Manage mailboxes <ArrowUpRight/></button></>}
+     </article>
+     <article><div className="ol-line"><h3>Sending schedule</h3><button className="ol-link" onClick={()=>go(0)}>Edit schedule <ChevronRight/></button></div>
+       <div className="ol-schedule">
+         <div><Clock3/><b>00:30 IST</b><span>Daily contact selection</span></div>
+         <div><CalendarClock/><b>{schedule?schedule.start+' – '+schedule.end:'Not set'}</b><span>Recipient local time</span></div>
+         <div><Send/><b>{schedule?number(schedule.fresh):'Not set'}</b><span>First emails per mailbox</span></div>
+       </div>
+     </article>
+     <article><div className="ol-line"><h3>Delivery checks</h3></div>
+       {[[6,'Unconfirmed sends',s.uncertain],[4,'Mailbox sync issues',issues],[5,'Suppressed contacts',s.suppressed]].map(([id,label,n])=><button className="ol-row compact" key={label} onClick={()=>go(id)}>{label}<b>{number(n)}</b><ChevronRight/></button>)}
+     </article>
+   </div>
+ </div>
 }
 function HistoryPanel({parent}){
  const [messages,set]=useState([]),[error,fail]=useState('');

@@ -28,7 +28,23 @@ try{
  const click=name=>page.getByRole('button',{name,exact:true}).first().click();
  await page.getByText(/Service connected/).waitFor();
  assert.equal((await fetch('http://127.0.0.1:8080/outreach',{method:'POST'})).status,403);
+ await page.locator('.ol-metrics').waitFor();
+ for(const width of [1920,1440,1280,1024,390]){
+   await page.setViewportSize({width,height:width===1920?959:850});
+   const dimensions=await page.evaluate(()=>{
+     const main=document.querySelector('.orbit-lab main'),last=document.querySelector('.ol-metrics').getBoundingClientRect();
+     return [main.getBoundingClientRect().right,main.scrollWidth-main.clientWidth,window.innerWidth-last.right]
+   });
+   console.log('LAYOUT',width,dimensions);
+   assert.equal(dimensions[0],width);assert.ok(dimensions[1]<=1);assert.ok(dimensions[2]<52);
+   if(width===1920||width===390){
+     const bytes=await page.screenshot({type:'jpeg',quality:56});
+     for(const part of bytes.toString('base64').match(/.{1,8000}/g))console.log('SHOT'+width+' '+part);
+   }
+ }
+ await page.getByLabel('Open navigation').click();
  await click('Contacts');
+ await page.setViewportSize({width:1440,height:900});
  await page.getByLabel('New sector').fill('Browser test');
  await click('Add sector');
  await page.getByText('Sector created',{exact:true}).waitFor();

@@ -1,14 +1,14 @@
 import {Overview,request,Mailboxes,Records,Composer,Sector} from './Panels';
 import React,{useState,useRef,useEffect} from 'react';
-import {ArrowLeft,Mail,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,ChartColumn,Database,Settings,History,Bell} from 'lucide-react';
+import {ArrowLeft,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,ChartColumn,Database,History,Bell,Orbit,LogOut,Menu,RefreshCw,Play,Pause,LayoutDashboard,CalendarClock,ListOrdered,FileWarning,Mailbox,PenLine} from 'lucide-react';
 import {aliases,capacity,render,timeline} from './planner';
 import './Outreach.css';
 
 const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications','Overview','Follow-up gaps','Sent','Import issues','Custom queue'];
-const icons=[CalendarDays,Users,FileText,FlaskConical,Settings,Database,History,Inbox,Send,ChartColumn,Bell,ChartColumn,CalendarDays,Send,FileText,Users];
+const icons=[CalendarDays,Users,FileText,FlaskConical,Mailbox,Database,History,Inbox,PenLine,ChartColumn,Bell,LayoutDashboard,CalendarClock,Send,FileWarning,ListOrdered];
 const sample={F1:'Alex',F2:'Lee','Company Name':'Example Health'};
 export default function Outreach({onSwitchPortal,onLogout}){
- const [tab,setTab]=useState(0);
+ const [tab,setTab]=useState(11);
  const [settings,setSettings]=useState({boxes:100,fresh:30,start:'09:00',end:'17:00',min:300,max:304,limit:100});
  const [days,setDays]=useState([0,1,2,3,4]);
  const [drafts,setDrafts]=useState(['','','']);
@@ -102,19 +102,51 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const row=file.sample||sample;
  const mapped=Object.values(file.mapping||{}).filter(i=>i>=0);
  const conflict=new Set(mapped).size!==mapped.length;
+ const [menu,showMenu]=useState(false);
+ const main=useRef(null);
+ const trigger=useRef(null);
+ const nav=useRef(null);
+ function go(i){
+   setTab(i);showMenu(false);
+   main.current?.scrollTo(0,0);
+ }
+ useEffect(()=>{
+   if(!menu)return;
+   nav.current?.querySelector('[aria-pressed=true]')?.focus();
+   const close=e=>{if(e.key==='Escape'){showMenu(false);trigger.current?.focus()}};
+   document.addEventListener('keydown',close);
+   return ()=>document.removeEventListener('keydown',close);
+ },[menu]);
+ const paused=info?.config.paused;
+ const editing=[0,2,12].includes(tab);
+ const state=tab===3?'Simulation':!info?'Local preview':!info.live?'Service connected · Delivery off':paused?'Paused':'Sending enabled';
+ const ready=info?.config.version_id&&info?.boxes.some(b=>b.enabled);
  return <div className="orbit-lab">
- <aside><button onClick={onSwitchPortal}><ArrowLeft size={16}/> All workspaces</button>
- <h2><Mail/> Orbit Outreach</h2>
- {[11,2,6,0,12,15,4,7,13,8,1,5,14,9,10,3].map(i=>{const name=tabs[i],Icon=icons[i];return <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={18}/>{name}{i===10&&info?.boxes.some(b=>b.issue)&&' •'}</button>})}
- <button onClick={onLogout}>Sign out</button></aside>
- <main><header><h1>{tabs[tab]}</h1><strong>{tab===3?'Simulation · No sends':!info?'Local preview':!info.live?'Service connected · Delivery off':info.config.paused?'Paused':'Live delivery enabled'}</strong></header>
- <div className="olab-days">
- <button disabled={saving} onClick={()=>execute(async()=>{await reload(!info);return 'Refreshed'})}>Refresh</button>
- {info&&tab!==3&&<><button disabled={saving||!valid} onClick={save}>Save schedule & drafts</button>
- <button disabled={saving||(!info.live&&info.config.paused)} onClick={()=>{if(!info.config.paused||window.confirm('Resume live email delivery using the saved settings?'))execute(async()=>{await request('pause',{paused:!info.config.paused});return 'Delivery updated'})}}>{info.config.paused?'Resume sending':'Pause now'}</button></>}
- </div>
- <p role="status">{notice||(!info?'Local preview data clears on refresh.':'Contacts are selected at 00:30 IST. Sending hours use recipient time.')}</p>
- {saving&&<p>Working…</p>}
+ {menu&&<button aria-label="Close navigation" className="ol-shade" onClick={()=>showMenu(false)}/>}
+ <aside ref={nav} className={menu?'is-open':''}>
+  <button className="ol-back" onClick={onSwitchPortal}><ArrowLeft/>All workspaces</button>
+  <h2><span><Orbit size={21}/></span>Orbit Outreach</h2>
+  <nav aria-label="Outreach">
+  {[['Workspace',[11,7,13,8,10]],['Campaigns',[2,6,15,3,9]],['Audience',[1,5,14]],['Settings',[4,0,12]]].map(([group,items])=><div key={group}>
+   <h4>{group}</h4>
+   {items.map(i=>{const Icon=icons[i];return <button key={i} aria-pressed={tab===i} onClick={()=>go(i)}><Icon/>{tabs[i]}{i===10&&info?.boxes.some(b=>b.issue)&&' •'}</button>})}
+  </div>)}
+  </nav>
+  <button className="ol-out" onClick={onLogout}><LogOut/>Sign out</button>
+ </aside>
+ <main ref={main}>
+ <header>
+   <button className="ol-menu" ref={trigger} aria-expanded={menu} aria-label="Open navigation" onClick={()=>showMenu(true)}><Menu/></button>
+   <h1>{tabs[tab]}</h1>
+   <span className={'ol-state'+(state==='Sending enabled'?' active':'')}>{state}</span>
+   <div className="ol-tools">
+    <button className="ol-refresh" aria-label="Refresh" title="Refresh" disabled={saving} onClick={()=>execute(async()=>{await reload(!info);return 'Refreshed'})}><RefreshCw/></button>
+    {info&&editing&&<button className="ol-primary" disabled={saving||!valid} onClick={save}>Save schedule & drafts</button>}
+    {info&&tab!==3&&(!paused||[0,11].includes(tab))&&<button className={paused?'ol-primary':'ol-pause'} disabled={saving||(paused&&(!info.live||!ready))} title={paused&&!ready?'Enable a mailbox and save your sequence first':undefined} onClick={()=>{if(!paused||window.confirm('Resume live email delivery using the saved settings?'))execute(async()=>{await request('pause',{paused:!paused});return 'Delivery updated'})}}>{paused?<Play/>:<Pause/>}{paused?'Resume sending':'Pause now'}</button>}
+   </div>
+ </header>
+ {(notice||saving)&&<p className="ol-notice" role="status">{saving?'Working…':notice}</p>}
+ {tab===0&&<p>Contacts are selected at 00:30 IST. Sending hours use recipient time.</p>}
  {info&&tab===0&&<label>Pause from · IST<input type="datetime-local" value={pauseAt} onChange={e=>setPauseAt(e.target.value)}/></label>}
  {info&&(tab===1||tab===2)&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
  {tab===12&&<><article><h3>Sequence calendar</h3>
@@ -126,8 +158,9 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={d}>{i?'F'+i:'First'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 1–90 working days.</p>}</article>
  </>}
  {tab===14&&<article><h3>Last contact file</h3>{!file.summary?<button onClick={()=>setTab(1)}>Check a contact list</button>:['invalid','duplicate'].map(k=><div key={k}><h3>{k==='invalid'?file.summary.invalid:file.summary.duplicates} {k} rows</h3><p>First 30 row numbers · {file.summary[k+'Rows'].join(', ')||'None'}</p></div>)}</article>}
- {tab>=4&&![12,14].includes(tab)&&!info&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
- {info&&tab===11&&<Overview {...{info,refresh}} go={setTab}/>}
+ {tab>=4&&![12,14].includes(tab)&&!info&&notice&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
+ {!info&&!notice&&tab===11&&<p role="status">Loading overview…</p>}
+ {info&&tab===11&&<Overview {...{info,refresh}} go={go}/>}
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
  {info&&[5,6,7,9,13,15].includes(tab)&&<Records key={tab} sentOnly={tab===13} priority={tab===15} op={({5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===8&&<Composer {...{info,execute}}/>}

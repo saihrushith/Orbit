@@ -1,7 +1,7 @@
 name: Outreach integration
 on:
   push:
-    branches: [codex/orbit-outreach, main]
+    branches: [codex/orbit-outreach, codex/outreach-layout, main]
     paths: ['dashboard/src/components/outreach/**', 'vps-db/orbit-outreach/**', 'dashboard/api/db.js', '.github/workflows/outreach-integration.yml']
 permissions:
   contents: read
@@ -46,6 +46,7 @@ jobs:
           npm install --no-save --ignore-scripts playwright@1.56.1
           cp ../vps-db/orbit-outreach/browser.mjs ./browser.mjs
           cat > outreach-ci.jsx <<'EOF'
+          import "./src/index.css";
           import React from 'react';
           import {createRoot} from 'react-dom/client';
           import Outreach from './src/components/outreach/Outreach.jsx';
