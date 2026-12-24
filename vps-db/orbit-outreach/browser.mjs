@@ -21,7 +21,7 @@ try{
  await site.listen();
  browser=await chromium.launch({channel:'chrome',headless:true});
  const page=await browser.newPage();
- page.setDefaultTimeout(20000);
+ page.setDefaultTimeout(10000);
  page.on('pageerror',e=>console.log('Page error',e.message));
  await page.goto('http://127.0.0.1:5199/');
  const click=name=>page.getByRole('button',{name,exact:true}).first().click();
@@ -37,10 +37,10 @@ try{
  await click('Import checked contacts into selected sector');
  await page.getByText(/2 new contacts/).waitFor();
  await click('Test queue');await click('Prepare test queue');await page.getByText(/2 selected/).waitFor();
- await click('Drafts');await click('+ Follow-up');await page.getByLabel('Plain text',{exact:true}).fill('New follow up');await click('Save schedule & drafts');
+ await click('Drafts');await click('+ Follow-up');await page.locator('textarea').first().fill('New follow up');await click('Save schedule & drafts');
  await page.getByText(/Saved\. Existing/).waitFor();
  await page.reload();await page.getByText(/Service connected/).waitFor();
- await click('Drafts');await click('Follow-up 2');assert.equal(await page.getByLabel('Plain text',{exact:true}).inputValue(),'New follow up');
+ await click('Drafts');await click('Follow-up 2');assert.equal(await page.locator('textarea').first().inputValue(),'New follow up');
  await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
  await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
  await click('Mail operations');await page.locator('td').filter({hasText:/uncertain/}).first().waitFor();
