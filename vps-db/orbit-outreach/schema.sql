@@ -93,4 +93,20 @@ CREATE TABLE inbox (
 );
 CREATE INDEX inbox_recent ON inbox(received_at DESC,mailbox_id,uid DESC);
 CREATE INDEX inbox_thread ON inbox(mailbox_id,in_reply_to);
+ALTER TABLE mailbox ADD COLUMN last_uid bigint, ADD COLUMN validity bigint, ADD COLUMN checked_at timestamptz, ADD COLUMN issue text;
+ALTER TABLE inbox ADD COLUMN sender text, ADD COLUMN recipients text, ADD COLUMN seen boolean DEFAULT false;
+ALTER TABLE delivery ADD COLUMN claimed_at timestamptz, ADD COLUMN detail text;
+CREATE TABLE config (id boolean PRIMARY KEY DEFAULT true CHECK(id), value jsonb NOT NULL, version_id bigint REFERENCES sequence_version, revision int NOT NULL DEFAULT 0, paused boolean NOT NULL DEFAULT true);
+INSERT INTO config(value) VALUES('{}');
+CREATE TABLE daily (day date, mailbox_id bigint REFERENCES mailbox, allowance int NOT NULL, PRIMARY KEY(day, mailbox_id));
+CREATE TABLE manual (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, mailbox_id bigint REFERENCES mailbox NOT NULL,
+ recipient text NOT NULL, cc text, bcc text, subject text NOT NULL, body text NOT NULL,
+ reply_to text, message_id text NOT NULL UNIQUE, due_at timestamptz DEFAULT now(),
+ state text NOT NULL DEFAULT 'pending',claimed_at timestamptz,accepted_at timestamptz,detail text);
+CREATE INDEX manual_ready ON manual(mailbox_id,due_at) WHERE state='pending';
+CREATE TABLE event (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, happened_at timestamptz DEFAULT now(), info text NOT NULL);
+CREATE INDEX inbox_sender ON inbox(sender, received_at DESC);
+CREATE INDEX contact_queue ON contact(zone,id);
+CREATE INDEX delivery_day ON delivery(accepted_at) WHERE state='accepted';
 COMMIT;
