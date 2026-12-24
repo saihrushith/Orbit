@@ -112,4 +112,6 @@ CREATE INDEX inbox_contact ON inbox(contact_id);
 CREATE INDEX inbox_sender ON inbox(sender, received_at DESC);
 CREATE INDEX contact_queue ON contact(zone,id);
 CREATE INDEX delivery_day ON delivery(accepted_at) WHERE state='accepted';
+ALTER TABLE inbox ADD COLUMN IF NOT EXISTS rating text, ADD COLUMN IF NOT EXISTS trashed boolean NOT NULL DEFAULT false;
+ALTER TABLE manual ADD COLUMN IF NOT EXISTS files jsonb NOT NULL DEFAULT '[]';
 COMMIT;

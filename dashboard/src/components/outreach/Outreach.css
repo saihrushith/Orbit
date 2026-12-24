@@ -127,3 +127,13 @@
  .orbit-lab .ol-chart small,.orbit-lab .ol-volume footer span:first-child{display:none}
  .orbit-lab .ol-volume footer{gap:8px;font-size:12px}
 }
+
+.orbit-lab .ol-funnel{display:grid;grid-template-columns:110px 1fr 70px;align-items:center;gap:12px;margin:12px 0}
+.orbit-lab .ol-funnel progress{accent-color:var(--accent);width:100%}
+.orbit-lab .ol-recent{width:100%;justify-content:space-between;flex-wrap:wrap;border:0;border-top:1px solid var(--edge);border-radius:0;padding:14px 0;overflow-wrap:anywhere}
+.orbit-lab .ol-unread td{background:#f1faf7;font-weight:650}
+.orbit-lab .ol-reader{margin-bottom:20px}
+.orbit-lab .ol-reader>button{margin-bottom:12px}
+.orbit-lab .ol-reader pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.65 var(--font-sans,system-ui)}
+.orbit-lab nav small{margin-left:auto;color:var(--accent)}
+.orbit-lab td details[open]{min-width:240px;max-width:430px;white-space:normal;overflow-wrap:anywhere}

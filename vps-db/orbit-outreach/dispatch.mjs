@@ -91,7 +91,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
     const blocked=await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[[manual.recipient,...manual.cc.split(','),...manual.bcc.split(',')],manual.recipient,!!manual.reply_to]);
     if(blocked){await db.query("update manual set state='cancelled' where id=$1",[manual.id]);return}
     table='manual';data=manual;
-    mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,inReplyTo:data.reply_to,references:data.reply_to}
+    mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,attachments:(data.files||[]).map(f=>({filename:f.name,content:Buffer.from(f.data,'base64')})),inReplyTo:data.reply_to,references:data.reply_to}
   }else{
     const zones=['Sydney','Brisbane','Perth','Melbourne','Darwin','Hobart','Adelaide'].map(c=>'Australia/'+c).filter(z=>openWindow(now,z,v));
     if(!zones.length)return;

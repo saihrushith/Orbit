@@ -106,7 +106,9 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const main=useRef(null);
  const trigger=useRef(null);
  const nav=useRef(null);
- function go(i){
+ const [initial,open]=useState(null);
+ function go(i,item){
+   open(item||null);
    setTab(i);showMenu(false);
    main.current?.scrollTo(0,0);
  }
@@ -129,7 +131,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
   <nav aria-label="Outreach">
   {[['Workspace',[11,7,13,8,10]],['Campaigns',[2,6,15,3,9]],['Audience',[1,5,14]],['Settings',[4,0,12]]].map(([group,items])=><div key={group}>
    <h4>{group}</h4>
-   {items.map(i=>{const Icon=icons[i];return <button key={i} aria-pressed={tab===i} onClick={()=>go(i)}><Icon/>{tabs[i]}{i===10&&info?.boxes.some(b=>b.issue)&&' •'}</button>})}
+   {items.map(i=>{const Icon=icons[i];return <button key={i} aria-pressed={tab===i} onClick={()=>go(i)}><Icon/>{tabs[i]}{i===7&&info?.unread>0&&<small aria-hidden="true">{info.unread}</small>}{i===10&&info?.boxes.some(b=>b.issue)&&' •'}</button>})}
   </div>)}
   </nav>
   <button className="ol-out" onClick={onLogout}><LogOut/>Sign out</button>
@@ -162,7 +164,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {!info&&!notice&&tab===11&&<p role="status">Loading overview…</p>}
  {info&&tab===11&&<Overview {...{info,refresh}} go={go}/>}
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
- {info&&[5,6,7,9,13,15].includes(tab)&&<Records key={tab} sentOnly={tab===13} priority={tab===15} op={({5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
+ {info&&[5,6,7,9,13,15].includes(tab)&&<Records initial={tab===7?initial:null} key={tab} sentOnly={tab===13} priority={tab===15} op={({5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===8&&<Composer {...{info,execute}}/>}
  {info&&tab===10&&<article><h3>Account and delivery activity</h3>{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</article>}
  {file.error&&<p role="alert">{file.error}</p>}
@@ -189,7 +191,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&<button disabled={saving||!sector||!file.summary.valid} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>setTab(2)}>Preview draft →</button></>}</article>}
  {tab===2&&<><article><h3>Universal sequence</h3><div className="olab-days">{drafts.map((_,i)=><button key={i} aria-pressed={step===i} onClick={()=>setStep(i)}>{i?'Follow-up '+i:'Initial email'}</button>)}<button onClick={()=>{setGaps([...gaps,1]);setDrafts([...drafts,'']);setStep(drafts.length)}}>+ Follow-up</button></div>
- {step>0&&<button onClick={()=>{setGaps(gaps.filter((_,i)=>i!==step-1));setDrafts(drafts.filter((_,i)=>i!==step));setStep(step-1)}}>Remove follow-up {step}</button>}
+ {step>0&&<button onClick={()=>{if(drafts[step].trim()&&!window.confirm('Remove this follow-up and its gap from the draft?'))return;setGaps(gaps.filter((_,i)=>i!==step-1));setDrafts(drafts.filter((_,i)=>i!==step));setStep(step-1)}}>Remove follow-up {step}</button>}
  <label>Thread subject<input value={subject} onChange={e=>setSubject(e.target.value)}/></label>
  <label>Plain text<textarea rows={7} placeholder="Hi {F1}," value={drafts[step]} onChange={e=>setDrafts(drafts.map((s,i)=>i===step?e.target.value:s))}/></label>
  <p>Use braces around a column name. Missing values appear blank.</p>

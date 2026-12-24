@@ -62,8 +62,11 @@ try{
  await click('Drafts');await click('Follow-up 2');assert.equal(await page.locator('textarea').first().inputValue(),'New follow up');
  await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
  await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
+ await click('Hot');await page.getByText(/messages updated/).waitFor();await click('Close conversation');await click('Hot');await click('Hello');await click('Move to trash');await page.getByRole('region',{name:'Conversation'}).waitFor({state:'hidden'});await click('Trash');await click('Hello');await click('Restore');
  await click('Mail operations');await page.locator('td').filter({hasText:/uncertain/}).first().waitFor();
  await click('Overview');await page.locator('.olab-chart').waitFor();await page.locator('.olab-chart small').last().waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
+ await click('Month by month');await page.locator('progress').first().waitFor();
+ const pending=page.waitForEvent('download');await click('Download Excel');assert.equal((await pending).suggestedFilename(),'Orbit-Activity.xlsx');
  await click('Mailboxes');await page.getByText('Verify account',{exact:true}).waitFor();
  await click('Follow-up gaps');await page.getByText('Sequence calendar').waitFor();
  await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();

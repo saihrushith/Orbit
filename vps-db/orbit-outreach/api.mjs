@@ -33,6 +33,7 @@ export async function action(db,p,verify){
  const op=p.op;
  if(op==='status')return {
    config:await one('select * from config'),
+   unread:(await one('select count(*)::int n from inbox where not seen and not trashed')).n,
    boxes:await rows('select id,address,display_name,enabled,verified_at,checked_at,issue,next_send_at from mailbox order by id'),
    sectors:await rows('select * from sector order by name'),
    alerts:await rows('select * from event order by id desc limit 30'),
@@ -97,8 +98,10 @@ export async function action(db,p,verify){
    const recipients=[recipient,...cc,...bcc];
    check(recipients.every(email)&&new Set(recipients).size===recipients.length&&p.body?.trim()&&line(parent?.subject||p.subject),'Check recipients, subject and message');
    check(!await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[recipients,recipient,!!parent]),'Address is suppressed');
+   const files=p.files||[];
+   check(Array.isArray(files)&&files.length<=5&&files.every(f=>line(f.name)&&!/[/\\]/.test(f.name)&&/\.(pdf|png|jpg|jpeg|txt|csv|xlsx|docx)$/i.test(f.name)&&typeof f.data==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(f.data))&&files.reduce((n,f)=>n+f.data.length,0)<=2800000,'Check attachment types and total size (2 MB)');
    const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}).toISO():new Date().toISOString();check(due);
-   return one(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,reply_to,message_id,due_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,[p.box,recipient,cc.join(','),bcc.join(','),parent?'Re: '+parent.subject.replace(/^re:\s*/i,''):p.subject,p.body,parent?.message_id,mid(box.address),due])
+   return one(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,reply_to,message_id,due_at,files) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,[p.box,recipient,cc.join(','),bcc.join(','),parent?'Re: '+parent.subject.replace(/^re:\s*/i,''):p.subject,p.body,parent?.message_id,mid(box.address),due,JSON.stringify(files)])
  }
  if(op==='overview'){
    const stats=await one(`select
@@ -145,8 +148,52 @@ export async function action(db,p,verify){
    select address,fresh,followups,manual,incoming,contacts from mailbox m left join totals t on t.mailbox_id=m.id left join replies r on r.mailbox_id=m.id order by address`,[since])
  }
  const offset=integer(p.offset,0,10000000)?p.offset:0;
- if(op==='contacts')return rows(`select c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1)) and ($2='' or c.email ilike '%'||$2||'%') order by c.id limit 50 offset $3`,[p.sector||null,p.search||'',offset]);
- if(op==='inbox')return rows(`select i.mailbox_id,i.uid,i.uid_validity,i.sender,i.subject,i.received_at,left(i.body_text,12000) body_text,m.address from inbox i join mailbox m on m.id=i.mailbox_id where ($1::bigint is null or m.id=$1) order by received_at desc,mailbox_id,uid desc limit 50 offset $2`,[p.box||null,offset]);
- if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1) order by coalesce(accepted_at,due_at) desc,email limit 50 offset $2`,[p.state||'',offset]);
+ const search=String(p.search||'').trim().slice(0,200);
+ const bounds=[p.from||null,p.to||null];
+ const category="coalesce(i.rating,case when i.sender ~* '^(postmaster|mailer-daemon)@' then 'Bounced' when i.subject ~* '^(out of office|automatic reply|auto.reply|away from)' then 'Automated' else 'Neutral' end)";
+ if(op==='triage'){
+   check(Array.isArray(p.items)&&p.items.length>0&&p.items.length<=50);
+   check(['read','unread','trash','restore','Hot','Warm','Cold','Neutral','Automated','Bounced'].includes(p.change));
+   const changed=await rows(`update inbox i set seen=case when $2='read' then true when $2='unread' then false else seen end,
+    trashed=case when $2='trash' then true when $2='restore' then false else trashed end,
+    rating=case when $2 in ('read','unread','trash','restore') then rating else $2 end
+    from jsonb_to_recordset($1::jsonb) as v(mailbox_id bigint,uid bigint,uid_validity bigint)
+    where i.folder='INBOX' and i.mailbox_id=v.mailbox_id and i.uid=v.uid and i.uid_validity=v.uid_validity returning i.uid`,[JSON.stringify(p.items),p.change]);
+   return {count:changed.length}
+ }
+ if(op==='report'){
+   return rows(`with events as (
+     select accepted_at stamp,mailbox_id,step from delivery where state='accepted'
+     union all select accepted_at,mailbox_id,-1 from manual where state='accepted'
+     union all select received_at,mailbox_id,case when ${category}='Bounced' then -3 when ${category}='Automated' then -4 when contact_id is not null then -2 else -5 end from inbox i
+   ) select to_char(stamp,'YYYY-MM-DD') day,step,count(*)::int n from events
+   where ($1::date is null or stamp >= $1::date) and ($2::date is null or stamp < $2::date+1) and ($3::bigint is null or mailbox_id=$3)
+   group by 1,2 order by 1 desc,2`,[...bounds,p.box||null])
+ }
+ if(op==='editFields'){
+   const keys=['Full name','F1','F2','Designation','Company Name','Industry','Employee Size','Linkdln Link'];
+   check(Object.entries(p.fields).every(([k,v])=>keys.includes(k)&&typeof v==='string'&&v.length<=500));
+   const edited=await one('update contact set fields=fields||$1::jsonb where id=$2 and fields=$3::jsonb returning id',[p.fields,p.id,p.original]);
+   check(edited,'Contact changed. Refresh before editing.');return edited
+ }
+ if(op==='contacts')return rows(`select c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address,m.id mailbox_id,
+   (select count(*) from delivery where contact_id=c.id and state='accepted') sent,
+   (select min(accepted_at) from delivery where contact_id=c.id and state='accepted') first_at,
+   (select max(received_at) from inbox where contact_id=c.id) last_incoming
+   from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id
+   where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1))
+   and ($2='' or c.email ilike '%'||$2||'%' or c.fields::text ilike '%'||$2||'%' or c.company_key ilike '%'||$2||'%')
+   and ($4='' or $4=coalesce(s.reason,case when e.contact_id is not null then 'assigned' when c.priority_after is not null then 'priority' else 'fresh' end))
+   and ($5='' or lower(c.fields->>'State')=lower($5)) order by c.id limit 50 offset $3`,[p.sector||null,search,offset,p.phase||'',p.region||'']);
+ if(op==='inbox')return rows(`select i.mailbox_id,i.uid,i.uid_validity,i.sender,i.subject,i.received_at,left(i.body_text,12000) body_text,m.address,i.seen,i.trashed,${category} category
+   from inbox i join mailbox m on m.id=i.mailbox_id where i.folder='INBOX' and ($1::bigint is null or m.id=$1)
+   and i.trashed=($3='Trash') and ($3 in ('','Trash','All') or $3=${category} or ($3='Inbox' and ${category} not in ('Automated','Bounced')))
+   and (not $4 or not i.seen) and ($5='' or concat_ws(' ',i.sender,i.subject,i.body_text) ilike '%'||$5||'%')
+   and ($6::date is null or received_at >= $6::date) and ($7::date is null or received_at < $7::date+1)
+   order by received_at desc,mailbox_id,uid_validity desc,uid desc limit 50 offset $2`,[p.box||null,offset,p.folder||'',!!p.unread,search,...bounds]);
+ if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
+   and ($3::bigint is null or mailbox_id=$3) and ($4='' or email ilike '%'||$4||'%') and ($5::int is null or step=$5)
+   and ($6::date is null or coalesce(accepted_at,due_at)>=$6::date) and ($7::date is null or coalesce(accepted_at,due_at)<$7::date+1)
+   order by coalesce(accepted_at,due_at) desc,email,message_id limit 50 offset $2`,[p.state||'',offset,p.box||null,search,p.step||null,...bounds]);
  check(false,'Unknown operation')
 }
