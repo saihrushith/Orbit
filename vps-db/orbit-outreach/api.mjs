@@ -36,14 +36,14 @@ export async function action(db,p,verify){
    boxes:await rows('select id,address,display_name,enabled,verified_at,checked_at,issue,next_send_at from mailbox order by id'),
    sectors:await rows('select * from sector order by name'),
    alerts:await rows('select * from event order by id desc limit 30'),
-   live:process.env.DELIVERY==='on'
+   live:process.env.DELIVERY==='on'&&process.env.SYNC==='on',sync:process.env.SYNC==='on'
  };
  if(op==='save')return transaction(db,async()=>{
    const {settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt}=p.value;
    const clock=x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
    check(clock(s.start)&&clock(s.end)&&s.start<s.end&&integer(s.min,1,86400)&&integer(s.max,s.min,86400)&&integer(s.limit,1,100000)&&integer(s.fresh,0,s.limit),'Check sending hours, limits and gaps');
    check(days.length&&days.every(d=>integer(d,0,6))&&holidays.every(d=>DateTime.fromISO(d).isValid)&&(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'}).isValid),'Check calendar');
-   check(line(subject)&&signature?.trim()&&drafts.length&&drafts.every(d=>d.trim()&&d.length<=50000)&&gaps.length===drafts.length-1&&gaps.every(g=>integer(g,1,90)),'Complete subject, signature, drafts and gaps');
+   check(line(subject)&&typeof signature==='string'&&signature.trim()&&drafts.length&&drafts.every(d=>d.trim()&&d.length<=50000)&&gaps.length===drafts.length-1&&gaps.every(g=>integer(g,1,90)),'Complete subject, signature, drafts and gaps');
    const v=await one('insert into sequence_version(subject,signature) values($1,$2) returning id',[subject,signature]);
    for(const [i,d] of drafts.entries())await rows('insert into template values($1,$2,$3,$4)',[v.id,i,i?gaps[i-1]:0,d]);
    const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt},v.id,p.revision]);
@@ -57,7 +57,7 @@ export async function action(db,p,verify){
    check(line(p.name));return one('insert into sector(name) values($1) on conflict(lower(btrim(name))) do update set name=excluded.name returning *',[p.name.trim()])
  }
  if(op==='import')return transaction(db,async()=>{
-   check(p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company&&/^Australia\/(Sydney|Perth|Adelaide|Brisbane|Darwin|Melbourne|Hobart)$/.test(c.zone)),'Check imported email addresses and zones');
+   check(Array.isArray(p.rows)&&p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company&&/^Australia\/(Sydney|Perth|Adelaide|Brisbane|Darwin|Melbourne|Hobart)$/.test(c.zone)),'Check imported email addresses and zones');
    const data=JSON.stringify(p.rows);
    const added=await db.query(`insert into contact(email,company_key,zone,fields)
      select x->>'email',x->>'company',x->>'zone',x->'row' from jsonb_array_elements($1::jsonb) x
@@ -77,6 +77,7 @@ export async function action(db,p,verify){
  if(op==='enable'){check(typeof p.enabled==='boolean'&&p.ids.length>0);await rows('update mailbox set enabled=$1 where id=any($2::bigint[])',[p.enabled,p.ids]);return {}}
  if(op==='stop'){check(p.emails.length<=500&&p.emails.every(email));return transaction(db,async()=>{for(const e of p.emails)await suppress(db,e.toLowerCase(),'manual');return {}})}
  if(op==='manual'){
+   check(process.env.DELIVERY==='on'&&process.env.SYNC==='on','Delivery is disabled');
    const box=await one('select address from mailbox where id=$1 and enabled',[p.box]);check(box,'Select an enabled mailbox');
    const parent=p.uid?await one("select * from inbox where mailbox_id=$1 and folder='INBOX' and uid_validity=$2 and uid=$3",[p.box,p.validity,p.uid]):null;
    check(!p.uid||parent,'Thread unavailable');

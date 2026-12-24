@@ -33,7 +33,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
      setRevision(next.config.revision);
      const v=next.config.value;
      if(v.settings){
-       setSettings(v.settings);setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
+       setSettings({...v.settings,boxes:next.boxes.filter(b=>b.enabled).length||v.settings.boxes||1});setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
      }
    }
  }

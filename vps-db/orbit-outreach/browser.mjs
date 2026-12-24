@@ -43,7 +43,7 @@ try{
  await click('Drafts');await click('Follow-up 2');assert.equal(await page.getByLabel('Plain text',{exact:true}).inputValue(),'New follow up');
  await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
  await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
- await click('Mail operations');await page.getByText(/uncertain/).last().waitFor();
+ await click('Mail operations');await page.locator('td').filter({hasText:/uncertain/}).first().waitFor();
  await click('Overview');await page.locator('.olab-chart').waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
  await click('Mailboxes');await page.getByText('Verify account',{exact:true}).waitFor();
  await click('New email');assert.equal(await page.getByRole('button',{name:'Queue message'}).isDisabled(),true);

@@ -42,6 +42,8 @@ test('isolated schema',async()=>{
  assert.equal((await call({op:'inbox'})).length,1);
  await tick(now.plus({days:1}));
  assert.equal(sent.length,3);assert.equal(sent[2][0],sent[1][0]);assert.equal(sent[2][1].inReplyTo,sent[1][1].messageId);
+ await assert.rejects(call({op:'manual',box:ids[1],to:'manual@example.com',body:'Test',subject:'Hi'}),/disabled/);
+ process.env.DELIVERY='on';process.env.SYNC='on';
  await call({op:'manual',box:ids[1],to:'manual@example.com',subject:'Test',body:'Hello'});
  await call({op:'pause',paused:true});await tick(now.plus({days:2}));assert.equal(sent.length,3);
  await call({op:'pause',paused:false});await tick(now.plus({days:2}));assert.equal(sent.length,4);
