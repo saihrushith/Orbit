@@ -165,7 +165,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&tab===11&&<Overview {...{info,refresh}} go={go}/>}
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records library={tab===1} initial={tab===7?initial:null} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
- {info&&tab===8&&<Composer {...{info,execute}}/>}
+ {info&&tab===8&&<Composer initial={initial} {...{info,execute}}/>}
  {info&&tab===10&&<article><h3>Account and delivery activity</h3>{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</article>}
  {file.error&&<p role="alert">{file.error}</p>}
  {tab===0&&<>
@@ -190,10 +190,16 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {['duplicate','invalid'].map(k=><p key={k}>{k==='duplicate'?file.summary.duplicates:file.summary.invalid} {k} rows · {file.summary[k+'Rows'].join(', ')||'None'}</p>)}
  {info&&<button disabled={saving||!sector||!file.summary.valid} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>setTab(2)}>Preview draft →</button></>}</article>}
- {tab===2&&<><article><h3>Universal sequence</h3><div className="olab-days">{drafts.map((_,i)=><button key={i} aria-pressed={step===i} onClick={()=>setStep(i)}>{i?'Follow-up '+i:'Initial email'}</button>)}<button onClick={()=>{setGaps([...gaps,1]);setDrafts([...drafts,'']);setStep(drafts.length)}}>+ Follow-up</button></div>
+ {tab===2&&<><article><div className="ol-line"><h3>Universal sequence</h3>
+ <button disabled={!info?.config.version_id||saving} onClick={()=>{
+ if(!window.confirm('Discard draft and gap edits and restore the saved sequence?'))return;
+ const v=info.config.value;setSubject(v.subject);setDrafts(v.drafts);setGaps(v.gaps);setSignature(v.signature);setStep(0)
+ }}>Discard draft edits</button></div><div className="olab-days">{drafts.map((_,i)=><button key={i} aria-pressed={step===i} onClick={()=>setStep(i)}>{i?'Follow-up '+i:'Initial email'}</button>)}<button onClick={()=>{setGaps([...gaps,1]);setDrafts([...drafts,'']);setStep(drafts.length)}}>+ Follow-up</button></div>
  {step>0&&<button onClick={()=>{if(drafts[step].trim()&&!window.confirm('Remove this follow-up and its gap from the draft?'))return;setGaps(gaps.filter((_,i)=>i!==step-1));setDrafts(drafts.filter((_,i)=>i!==step));setStep(step-1)}}>Remove follow-up {step}</button>}
  <label>Thread subject<input value={subject} onChange={e=>setSubject(e.target.value)}/></label>
  <label>Plain text<textarea rows={7} placeholder="Hi {F1}," value={drafts[step]} onChange={e=>setDrafts(drafts.map((s,i)=>i===step?e.target.value:s))}/></label>
+ <div className="olab-days"><button disabled={!drafts[step]||!subject||!info} onClick={()=>go(8,{subject:'[Test] '+render(subject,row),body:render(drafts[step],row)+'\n\n'+render(signature,{...row,'Sender Name':sender})})}>Prepare test email</button><button disabled={!drafts[step]} onClick={async()=>{try{await navigator.clipboard.writeText(render(drafts[step],row)+'\n\n'+render(signature,{...row,'Sender Name':sender}));message('Preview copied')}catch{message('Select the preview text to copy it.')}}}>Copy preview</button>
+ {step>0&&<button onClick={()=>{if(!drafts[step]||window.confirm('Replace this follow-up with the previous email?'))setDrafts(drafts.map((d,i)=>i===step?drafts[step-1]:d))}}>Copy previous email</button>}</div>
  <p>Use braces around a column name. Missing values appear blank.</p>
  <div className="olab-days">{Object.keys(aliases).map(k=><button key={k} onClick={()=>setDrafts(drafts.map((d,i)=>i===step?d+'{'+k+'}':d))}>+ {k}</button>)}</div>
  <section><label>Preview sender<input value={sender} onChange={e=>setSender(e.target.value)}/></label><label>Shared signature<textarea rows={4} value={signature} onChange={e=>setSignature(e.target.value)}/></label></section></article>

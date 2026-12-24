@@ -1,3 +1,4 @@
+import {aliases,detect,review} from './planner';
 import React,{useEffect,useState} from 'react';
 import {Download,Paperclip} from 'lucide-react';
 import {request} from './Panels';
@@ -78,4 +79,20 @@ export function Body({parent}){
  request('message',{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity}).then(r=>{if(active)set(r.body_text)}).catch(()=>{if(active)fail('Showing a partial message. Refresh to retry.')});
  return ()=>{active=false}},[parent]);
  return <>{error&&<p role="alert">{error}</p>}<pre>{body}</pre></>
+}
+
+export function AddContact({sector,execute}){
+ const [fields,set]=useState({});
+ const headers=Object.keys(aliases);
+ const rows=review(headers,[headers.map(k=>fields[k]||'')],detect(headers)).contacts;
+ return <details><summary>Add one contact</summary>
+ <section>{headers.map(k=><label key={k}>{k}<input value={fields[k]||''} onChange={e=>set({...fields,[k]:e.target.value})}/></label>)}</section>
+ <p>{!sector?'Choose a sector first.':rows.length?'Recipient time zone · '+rows[0].zone:'Enter an email address.'} Existing addresses keep their details.</p>
+ <button disabled={!sector||!rows.length} onClick={()=>execute(async()=>{const r=await request('import',{sector,rows});set({});return r.added?'Contact added':'Existing contact linked to sector'})}>Add contact</button></details>
+}
+export function Worker({info}){
+ const active=info.boxes.filter(b=>b.enabled);
+ return <article><div className="ol-line"><h3>Orbit worker</h3><span>{info.sync?'Inbox sync enabled':'Inbox sync disabled'}</span></div>
+ <section>{[['Enabled mailboxes',active.length],['Accounts with errors',info.boxes.filter(b=>b.issue).length],['Campaign',info.config.paused?'Paused':info.live?'Enabled':'Delivery off']].map(([label,value])=><div key={label}>{label}<h2>{value}</h2></div>)}</section>
+ <details><summary>Worker errors and events</summary>{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</details></article>
 }

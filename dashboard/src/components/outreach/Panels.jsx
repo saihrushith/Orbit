@@ -1,4 +1,4 @@
-import {Body,Attach,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
+import {AddContact,Worker,Body,Attach,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
 import {ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Inbox,Clock3,Send,Layers,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
@@ -57,8 +57,8 @@ export function Mailboxes({info,execute}){
 function Box({info,value,change,all}){
  return <label>Mailbox<select value={value||''} onChange={e=>change(e.target.value)}><option value="">{all?'All accounts':'Choose sender'}</option>{info.boxes.filter(b=>all||b.enabled).map(b=><option value={b.id} key={b.id}>{b.address}</option>)}</select></label>
 }
-export function Composer({parent,info,execute}){
- const [form,set]=useState({});
+export function Composer({parent,info,execute,initial}){
+ const [form,set]=useState(initial||{});
  const field=(key,label,type='text')=><label>{label}<input type={type} value={form[key]||''} onChange={e=>set({...form,[key]:e.target.value})}/></label>;
  return <article><h3>{parent?'Reply from '+parent.address:'New email'}</h3>
  {parent?<p>To {parent.sender} · {parent.subject}</p>:<><Box info={info} value={form.box} change={box=>set({...form,box})}/>{field('to','To','email')}{field('subject','Subject')}</>}
@@ -66,7 +66,7 @@ export function Composer({parent,info,execute}){
  <label>Plain text message<textarea rows={8} value={form.body||''} onChange={e=>set({...form,body:e.target.value})}/></label>
  <Attach {...{form,set}}/><details><summary>Preview message</summary><pre>{form.body}</pre></details>
  <p>Manual messages share mailbox spacing, pause and daily limits. Scheduled times use IST. Replies preserve line breaks and use the original sender.</p>
- <button disabled={form.loadingFiles||!form.body?.trim()||!info.live||info.config.paused} onClick={()=>execute(async()=>{await request('manual',{...form,...(parent?{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity}:{})});set({});return 'Queued'})}>Queue {parent?'reply':'message'}</button></article>
+ <button disabled={(!parent&&(!form.to?.trim()||!form.box||!form.subject?.trim()))||form.loadingFiles||!form.body?.trim()||!info.live||info.config.paused} onClick={()=>execute(async()=>{await request('manual',{...form,...(parent?{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity}:{})});set({});return 'Queued'})}>Queue {parent?'reply':'message'}</button></article>
 }
 export function Overview({info,refresh,go}){
  const [report,set]=useState(),[error,fail]=useState('');
@@ -139,12 +139,13 @@ function HistoryPanel({parent}){
  return <article><h3>Recent correspondence · {parent.sender}</h3>{error&&<p>{error}</p>}{messages.map((m,i)=><details key={i}><summary>{fmt(m.stamp)} · {m.kind} · {m.subject}</summary><pre>{m.body}</pre></details>)}</article>
 }
 export function Records({op,info,execute,sector,setSector,refresh,sentOnly,priority,initial,library}){
+ const [amount,setAmount]=useState(10);
  const [when,schedule]=useState('');
  const [filter,set]=useState({state:sentOnly?'accepted':'',month:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,7),offset:0}),[data,setData]=useState(null),[error,fail]=useState(''),[parent,select]=useState(initial||null),[chosen,choose]=useState([]);
  function patch(x){set({...filter,offset:0,...x});select(null);choose([]);setData(null)}
  useEffect(()=>{
    let cancelled=false;
-   const timer=setTimeout(()=>request(op,{...filter,sector}).then(rows=>{if(!cancelled){setData(rows);fail('')}}).catch(e=>{if(!cancelled)fail(e.message)}),180);
+   const timer=setTimeout(()=>request(op,{...filter,sector}).then(rows=>{if(!cancelled){setData(rows);fail('')}}).catch(e=>{if(!cancelled){fail(e.message);setData([])}}),180);
    return ()=>{cancelled=true;clearTimeout(timer)}
  },[op,filter,sector,refresh]);
  const metrics=['fresh','followups','manual','incoming','contacts'];
@@ -162,10 +163,10 @@ export function Records({op,info,execute,sector,setSector,refresh,sentOnly,prior
    })
  }
  const inbox=op==='inbox';
- const rows=(data||[]).map(r=>op==='contacts'?{...r.fields,Email:r.email,Website:r.company_key,Timezone:r.zone,Mailbox:r.address,Status:r.reason||'Active',Sent:r.sent}:inbox?{From:r.sender,To:r.address,Subject:r.subject,Received:fmt(r.received_at),Category:r.category,Read:r.seen?'Yes':'No'}:op==='queue'?{Mailbox:r.address,Recipient:r.email,Step:r.step,Status:r.state,Time:fmt(r.accepted_at||r.due_at),Details:r.detail}:r);
+ const rows=(data||[]).map(r=>op==='contacts'?{...r.fields,Email:r.email,Website:r.fields.Website||r.company_key,Timezone:r.zone,Mailbox:r.address,Status:r.reason||'Active',Sent:r.sent,'First sent':fmt(r.first_at),'Latest incoming':fmt(r.last_incoming)}:inbox?{From:r.sender,To:r.address,Subject:r.subject,Received:fmt(r.received_at),Category:r.category,Read:r.seen?'Yes':'No'}:op==='queue'?{Mailbox:r.address,Recipient:r.email,Step:r.step,Status:r.state,Time:fmt(r.accepted_at||r.due_at),Details:r.detail}:r);
  const options=(label,field,values)=><label>{label}<select value={filter[field]||''} onChange={e=>patch({[field]:e.target.value})}><option value="">All</option>{values.map(([value,title])=><option value={value} key={value}>{title}</option>)}</select></label>;
  const actions=items=><div className="olab-days">{['read','unread','Hot','Warm','Cold','Neutral','Automated','Bounced',filter.folder==='Trash'?'restore':'trash'].map(k=><button key={k} disabled={!items.length} onClick={()=>triage(k,items)}>{({read:'Mark read',unread:'Mark unread',trash:'Move to trash',restore:'Restore'})[k]||k}</button>)}</div>;
- return <>{op==='analytics'&&<Report {...{info,refresh}}/>}
+ return <>{op==='queue'&&!sentOnly&&<Worker info={info}/>}{op==='analytics'&&<Report {...{info,refresh}}/>}
  {parent&&<div className="ol-reader" role="region" aria-label="Conversation">
  <button onClick={()=>select(null)}>Close conversation</button>
  {inbox&&<article><h3>{parent.subject}</h3><p>{parent.sender} → {parent.address} · {fmt(parent.received_at)} · {parent.category}</p>{actions([parent])}<Body key={key(parent)} parent={parent}/></article>}
@@ -188,9 +189,12 @@ export function Records({op,info,execute,sector,setSector,refresh,sentOnly,prior
  <button aria-pressed={!!filter.unread} onClick={()=>patch({unread:!filter.unread})}>Unread only</button>
  <button onClick={()=>choose(chosen.length?[]:(data||[]).map(key))}>{chosen.length?'Clear selection':'Select page'}</button></div>
  {chosen.length>0&&actions((data||[]).filter(r=>chosen.includes(key(r))))}</>}
+ {op==='contacts'&&<AddContact sector={sector} execute={execute}/>}
  {op==='contacts'&&!library&&<><Sector {...{info,sector,execute}} setSector={s=>{setSector(s);patch({})}}/>
  <div className="olab-days"><button onClick={()=>choose(chosen.length?[]:data?.map(c=>c.email)||[])}>Toggle page</button>
- <button disabled={!chosen.length} onClick={()=>{if(window.confirm('Stop future outreach to '+chosen.length+' contacts?'))execute(async()=>{await request('stop',{emails:chosen});patch({});return 'Contacts suppressed'})}}>Stop selected</button></div><details open={priority}><summary>Custom queue · prioritise selected contacts</summary><p>Prioritise these rows at the next 00:30 IST selection after the chosen time. The same fresh limit, contact exclusions and mailbox rules apply. Existing assignments stay unchanged.</p><label>Eligible from · IST<input type="datetime-local" value={when} onChange={e=>schedule(e.target.value)}/></label><div className="olab-days">{[false,true].map(clear=><button key={String(clear)} disabled={!chosen.length} onClick={()=>execute(async()=>{const r=await request("priority",{clear,when,ids:data.filter(c=>chosen.includes(c.email)).map(c=>c.id)});patch({});return r.count+" eligible contacts updated"})}>{clear?"Clear priority":"Prioritise selected"}</button>)}</div></details></>}
+ <button disabled={!chosen.length} onClick={()=>{if(window.confirm('Stop future outreach to '+chosen.length+' contacts?'))execute(async()=>{await request('stop',{emails:chosen});patch({});return 'Contacts suppressed'})}}>Stop selected</button></div><details open={priority}><summary>Custom queue · prioritise selected contacts</summary><p>Prioritise these rows at the next 00:30 IST selection after the chosen time. The same fresh limit, contact exclusions and mailbox rules apply. Existing assignments stay unchanged.</p><section><label>How many on this page<input type="number" min={1} max={50} value={amount} onChange={e=>setAmount(+e.target.value)}/></label>
+ <button disabled={!Number.isInteger(amount)||amount<1||amount>50||!data?.length} onClick={()=>choose(data.filter(r=>!r.reason&&!r.address).slice(0,amount).map(r=>r.email))}>Select eligible contacts</button>
+ <span>{chosen.length} selected</span></section><label>Eligible from · IST<input type="datetime-local" value={when} onChange={e=>schedule(e.target.value)}/></label><div className="olab-days">{[false,true].map(clear=><button key={String(clear)} disabled={!chosen.length} onClick={()=>execute(async()=>{const r=await request("priority",{clear,when,ids:data.filter(c=>chosen.includes(c.email)).map(c=>c.id)});patch({});return r.count+" eligible contacts updated"})}>{clear?"Clear priority":"Prioritise selected"}</button>)}</div></details></>}
  {op==='analytics'&&<><label>Reporting month · IST<input type="month" value={filter.month} onChange={e=>patch({month:e.target.value})}/></label>
  <section className="olab-stats">{metrics.map(k=><article key={k}>{k==='contacts'?'Matched senders per inbox':k}<b>{total(k).toLocaleString()}</b></article>)}</section>
  <p>Outbound totals count SMTP acceptance. Incoming includes delivery notices.</p></>}
@@ -202,7 +206,7 @@ export function Records({op,info,execute,sector,setSector,refresh,sentOnly,prior
  {op==='contacts'&&<><td><label><input type="checkbox" checked={chosen.includes(r.email)} onChange={e=>choose(e.target.checked?[...chosen,r.email]:chosen.filter(x=>x!==r.email))}/>{r.email}</label><details><summary>Sheet fields</summary>{Object.entries(r.fields).map(([k,v])=><p key={k}>{k} · {String(v)}</p>)}</details><EditFields row={r} execute={execute}/>{r.address&&<button onClick={()=>select({sender:r.email,mailbox_id:r.mailbox_id})}>History</button>}</td><td>{r.fields['Company Name']||r.company_key} · {r.fields.State}</td><td>{r.zone}</td><td>{r.address||'—'}</td><td>{r.reason||(r.priority_after&&!r.address?'Priority · '+fmt(r.priority_after):r.address?'Assigned':'Not contacted')}</td><td>{r.sent}</td><td>{fmt(r.first_at)}</td><td>{fmt(r.last_incoming)}</td></>}
  {op==='queue'&&<><td>{r.address}</td><td><button onClick={()=>select({sender:r.email,mailbox_id:r.mailbox_id})}>{r.email}</button></td><td>{r.step===-1?'Manual':r.step?'F'+r.step:'First'}</td><td>{r.state} {r.detail}{r.state==='pending'&&r.step===-1&&<button onClick={()=>execute(async()=>{await request('cancel',{messageId:r.message_id});return 'Message cancelled'})}>Cancel</button>}</td><td>{fmt(r.accepted_at||r.due_at)}</td></>}
  {op==='analytics'&&<><td>{r.address}</td>{metrics.map(k=><td key={k}>{r[k]||0}<meter value={Number(r[k])} max={total(k)||1}/></td>)}</>}
- {inbox&&<><td><input type="checkbox" aria-label={'Select '+r.subject} checked={chosen.includes(key(r))} onChange={e=>choose(e.target.checked?[...chosen,key(r)]:chosen.filter(x=>x!==key(r)))}/></td><td>{r.category}</td><td>{r.sender}</td><td>{r.address}</td><td><button onClick={()=>{select({...r,seen:true});if(!r.seen)triage('read',[r])}}>{r.subject}</button></td><td>{fmt(r.received_at)}</td></>}
+ {inbox&&<><td><input type="checkbox" aria-label={'Select '+r.subject} checked={chosen.includes(key(r))} onChange={e=>choose(e.target.checked?[...chosen,key(r)]:chosen.filter(x=>x!==key(r)))}/></td><td>{r.category}</td><td>{r.sender}</td><td>{r.address}</td><td><button onClick={()=>{select(r)}}>{r.subject}</button></td><td>{fmt(r.received_at)}</td></>}
  </tr>)}</tbody></table>}
  {op!=='analytics'&&<div className="olab-days"><button disabled={!filter.offset} onClick={()=>patch({offset:filter.offset-50})}>Previous</button>Page {filter.offset/50+1}<button disabled={data?.length!==50} onClick={()=>patch({offset:filter.offset+50})}>Next</button></div>}
  </article>
