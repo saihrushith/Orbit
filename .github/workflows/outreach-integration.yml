@@ -33,13 +33,17 @@ jobs:
         run: |
           npm audit --omit=dev --audit-level=high
           docker build -t orbit-outreach-ci .
+          DB_NETWORK=ci touch .env
+          DB_NETWORK=ci docker compose config --quiet
+          rm .env
       - run: |
-          cp package-lock.json /tmp/orbit-before.json
-          npm pkg set 'overrides.exceljs.uuid=^11.1.1' 'overrides.exceljs.unzipper=^0.12.3'
-          npm update dompurify --ignore-scripts
-          npm install --ignore-scripts
-          node -e 'const a=require("/tmp/orbit-before.json").packages,b=require("./package-lock.json").packages;let diff=Object.fromEntries([...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k])).map(k=>[k,b[k]||null]));console.log("WEBLOCK"+JSON.stringify(diff)+"WEBEND")'
+          npm ci --ignore-scripts
+          npm audit --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8")).vulnerabilities;console.log("DEPSWEB",JSON.stringify(Object.keys(v).map(k=>[k,v[k].fixAvailable])))'
           npx vitest run src/components/outreach
+          cp package-lock.json /tmp/orbit-before.json
+          npm audit fix --ignore-scripts || true
+          node -e 'const a=require("/tmp/orbit-before.json").packages,b=require("./package-lock.json").packages;let diff=Object.fromEntries([...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k])).map(k=>[k,b[k]||null]));console.log("WEBLOCK"+JSON.stringify(diff)+"WEBEND")'
+          npm ci --ignore-scripts
         working-directory: dashboard
       - name: Run browser with local API and delivery disabled
         working-directory: dashboard
@@ -55,3 +59,12 @@ jobs:
           createRoot(document.getElementById('root')).render(<Outreach />);
           EOF
           node browser.mjs
+      - name: Package verified service without credentials
+        working-directory: vps-db/orbit-outreach
+        run: |
+          tar -czf ../../orbit-outreach.tar.gz Dockerfile .dockerignore compose.yml package.json package-lock.json schema.sql README.md api.mjs mail.mjs dispatch.mjs server.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orbit-outreach
+          path: orbit-outreach.tar.gz
+          retention-days: 7
