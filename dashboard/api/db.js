@@ -101,6 +101,26 @@ export function redact(request, data) {
 }
 
 export default async function handler(req, res) {
+  // Return readiness only. Never expose mailbox metadata or upstream errors.
+  if (req.method === 'GET' && req.query?.outreachHealth === '1') {
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=30');
+    const { OUTREACH_URL, OUTREACH_TOKEN, VERCEL_ENV } = process.env;
+    if (VERCEL_ENV !== 'production' || !OUTREACH_TOKEN || !OUTREACH_URL?.startsWith('https://')) {
+      return res.status(503).json({ ready: false });
+    }
+    try {
+      const response = await fetch(OUTREACH_URL, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+        headers: { Authorization: 'Bearer ' + OUTREACH_TOKEN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ op: 'status' })
+      });
+      const { data } = await response.json();
+      if (response.ok && data?.config && Array.isArray(data.boxes) && data.live && data.sync) {
+        return res.status(200).json({ ready: true });
+      }
+    } catch { /* Respond with the same result for all upstream failures. */ }
+    return res.status(503).json({ ready: false });
+  }
   if (req.body?.mailboxConnection) return mailboxConnection(req, res);
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
