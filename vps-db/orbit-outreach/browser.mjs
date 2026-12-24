@@ -47,7 +47,7 @@ try{
  await click('Overview');await page.locator('.olab-chart').waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
  await click('Mailboxes');await page.getByText('Verify account',{exact:true}).waitFor();
  await click('Follow-up gaps');await page.getByText('Sequence calendar').waitFor();
- await click('Custom queue');await page.getByText('Prioritise selected').waitFor();
+ await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
  await click('Sent');await page.getByRole('button',{name:'manual@example.com'}).waitFor();
  await click('New email');assert.equal(await page.getByRole('button',{name:'Queue message'}).isDisabled(),true);
  console.log('Outreach browser integration passed')

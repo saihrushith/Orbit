@@ -12,5 +12,8 @@
     "imapflow": "2.15.2",
     "mailparser": "^3.7.4",
     "luxon": "^3.7.2"
+  },
+  "overrides": {
+    "domutils": "^4.0.2"
   }
 }

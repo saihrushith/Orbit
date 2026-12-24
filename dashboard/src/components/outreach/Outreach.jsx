@@ -24,12 +24,13 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [busy,setBusy]=useState(false);
  const worker=useRef();
  const [info,setInfo]=useState(null),[notice,message]=useState(''),[saving,lock]=useState(false),[sector,setSector]=useState(''),[pauseAt,setPauseAt]=useState(''),[revision,setRevision]=useState(0),[refresh,bump]=useState(0);
- const mounted=useRef(true),running=useRef(false);
+ const mounted=useRef(true),running=useRef(false),loaded=useRef(false);
  async function reload(initial=false){
    const next=await request('status');
    if(!mounted.current)return;
    setInfo(next);bump(x=>x+1);
-   if(initial){
+   if(initial||!loaded.current){
+     loaded.current=true;
      setRevision(next.config.revision);
      const v=next.config.value;
      if(v.settings){
@@ -102,7 +103,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  return <div className="orbit-lab">
  <aside><button onClick={onSwitchPortal}><ArrowLeft size={16}/> All workspaces</button>
  <h2><Mail/> Orbit Outreach</h2>
- {[11,2,6,0,12,15,4,7,13,8,1,5,14,9,10,3].map(i=>{const name=tabs[i],Icon=icons[i];return <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={18}/>{name}</button>})}
+ {[11,2,6,0,12,15,4,7,13,8,1,5,14,9,10,3].map(i=>{const name=tabs[i],Icon=icons[i];return <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={18}/>{name}{i===10&&info?.boxes.some(b=>b.issue)&&' •'}</button>})}
  <button onClick={onLogout}>Sign out</button></aside>
  <main><header><h1>{tabs[tab]}</h1><strong>{tab===3?'Simulation · No sends':!info?'Local preview':!info.live?'Service connected · Delivery off':info.config.paused?'Paused':'Live delivery enabled'}</strong></header>
  <div className="olab-days">
@@ -139,7 +140,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <article><h3>Daily capacity</h3><section>{number('boxes','Mailboxes for estimate')}{number('fresh','Fresh per mailbox')}{number('limit','Total per mailbox')}</section>
  <p>Estimate for one local window with every contact eligible for all {drafts.length} messages. Uses the longest interval and excludes manual mail and delays.</p>
  <p role="status">{!valid?'Check the hours, days and whole-number settings.':remaining<0?'Short by '+(-remaining)+' slots per mailbox. Sustainable fresh count is '+Math.floor(available/drafts.length)+'.':'The sequence fits this window.'}</p>
- <button onClick={()=>setTab(1)}>Review contacts →</button></article></>}
+ <button onClick={()=>setTab(1)}>Review contacts →</button><p>Use Follow-up gaps to set individual working-day intervals and holidays.</p></article></>}
  {tab===1&&<article><h3>Check a contact list</h3><p>CSV, TSV or first worksheet of an XLSX file. Only Email ID is required. Additional columns can be used in drafts.</p>
  <input type="file" disabled={saving||busy} accept=".csv,.tsv,.xlsx" onChange={e=>{if(e.target.files[0])run({file:e.target.files[0]})}}/>
  {busy&&<p role="status">Processing list…</p>}

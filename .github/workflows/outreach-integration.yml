@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: npm ci --ignore-scripts && npm ls --depth=0 && npm test
+      - run: npm install --ignore-scripts && npm ls --depth=0 && npm test
         working-directory: vps-db/orbit-outreach
         env:
           DATABASE_URL: postgres://postgres:local_test_only@localhost:5432/outreach_test
@@ -31,6 +31,7 @@ jobs:
         working-directory: vps-db/orbit-outreach
         run: |
           npm audit --omit=dev --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8")).vulnerabilities;console.log("DEPENDENCIES",JSON.stringify(Object.keys(v).map(k=>[k,v[k].fixAvailable])))'
+          node -e 'console.log("LOCKSTART"+JSON.stringify(require("./package-lock.json"))+"LOCKEND")'
           docker build -t orbit-outreach-ci .
       - run: npm ci --ignore-scripts && npx vitest run src/components/outreach
         working-directory: dashboard
@@ -39,6 +40,7 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:local_test_only@localhost:5432/outreach_test
         run: |
+          npm audit --omit=dev --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8")).vulnerabilities;console.log("DEPSWEB",JSON.stringify(Object.keys(v).map(k=>[k,v[k].fixAvailable])))'
           npm install --no-save --ignore-scripts playwright@1.56.1
           cp ../vps-db/orbit-outreach/browser.mjs ./browser.mjs
           cat > outreach-ci.jsx <<'EOF'
