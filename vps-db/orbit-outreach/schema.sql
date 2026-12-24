@@ -108,6 +108,7 @@ CREATE TABLE manual (
  state text NOT NULL DEFAULT 'pending',claimed_at timestamptz,accepted_at timestamptz,detail text);
 CREATE INDEX manual_ready ON manual(mailbox_id,due_at) WHERE state='pending';
 CREATE TABLE event (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, happened_at timestamptz DEFAULT now(), info text NOT NULL);
+CREATE INDEX inbox_contact ON inbox(contact_id);
 CREATE INDEX inbox_sender ON inbox(sender, received_at DESC);
 CREATE INDEX contact_queue ON contact(zone,id);
 CREATE INDEX delivery_day ON delivery(accepted_at) WHERE state='accepted';

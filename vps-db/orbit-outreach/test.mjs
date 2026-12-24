@@ -41,12 +41,6 @@ test('isolated schema',async()=>{
  };
  await tick(now);await tick(now);
  assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');
- const transport=nodemailer.createTransport({streamTransport:true,buffer:true});
- const original=await transport.sendMail({...sent[2][1],from:'sender@example.org',bcc:'private@example.org'});
- const parsed=await simpleParser(original.message);
- assert.equal(parsed.inReplyTo,sent[1][1].messageId);
- assert.equal(parsed.bcc,undefined);
- assert.equal(parsed.text.trim(),'Following up\n\nSender');
  const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested'};
  for(let i=0;i<2;i++)await receive(db,{id:ids[0],address:'1@example.org'},'1',12,reply);
  assert.equal((await call({op:'inbox'})).length,1);
@@ -55,6 +49,12 @@ test('isolated schema',async()=>{
  await assert.rejects(call({op:'manual',box:ids[1],to:'manual@example.com',body:'Test',subject:'Hi'}),/disabled/);
  process.env.DELIVERY='on';process.env.SYNC='on';
  await call({op:'manual',box:ids[1],to:'manual@example.com',subject:'Test',body:'Hello'});
+ const transport=nodemailer.createTransport({streamTransport:true,buffer:true});
+ const original=await transport.sendMail({...sent[2][1],from:'sender@example.org',bcc:'private@example.org'});
+ const parsed=await simpleParser(original.message);
+ assert.equal(parsed.inReplyTo,sent[1][1].messageId);
+ assert.equal(parsed.bcc,undefined);
+ assert.equal(parsed.text.trim(),'Following up\n\nSender');
  await call({op:'pause',paused:true});await tick(now.plus({days:2}));assert.equal(sent.length,3);
  await call({op:'pause',paused:false});await tick(now.plus({days:2}));assert.equal(sent.length,4);
  await call({op:'manual',box:ids[0],uid:12,validity:'1',body:'Thanks',cc:'staff@example.org'});

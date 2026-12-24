@@ -61,7 +61,7 @@ export function Composer({parent,info,execute}){
  {parent?<p>To {parent.sender} · {parent.subject}</p>:<><Box info={info} value={form.box} change={box=>set({...form,box})}/>{field('to','To','email')}{field('subject','Subject')}</>}
  <section>{field('cc','Cc')}{field('bcc','Bcc')}{field('when','Schedule · IST','datetime-local')}</section>
  <label>Plain text message<textarea rows={8} value={form.body||''} onChange={e=>set({...form,body:e.target.value})}/></label>
- <p>Manual messages share mailbox spacing, pause and daily limits. Scheduled times use IST.</p>
+ <p>Manual messages share mailbox spacing, pause and daily limits. Scheduled times use IST. Replies preserve line breaks and use the original sender.</p>
  <button disabled={!form.body?.trim()||!info.live||info.config.paused} onClick={()=>execute(async()=>{await request('manual',{...form,...(parent?{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity}:{})});set({});return 'Queued'})}>Queue {parent?'reply':'message'}</button></article>
 }
 export function Overview({info,refresh,go}){
@@ -107,7 +107,7 @@ export function Records({op,info,execute,sector,setSector,refresh,sentOnly,prior
  {!data?<p>Loading…</p>:!data.length?<p>No matching records</p>:<table><thead><tr>{({contacts:['Contact','Website','Timezone','Mailbox','Status'],queue:['Mailbox','Recipient','Step','Status','Time · IST'],analytics:['Account',...metrics],inbox:['From','To mailbox','Subject','Received · IST']})[op].map(h=><th key={h}>{h}</th>)}</tr></thead>
  <tbody>{data.map((r,i)=><tr key={i}>
  {op==='contacts'&&<><td><label><input type="checkbox" checked={chosen.includes(r.email)} onChange={e=>choose(e.target.checked?[...chosen,r.email]:chosen.filter(x=>x!==r.email))}/>{r.email}</label><details><summary>Sheet fields</summary>{Object.entries(r.fields).map(([k,v])=><p key={k}>{k} · {String(v)}</p>)}</details></td><td>{r.company_key}</td><td>{r.zone}</td><td>{r.address||'—'}</td><td>{r.reason||(r.priority_after&&!r.address?'Priority · '+fmt(r.priority_after):'Active')}</td></>}
- {op==='queue'&&<><td>{r.address}</td><td><button onClick={()=>select({sender:r.email,mailbox_id:r.mailbox_id})}>{r.email}</button></td><td>{r.step===-1?'Manual':r.step?'F'+r.step:'First'}</td><td>{r.state} {r.detail}</td><td>{fmt(r.accepted_at||r.due_at)}</td></>}
+ {op==='queue'&&<><td>{r.address}</td><td><button onClick={()=>select({sender:r.email,mailbox_id:r.mailbox_id})}>{r.email}</button></td><td>{r.step===-1?'Manual':r.step?'F'+r.step:'First'}</td><td>{r.state} {r.detail}{r.state==='pending'&&r.step===-1&&<button onClick={()=>execute(async()=>{await request('cancel',{messageId:r.message_id});return 'Message cancelled'})}>Cancel</button>}</td><td>{fmt(r.accepted_at||r.due_at)}</td></>}
  {op==='analytics'&&<><td>{r.address}</td>{metrics.map(k=><td key={k}>{r[k]||0}<meter value={Number(r[k])} max={total(k)||1}/></td>)}</>}
  {op==='inbox'&&<><td>{r.sender}</td><td>{r.address}</td><td><button onClick={()=>select(r)}>{r.subject}</button></td><td>{fmt(r.received_at)}</td></>}
  </tr>)}</tbody></table>}

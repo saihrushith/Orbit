@@ -49,6 +49,10 @@ export async function action(db,p,verify){
    const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt},v.id,p.revision]);
    check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=least(allowance,$1) where day=current_date',[s.fresh]);return saved;
  });
+ if(op==='cancel'){
+   const cancelled=await db.query("update manual set state='cancelled' where message_id=$1 and state='pending'",[p.messageId]);
+   check(cancelled.rowCount===1,'Message is already in progress or no longer pending');return {}
+ }
  if(op==='pause'){
    check(typeof p.paused==='boolean');
    check(await one('update config set paused=$1 where version_id is not null returning id',[p.paused]),'Save your complete sequence first');return {};
@@ -58,6 +62,7 @@ export async function action(db,p,verify){
  }
  if(op==='import')return transaction(db,async()=>{
    check(Array.isArray(p.rows)&&p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company&&/^Australia\/(Sydney|Perth|Adelaide|Brisbane|Darwin|Melbourne|Hobart)$/.test(c.zone)),'Check imported email addresses and zones');
+   check(p.rows.every(c=>c.row&&typeof c.row==='object'&&!Object.keys(c.row).some(h=>/password|app secret|api key|access token/i.test(h))),'Remove sensitive columns from the contact file');
    const data=JSON.stringify(p.rows);
    const added=await db.query(`insert into contact(email,company_key,zone,fields)
      select x->>'email',x->>'company',x->>'zone',x->'row' from jsonb_array_elements($1::jsonb) x
@@ -142,6 +147,6 @@ export async function action(db,p,verify){
  const offset=integer(p.offset,0,10000000)?p.offset:0;
  if(op==='contacts')return rows(`select c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1)) and ($2='' or c.email ilike '%'||$2||'%') order by c.id limit 50 offset $3`,[p.sector||null,p.search||'',offset]);
  if(op==='inbox')return rows(`select i.mailbox_id,i.uid,i.uid_validity,i.sender,i.subject,i.received_at,left(i.body_text,12000) body_text,m.address from inbox i join mailbox m on m.id=i.mailbox_id where ($1::bigint is null or m.id=$1) order by received_at desc,mailbox_id,uid desc limit 50 offset $2`,[p.box||null,offset]);
- if(op==='queue')return rows(`select * from (select m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1) order by coalesce(accepted_at,due_at) desc,email limit 50 offset $2`,[p.state||'',offset]);
+ if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1) order by coalesce(accepted_at,due_at) desc,email limit 50 offset $2`,[p.state||'',offset]);
  check(false,'Unknown operation')
 }
