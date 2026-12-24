@@ -1,0 +1,16 @@
+{
+  "name": "orbit-outreach",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test.mjs",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.16.3",
+    "nodemailer": "^8.0.1",
+    "imapflow": "^1.0.195",
+    "mailparser": "^3.7.4",
+    "luxon": "^3.7.2"
+  }
+}
