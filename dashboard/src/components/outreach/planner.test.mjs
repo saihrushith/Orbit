@@ -1,0 +1,15 @@
+import {allocate,capacity,detect,review,render,timeline} from './planner.js';
+function check(ok,description){if(!ok)throw Error(description);}
+const headers=['Email ID','Website','State','First Name'];
+const rows=[['a@a.com','https://www.test.com/','WA','Alice'],[' A@a.com '],['bad'],['b@a.com','test.com',''],['c@a.com','test.com','NT']];
+const result=review(headers,rows,detect(headers));
+check(result.invalid[0]===4 && result.duplicates[0]===3,'row numbers');
+check(result.contacts[0].zone==='Australia/Perth' && result.contacts[1].fallback,'zones');
+check(render('Hi {F1}{missing}',result.contacts[0].row)==='Hi Alice','alias');
+const plan=allocate(result.contacts,[{id:1,room:2},{id:2,room:2}]);
+check(plan.selected.length===2 && plan.deferred.length===1 && plan.selected[0].sender!==plan.selected[1].sender,'company rotation');
+check(allocate(result.contacts,[{id:1,room:0}]).selected.length===0,'zero fresh');
+check(capacity('09:00','17:00',304)===95,'eight hours');
+check(capacity('09:00','09:05',300)===1,'exclusive end');
+check(timeline('2026-12-25',[0,1,2,3,4],['2026-12-28'],[1,2]).join()==='2026-12-25,2026-12-29,2026-12-31','holiday weekend');
+check(!timeline('2026-12-25',[],[],[1]).length,'no working days');
