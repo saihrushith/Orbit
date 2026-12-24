@@ -1,4 +1,5 @@
 // Run only against the disposable CI database. Stand in for Orbit login on localhost.
+import Excel from 'exceljs';
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {chromium} from 'playwright';
@@ -37,6 +38,12 @@ try{
  await click('Import checked contacts into selected sector');
  await page.getByText(/2 new contacts/).waitFor();
  await click('Test queue');await click('Prepare test queue');await page.getByText(/2 selected/).waitFor();
+ await click('Contacts');
+ const book=new Excel.Workbook(),sheet=book.addWorksheet('Contacts');
+ sheet.addRows([['Email','First Name','State'],['new@fixture.test','Aria','SA']]);
+ await page.locator('input[type=file]').setInputFiles({name:'upload.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
+ await page.getByText('1 source rows').waitFor();
+ await click('Check rows');await page.getByText('1 unique contacts').waitFor();
  await click('Drafts');await click('+ Follow-up');await page.locator('textarea').first().fill('New follow up');await click('Save schedule & drafts');
  await page.getByText(/Saved\. Existing/).waitFor();
  await page.reload();await page.getByText(/Service connected/).waitFor();

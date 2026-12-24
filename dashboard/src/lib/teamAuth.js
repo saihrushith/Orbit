@@ -8,7 +8,7 @@
 
 import { getDb, getAccessToken } from './dbClient.js';
 import { BRANCHES, determineLeadBranch } from './branches.js';
-import { SALESFORCE_ONLY_ROLE, OUTREACH_MAILBOX, blockedPortals, canUseMail, emailMailboxOf, hasPortal, isCustom } from './portalAccess.js';
+import { canUseOrbitOutreach, SALESFORCE_ONLY_ROLE, OUTREACH_MAILBOX, blockedPortals, canUseMail, emailMailboxOf, hasPortal, isCustom } from './portalAccess.js';
 
 export { BRANCHES, determineLeadBranch, getAccessToken };
 
@@ -22,7 +22,6 @@ const PORTAL_ROLES = {
   'email-sales': ['admin'], // and Srikanth (email_lead, see canAccessPortal)
   analytics: ['admin'], // Meta ad spend and website traffic: admins only
   content: ['admin'], // the social posts and blogs the automations make: admins only
-  linkedin: ['admin'], // LinkedIn messages to send, with reminders: admins only
   salesforce: ['admin'],
   ats: ATS_ROLES, // the Migration ATS dashboard
   'ats-marketing': ATS_ROLES // the Marketing ATS dashboard: the same people, the same logins
@@ -33,8 +32,7 @@ const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
-  if (portal === 'outreach') return !member.recruiterDemo && !blockedPortals(member).includes(portal) && (member.role === 'admin' || hasPortal(member, portal) || (member.role === 'email_lead' && /^(rahul|srikanth)\b/i.test(String(member.name || '').trim())));
-  if (member.recruiterDemo && portal === 'linkedin') return false; // the walkthrough has no sample LinkedIn data
+  if (portal === 'outreach') return canUseOrbitOutreach(member);
   if (member.role === SALESFORCE_ONLY_ROLE) return portal === 'salesforce';
   if (isCustom(member)) return hasPortal(member, portal);
   // Email accounts (Rahul, Srikanth) open their own email dashboard and nothing else.

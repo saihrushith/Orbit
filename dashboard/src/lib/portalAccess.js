@@ -21,8 +21,7 @@ export const GRANTABLE_PORTALS = [
   ['email-sales', 'Email • sales@'],
   ['salesforce', 'Sales Force'],
   ['content', 'Content studio'],
-  ['outreach', 'Orbit Outreach'],
-  ['linkedin', 'LinkedIn messages']
+  ['outreach', 'Orbit Outreach']
 ];
 export const hasPortal = (member, portal) => isCustom(member) && Boolean(member.access?.portals?.includes(portal));
 export const hasAtsPortal = (member) => hasPortal(member, 'ats') || hasPortal(member, 'ats-marketing');
@@ -133,4 +132,10 @@ export function restrictedScope(member) {
   if (name === 'vivek') return 'marketing';
   if (name === 'deeksha' || name === 'harry') return 'migration';
   return null;
+}
+
+export function canUseOrbitOutreach(member) {
+  if (!member || member.recruiterDemo || blockedPortals(member).includes('outreach')) return false;
+  return member.role === 'admin' || hasPortal(member, 'outreach') ||
+    (member.role === 'email_lead' && /^(rahul|srikanth)\b/i.test(String(member.name || '').trim()));
 }

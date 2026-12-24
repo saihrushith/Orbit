@@ -46,3 +46,10 @@
 .orbit-lab .olab-chart div{text-align:center;flex:1;color:#48627a}
 .orbit-lab .olab-chart i{display:block;margin:6px auto;background:linear-gradient(#39b7ad,#2766b6);border-radius:6px 6px 0 0;max-width:40px}
 .orbit-lab summary{cursor:pointer;padding:10px 0;color:#215f99}
+
+.orbit-lab a[download]{display:inline-block;color:#18519a;text-decoration:underline;text-underline-offset:4px;margin-block:10px}
+.orbit-lab :focus-visible{outline:3px solid #5394cd;outline-offset:3px}
+.orbit-lab button:active{transform:translateY(1px)}
+.orbit-lab textarea{line-height:1.6;resize:vertical}
+.orbit-lab .olab-days button{font-size:13px}
+.orbit-lab article:has(textarea) .olab-days button:not([aria-pressed]){background:#eaf3ff;color:#204674}

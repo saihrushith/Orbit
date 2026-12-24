@@ -6,7 +6,7 @@ import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_li
 import mailboxConnection from './_lib/mailboxConnection.js';
 import { callData } from './_lib/orbitData.js';
 
-import { OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed, grantedMailboxes, hasPortal, isCustom } from '../src/lib/portalAccess.js';
+import { canUseOrbitOutreach, OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed, grantedMailboxes, hasPortal, isCustom } from '../src/lib/portalAccess.js';
 import { SHEET_FEEDS } from '../src/lib/sheetLeads.js';
 
 import { automationKey, outreachSchedule } from '../src/lib/outreachAutomation.js';
@@ -111,9 +111,7 @@ export default async function handler(req, res) {
     const { member } = await requireTeamMember(req, undefined, { allowSalesforceOnly: true, allowCustom: true });
     rateLimit(`db:${member.id}`, 900, 60_000);
     if (req.body?.outreach) {
-      const permitted = member.role === 'admin' || hasPortal(member, 'outreach') ||
-        (member.role === 'email_lead' && /^(rahul|srikanth)\b/i.test(String(member.name || '').trim()));
-      if (!permitted || member.recruiterDemo) throw new HttpError(403, 'Outreach access required');
+      if (!canUseOrbitOutreach(member)) throw new HttpError(403, 'Outreach access required');
       const { OUTREACH_URL, OUTREACH_TOKEN } = process.env;
       if (!OUTREACH_URL?.startsWith('https://') || !OUTREACH_TOKEN || process.env.VERCEL_ENV === 'preview' && process.env.OUTREACH_STAGE !== 'sandbox')
         throw new HttpError(503, 'Outreach service is not connected. Test mode is available.');

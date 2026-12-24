@@ -1,7 +1,8 @@
 name: Outreach integration
 on:
   push:
-    branches: [codex/orbit-outreach]
+    branches: [codex/orbit-outreach, main]
+    paths: ['dashboard/src/components/outreach/**', 'vps-db/orbit-outreach/**', 'dashboard/api/db.js', '.github/workflows/outreach-integration.yml']
 permissions:
   contents: read
 jobs:
@@ -23,24 +24,28 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: npm install --ignore-scripts && npm ls --depth=0 && npm test
+      - run: npm ci --ignore-scripts && npm ls --depth=0 && npm test
         working-directory: vps-db/orbit-outreach
         env:
           DATABASE_URL: postgres://postgres:local_test_only@localhost:5432/outreach_test
       - name: Check clean service installation
         working-directory: vps-db/orbit-outreach
         run: |
-          npm audit --omit=dev --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8")).vulnerabilities;console.log("DEPENDENCIES",JSON.stringify(Object.keys(v).map(k=>[k,v[k].fixAvailable])))'
-          node -e 'console.log("LOCKSTART"+JSON.stringify(require("./package-lock.json"))+"LOCKEND")'
+          npm audit --omit=dev --audit-level=high
           docker build -t orbit-outreach-ci .
-      - run: npm ci --ignore-scripts && npx vitest run src/components/outreach
+      - run: |
+          cp package-lock.json /tmp/orbit-before.json
+          npm pkg set 'overrides.exceljs.uuid=^11.1.1' 'overrides.exceljs.unzipper=^0.12.3'
+          npm update dompurify --ignore-scripts
+          npm install --ignore-scripts
+          node -e 'const a=require("/tmp/orbit-before.json").packages,b=require("./package-lock.json").packages;let diff=Object.fromEntries([...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k])).map(k=>[k,b[k]||null]));console.log("WEBLOCK"+JSON.stringify(diff)+"WEBEND")'
+          npx vitest run src/components/outreach
         working-directory: dashboard
       - name: Run browser with local API and delivery disabled
         working-directory: dashboard
         env:
           DATABASE_URL: postgres://postgres:local_test_only@localhost:5432/outreach_test
         run: |
-          npm audit --omit=dev --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8")).vulnerabilities;console.log("DEPSWEB",JSON.stringify(Object.keys(v).map(k=>[k,v[k].fixAvailable])))'
           npm install --no-save --ignore-scripts playwright@1.56.1
           cp ../vps-db/orbit-outreach/browser.mjs ./browser.mjs
           cat > outreach-ci.jsx <<'EOF'

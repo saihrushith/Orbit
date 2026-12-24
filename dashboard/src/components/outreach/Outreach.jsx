@@ -100,6 +100,8 @@ export default function Outreach({onSwitchPortal,onLogout}){
    setBusy(true);worker.current.postMessage(data);
  }
  const row=file.sample||sample;
+ const mapped=Object.values(file.mapping||{}).filter(i=>i>=0);
+ const conflict=new Set(mapped).size!==mapped.length;
  return <div className="orbit-lab">
  <aside><button onClick={onSwitchPortal}><ArrowLeft size={16}/> All workspaces</button>
  <h2><Mail/> Orbit Outreach</h2>
@@ -142,11 +144,13 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <p role="status">{!valid?'Check the hours, days and whole-number settings.':remaining<0?'Short by '+(-remaining)+' slots per mailbox. Sustainable fresh count is '+Math.floor(available/drafts.length)+'.':'The sequence fits this window.'}</p>
  <button onClick={()=>setTab(1)}>Review contacts →</button><p>Use Follow-up gaps to set individual working-day intervals and holidays.</p></article></>}
  {tab===1&&<article><h3>Check a contact list</h3><p>CSV, TSV or first worksheet of an XLSX file. Only Email ID is required. Additional columns can be used in drafts.</p>
+ <a download="orbit-contacts.csv" href={'data:text/csv;charset=utf-8,'+encodeURIComponent(Object.keys(aliases).join(',')+'\r\n')}>Download contact headers</a>
  <input type="file" disabled={saving||busy} accept=".csv,.tsv,.xlsx" onChange={e=>{if(e.target.files[0])run({file:e.target.files[0]})}}/>
  {busy&&<p role="status">Processing list…</p>}
  {file.headers&&<><h3>{file.total.toLocaleString()} source rows</h3>
  <section>{Object.keys(aliases).map(k=><label key={k}>{k}<select disabled={saving||busy} value={file.mapping[k]} onChange={e=>setFile({...file,summary:null,sample:null,allocation:null,mapping:{...file.mapping,[k]:Number(e.target.value)}})}><option value={-1}>Unmapped</option>{file.headers.map((h,i)=><option value={i} key={h}>{h}</option>)}</select></label>)}</section>
- <button disabled={saving||busy||file.mapping['Email ID']<0} onClick={()=>run({mapping:file.mapping})}>Check rows</button></>}
+ {conflict&&<p role="alert">Select each source column only once.</p>}
+ <button disabled={saving||busy||conflict||file.mapping['Email ID']<0} onClick={()=>run({mapping:file.mapping})}>Check rows</button></>}
  {file.summary&&<><h3>{file.summary.valid.toLocaleString()} unique contacts</h3><p>{file.summary.fallback} using Sydney fallback</p>
  {['duplicate','invalid'].map(k=><p key={k}>{k==='duplicate'?file.summary.duplicates:file.summary.invalid} {k} rows · {file.summary[k+'Rows'].join(', ')||'None'}</p>)}
  {info&&<button disabled={saving||!sector||!file.summary.valid} onClick={persist}>Import checked contacts into selected sector</button>}
@@ -156,6 +160,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <label>Thread subject<input value={subject} onChange={e=>setSubject(e.target.value)}/></label>
  <label>Plain text<textarea rows={7} placeholder="Hi {F1}," value={drafts[step]} onChange={e=>setDrafts(drafts.map((s,i)=>i===step?e.target.value:s))}/></label>
  <p>Use braces around a column name. Missing values appear blank.</p>
+ <div className="olab-days">{Object.keys(aliases).map(k=><button key={k} onClick={()=>setDrafts(drafts.map((d,i)=>i===step?d+'{'+k+'}':d))}>+ {k}</button>)}</div>
  <section><label>Preview sender<input value={sender} onChange={e=>setSender(e.target.value)}/></label><label>Shared signature<textarea rows={4} value={signature} onChange={e=>setSignature(e.target.value)}/></label></section></article>
  <article><h3>{file.sample?'First contact':'Sample contact'}</h3><b>{step?'Re: ':''}{render(subject,row)}</b><pre>{render(drafts[step],row)}{'\n\n'}{render(signature,{...row,'Sender Name':sender})}</pre></article></>}
  {tab===3&&<article><h3>Fresh contact allocation</h3><p>Rotates through test mailboxes in file order. A company can use each sender once. This preview covers the current file only.</p>

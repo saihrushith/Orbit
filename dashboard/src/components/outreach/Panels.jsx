@@ -44,6 +44,7 @@ export function Mailboxes({info,execute}){
  return <><article><h3>Connect Hostinger accounts</h3><p>Verify SMTP and IMAP without sending a message. Only use a private file with Email, Name and Password. Delete the plaintext file after setup.</p>
  <section>{Object.keys(fields).map(key=><label key={key}>{key}<input type={key==='password'?'password':'text'} autoComplete="off" value={fields[key]} onChange={e=>setFields({...fields,[key]:e.target.value})}/></label>)}</section>
  <button disabled={!Object.values(fields).every(Boolean)} onClick={()=>connect([{...fields}])}>Verify account</button>
+ <a download="orbit-mailboxes.csv" href="data:text/csv;charset=utf-8,Email%2CName%2CPassword%0D%0A">Download mailbox headers</a>
  <label>Bulk connection<input type="file" accept=".csv,.xlsx,.tsv" onChange={e=>upload(e.target.files[0])}/></label>
  {headers.length>0&&<><section>{Object.keys(map).map(k=><label key={k}>{k}<select value={map[k]} onChange={e=>setMap({...map,[k]:Number(e.target.value)})}><option value={-1}>Choose column</option>{headers.map((h,i)=><option key={h} value={i}>{h}</option>)}</select></label>)}</section>
  <button disabled={Object.values(map).includes(-1)||new Set(Object.values(map)).size!==3} onClick={()=>w.current.postMessage({boxMap:map})}>Verify mapped accounts</button></>}<p>{progress}</p></article>
