@@ -23,11 +23,16 @@ export async function plan(db,now=DateTime.now()){
   const cfg=(await db.query('select * from config for share')).rows[0];
   if(!allowed(cfg,now))return;
   const {fresh,limit}=cfg.value.settings;
+  const local=now.setZone('Australia/Sydney');
+  if(!cfg.value.days.includes(local.weekday-1)||cfg.value.holidays.includes(local.toISODate()))return;
   const boxes=(await db.query(`insert into daily(day,mailbox_id,allowance)
     select $1,id,$2 from mailbox where enabled and verified_at<=$3 on conflict do nothing returning mailbox_id`,[day.toISODate(),fresh,cut.toISO()])).rows;
   if(!boxes.length||!fresh)return;
   const ids=boxes.map(x=>x.mailbox_id);
-  const slots=(await db.query(`select m.id,m.address,g.n from mailbox m cross join generate_series(1,$1::int) g(n) where id=any($2) order by g.n,random()`,[Math.min(fresh,limit,Math.ceil(86400/cfg.value.settings.min)),ids])).rows;
+  const slots=(await db.query(`select m.id,m.address,g.n from mailbox m
+   left join (select mailbox_id,count(*) as reserved from delivery where step=0 and (state='pending' or state='claimed' or accepted_at>=$3) group by mailbox_id) held on held.mailbox_id=m.id
+   cross join lateral generate_series(1,$1::int-coalesce(held.reserved,0)::int) g(n)
+   where id=any($2) order by g.n,random()`,[Math.min(fresh,limit,Math.ceil(86400/cfg.value.settings.min)),ids,day.toISO()])).rows;
   // Short batches keep the database memory bounded. A contact can only enter once.
   let cursor='0',left=slots.length;
   const company=new Map();
@@ -72,6 +77,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   const v=cfg.value,s=v.settings;
   const box=await one("select * from mailbox where id=$1 and enabled and issue is null and checked_at>=$2::timestamptz-interval '2 minutes' and (next_send_at is null or next_send_at<=$2) for update skip locked",[id,now.toISO()]);
   if(!box)return;
+  const selection=await one("select allowance from daily where mailbox_id=$1 and day=$2",[id,now.setZone(IST).toISODate()]);
   const stats=await one(`select count(*) total,count(*) filter(where step=0) fresh from (
     select step from delivery where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))
     union all select -1 from manual where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))) x`,[id,start]);
@@ -92,7 +98,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
       join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id
       where d.mailbox_id=$1 and d.state='pending' and d.due_at<=$2 and c.zone=any($3)
       and (d.step>0 or $4::boolean) and e.stopped_at is null and not exists(select 1 from suppression where email=c.email)
-      order by (d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),zones,+stats.fresh<s.fresh]);
+      order by (d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),zones,+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
     if(!data)return;
     table='delivery';
     const fill=x=>render(x,data.merge_snapshot);

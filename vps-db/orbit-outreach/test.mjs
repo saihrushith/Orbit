@@ -54,5 +54,19 @@ test('isolated schema',async()=>{
  assert.equal((await call({op:'queue',state:'uncertain'})).length,1);
  assert.equal((await call({op:'history',address:sent[0][1].to,box:ids[0]})).find(x=>x.kind==='Campaign').body,'Hello\n\nSender');
  for(const op of ['overview','contacts','status','inbox','analytics'])await call({op,month:now.toFormat('yyyy-MM')});
+ await db.query('update mailbox set enabled=false');
+ await db.query("insert into mailbox(address,display_name,secret_ref,enabled,verified_at) select 'm'||i||'@test.example','Staff','dummy',true,now() from generate_series(1,100) i");
+ await db.query("insert into contact(email,company_key,zone) select 'row'||i||'@test.example','domain'||(i/3),'Australia/Perth' from generate_series(1,200000) i");
+ await call({op:'save',revision:1,value:{...value,settings:{...value.settings,fresh:30,limit:100}}});
+ const next=now.plus({days:6});
+ const begin=performance.now();
+ await plan(db,next);
+ console.log('PLAN_BENCHMARK_MS',Math.round(performance.now()-begin));
+ const counts=await db.query("select mailbox_id,count(*) as n from delivery where step=0 and state='pending' group by mailbox_id");
+ assert.equal(counts.rowCount,100);
+ assert.ok(counts.rows.every(r=>+r.n===30));
+ await plan(db,next.plus({days:1}));
+ assert.equal(+(await db.query("select count(*) as n from delivery where step=0 and state='pending'")).rows[0].n,3000);
+ await db.query("delete from delivery where mailbox_id>2; delete from enrollment where mailbox_id>2; delete from daily where mailbox_id>2; delete from mailbox where id>2; delete from contact where email like 'row%@test.example'; update mailbox set enabled=true");
  }finally{await db.end()}
 });

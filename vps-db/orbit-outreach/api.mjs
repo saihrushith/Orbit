@@ -47,7 +47,7 @@ export async function action(db,p,verify){
    const v=await one('insert into sequence_version(subject,signature) values($1,$2) returning id',[subject,signature]);
    for(const [i,d] of drafts.entries())await rows('insert into template values($1,$2,$3,$4)',[v.id,i,i?gaps[i-1]:0,d]);
    const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt},v.id,p.revision]);
-   check(saved,'Settings changed elsewhere. Reload before saving.');return saved;
+   check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=least(allowance,$1) where day=current_date',[s.fresh]);return saved;
  });
  if(op==='pause'){
    check(typeof p.paused==='boolean');
