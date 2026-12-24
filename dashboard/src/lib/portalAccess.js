@@ -21,6 +21,7 @@ export const GRANTABLE_PORTALS = [
   ['email-sales', 'Email • sales@'],
   ['salesforce', 'Sales Force'],
   ['content', 'Content studio'],
+  ['outreach', 'Orbit Outreach'],
   ['linkedin', 'LinkedIn messages']
 ];
 export const hasPortal = (member, portal) => isCustom(member) && Boolean(member.access?.portals?.includes(portal));
