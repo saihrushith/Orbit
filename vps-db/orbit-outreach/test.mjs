@@ -1,3 +1,4 @@
+import {receive} from './mail.mjs';
 import {action,open,suppress} from './api.mjs';
 import {plan,dispatch} from './dispatch.mjs';
 import {DateTime} from 'luxon';
@@ -36,12 +37,19 @@ test('isolated schema',async()=>{
  };
  await tick(now);await tick(now);
  assert.equal(sent.length,2);assert.equal(sent[0][1].subject,'Hi Sam');
- await suppress(db,sent[0][1].to,'reply');
+ const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested'};
+ for(let i=0;i<2;i++)await receive(db,{id:ids[0],address:'1@example.org'},'1',12,reply);
+ assert.equal((await call({op:'inbox'})).length,1);
  await tick(now.plus({days:1}));
  assert.equal(sent.length,3);assert.equal(sent[2][0],sent[1][0]);assert.equal(sent[2][1].inReplyTo,sent[1][1].messageId);
  await call({op:'manual',box:ids[1],to:'manual@example.com',subject:'Test',body:'Hello'});
  await call({op:'pause',paused:true});await tick(now.plus({days:2}));assert.equal(sent.length,3);
  await call({op:'pause',paused:false});await tick(now.plus({days:2}));assert.equal(sent.length,4);
+ await call({op:'manual',box:ids[0],uid:12,validity:'1',body:'Thanks',cc:'staff@example.org'});
+ const later=now.plus({days:3});
+ await db.query('update mailbox set checked_at=$1',[later.toISO()]);
+ await dispatch(db,ids[0],async()=>{throw Error('Timeout')},later);
+ assert.equal((await call({op:'queue',state:'uncertain'})).length,1);
  for(const op of ['contacts','status','inbox','analytics'])await call({op,month:now.toFormat('yyyy-MM')});
  }finally{await db.end()}
 });

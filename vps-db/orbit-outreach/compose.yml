@@ -1,0 +1,19 @@
+services:
+  outreach:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "127.0.0.1:8097:8080"
+    networks: [database]
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+networks:
+  database:
+    external: true
+    name: ${DB_NETWORK:?set DB_NETWORK}
