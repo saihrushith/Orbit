@@ -70,10 +70,12 @@ export function Overview({info,refresh,go}){
  const [report,set]=useState(),[error,fail]=useState('');
  useEffect(()=>{let done=false;request('overview').then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[refresh]);
  if(!report)return <p>{error||'Loading report…'}</p>;
- const {stats:s,trend}=report;
+ const {stats:s}=report;
  const boxes=info.boxes.filter(b=>b.enabled);
  const issues=boxes.filter(b=>b.issue).length;
  const total=Number(s.fresh)+Number(s.followups)+Number(s.manual);
+ const today=new Date().toLocaleDateString('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short'});
+ const trend=report.trend.map((day,i)=>i===report.trend.length-1 && day.label.replace(/^0/,'')===today.replace('Sept','Sep') ? {...day,sent:total} : day);
  const peak=Math.max(1,...trend.map(d=>Number(d.sent)));
  const number=n=>Number(n).toLocaleString('en-IN');
  const v=info.config.value;

@@ -37,10 +37,6 @@ try{
    });
    console.log('LAYOUT',width,dimensions);
    assert.equal(dimensions[0],width);assert.ok(dimensions[1]<=1);assert.ok(dimensions[2]<52);
-   if(width===1920||width===390){
-     const bytes=await page.screenshot({type:'jpeg',quality:56});
-     for(const part of bytes.toString('base64').match(/.{1,8000}/g))console.log('SHOT'+width+' '+part);
-   }
  }
  await page.getByLabel('Open navigation').click();
  await click('Contacts');
@@ -67,7 +63,7 @@ try{
  await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
  await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
  await click('Mail operations');await page.locator('td').filter({hasText:/uncertain/}).first().waitFor();
- await click('Overview');await page.locator('.olab-chart').waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
+ await click('Overview');await page.locator('.olab-chart').waitFor();await page.locator('.olab-chart small').last().waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
  await click('Mailboxes');await page.getByText('Verify account',{exact:true}).waitFor();
  await click('Follow-up gaps');await page.getByText('Sequence calendar').waitFor();
  await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
