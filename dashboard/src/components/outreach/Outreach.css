@@ -27,3 +27,13 @@
 .orbit-lab table{width:100%;text-align:left;border-collapse:collapse}
 .orbit-lab :is(th,td){border-bottom:1px solid #e2e9f3;padding:10px}
 @media(max-width:760px){.orbit-lab{display:block}.orbit-lab main{padding:14px}.orbit-lab aside{display:flex;overflow:auto;gap:6px}.orbit-lab aside button{flex-shrink:0;white-space:nowrap;width:auto}.orbit-lab h2{display:none}}
+.orbit-lab input[type=checkbox]{width:16px;height:16px;accent-color:#215fce}
+.orbit-lab label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}
+.orbit-lab meter{display:block;width:100%;accent-color:#167567}
+.orbit-lab .olab-days{margin:14px 0}
+.orbit-lab article+article{margin-top:16px}
+.orbit-lab tr:hover{background:#f6faff}
+.orbit-lab [role=alert]{color:#973227}
+.orbit-lab aside{overflow:auto;max-height:100dvh;position:sticky;top:0;z-index:1;box-sizing:border-box}
+.orbit-lab td{max-width:32em;overflow-wrap:anywhere}
+@media(max-width:760px){.orbit-lab aside{flex-wrap:nowrap}.orbit-lab aside button{margin-bottom:0}.orbit-lab article{padding:14px}}

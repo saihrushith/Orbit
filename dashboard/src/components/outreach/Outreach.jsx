@@ -1,10 +1,11 @@
+import {request,Mailboxes,Records,Composer,Sector} from './Panels';
 import React,{useState,useRef,useEffect} from 'react';
-import {ArrowLeft,Mail,Users,CalendarDays,FileText,FlaskConical} from 'lucide-react';
+import {ArrowLeft,Mail,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,ChartColumn,Database,Settings,History,Bell} from 'lucide-react';
 import {aliases,capacity,render,timeline} from './planner';
 import './Outreach.css';
 
-const tabs=['Schedule','Contacts','Drafts','Test queue'];
-const icons=[CalendarDays,Users,FileText,FlaskConical];
+const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications'];
+const icons=[CalendarDays,Users,FileText,FlaskConical,Settings,Database,History,Inbox,Send,ChartColumn,Bell];
 const sample={F1:'Alex',F2:'Lee','Company Name':'Example Health'};
 export default function Outreach({onSwitchPortal,onLogout}){
  const [tab,setTab]=useState(0);
@@ -22,6 +23,56 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [file,setFile]=useState({});
  const [busy,setBusy]=useState(false);
  const worker=useRef();
+ const [info,setInfo]=useState(null),[notice,message]=useState(''),[saving,lock]=useState(false),[sector,setSector]=useState(''),[pauseAt,setPauseAt]=useState(''),[revision,setRevision]=useState(0),[refresh,bump]=useState(0);
+ const mounted=useRef(true),running=useRef(false);
+ async function reload(initial=false){
+   const next=await request('status');
+   if(!mounted.current)return;
+   setInfo(next);bump(x=>x+1);
+   if(initial){
+     setRevision(next.config.revision);
+     const v=next.config.value;
+     if(v.settings){
+       setSettings(v.settings);setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
+     }
+   }
+ }
+ useEffect(()=>{
+   mounted.current=true;
+   let ended=false;
+   reload(true).catch(()=>{if(!ended)message('Service offline. Local test mode only.')});
+   const timer=setInterval(()=>{if(!ended&&!document.hidden&&!running.current)reload().catch(()=>message('Refresh failed. Check connection before making changes.'))},30000);
+   return ()=>{mounted.current=false;ended=true;clearInterval(timer)}
+ },[]);
+ async function execute(fn){
+   if(running.current)return;
+   lock(true);running.current=true;message('');
+   try{const msg=await fn();if(mounted.current){message(msg);await reload()}}
+   catch(e){message(e.message)}
+   finally{lock(false);running.current=false}
+ }
+ function save(){
+   execute(async()=>{
+     const r=await request('save',{revision,value:{settings,days,holidays,gaps,subject,drafts,signature,pauseAt}});
+     setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
+   })
+ }
+ function persist(){
+   execute(async()=>{
+     const w=worker.current;
+     let added=0;
+     for(let i=0;i<file.summary.valid;i+=500){
+       if(!mounted.current)break;
+       const rows=await new Promise((resolve,reject)=>{
+        const handler=({data})=>{w.removeEventListener('message',handler);if(data.batch)resolve(data.batch);else reject(Error(data.error||'Import failed'))};
+        w.addEventListener('message',handler);w.postMessage({batch:i})
+       });
+       const r=await request('import',{sector,rows});added+=r.added;
+       message('Imported '+(i+rows.length)+' / '+file.summary.valid)
+     }
+     return added+' new contacts. Existing emails were linked without overwriting their records.'
+   })
+ }
  useEffect(()=>()=>worker.current?.terminate(),[]);
  const {start,end,boxes,fresh,min,max,limit}=settings;
  const slots=capacity(start,end,max);
@@ -42,7 +93,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
     const w=new Worker(new URL('./import.worker.js',import.meta.url),{type:'module'});
     worker.current=w;
     setFile({});
-    w.onmessage=({data})=>{setBusy(false);setFile(f=>({...f,error:null,...data}));};
+    w.onmessage=({data})=>{if(data.batch)return;setBusy(false);setFile(f=>({...f,error:null,...data}));};
     w.onerror=()=>{setBusy(false);setFile({error:'Could not read the file. Try a CSV export.'});};
    }
    setBusy(true);worker.current.postMessage(data);
@@ -53,8 +104,21 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <h2><Mail/> Orbit Outreach</h2>
  {tabs.map((name,i)=>{const Icon=icons[i];return <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={18}/>{name}</button>})}
  <button onClick={onLogout}>Sign out</button></aside>
- <main><header><h1>{tabs[tab]}</h1><strong>Test mode · Delivery off</strong></header>
- <p>Local preview only. Closing or refreshing this page clears all data and settings.</p>
+ <main><header><h1>{tabs[tab]}</h1><strong>{tab===3?'Simulation · No sends':!info?'Local preview':!info.live?'Service connected · Delivery off':info.config.paused?'Paused':'Live delivery enabled'}</strong></header>
+ <div className="olab-days">
+ <button disabled={saving} onClick={()=>execute(async()=>{await reload(!info);return 'Refreshed'})}>Refresh</button>
+ {info&&tab!==3&&<><button disabled={saving||!valid} onClick={save}>Save schedule & drafts</button>
+ <button disabled={saving||(!info.live&&info.config.paused)} onClick={()=>{if(!info.config.paused||window.confirm('Resume live email delivery using the saved settings?'))execute(async()=>{await request('pause',{paused:!info.config.paused});return 'Delivery updated'})}}>{info.config.paused?'Resume sending':'Pause now'}</button></>}
+ </div>
+ <p role="status">{notice||(!info?'Local preview data clears on refresh.':'Contacts are selected at 00:30 IST. Sending hours use recipient time.')}</p>
+ {saving&&<p>Working…</p>}
+ {info&&tab===0&&<label>Pause from · IST<input type="datetime-local" value={pauseAt} onChange={e=>setPauseAt(e.target.value)}/></label>}
+ {info&&(tab===1||tab===2)&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
+ {tab>=4&&!info&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
+ {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
+ {info&&[5,6,7,9].includes(tab)&&<Records key={tab} op={({5:'contacts',6:'queue',7:'inbox',9:'analytics'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
+ {info&&tab===8&&<Composer {...{info,execute}}/>}
+ {info&&tab===10&&<article><h3>Account and delivery activity</h3>{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</article>}
  {file.error&&<p role="alert">{file.error}</p>}
  {tab===0&&<>
  <section className="olab-stats">{[['Fresh per day',fresh*boxes],['At full sequence',demand*boxes],['Slots per mailbox',available],['Spare slots per mailbox',remaining]].map(([label,value])=><article key={label}>{label}<b>{valid?value.toLocaleString():'—'}</b></article>)}</section>
@@ -69,18 +133,19 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <div className="olab-days">{holidays.map(h=><button key={h} onClick={()=>setHolidays(holidays.filter(x=>x!==h))}>{h} ×</button>)}</div>
  <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · working days<input type="number" min="1" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
  {dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={d}>{i?'F'+i:'First'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 1–90 working days.</p>}</article>
- <article><h3>Daily capacity</h3><section>{number('boxes','Test mailboxes')}{number('fresh','Fresh per mailbox')}{number('limit','Total per mailbox')}</section>
+ <article><h3>Daily capacity</h3><section>{number('boxes','Mailboxes for estimate')}{number('fresh','Fresh per mailbox')}{number('limit','Total per mailbox')}</section>
  <p>Estimate for one local window with every contact eligible for all {drafts.length} messages. Uses the longest interval and excludes manual mail and delays.</p>
  <p role="status">{!valid?'Check the hours, days and whole-number settings.':remaining<0?'Short by '+(-remaining)+' slots per mailbox. Sustainable fresh count is '+Math.floor(available/drafts.length)+'.':'The sequence fits this window.'}</p>
  <button onClick={()=>setTab(1)}>Review contacts →</button></article></>}
  {tab===1&&<article><h3>Check a contact list</h3><p>CSV, TSV or first worksheet of an XLSX file. Only Email ID is required. Additional columns can be used in drafts.</p>
- <input type="file" disabled={busy} accept=".csv,.tsv,.xlsx" onChange={e=>{if(e.target.files[0])run({file:e.target.files[0]})}}/>
+ <input type="file" disabled={saving||busy} accept=".csv,.tsv,.xlsx" onChange={e=>{if(e.target.files[0])run({file:e.target.files[0]})}}/>
  {busy&&<p role="status">Processing list…</p>}
  {file.headers&&<><h3>{file.total.toLocaleString()} source rows</h3>
- <section>{Object.keys(aliases).map(k=><label key={k}>{k}<select disabled={busy} value={file.mapping[k]} onChange={e=>setFile({...file,summary:null,sample:null,allocation:null,mapping:{...file.mapping,[k]:Number(e.target.value)}})}><option value={-1}>Unmapped</option>{file.headers.map((h,i)=><option value={i} key={h}>{h}</option>)}</select></label>)}</section>
- <button disabled={busy||file.mapping['Email ID']<0} onClick={()=>run({mapping:file.mapping})}>Check rows</button></>}
+ <section>{Object.keys(aliases).map(k=><label key={k}>{k}<select disabled={saving||busy} value={file.mapping[k]} onChange={e=>setFile({...file,summary:null,sample:null,allocation:null,mapping:{...file.mapping,[k]:Number(e.target.value)}})}><option value={-1}>Unmapped</option>{file.headers.map((h,i)=><option value={i} key={h}>{h}</option>)}</select></label>)}</section>
+ <button disabled={saving||busy||file.mapping['Email ID']<0} onClick={()=>run({mapping:file.mapping})}>Check rows</button></>}
  {file.summary&&<><h3>{file.summary.valid.toLocaleString()} unique contacts</h3><p>{file.summary.fallback} using Sydney fallback</p>
  {['duplicate','invalid'].map(k=><p key={k}>{k==='duplicate'?file.summary.duplicates:file.summary.invalid} {k} rows · {file.summary[k+'Rows'].join(', ')||'None'}</p>)}
+ {info&&<button disabled={saving||!sector||!file.summary.valid} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>setTab(2)}>Preview draft →</button></>}</article>}
  {tab===2&&<><article><h3>Universal sequence</h3><div className="olab-days">{drafts.map((_,i)=><button key={i} aria-pressed={step===i} onClick={()=>setStep(i)}>{i?'Follow-up '+i:'Initial email'}</button>)}<button onClick={()=>{setGaps([...gaps,1]);setDrafts([...drafts,'']);setStep(drafts.length)}}>+ Follow-up</button></div>
  {step>0&&<button onClick={()=>{setGaps(gaps.filter((_,i)=>i!==step-1));setDrafts(drafts.filter((_,i)=>i!==step));setStep(step-1)}}>Remove follow-up {step}</button>}

@@ -40,9 +40,15 @@ self.onmessage=async ({data})=>{
       headers=Array.from(raw.shift(),v=>String(v??'').trim());
       if(headers.some(h=>!h)||new Set(headers.map(h=>h.toLowerCase())).size!==headers.length)
         throw Error('Give each column a unique, non-empty header.');
-      if(headers.some(h=>/password|app secret|api key|access token/i.test(h)))throw Error('Choose a contacts file without credentials.');
+      if(!data.mailboxes&&headers.some(h=>/password|app secret|api key|access token/i.test(h)))throw Error('Choose a contacts file without credentials.');
       rows=raw;
       self.postMessage({headers,mapping:detect(headers),total:rows.length});
+    }else if(data.batch!=null){
+      self.postMessage({batch:contacts.slice(data.batch,data.batch+500)});
+    }else if(data.boxMap){
+      const {address,name,password}=data.boxMap;
+      self.postMessage({accounts:rows.filter(r=>r.some(Boolean)).map(r=>({address:r[address],name:r[name],password:r[password]}))});
+      rows=[];
     }else if(data.mapping){
       const result=review(headers,rows,data.mapping);
       contacts=result.contacts;
