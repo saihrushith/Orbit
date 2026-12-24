@@ -1,4 +1,6 @@
+import { test } from 'vitest';
 import {allocate,capacity,detect,review,render,timeline} from './planner.js';
+test('Orbit Outreach contact review, allocation and calendar',()=>{
 function check(ok,description){if(!ok)throw Error(description);}
 const headers=['Email ID','Website','State','First Name'];
 const rows=[['a@a.com','https://www.test.com/','WA','Alice'],[' A@a.com '],['bad'],['b@a.com','test.com',''],['c@a.com','test.com','NT']];
@@ -13,3 +15,5 @@ check(capacity('09:00','17:00',304)===95,'eight hours');
 check(capacity('09:00','09:05',300)===1,'exclusive end');
 check(timeline('2026-12-25',[0,1,2,3,4],['2026-12-28'],[1,2]).join()==='2026-12-25,2026-12-29,2026-12-31','holiday weekend');
 check(!timeline('2026-12-25',[],[],[1]).length,'no working days');
+
+});
