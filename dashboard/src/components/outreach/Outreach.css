@@ -1,0 +1,29 @@
+.orbit-lab{display:grid;grid-template-columns:238px minmax(0,1fr);background:#f5f7fb;color:#18294a;min-height:100dvh;font:14px/1.5 system-ui}
+.orbit-lab aside{background:white;border-right:1px solid #dae3ef;padding:22px 14px}
+.orbit-lab h2,.orbit-lab button,.orbit-lab header,.olab-days{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.orbit-lab h2{margin:28px 10px;color:#174888;font-size:19px}
+.orbit-lab main{width:min(1120px,100%);margin:auto;padding:32px;align-self:start;margin-block:0;box-sizing:border-box}
+.orbit-lab header{justify-content:space-between}
+.orbit-lab header strong{background:#fff0cf;color:#724600;padding:6px 12px;border-radius:18px}
+.orbit-lab h1{font-size:28px;letter-spacing:-1px;margin:0}
+.orbit-lab h3{font-size:17px;margin:8px 0 14px}
+.orbit-lab p{color:#526382;margin:12px 0 20px}
+.orbit-lab article{border:1px solid #e0e6ef;background:white;border-radius:16px;padding:22px;margin:16px 0;overflow:auto}
+.orbit-lab section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:14px;margin:16px 0}
+.orbit-lab .olab-stats article{margin:0;border-top:3px solid #2673df}
+.orbit-lab .olab-stats article:nth-child(2){border-color:#8050ca}
+.orbit-lab .olab-stats article:nth-child(3){border-color:#0ca28a}
+.orbit-lab .olab-stats article:nth-child(4){border-color:#e59235}
+.orbit-lab .olab-stats b{display:block;font-size:27px;margin-top:8px}
+.orbit-lab button{cursor:pointer;border:0;border-radius:9px;background:#215fce;color:white;padding:10px 15px;font:inherit}
+.orbit-lab aside button{width:100%;margin-bottom:6px;background:white;color:#445675}
+.orbit-lab button[aria-pressed=false]{background:#f1f5fb;color:#526382}
+.orbit-lab button[aria-pressed=true]{background:#e1edff;color:#144ca9;font-weight:650}
+.orbit-lab button:hover{box-shadow:inset 0 0 0 1px #74a0e4}
+.orbit-lab button:disabled{opacity:.55;cursor:default}
+.orbit-lab label{display:grid;gap:6px;margin-block:8px;color:#3a4f6e;font-size:13px}
+.orbit-lab :is(input,textarea,select){width:100%;box-sizing:border-box;min-width:0;padding:10px;border:1px solid #ced8e8;border-radius:8px;background:white;color:#142846;font:14px system-ui}
+.orbit-lab pre{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}
+.orbit-lab table{width:100%;text-align:left;border-collapse:collapse}
+.orbit-lab :is(th,td){border-bottom:1px solid #e2e9f3;padding:10px}
+@media(max-width:760px){.orbit-lab{display:block}.orbit-lab main{padding:14px}.orbit-lab aside{display:flex;overflow:auto;gap:6px}.orbit-lab aside button{flex-shrink:0;white-space:nowrap;width:auto}.orbit-lab h2{display:none}}
