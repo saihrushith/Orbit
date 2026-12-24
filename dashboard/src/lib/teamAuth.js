@@ -33,6 +33,7 @@ const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
+  if (portal === 'outreach') return !member.recruiterDemo && !blockedPortals(member).includes(portal) && (member.role === 'admin' || hasPortal(member, portal) || Boolean(emailMailboxOf(member)));
   if (member.recruiterDemo && portal === 'linkedin') return false; // the walkthrough has no sample LinkedIn data
   if (member.role === SALESFORCE_ONLY_ROLE) return portal === 'salesforce';
   if (isCustom(member)) return hasPortal(member, portal);
