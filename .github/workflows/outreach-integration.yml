@@ -23,10 +23,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --ignore-scripts && npm test
+      - run: npm install --ignore-scripts && npm ls --depth=0 && npm test
         working-directory: vps-db/orbit-outreach
         env:
           DATABASE_URL: postgres://postgres:local_test_only@localhost:5432/outreach_test
+      - name: Check clean service installation
+        working-directory: vps-db/orbit-outreach
+        run: |
+          npm outdated || true
+          node -e 'console.log("LOCKSTART"+JSON.stringify(require("./package-lock.json"))+"LOCKEND")'
+          docker build -t orbit-outreach-ci .
       - run: npm ci --ignore-scripts && npx vitest run src/components/outreach
         working-directory: dashboard
       - name: Run browser with local API and delivery disabled
