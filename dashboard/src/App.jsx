@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy } from 'react';
 import { LoadingBoundary, LoadingBoard } from './components/LoadingProgress';
-import LinkedInAlerts from './components/LinkedInAlerts';
+
 import NavigationRail from './components/NavigationRail';
 import SettingsModal from './components/SettingsModal';
 import NewChatModal from './components/NewChatModal';
@@ -32,7 +32,7 @@ const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
 const AnalyticsPortal = lazy(() => import('./components/AnalyticsPortal'));
 const SalesforcePortal = lazy(() => import('./components/SalesforcePortal'));
 const ContentPortal = lazy(() => import('./components/ContentPortal'));
-const LinkedInPortal = lazy(() => import('./components/LinkedInPortal'));
+const OutreachPortal = lazy(() => import('./components/outreach/Outreach'));
 const MailBoard = lazy(() => import('./components/MailBoard'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
 
@@ -109,14 +109,14 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 // Every card of the gateway (an email account sees only its own email dashboard).
 // The sales@ mailbox as the email screen shows it (name in the side bar and on emails written from the dashboard).
 const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
-const GATEWAY_PORTALS = ['crm', 'ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'linkedin', 'salesforce', 'email', 'email-sales'];
+const GATEWAY_PORTALS = ['crm', 'ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'outreach', 'salesforce', 'email', 'email-sales'];
 
 export default function App() {
   if (window.__orbitRecruiter) return <OrbitApp recruiter={window.__orbitRecruiter} />;
   if (new URLSearchParams(window.location.search).get('portal') === 'recruiter-demo') {
     return <LoadingBoundary><RecruiterDemoPortal /></LoadingBoundary>;
   }
-  return <><OrbitApp /><LinkedInAlerts /></>;
+  return <OrbitApp />;
 }
 
 function OrbitApp({ recruiter }) {
@@ -125,7 +125,7 @@ function OrbitApp({ recruiter }) {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'crm' || p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'linkedin' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'crm' || p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'outreach' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -142,7 +142,7 @@ function OrbitApp({ recruiter }) {
   const emailSalesSession = useMemo(() => (canAccessPortal(member, 'email-sales') ? { user: member, portal: 'email-sales' } : null), [member]);
   const analyticsSession = useMemo(() => (canAccessPortal(member, 'analytics') ? { user: member, portal: 'analytics' } : null), [member]);
   const contentSession = useMemo(() => (canAccessPortal(member, 'content') ? { user: member, portal: 'content' } : null), [member]);
-  const linkedinSession = useMemo(() => (canAccessPortal(member, 'linkedin') ? { user: member, portal: 'linkedin' } : null), [member]);
+  const outreachSession = useMemo(() => (canAccessPortal(member, 'outreach') ? { user: member, portal: 'outreach' } : null), [member]);
   const atsSession = useMemo(() => (canAccessPortal(member, 'ats') ? { user: member, portal: 'ats' } : null), [member]);
   const atsMarketingSession = useMemo(() => (canAccessPortal(member, 'ats-marketing') ? { user: member, portal: 'ats-marketing' } : null), [member]);
 
@@ -785,15 +785,15 @@ function OrbitApp({ recruiter }) {
     );
   }
 
-  if (portalMode === 'linkedin') {
+  if (portalMode === 'outreach') {
     return (
       <>
-        {linkedinSession ? (
+        {outreachSession ? (
           <LoadingBoundary>
-            <LinkedInPortal member={linkedinSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
+            <OutreachPortal member={outreachSession.user} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} />
           </LoadingBoundary>
         ) : (
-          <TeamAuthModal portal="admin" grant="linkedin" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
+          <TeamAuthModal portal="admin" grant="outreach" onLoginSuccess={handleLoginSuccess} onBackToGateway={() => switchPortalMode('gateway')} />
         )}
         {!recruiter && <CookieConsentBanner onOpenPrivacyPolicy={() => setIsPrivacyOpen(true)} />}
         <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
