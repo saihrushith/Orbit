@@ -1,0 +1,106 @@
+import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypto';
+import {DateTime} from 'luxon';
+export const email=v=>typeof v==='string'&&/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(v)&&v.length<=254;
+export function check(ok,message='Invalid input'){if(!ok)throw Object.assign(Error(message),{public:true})}
+export function seal(value,address){
+ const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',Buffer.from(process.env.MAIL_KEY,'hex'),nonce);
+ cipher.setAAD(Buffer.from(address));
+ return Buffer.concat([nonce,cipher.update(value,'utf8'),cipher.final(),cipher.getAuthTag()]).toString('base64')
+}
+export function open(box){
+ const buf=Buffer.from(box.secret_ref,'base64'), d=createDecipheriv('aes-256-gcm',Buffer.from(process.env.MAIL_KEY,'hex'),buf.subarray(0,12));
+ d.setAAD(Buffer.from(box.address));d.setAuthTag(buf.subarray(-16));
+ return Buffer.concat([d.update(buf.subarray(12,-16)),d.final()]).toString('utf8')
+}
+export const mid=address=>'<'+randomUUID()+'@'+address.split('@')[1]+'>';
+export async function transaction(db,fn){
+ await db.query('begin');
+ try{const result=await fn();await db.query('commit');return result}
+ catch(e){await db.query('rollback');throw e}
+}
+export async function suppress(db,address,reason){
+ await db.query('insert into suppression(email,reason) values($1,$2) on conflict(email) do update set reason=case when suppression.reason=\'reply\' then excluded.reason else suppression.reason end',[address,reason]);
+ await db.query('update enrollment set stopped_at=now() where contact_id=(select id from contact where email=$1)',[address]);
+ await db.query("update delivery set state='cancelled' where contact_id=(select id from contact where email=$1) and state='pending'",[address]);
+ await db.query("update manual set state='cancelled' where recipient=$1 and state='pending' and (reply_to is null or $2<>'reply')",[address,reason]);
+}
+const line=v=>typeof v==='string'&&v.trim()&&!/[\r\n]/.test(v)&&v.length<=400;
+const list=value=>(value||'').toLowerCase().split(/[,;]/).map(s=>s.trim()).filter(Boolean);
+const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
+export async function action(db,p,verify){
+ const rows=async(sql,args)=>(await db.query(sql,args)).rows;
+ const one=async(...args)=>(await rows(...args))[0];
+ const op=p.op;
+ if(op==='status')return {
+   config:await one('select * from config'),
+   boxes:await rows('select id,address,display_name,enabled,verified_at,checked_at,issue,next_send_at from mailbox order by id'),
+   sectors:await rows('select * from sector order by name'),
+   alerts:await rows('select * from event order by id desc limit 30'),
+   live:process.env.DELIVERY==='on'
+ };
+ if(op==='save')return transaction(db,async()=>{
+   const {settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt}=p.value;
+   const clock=x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
+   check(clock(s.start)&&clock(s.end)&&s.start<s.end&&integer(s.min,1,86400)&&integer(s.max,s.min,86400)&&integer(s.limit,1,100000)&&integer(s.fresh,0,s.limit),'Check sending hours, limits and gaps');
+   check(days.length&&days.every(d=>integer(d,0,6))&&holidays.every(d=>DateTime.fromISO(d).isValid)&&(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'}).isValid),'Check calendar');
+   check(line(subject)&&signature?.trim()&&drafts.length&&drafts.every(d=>d.trim()&&d.length<=50000)&&gaps.length===drafts.length-1&&gaps.every(g=>integer(g,1,90)),'Complete subject, signature, drafts and gaps');
+   const v=await one('insert into sequence_version(subject,signature) values($1,$2) returning id',[subject,signature]);
+   for(const [i,d] of drafts.entries())await rows('insert into template values($1,$2,$3,$4)',[v.id,i,i?gaps[i-1]:0,d]);
+   const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt},v.id,p.revision]);
+   check(saved,'Settings changed elsewhere. Reload before saving.');return saved;
+ });
+ if(op==='pause'){
+   check(typeof p.paused==='boolean');
+   check(await one('update config set paused=$1 where version_id is not null returning id',[p.paused]),'Save your complete sequence first');return {};
+ }
+ if(op==='sector'){
+   check(line(p.name));return one('insert into sector(name) values($1) on conflict(lower(btrim(name))) do update set name=excluded.name returning *',[p.name.trim()])
+ }
+ if(op==='import')return transaction(db,async()=>{
+   check(p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company&&/^Australia\/(Sydney|Perth|Adelaide|Brisbane|Darwin|Melbourne|Hobart)$/.test(c.zone)),'Check imported email addresses and zones');
+   const data=JSON.stringify(p.rows);
+   const added=await db.query(`insert into contact(email,company_key,zone,fields)
+     select x->>'email',x->>'company',x->>'zone',x->'row' from jsonb_array_elements($1::jsonb) x
+     on conflict(email) do nothing`,[data]);
+   await rows(`insert into membership select $2,c.id from jsonb_array_elements($1::jsonb) x join contact c on c.email=x->>'email' on conflict do nothing`,[data,p.sector]);
+   return {added:added.rowCount}
+ });
+ if(op==='box'){
+   const address=p.address.trim().toLowerCase();
+   check(email(address)&&line(p.name)&&p.password?.length>0,'Check mailbox details');
+   check((process.env.MAIL_DOMAINS||'').toLowerCase().split(',').map(x=>x.trim()).includes(address.split('@')[1]),'Domain not configured');
+   const secret=seal(p.password,address);
+   try{await verify({address,secret_ref:secret})}catch{await rows("insert into event(info) values($1)",['Verification failed for '+address]);check(false,'SMTP or IMAP verification failed')}
+   return one(`insert into mailbox(address,display_name,secret_ref,verified_at) values($1,$2,$3,now())
+   on conflict(address) do update set display_name=excluded.display_name,secret_ref=excluded.secret_ref,verified_at=now(),issue=null returning id`,[address,p.name,secret])
+ }
+ if(op==='enable'){check(typeof p.enabled==='boolean'&&p.ids.length>0);await rows('update mailbox set enabled=$1 where id=any($2::bigint[])',[p.enabled,p.ids]);return {}}
+ if(op==='stop'){check(p.emails.length<=500&&p.emails.every(email));return transaction(db,async()=>{for(const e of p.emails)await suppress(db,e.toLowerCase(),'manual');return {}})}
+ if(op==='manual'){
+   const box=await one('select address from mailbox where id=$1 and enabled',[p.box]);check(box,'Select an enabled mailbox');
+   const parent=p.uid?await one("select * from inbox where mailbox_id=$1 and folder='INBOX' and uid_validity=$2 and uid=$3",[p.box,p.validity,p.uid]):null;
+   check(!p.uid||parent,'Thread unavailable');
+   const recipient=parent?.sender||p.to?.trim().toLowerCase(),cc=list(p.cc),bcc=list(p.bcc);
+   const recipients=[recipient,...cc,...bcc];
+   check(recipients.every(email)&&new Set(recipients).size===recipients.length&&p.body?.trim()&&line(parent?.subject||p.subject),'Check recipients, subject and message');
+   check(!await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[recipients,recipient,!!parent]),'Address is suppressed');
+   const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}).toISO():new Date().toISOString();check(due);
+   return one(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,reply_to,message_id,due_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,[p.box,recipient,cc.join(','),bcc.join(','),parent?'Re: '+parent.subject.replace(/^re:\s*/i,''):p.subject,p.body,parent?.message_id,mid(box.address),due])
+ }
+ if(op==='analytics'){
+   check(/^\d{4}-(0[1-9]|1[012])$/.test(p.month));
+   const since=p.month+'-01';
+   return rows(`with sends as (
+      select mailbox_id,accepted_at,step from delivery where state='accepted'
+      union all select mailbox_id,accepted_at,-1 from manual where state='accepted'
+   ), totals as (select mailbox_id,count(*) filter(where step=0) fresh,count(*) filter(where step>0) followups,count(*) filter(where step=-1) manual
+   from sends where accepted_at>=$1::date and accepted_at<$1::date+interval '1 month' group by mailbox_id),
+   replies as (select mailbox_id,count(*) incoming,count(distinct contact_id) contacts from inbox where received_at>=$1::date and received_at<$1::date+interval '1 month' group by mailbox_id)
+   select address,fresh,followups,manual,incoming,contacts from mailbox m left join totals t on t.mailbox_id=m.id left join replies r on r.mailbox_id=m.id order by address`,[since])
+ }
+ const offset=integer(p.offset,0,10000000)?p.offset:0;
+ if(op==='contacts')return rows(`select c.id,c.email,c.company_key,c.zone,c.fields,s.reason,m.address from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1)) and ($2='' or c.email ilike '%'||$2||'%') order by c.id limit 50 offset $3`,[p.sector||null,p.search||'',offset]);
+ if(op==='inbox')return rows(`select i.*,left(i.body_text,20000) body_text,m.address from inbox i join mailbox m on m.id=i.mailbox_id where ($1::bigint is null or m.id=$1) order by received_at desc,mailbox_id,uid desc limit 50 offset $2`,[p.box||null,offset]);
+ if(op==='queue')return rows(`select * from (select m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1) order by coalesce(accepted_at,due_at) desc,email limit 50 offset $2`,[p.state||'',offset]);
+ check(false,'Unknown operation')
+}

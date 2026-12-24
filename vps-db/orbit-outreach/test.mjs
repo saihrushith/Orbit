@@ -1,3 +1,6 @@
+import {action,open,suppress} from './api.mjs';
+import {plan,dispatch} from './dispatch.mjs';
+import {DateTime} from 'luxon';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -10,5 +13,35 @@ test('isolated schema',async()=>{
  await db.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
  await db.query('set search_path=orbit_outreach,pg_catalog');
  assert.equal((await db.query('select paused from config')).rows[0].paused,true);
+ process.env.MAIL_KEY='ab'.repeat(32);
+ process.env.MAIL_DOMAINS='example.org';
+ const call=p=>action(db,p,async box=>assert.equal(open(box),'test-only'));
+ const sector=(await call({op:'sector',name:'Health'})).id;
+ const rows=[1,2,3].map(i=>({email:i+'@example.com',company:'test',row:{F1:'Sam'},zone:'Australia/Sydney'}));
+ assert.equal((await call({op:'import',sector,rows})).added,3);
+ assert.equal((await call({op:'import',sector,rows})).added,0);
+ const ids=[];
+ for(const i of [1,2])ids.push((await call({op:'box',address:i+'@example.org',name:'Sender',password:'test-only'})).id);
+ await call({op:'enable',ids,enabled:true});
+ const value={settings:{fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
+ await call({op:'save',value,revision:0});
+ await call({op:'pause',paused:false});
+ const now=DateTime.now().setZone('Asia/Kolkata').plus({days:1}).startOf('day').plus({hours:8});
+ await plan(db,now);await plan(db,now);
+ assert.equal((await call({op:'queue'})).length,2);
+ const sent=[];
+ const tick=async time=>{
+ await db.query('update mailbox set checked_at=$1',[time.toISO()]);
+ for(const id of ids)await dispatch(db,id,async(box,mail)=>{sent.push([box.id,mail]);return {at:time}},time)
+ };
+ await tick(now);await tick(now);
+ assert.equal(sent.length,2);assert.equal(sent[0][1].subject,'Hi Sam');
+ await suppress(db,sent[0][1].to,'reply');
+ await tick(now.plus({days:1}));
+ assert.equal(sent.length,3);assert.equal(sent[2][0],sent[1][0]);assert.equal(sent[2][1].inReplyTo,sent[1][1].messageId);
+ await call({op:'manual',box:ids[1],to:'manual@example.com',subject:'Test',body:'Hello'});
+ await call({op:'pause',paused:true});await tick(now.plus({days:2}));assert.equal(sent.length,3);
+ await call({op:'pause',paused:false});await tick(now.plus({days:2}));assert.equal(sent.length,4);
+ for(const op of ['contacts','status','inbox','analytics'])await call({op,month:now.toFormat('yyyy-MM')});
  }finally{await db.end()}
 });
