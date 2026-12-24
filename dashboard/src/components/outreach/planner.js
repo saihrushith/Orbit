@@ -25,7 +25,7 @@ function company(row,email) {
   return personal.has(domain) ? canonical(row['Company Name']) || email : domain;
 }
 export function render(template,row) {
-  return template.replace(/\{([^{}]+)\}/g,(_,field)=>String(row[field.trim()]??''));
+  return template.replace(/\{([^{}]+)\}/g,(_,field)=>Object.hasOwn(row,field.trim())?String(row[field.trim()]??''):'');
 }
 export function review(headers,lines,mapping,prior=[]) {
   const seen = new Set(prior);
@@ -46,7 +46,8 @@ export function review(headers,lines,mapping,prior=[]) {
     seen.add(email);
     const row=Object.fromEntries(headers.map((h,index)=>[h,cells[index]??'']));
     for(const [key,index] of fields) row[key]=cells[index]??'';
-    const city=zones[canonical(row.State)];
+    const key=canonical(row.State);
+    const city=Object.hasOwn(zones,key)?zones[key]:null;
     contacts.push({email,row,company:company(row,email),zone:'Australia/'+(city||'Sydney'),fallback:!city});
   }
   return {contacts,duplicates,invalid};
@@ -86,4 +87,24 @@ export function allocate(contacts,mailboxes,previous=new Map()) {
     if(!found) deferred.push(contact.email);
   }
   return {selected,counts,deferred};
+}
+
+export function timeline(first,days,holidays,gaps) {
+  if(!first || !days.length || gaps.some(n=>!Number.isInteger(n)||n<1||n>90))return [];
+  const dt=new Date(first+'T00:00:00Z');
+  if(!Number.isFinite(+dt))return [];
+  const skip=new Set(holidays);
+  const date=()=>dt.toISOString().slice(0,10);
+  const working=()=>days.includes((dt.getUTCDay()+6)%7)&&!skip.has(date());
+  const advance=()=>dt.setUTCDate(dt.getUTCDate()+1);
+  while(!working())advance();
+  const dates=[date()];
+  for(const gap of gaps){
+    for(let n=0;n<gap;){
+      advance();
+      if(working())n++;
+    }
+    dates.push(date());
+  }
+  return dates;
 }
