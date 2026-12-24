@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import {simpleParser} from 'mailparser';
-import {receive} from './mail.mjs';
+import {receive,envelope} from './mail.mjs';
 import {action,open,suppress} from './api.mjs';
 import {plan,dispatch} from './dispatch.mjs';
 import {DateTime} from 'luxon';
@@ -49,11 +49,18 @@ test('isolated schema',async()=>{
  await assert.rejects(call({op:'manual',box:ids[1],to:'manual@example.com',body:'Test',subject:'Hi'}),/disabled/);
  process.env.DELIVERY='on';process.env.SYNC='on';
  await call({op:'manual',box:ids[1],to:'manual@example.com',subject:'Test',body:'Hello'});
+ await call({op:'manual',box:ids[0],to:'cancel@example.com',body:'Cancelled',subject:'Cancelled'});
+ const pending=(await call({op:'queue',state:'pending'})).find(r=>r.email==='cancel@example.com');
+ await call({op:'cancel',messageId:pending.message_id});
+ await assert.rejects(call({op:'cancel',messageId:pending.message_id}),/pending/);
  const transport=nodemailer.createTransport({streamTransport:true,buffer:true});
- const original=await transport.sendMail({...sent[2][1],from:'sender@example.org',bcc:'private@example.org'});
+ const original=await transport.sendMail(envelope({address:'sender@example.org',display_name:'Sender'},{...sent[2][1],bcc:'private@example.org'}));
+ assert.ok(original.envelope.to.includes('private@example.org'));
  const parsed=await simpleParser(original.message);
  assert.equal(parsed.inReplyTo,sent[1][1].messageId);
  assert.equal(parsed.bcc,undefined);
+ const html=await simpleParser('Content-Type: text/html; charset=utf-8\r\n\r\n<p>Confirm meeting</p>');
+ assert.ok(html.text.includes('Confirm meeting'));
  assert.equal(parsed.text.trim(),'Following up\n\nSender');
  await call({op:'pause',paused:true});await tick(now.plus({days:2}));assert.equal(sent.length,3);
  await call({op:'pause',paused:false});await tick(now.plus({days:2}));assert.equal(sent.length,4);

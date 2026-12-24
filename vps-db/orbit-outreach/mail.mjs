@@ -13,9 +13,13 @@ export async function verify(b){
  const imap=client(b);
  try{await imap.connect();await imap.mailboxOpen('INBOX',{readOnly:true})}finally{imap.close()}
 }
+export function envelope(box,{bcc,...mail}){
+ const to=[mail.to,...(mail.cc||'').split(','),...(bcc||'').split(',')].filter(Boolean);
+ return {...mail,from:{address:box.address,name:box.display_name},envelope:{from:box.address,to}};
+}
 export async function send(box,mail){
  if(process.env.DELIVERY!=='on')throw Error('Delivery disabled');
- const response=await smtp(box).sendMail({...mail,from:{address:box.address,name:box.display_name}});
+ const response=await smtp(box).sendMail(envelope(box,mail));
  if(response.rejected?.length)throw Error('Partial rejection')
 }
 export async function receive(db,box,validity,uid,parsed){
