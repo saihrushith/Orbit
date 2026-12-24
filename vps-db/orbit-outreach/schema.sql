@@ -17,6 +17,8 @@ CREATE TABLE contact (
   fields jsonb NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE contact ADD COLUMN priority_after timestamptz;
+CREATE INDEX contact_priority ON contact(priority_after,id) WHERE priority_after IS NOT NULL;
 CREATE TABLE membership (
   sector_id bigint REFERENCES sector,
   contact_id bigint REFERENCES contact,

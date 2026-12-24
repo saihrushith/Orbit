@@ -17,21 +17,20 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: npm install --ignore-scripts && npm ls --depth=0 && npm test
+      - run: npm ci --ignore-scripts && npm ls --depth=0 && npm test
         working-directory: vps-db/orbit-outreach
         env:
           DATABASE_URL: postgres://postgres:local_test_only@localhost:5432/outreach_test
       - name: Check clean service installation
         working-directory: vps-db/orbit-outreach
         run: |
-          npm outdated || true
-          node -e 'console.log("LOCKSTART"+JSON.stringify(require("./package-lock.json"))+"LOCKEND")'
+          npm audit --omit=dev --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8")).vulnerabilities;console.log("DEPENDENCIES",JSON.stringify(Object.keys(v).map(k=>[k,v[k].fixAvailable])))'
           docker build -t orbit-outreach-ci .
       - run: npm ci --ignore-scripts && npx vitest run src/components/outreach
         working-directory: dashboard

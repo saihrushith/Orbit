@@ -34,13 +34,16 @@ export async function plan(db,now=DateTime.now()){
    cross join lateral generate_series(1,$1::int-coalesce(held.reserved,0)::int) g(n)
    where id=any($2) order by g.n,random()`,[Math.min(fresh,limit,Math.ceil(86400/cfg.value.settings.min)),ids,day.toISO()])).rows;
   // Short batches keep the database memory bounded. A contact can only enter once.
-  let cursor='0',left=slots.length;
+  let cursor='0',left=slots.length,priority=true;
   const company=new Map();
   while(left>0){
-   const batch=(await db.query(`select c.id,c.company_key from contact c where c.id>$1 and c.created_at<=$2
+   const batch=(await db.query(`select c.id,c.company_key from contact c where c.id>$1 and c.created_at<=$2 and (case when $3::boolean then c.priority_after<=$2 else c.priority_after is null end)
     and not exists(select 1 from enrollment where contact_id=c.id)
-    and not exists(select 1 from suppression where email=c.email) order by c.id limit 1000`,[cursor,cut.toISO()])).rows;
-   if(!batch.length)break;
+    and not exists(select 1 from suppression where email=c.email) order by c.id limit 1000`,[cursor,cut.toISO(),priority])).rows;
+   if(!batch.length){
+    if(!priority)break;
+    priority=false;cursor='0';continue
+   }
    cursor=batch.at(-1).id;
    const existing=(await db.query('select company_key,mailbox_id from enrollment where company_key=any($1)',[batch.map(x=>x.company_key)])).rows;
    for(const e of existing){

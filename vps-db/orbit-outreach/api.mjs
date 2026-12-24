@@ -75,6 +75,13 @@ export async function action(db,p,verify){
    on conflict(address) do update set display_name=excluded.display_name,secret_ref=excluded.secret_ref,verified_at=now(),issue=null returning id`,[address,p.name,secret])
  }
  if(op==='enable'){check(typeof p.enabled==='boolean'&&p.ids.length>0);await rows('update mailbox set enabled=$1 where id=any($2::bigint[])',[p.enabled,p.ids]);return {}}
+ if(op==='priority'){
+   check(Array.isArray(p.ids)&&p.ids.length&&p.ids.length<=500);
+   const when=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}):DateTime.now();
+   check(when.isValid);
+   const changed=await db.query(`update contact c set priority_after=$2 where id=any($1) and not exists(select 1 from enrollment where contact_id=c.id) and not exists(select 1 from suppression where email=c.email)`,[p.ids,p.clear?null:when.toISO()]);
+   return {count:changed.rowCount}
+ }
  if(op==='stop'){check(p.emails.length<=500&&p.emails.every(email));return transaction(db,async()=>{for(const e of p.emails)await suppress(db,e.toLowerCase(),'manual');return {}})}
  if(op==='manual'){
    check(process.env.DELIVERY==='on'&&process.env.SYNC==='on','Delivery is disabled');
@@ -133,7 +140,7 @@ export async function action(db,p,verify){
    select address,fresh,followups,manual,incoming,contacts from mailbox m left join totals t on t.mailbox_id=m.id left join replies r on r.mailbox_id=m.id order by address`,[since])
  }
  const offset=integer(p.offset,0,10000000)?p.offset:0;
- if(op==='contacts')return rows(`select c.id,c.email,c.company_key,c.zone,c.fields,s.reason,m.address from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1)) and ($2='' or c.email ilike '%'||$2||'%') order by c.id limit 50 offset $3`,[p.sector||null,p.search||'',offset]);
+ if(op==='contacts')return rows(`select c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1)) and ($2='' or c.email ilike '%'||$2||'%') order by c.id limit 50 offset $3`,[p.sector||null,p.search||'',offset]);
  if(op==='inbox')return rows(`select i.mailbox_id,i.uid,i.uid_validity,i.sender,i.subject,i.received_at,left(i.body_text,12000) body_text,m.address from inbox i join mailbox m on m.id=i.mailbox_id where ($1::bigint is null or m.id=$1) order by received_at desc,mailbox_id,uid desc limit 50 offset $2`,[p.box||null,offset]);
  if(op==='queue')return rows(`select * from (select m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1) order by coalesce(accepted_at,due_at) desc,email limit 50 offset $2`,[p.state||'',offset]);
  check(false,'Unknown operation')

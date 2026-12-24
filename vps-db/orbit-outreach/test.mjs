@@ -21,6 +21,8 @@ test('isolated schema',async()=>{
  const rows=[1,2,3].map(i=>({email:i+'@example.com',company:'test',row:{F1:'Sam'},zone:'Australia/Sydney'}));
  assert.equal((await call({op:'import',sector,rows})).added,3);
  assert.equal((await call({op:'import',sector,rows})).added,0);
+ const lead=(await call({op:'contacts'}))[2];
+ assert.equal((await call({op:'priority',ids:[lead.id]})).count,1);
  const ids=[];
  for(const i of [1,2])ids.push((await call({op:'box',address:i+'@example.org',name:'Sender',password:'test-only'})).id);
  await call({op:'enable',ids,enabled:true});
@@ -36,7 +38,7 @@ test('isolated schema',async()=>{
  for(const id of ids)await dispatch(db,id,async(box,mail)=>{sent.push([box.id,mail]);return {at:time}},time)
  };
  await tick(now);await tick(now);
- assert.equal(sent.length,2);assert.equal(sent[0][1].subject,'Hi Sam');
+ assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');
  const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested'};
  for(let i=0;i<2;i++)await receive(db,{id:ids[0],address:'1@example.org'},'1',12,reply);
  assert.equal((await call({op:'inbox'})).length,1);

@@ -4,8 +4,8 @@ import {ArrowLeft,Mail,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,Chart
 import {aliases,capacity,render,timeline} from './planner';
 import './Outreach.css';
 
-const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications','Overview'];
-const icons=[CalendarDays,Users,FileText,FlaskConical,Settings,Database,History,Inbox,Send,ChartColumn,Bell,ChartColumn];
+const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications','Overview','Follow-up gaps','Sent','Import issues','Custom queue'];
+const icons=[CalendarDays,Users,FileText,FlaskConical,Settings,Database,History,Inbox,Send,ChartColumn,Bell,ChartColumn,CalendarDays,Send,FileText,Users];
 const sample={F1:'Alex',F2:'Lee','Company Name':'Example Health'};
 export default function Outreach({onSwitchPortal,onLogout}){
  const [tab,setTab]=useState(0);
@@ -76,7 +76,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  useEffect(()=>()=>worker.current?.terminate(),[]);
  const {start,end,boxes,fresh,min,max,limit}=settings;
  const slots=capacity(start,end,max);
- const valid=!!start && !!end && slots>0 && days.length>0 && min>0 && max>=min && boxes>=1 && boxes<=1000 && limit>0 && fresh>=0 && [boxes,fresh,min,max,limit].every(Number.isSafeInteger);
+ const valid=!!start && !!end && slots>0 && days.length>0 && fresh<=limit && min>0 && max>=min && boxes>=1 && boxes<=1000 && limit>0 && fresh>=0 && [boxes,fresh,min,max,limit].every(Number.isSafeInteger);
  const demand=fresh*drafts.length;
  const available=Math.min(limit,slots);
  const remaining=available-demand;
@@ -102,7 +102,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  return <div className="orbit-lab">
  <aside><button onClick={onSwitchPortal}><ArrowLeft size={16}/> All workspaces</button>
  <h2><Mail/> Orbit Outreach</h2>
- {[11,2,6,0,4,7,8,1,5,9,10,3].map(i=>{const name=tabs[i],Icon=icons[i];return <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={18}/>{name}</button>})}
+ {[11,2,6,0,12,15,4,7,13,8,1,5,14,9,10,3].map(i=>{const name=tabs[i],Icon=icons[i];return <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={18}/>{name}</button>})}
  <button onClick={onLogout}>Sign out</button></aside>
  <main><header><h1>{tabs[tab]}</h1><strong>{tab===3?'Simulation · No sends':!info?'Local preview':!info.live?'Service connected · Delivery off':info.config.paused?'Paused':'Live delivery enabled'}</strong></header>
  <div className="olab-days">
@@ -114,10 +114,19 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {saving&&<p>Working…</p>}
  {info&&tab===0&&<label>Pause from · IST<input type="datetime-local" value={pauseAt} onChange={e=>setPauseAt(e.target.value)}/></label>}
  {info&&(tab===1||tab===2)&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
- {tab>=4&&!info&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
+ {tab===12&&<><article><h3>Sequence calendar</h3>
+ <p>Preview one recipient’s local dates, assuming every step sends on its due date. Holidays and unselected weekdays are skipped.</p>
+ <section><label>Earliest first send<input type="date" value={first} onChange={e=>setFirst(e.target.value)}/></label>
+ <label>Exclude a holiday<input type="date" onChange={e=>{const d=e.target.value;if(d&&!holidays.includes(d))setHolidays([...holidays,d].sort());e.target.value=''}}/></label></section>
+ <div className="olab-days">{holidays.map(h=><button key={h} onClick={()=>setHolidays(holidays.filter(x=>x!==h))}>{h} ×</button>)}</div>
+ <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · working days<input type="number" min="1" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
+ {dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={d}>{i?'F'+i:'First'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 1–90 working days.</p>}</article>
+ </>}
+ {tab===14&&<article><h3>Last contact file</h3>{!file.summary?<button onClick={()=>setTab(1)}>Check a contact list</button>:['invalid','duplicate'].map(k=><div key={k}><h3>{k==='invalid'?file.summary.invalid:file.summary.duplicates} {k} rows</h3><p>First 30 row numbers · {file.summary[k+'Rows'].join(', ')||'None'}</p></div>)}</article>}
+ {tab>=4&&![12,14].includes(tab)&&!info&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
  {info&&tab===11&&<Overview {...{info,refresh}} go={setTab}/>}
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
- {info&&[5,6,7,9].includes(tab)&&<Records key={tab} op={({5:'contacts',6:'queue',7:'inbox',9:'analytics'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
+ {info&&[5,6,7,9,13,15].includes(tab)&&<Records key={tab} sentOnly={tab===13} priority={tab===15} op={({5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===8&&<Composer {...{info,execute}}/>}
  {info&&tab===10&&<article><h3>Account and delivery activity</h3>{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</article>}
  {file.error&&<p role="alert">{file.error}</p>}
@@ -127,13 +136,6 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <div className="olab-days">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d,i)=><button key={d} aria-pressed={days.includes(i)} onClick={()=>{update({});setDays(days.includes(i)?days.filter(n=>n!==i):[...days,i])}}>{d}</button>)}</div>
  <section>{['start','end'].map(k=><label key={k}>{k==='start'?'Start':'End'}<input type="time" value={settings[k]} onChange={e=>update({[k]:e.target.value})}/></label>)}
  {number('min','Minimum gap (seconds)')}{number('max','Maximum gap (seconds)')}</section></article>
- <article><h3>Sequence calendar</h3>
- <p>Preview one recipient’s local dates, assuming every step sends on its due date. Holidays and unselected weekdays are skipped.</p>
- <section><label>Earliest first send<input type="date" value={first} onChange={e=>setFirst(e.target.value)}/></label>
- <label>Exclude a holiday<input type="date" onChange={e=>{const d=e.target.value;if(d&&!holidays.includes(d))setHolidays([...holidays,d].sort());e.target.value=''}}/></label></section>
- <div className="olab-days">{holidays.map(h=><button key={h} onClick={()=>setHolidays(holidays.filter(x=>x!==h))}>{h} ×</button>)}</div>
- <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · working days<input type="number" min="1" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
- {dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={d}>{i?'F'+i:'First'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 1–90 working days.</p>}</article>
  <article><h3>Daily capacity</h3><section>{number('boxes','Mailboxes for estimate')}{number('fresh','Fresh per mailbox')}{number('limit','Total per mailbox')}</section>
  <p>Estimate for one local window with every contact eligible for all {drafts.length} messages. Uses the longest interval and excludes manual mail and delays.</p>
  <p role="status">{!valid?'Check the hours, days and whole-number settings.':remaining<0?'Short by '+(-remaining)+' slots per mailbox. Sustainable fresh count is '+Math.floor(available/drafts.length)+'.':'The sequence fits this window.'}</p>
