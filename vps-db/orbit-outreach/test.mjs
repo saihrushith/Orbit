@@ -50,6 +50,7 @@ test('isolated schema',async()=>{
  await db.query('update mailbox set checked_at=$1',[later.toISO()]);
  await dispatch(db,ids[0],async()=>{throw Error('Timeout')},later);
  assert.equal((await call({op:'queue',state:'uncertain'})).length,1);
- for(const op of ['contacts','status','inbox','analytics'])await call({op,month:now.toFormat('yyyy-MM')});
+ assert.equal((await call({op:'history',address:sent[0][1].to,box:ids[0]})).find(x=>x.kind==='Campaign').body,'Hello\n\nSender');
+ for(const op of ['overview','contacts','status','inbox','analytics'])await call({op,month:now.toFormat('yyyy-MM')});
  }finally{await db.end()}
 });

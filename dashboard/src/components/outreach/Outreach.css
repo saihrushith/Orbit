@@ -37,3 +37,12 @@
 .orbit-lab aside{overflow:auto;max-height:100dvh;position:sticky;top:0;z-index:1;box-sizing:border-box}
 .orbit-lab td{max-width:32em;overflow-wrap:anywhere}
 @media(max-width:760px){.orbit-lab aside{flex-wrap:nowrap}.orbit-lab aside button{margin-bottom:0}.orbit-lab article{padding:14px}}
+
+.orbit-lab .olab-hero{background:radial-gradient(ellipse at 95% 100%,#116d76,transparent 62%),linear-gradient(110deg,#102853,#154896);color:white;padding:30px}
+.orbit-lab .olab-hero b{font-size:clamp(22px,3vw,36px);letter-spacing:-.04em}
+.orbit-lab .olab-hero p{color:#dceaff}
+.orbit-lab .olab-hero button{background:#fff;color:#163252}
+.orbit-lab .olab-chart{display:flex;align-items:end;justify-content:space-between;gap:10px;min-width:620px}
+.orbit-lab .olab-chart div{text-align:center;flex:1;color:#48627a}
+.orbit-lab .olab-chart i{display:block;margin:6px auto;background:linear-gradient(#39b7ad,#2766b6);border-radius:6px 6px 0 0;max-width:40px}
+.orbit-lab summary{cursor:pointer;padding:10px 0;color:#215f99}

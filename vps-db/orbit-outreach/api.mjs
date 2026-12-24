@@ -87,6 +87,39 @@ export async function action(db,p,verify){
    const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}).toISO():new Date().toISOString();check(due);
    return one(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,reply_to,message_id,due_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,[p.box,recipient,cc.join(','),bcc.join(','),parent?'Re: '+parent.subject.replace(/^re:\s*/i,''):p.subject,p.body,parent?.message_id,mid(box.address),due])
  }
+ if(op==='overview'){
+   const stats=await one(`select
+    (select count(*) from contact) contacts,
+    (select count(*) from delivery where state='pending') pending,
+    (select count(*) from delivery where state='accepted' and accepted_at>=current_date and step=0) fresh,
+    (select count(*) from delivery where state='accepted' and accepted_at>=current_date and step>0) followups,
+    (select count(*) from manual where state='accepted' and accepted_at>=current_date) manual,
+    (select count(*) from inbox where received_at>=current_date) incoming,
+    (select count(*) from suppression) suppressed,
+    (select count(*) from delivery where state='uncertain')+(select count(*) from manual where state='uncertain') uncertain`);
+   const trend=await rows(`with days as (select current_date-i as day from generate_series(0,13) i),
+    grouped as (select accepted_at::date as day,count(*) as sent from (
+      select accepted_at from delivery where accepted_at>=current_date-13 union all select accepted_at from manual where accepted_at>=current_date-13
+    ) x group by 1)
+    select to_char(days.day,'DD Mon') label,coalesce(sent,0) sent from days left join grouped using(day) order by days.day`);
+   return {stats,trend}
+ }
+ if(op==='history'){
+   check(email(p.address));
+   const items=await rows(`select * from (
+     select received_at as stamp,'Incoming' as kind,subject,body_text as body,null::jsonb as fields,null::text as signature,0 as step
+       from inbox where sender=$1 and mailbox_id=$2
+     union all select accepted_at,'Manual',subject,body,null,null,0 from manual where recipient=$1 and mailbox_id=$2 and state='accepted'
+     union all select d.accepted_at,'Campaign',v.subject,t.body,e.merge_snapshot,v.signature,d.step from delivery d
+     join contact c on c.id=d.contact_id join enrollment e on e.contact_id=d.contact_id join sequence_version v on v.id=d.version_id
+     join template t on t.version_id=d.version_id and t.step=d.step
+     where c.email=$1 and d.mailbox_id=$2 and d.state='accepted'
+   ) items order by stamp desc limit 15`,[p.address,p.box]);
+   return items.map(({fields,signature,step,...r})=>{
+     const fill=s=>s.replace(/\{([^{}]+)\}/g,(_,key)=>Object.hasOwn(fields,key.trim())?String(fields[key.trim()]??''):'');
+     return fields?{...r,subject:(step?'Re: ':'')+fill(r.subject),body:fill(r.body)+'\n\n'+fill(signature)}:r
+   })
+ }
  if(op==='analytics'){
    check(/^\d{4}-(0[1-9]|1[012])$/.test(p.month));
    const since=p.month+'-01';
@@ -100,7 +133,7 @@ export async function action(db,p,verify){
  }
  const offset=integer(p.offset,0,10000000)?p.offset:0;
  if(op==='contacts')return rows(`select c.id,c.email,c.company_key,c.zone,c.fields,s.reason,m.address from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1)) and ($2='' or c.email ilike '%'||$2||'%') order by c.id limit 50 offset $3`,[p.sector||null,p.search||'',offset]);
- if(op==='inbox')return rows(`select i.*,left(i.body_text,20000) body_text,m.address from inbox i join mailbox m on m.id=i.mailbox_id where ($1::bigint is null or m.id=$1) order by received_at desc,mailbox_id,uid desc limit 50 offset $2`,[p.box||null,offset]);
- if(op==='queue')return rows(`select * from (select m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1) order by coalesce(accepted_at,due_at) desc,email limit 50 offset $2`,[p.state||'',offset]);
+ if(op==='inbox')return rows(`select i.mailbox_id,i.uid,i.uid_validity,i.sender,i.subject,i.received_at,left(i.body_text,12000) body_text,m.address from inbox i join mailbox m on m.id=i.mailbox_id where ($1::bigint is null or m.id=$1) order by received_at desc,mailbox_id,uid desc limit 50 offset $2`,[p.box||null,offset]);
+ if(op==='queue')return rows(`select * from (select m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1) order by coalesce(accepted_at,due_at) desc,email limit 50 offset $2`,[p.state||'',offset]);
  check(false,'Unknown operation')
 }

@@ -64,6 +64,25 @@ export function Composer({parent,info,execute}){
  <p>Manual messages share mailbox spacing, pause and daily limits. Scheduled times use IST.</p>
  <button disabled={!form.body?.trim()||!info.live||info.config.paused} onClick={()=>execute(async()=>{await request('manual',{...form,...(parent?{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity}:{})});set({});return 'Queued'})}>Queue {parent?'reply':'message'}</button></article>
 }
+export function Overview({info,refresh,go}){
+ const [report,set]=useState(),[error,fail]=useState('');
+ useEffect(()=>{let done=false;request('overview').then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[refresh]);
+ if(!report)return <p>{error||'Loading report…'}</p>;
+ const {stats:s,trend}=report,peak=Math.max(1,...trend.map(d=>Number(d.sent)));
+ const boxes=info.boxes.filter(b=>b.enabled);
+ return <><article className="olab-hero"><h3>Orbit Migration Advisory</h3><b>{(+s.fresh + +s.followups + +s.manual).toLocaleString()} messages accepted today</b>
+ <p>{s.fresh} first emails · {s.followups} follow-ups · {s.manual} manual · India time</p>
+ <div className="olab-days"><button onClick={()=>go(6)}>Review queue</button><button onClick={()=>go(7)}>Open inbox</button></div></article>
+ <section className="olab-stats">{[['Contacts',s.contacts],['Campaign queue',s.pending],['Incoming today',s.incoming],['Enabled accounts',boxes.length]].map(([name,n])=><article key={name}>{name}<b>{Number(n).toLocaleString()}</b></article>)}</section>
+ <article><h3>Daily sends · last 14 days</h3><div className="olab-chart">{trend.map(d=><div key={d.label}><small>{d.sent}</small><i style={{height:Math.max(2,128*d.sent/peak)}}/><small>{d.label}</small></div>)}</div></article>
+ <article><h3>Needs attention</h3><p>{s.uncertain} uncertain sends · {boxes.filter(b=>b.issue).length} accounts with sync issues · {s.suppressed} suppressed addresses</p>
+ <button onClick={()=>go(10)}>View notifications</button></article></>
+}
+function HistoryPanel({parent}){
+ const [messages,set]=useState([]),[error,fail]=useState('');
+ useEffect(()=>{let done=false;request('history',{address:parent.sender,box:parent.mailbox_id}).then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[parent]);
+ return <article><h3>Recent correspondence · {parent.sender}</h3>{error&&<p>{error}</p>}{messages.map((m,i)=><details key={i}><summary>{fmt(m.stamp)} · {m.kind} · {m.subject}</summary><pre>{m.body}</pre></details>)}</article>
+}
 export function Records({op,info,execute,sector,setSector,refresh}){
  const [filter,set]=useState({month:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,7),offset:0}),[data,setData]=useState(null),[error,fail]=useState(''),[parent,select]=useState(null),[chosen,choose]=useState([]);
  function patch(x){set({...filter,offset:0,...x});select(null);choose([]);setData(null)}
@@ -87,11 +106,11 @@ export function Records({op,info,execute,sector,setSector,refresh}){
  {!data?<p>Loading…</p>:!data.length?<p>No matching records</p>:<table><thead><tr>{({contacts:['Contact','Website','Timezone','Mailbox','Status'],queue:['Mailbox','Recipient','Step','Status','Time · IST'],analytics:['Account',...metrics],inbox:['From','To mailbox','Subject','Received · IST']})[op].map(h=><th key={h}>{h}</th>)}</tr></thead>
  <tbody>{data.map((r,i)=><tr key={i}>
  {op==='contacts'&&<><td><label><input type="checkbox" checked={chosen.includes(r.email)} onChange={e=>choose(e.target.checked?[...chosen,r.email]:chosen.filter(x=>x!==r.email))}/>{r.email}</label><details><summary>Sheet fields</summary>{Object.entries(r.fields).map(([k,v])=><p key={k}>{k} · {String(v)}</p>)}</details></td><td>{r.company_key}</td><td>{r.zone}</td><td>{r.address||'—'}</td><td>{r.reason||'Active'}</td></>}
- {op==='queue'&&<><td>{r.address}</td><td>{r.email}</td><td>{r.step===-1?'Manual':r.step?'F'+r.step:'First'}</td><td>{r.state} {r.detail}</td><td>{fmt(r.accepted_at||r.due_at)}</td></>}
+ {op==='queue'&&<><td>{r.address}</td><td><button onClick={()=>select({sender:r.email,mailbox_id:r.mailbox_id})}>{r.email}</button></td><td>{r.step===-1?'Manual':r.step?'F'+r.step:'First'}</td><td>{r.state} {r.detail}</td><td>{fmt(r.accepted_at||r.due_at)}</td></>}
  {op==='analytics'&&<><td>{r.address}</td>{metrics.map(k=><td key={k}>{r[k]||0}<meter value={Number(r[k])} max={total(k)||1}/></td>)}</>}
  {op==='inbox'&&<><td>{r.sender}</td><td>{r.address}</td><td><button onClick={()=>select(r)}>{r.subject}</button></td><td>{fmt(r.received_at)}</td></>}
  </tr>)}</tbody></table>}
  {op!=='analytics'&&<div className="olab-days"><button disabled={!filter.offset} onClick={()=>patch({offset:filter.offset-50})}>Previous</button>Page {filter.offset/50+1}<button disabled={data?.length!==50} onClick={()=>patch({offset:filter.offset+50})}>Next</button></div>}
  </article>
- {parent&&<><article><h3>{parent.subject}</h3><pre>{parent.body_text}</pre></article><Composer key={[parent.mailbox_id,parent.uid_validity,parent.uid].join('-')} {...{parent,info,execute}}/></>}</>
+ {parent&&<HistoryPanel parent={parent}/>}{parent&&op==='inbox'&&<><article><h3>{parent.subject}</h3><pre>{parent.body_text}</pre></article><Composer key={[parent.mailbox_id,parent.uid_validity,parent.uid].join('-')} {...{parent,info,execute}}/></>}</>
 }

@@ -9,7 +9,7 @@ const token=randomBytes(32).toString('hex');
 const service=spawn(process.execPath,['../vps-db/orbit-outreach/server.mjs'],{stdio:'inherit',env:{...process.env,OUTREACH_TOKEN:token,MAIL_KEY:randomBytes(32).toString('hex'),SYNC:'off',DELIVERY:'off'}});
 let browser,site;
 try{
- site=await createServer({server:{host:'127.0.0.1',port:5199,strictPort:true},plugins:[{
+ site=await createServer({optimizeDeps:{include:["exceljs"]},server:{host:'127.0.0.1',port:5199,strictPort:true},plugins:[{
    name:'isolated-outreach-test',
    configureServer(s){s.middlewares.use('/api/db',async(req,res)=>{
      let data='';for await(const chunk of req)data+=chunk;
@@ -42,9 +42,9 @@ try{
  await page.reload();await page.getByText(/Service connected/).waitFor();
  await click('Drafts');await click('Follow-up 2');assert.equal(await page.getByLabel('Plain text',{exact:true}).inputValue(),'New follow up');
  await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
- await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();
+ await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
  await click('Mail operations');await page.getByText(/uncertain/).last().waitFor();
- await click('Analytics');await page.locator('meter').first().waitFor();
+ await click('Overview');await page.locator('.olab-chart').waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
  await click('Mailboxes');await page.getByText('Verify account',{exact:true}).waitFor();
  await click('New email');assert.equal(await page.getByRole('button',{name:'Queue message'}).isDisabled(),true);
  console.log('Outreach browser integration passed')

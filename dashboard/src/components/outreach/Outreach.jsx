@@ -1,11 +1,11 @@
-import {request,Mailboxes,Records,Composer,Sector} from './Panels';
+import {Overview,request,Mailboxes,Records,Composer,Sector} from './Panels';
 import React,{useState,useRef,useEffect} from 'react';
 import {ArrowLeft,Mail,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,ChartColumn,Database,Settings,History,Bell} from 'lucide-react';
 import {aliases,capacity,render,timeline} from './planner';
 import './Outreach.css';
 
-const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications'];
-const icons=[CalendarDays,Users,FileText,FlaskConical,Settings,Database,History,Inbox,Send,ChartColumn,Bell];
+const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications','Overview'];
+const icons=[CalendarDays,Users,FileText,FlaskConical,Settings,Database,History,Inbox,Send,ChartColumn,Bell,ChartColumn];
 const sample={F1:'Alex',F2:'Lee','Company Name':'Example Health'};
 export default function Outreach({onSwitchPortal,onLogout}){
  const [tab,setTab]=useState(0);
@@ -102,7 +102,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  return <div className="orbit-lab">
  <aside><button onClick={onSwitchPortal}><ArrowLeft size={16}/> All workspaces</button>
  <h2><Mail/> Orbit Outreach</h2>
- {tabs.map((name,i)=>{const Icon=icons[i];return <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={18}/>{name}</button>})}
+ {[11,2,6,0,4,7,8,1,5,9,10,3].map(i=>{const name=tabs[i],Icon=icons[i];return <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={18}/>{name}</button>})}
  <button onClick={onLogout}>Sign out</button></aside>
  <main><header><h1>{tabs[tab]}</h1><strong>{tab===3?'Simulation · No sends':!info?'Local preview':!info.live?'Service connected · Delivery off':info.config.paused?'Paused':'Live delivery enabled'}</strong></header>
  <div className="olab-days">
@@ -115,6 +115,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&tab===0&&<label>Pause from · IST<input type="datetime-local" value={pauseAt} onChange={e=>setPauseAt(e.target.value)}/></label>}
  {info&&(tab===1||tab===2)&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
  {tab>=4&&!info&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
+ {info&&tab===11&&<Overview {...{info,refresh}} go={setTab}/>}
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
  {info&&[5,6,7,9].includes(tab)&&<Records key={tab} op={({5:'contacts',6:'queue',7:'inbox',9:'analytics'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===8&&<Composer {...{info,execute}}/>}
