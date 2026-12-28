@@ -137,3 +137,7 @@
 .orbit-lab .ol-reader pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.65 var(--font-sans,system-ui)}
 .orbit-lab nav small{margin-left:auto;color:var(--accent)}
 .orbit-lab td details[open]{min-width:240px;max-width:430px;white-space:normal;overflow-wrap:anywhere}
+.orbit-lab .ol-selection{margin-top:18px;border-top:1px solid var(--line);padding-top:14px;overflow-wrap:anywhere}
+.orbit-lab .ol-selection p{margin:8px 0;font-size:13px;line-height:1.5}
+.orbit-lab .ol-selection [role=region]{margin-top:14px;max-height:360px;overflow:auto;padding-right:6px}
+.orbit-lab .ol-selection .ol-line{flex-wrap:wrap;gap:8px}

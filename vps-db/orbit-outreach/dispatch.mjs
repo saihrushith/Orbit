@@ -17,30 +17,21 @@ export function nextDue(now,zone,v,gap){
  return d.plus({minutes:0}).toISO()
 }
 const allowed=(cfg,now)=>!cfg.paused&&!gate(cfg,now);
-export async function plan(db,now=DateTime.now()){
- const day=now.setZone(IST).startOf('day'),cut=day.plus({minutes:30});
- if(now<cut)return;
- await transaction(db,async()=>{
-  const cfg=(await db.query('select * from config for share')).rows[0];
-  if(!allowed(cfg,now))return;
-  const {fresh,limit}=cfg.value.settings;
-  const local=now.setZone('Australia/Sydney');
-  if(!cfg.value.days.includes(local.weekday-1)||cfg.value.holidays.includes(local.toISODate()))return;
-  const boxes=(await db.query(`insert into daily(day,mailbox_id,allowance)
-    select $1,id,$2 from mailbox where enabled and verified_at<=$3 and issue is null
-    and checked_at>=$4::timestamptz-interval '2 minutes'
-    and not exists(select from domain_hold where domain=split_part(address,'@',2)) on conflict do nothing returning mailbox_id`,[day.toISODate(),fresh,cut.toISO(),now.toISO()])).rows;
-  if(!boxes.length||!fresh)return;
-  const ids=boxes.map(x=>x.mailbox_id);
+const healthyAtCutoff=`enabled and verified_at<=$1 and issue is null
+    and checked_at>=$2::timestamptz-interval '2 minutes'
+    and not exists(select from domain_hold where domain=split_part(address,'@',2))`;
+
+// Use the same allocator for preview and delivery. Only the live caller persists a batch.
+async function allocate(db,ids,{fresh,limit,min},day,cut,onBatch){
   const slots=(await db.query(`select m.id,m.address,g.n from mailbox m
    left join (select mailbox_id,count(*) as reserved from delivery where step=0 and (state='pending' or state='claimed' or accepted_at>=$3) group by mailbox_id) held on held.mailbox_id=m.id
    cross join lateral generate_series(1,$1::int-coalesce(held.reserved,0)::int) g(n)
-   where id=any($2) order by g.n,random()`,[Math.min(fresh,limit,Math.ceil(86400/cfg.value.settings.min)),ids,day.toISO()])).rows;
+   where id=any($2) order by g.n,random()`,[Math.min(fresh,limit,Math.ceil(86400/min)),ids,day.toISO()])).rows;
   // Short batches keep the database memory bounded. A contact can only enter once.
   let cursor='0',left=slots.length,priority=true;
   const company=new Map();
   while(left>0){
-   const batch=(await db.query(`select c.id,c.company_key from contact c join permission p on p.email=c.email where c.id>$1 and c.created_at<=$2 and (case when $3::boolean then c.priority_after<=$2 else c.priority_after is null end)
+   const batch=(await db.query(`select c.id,c.company_key,c.email from contact c join permission p on p.email=c.email where c.id>$1 and c.created_at<=$2 and (case when $3::boolean then c.priority_after<=$2 else c.priority_after is null end)
     and not exists(select 1 from enrollment where contact_id=c.id)
     and not exists(select 1 from suppression where email=c.email) order by c.id limit 1000`,[cursor,cut.toISO(),priority])).rows;
    if(!batch.length){
@@ -63,15 +54,56 @@ export async function plan(db,now=DateTime.now()){
     if(i<0)continue;
     const box=slots.splice(i,1)[0];
     used.add(box.id);company.set(c.company_key,used);
-    selected.push({cid:c.id,bid:box.id,msg:mid(box.address)});left--
+    selected.push({cid:c.id,bid:box.id,email:c.email,sender:box.address});left--
    }
-   if(selected.length)await db.query(`with picks as (select * from jsonb_to_recordset($1::jsonb) as p(cid bigint,bid bigint,msg text)),
+   if(selected.length)await onBatch(selected)
+  }
+  return slots.length
+}
+
+export async function previewSelection(db,now=DateTime.now()){
+ return transaction(db,async()=>{
+  await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+  const cfg=(await db.query('select * from config')).rows[0];
+  const day=now.setZone(IST).startOf('day');
+  const settings=cfg.value.settings||{fresh:30,limit:100,min:300};
+  const boxes=(await db.query(`select id,address from mailbox where ${healthyAtCutoff} order by id`,[now.toISO(),now.toISO()])).rows;
+  const senders=new Map(boxes.map(b=>[b.id,{address:b.address,count:0}]));
+  const sample=[];
+  let total=0;
+  const remaining=await allocate(db,[...senders.keys()],settings,day,now,batch=>{
+    for(const item of batch){
+      total++;
+      senders.get(item.bid).count++;
+      if(sample.length<50)sample.push({email:item.email,sender:item.sender})
+    }
+  });
+  return {asOf:now.toISO(),total,remaining,senders:[...senders.values()],sample,
+    fresh:settings.fresh,defaults:!cfg.value.settings}
+ })
+}
+
+export async function plan(db,now=DateTime.now()){
+ const day=now.setZone(IST).startOf('day'),cut=day.plus({minutes:30});
+ if(now<cut)return;
+ await transaction(db,async()=>{
+  const cfg=(await db.query('select * from config for share')).rows[0];
+  if(!allowed(cfg,now))return;
+  const {fresh}=cfg.value.settings;
+  const local=now.setZone('Australia/Sydney');
+  if(!cfg.value.days.includes(local.weekday-1)||cfg.value.holidays.includes(local.toISODate()))return;
+  const boxes=(await db.query(`insert into daily(day,mailbox_id,allowance)
+    select $3,id,$4 from mailbox where ${healthyAtCutoff} on conflict do nothing returning mailbox_id`,
+    [cut.toISO(),now.toISO(),day.toISODate(),fresh])).rows;
+  if(!boxes.length||!fresh)return;
+  await allocate(db,boxes.map(x=>x.mailbox_id),cfg.value.settings,day,cut,async selected=>{
+   await db.query(`with picks as (select * from jsonb_to_recordset($1::jsonb) as p(cid bigint,bid bigint,msg text)),
      enrolled as (insert into enrollment(contact_id,mailbox_id,company_key,version_id,merge_snapshot)
      select c.id,b.id,c.company_key,$2,c.fields||jsonb_build_object('Sender Name',b.display_name)
      from picks p join contact c on c.id=p.cid join mailbox b on b.id=p.bid on conflict do nothing returning *)
      insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)
-     select contact_id,version_id,mailbox_id,0,$3,p.msg from enrolled join picks p on p.cid=contact_id`,[JSON.stringify(selected),cfg.version_id,now.toISO()]);
-  }
+     select contact_id,version_id,mailbox_id,0,$3,p.msg from enrolled join picks p on p.cid=contact_id`,[JSON.stringify(selected.map(({cid,bid,sender})=>({cid,bid,msg:mid(sender)}))),cfg.version_id,now.toISO()]);
+  })
  })
 }
 export async function dispatch(db,id,send,now=DateTime.now()){

@@ -4,7 +4,7 @@ import nodemailer from 'nodemailer';
 import {simpleParser} from 'mailparser';
 import {receive,envelope} from './mail.mjs';
 import {action,open,suppress} from './api.mjs';
-import {plan,dispatch} from './dispatch.mjs';
+import {plan,dispatch,previewSelection} from './dispatch.mjs';
 import {DateTime} from 'luxon';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,10 +39,20 @@ test('isolated schema',async()=>{
  await assert.rejects(call({op:'pause',paused:false}),/healthy/);
  await db.query('update mailbox set checked_at=now()');
  await call({op:'permission',emails:rows.map(x=>x.email),evidence:'Test fixture consent'});
+ for(let i=0;i<2;i++){
+   const preview=await previewSelection(db);
+   assert.equal(preview.total,2);
+   assert.equal(preview.senders.length,2);
+   assert.ok(preview.sample.some(c=>c.email===lead.email));
+   assert.equal(preview.remaining,2)
+ }
+ for(const table of ['daily','enrollment','delivery','manual'])assert.equal((await db.query('select * from '+table)).rowCount,0);
+ assert.equal((await call({op:'status'})).config.paused,true);
  await call({op:'pause',paused:false});
  const now=DateTime.now().setZone('Asia/Kolkata').plus({days:1}).startOf('day').plus({hours:8});
  await db.query('update mailbox set checked_at=$1',[now.toISO()]);
  await db.query("update mailbox set issue='Inbox unavailable' where id=$1",[ids[0]]);
+ assert.equal((await previewSelection(db,now)).total,1);
  await plan(db,now);
  assert.equal((await call({op:'queue'})).length,1);
  await db.query('update mailbox set issue=null');

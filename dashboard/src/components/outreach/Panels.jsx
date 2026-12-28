@@ -71,6 +71,28 @@ export function Composer({parent,info,execute,initial}){
  if(intent.current?.signature!==signature)intent.current={signature,id:crypto.randomUUID()};
  await request('manual',{requestId:intent.current.id,...form,...(parent?{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity}:{})});intent.current=null;set({});return 'Queued'})}>Queue {parent?'reply':'message'}</button></article>
 }
+function SelectionTest(){
+ const [result,setResult]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function run(){
+   setBusy(true);setError('');setResult(null);
+   try{setResult(await request('previewSelection'))}
+   catch(e){setError(e.message)}
+   finally{setBusy(false)}
+ }
+ return <div className="ol-selection">
+   <button className="ol-primary" disabled={busy} onClick={run}>{busy?'Checking contacts…':'Test daily selection'}</button>
+   <p>Preview with the cutoff set to now. No mail is queued or sent.</p>
+   {error&&<p role="alert">{error}</p>}
+   {result&&<div role="region" aria-label="Selection preview">
+     <div className="ol-line"><strong role="status">{result.total.toLocaleString()} selected · {result.senders.length} healthy mailboxes</strong><button onClick={()=>setResult(null)}>Close preview</button></div>
+     <p>{fmt(result.asOf)} IST · {result.defaults?'Test default':'Saved limit'} of {result.fresh} new contacts per mailbox · {result.remaining} unused slots</p>
+     {!result.senders.length?<p>Enable a verified mailbox and let inbox sync finish. Check domain holds in Launch centre.</p>:!result.total&&<p>Check consent, priority dates, company assignments and remaining slots. Existing enrollments and stopped contacts are excluded.</p>}
+     {!!result.senders.length&&<details><summary>Contacts per mailbox</summary>{result.senders.map(b=><p key={b.address}>{b.address} · {b.count}</p>)}</details>}
+     {!!result.sample.length&&<details><summary>Preview {result.sample.length} of {result.total} assignments</summary>{result.sample.map(c=><p key={c.email}>{c.email} ← {c.sender}</p>)}</details>}
+     <p>This test ignores pause, calendar and whether selection already ran today. Existing first emails still use slots. Assignments may change on each run. Delivery limits apply separately.</p>
+   </div>}
+ </div>
+}
 export function Overview({info,refresh,go}){
  const [report,set]=useState(),[error,fail]=useState('');
  useEffect(()=>{let done=false;request('overview').then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[refresh]);
@@ -126,6 +148,7 @@ export function Overview({info,refresh,go}){
          <div><CalendarClock/><b>{schedule?schedule.start+' – '+schedule.end:'Not set'}</b><span>Recipient local time</span></div>
          <div><Send/><b>{schedule?number(schedule.fresh):'Not set'}</b><span>First emails per mailbox</span></div>
        </div>
+       <SelectionTest/>
      </article>
      <article><div className="ol-line"><h3>Delivery checks</h3></div>
        {[[6,'Unconfirmed sends',s.uncertain],[4,'Mailbox sync issues',issues],[5,'Suppressed contacts',s.suppressed]].map(([id,label,n])=><button className="ol-row compact" key={label} onClick={()=>go(id)}>{label}<b>{number(n)}</b><ChevronRight/></button>)}
