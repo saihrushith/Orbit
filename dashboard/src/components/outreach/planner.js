@@ -12,6 +12,8 @@ export function detect(headers) {
   }));
 }
 const zones = {
+  perth:'Perth',sydney:'Sydney',melbourne:'Melbourne',adelaide:'Adelaide',
+  canberra:'Sydney',brisbane:'Brisbane',darwin:'Darwin',hobart:'Hobart',
   nsw:'Sydney', newsouthwales:'Sydney', act:'Sydney', australiancapitalterritory:'Sydney',
   vic:'Melbourne',victoria:'Melbourne',qld:'Brisbane',queensland:'Brisbane',
   wa:'Perth',westernaustralia:'Perth',sa:'Adelaide',southaustralia:'Adelaide',
@@ -35,7 +37,7 @@ export function review(headers,lines,mapping,prior=[]) {
     const cells=lines[i];
     if (!cells.some(v=>String(v??'').trim())) continue;
     const email=String(cells[mapping['Email ID']]??'').trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (email.length>254||!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
       invalid.push(i+2);
       continue;
     }
