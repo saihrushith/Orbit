@@ -38,6 +38,10 @@ try{
    console.log('LAYOUT',width,dimensions);
    assert.equal(dimensions[0],width);assert.ok(dimensions[1]<=1);assert.ok(dimensions[2]<52);
  }
+ await click('Test daily selection');
+ const preview=page.getByRole('region',{name:'Selection preview'});
+ await preview.getByText(/selected · .*healthy mailboxes/).waitFor();
+ await click('Close preview');
  await page.getByLabel('Open navigation').click();
  await click('Contacts');
  await page.setViewportSize({width:1440,height:900});
