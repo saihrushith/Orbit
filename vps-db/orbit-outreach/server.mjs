@@ -1,3 +1,4 @@
+import {upgrade} from "./safeguards.mjs";
 import http from 'node:http';
 import pg from 'pg';
 import {action} from './api.mjs';
@@ -9,6 +10,18 @@ const pool=new pg.Pool({connectionString:env.DATABASE_URL,max:16,options:'-c sea
 pool.on('error',()=>console.error('Connection unavailable'));
 const use=async fn=>{const db=await pool.connect();try{return await fn(db)}finally{db.release()}};
 await pool.query('select revision from config');
+await upgrade(pool);
+// Aggregate startup diagnostics only. Never log recipients, subjects or credentials.
+async function diagnostics(){
+ const {config,boxes}=await use(db=>action(db,{op:'status'}));
+ const {audience,queue,domains,gate}=await use(db=>action(db,{op:'review'}));
+ const {settings:s,days,gaps,holidays,drafts}=config.value;
+ console.log('Outreach checks '+JSON.stringify({revision:config.revision,paused:config.paused,gate,
+   saved:!!config.version_id,steps:drafts?.length,days,gaps,holidays,start:s?.start,end:s?.end,fresh:s?.fresh,limit:s?.limit,
+   boxes:boxes.length,enabled:boxes.filter(b=>b.enabled).length,healthy:domains.reduce((n,d)=>n+Number(d.healthy),0),
+   audience,queue}))
+}
+setTimeout(()=>diagnostics().catch(()=>console.error('Launch checks unavailable')),15000).unref();
 http.createServer(async(req,res)=>{
  const reply=(status,value)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(value))};
  if(req.url!=='/outreach' || req.method!=='POST'||req.headers.authorization!=='Bearer '+env.OUTREACH_TOKEN)return reply(403,{error:'Denied'});

@@ -28,3 +28,18 @@ test('Outreach checks workspace access before contacting the private service',as
   for(const role of [{role:'admin'},{role:'email_lead',name:'Rahul'},{role:'email_lead',name:'Srikanth'}])expect(await invoke(role)).toBe(200);
  }finally{vi.unstubAllGlobals();vi.unstubAllEnvs()}
 });
+test('public unsubscribe ignores preview GET and limits POST to the token action',async()=>{
+ const token='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+ const mock=vi.fn(async()=>({ok:true,json:async()=>({data:{}})}));
+ vi.stubEnv('VERCEL_ENV','production');vi.stubEnv('OUTREACH_URL','https://test.invalid');vi.stubEnv('OUTREACH_TOKEN','fixture');
+ vi.stubGlobal('fetch',mock);
+ const res={setHeader(){},status(n){this.code=n;return this},send(){return this.code}};
+ const invoke=(method,body)=>handler({query:{unsubscribe:token},method,body},res);
+ try{
+   expect(await invoke('GET')).toBe(200);
+   expect(await invoke('POST',{})).toBe(400);
+   expect(mock).not.toHaveBeenCalled();
+   expect(await invoke('POST','List-Unsubscribe=One-Click')).toBe(200);
+   expect(JSON.parse(mock.mock.calls[0][1].body)).toEqual({op:'unsubscribe',token})
+ }finally{vi.unstubAllGlobals();vi.unstubAllEnvs()}
+});

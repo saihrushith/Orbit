@@ -17,3 +17,11 @@ This service is independent of the legacy campaigns. It uses a separate Postgres
 - Pause stops future claims. A submission already handed to the mail server may complete. Inspect uncertain messages against provider records before reconciliation. Do not retry them blindly. The inbox monitor continues when paused.
 - Disable delivery and restart the service before rollback. Preserve database state, message IDs, suppressions and encryption key. Switch back to the previous dashboard deployment without dropping tables.
 - Browser CI runs only on a disposable database with test data. The local harness replaces Orbit login. No real email provider is called. Calendar calculations use recipient time and reporting uses India time.
+
+## Single campaign safeguards
+
+The worker upgrades the existing schema in place on startup. Keep the same data and key volumes. Previous settings without a launch time cannot dispatch. The first upgraded save leaves delivery paused. Use Schedule to set a start in India time, the actual business address and a conservative shared recipient budget per sending domain after accounting for any mail sent outside Orbit. Do not assume a provider plan. Manual mail observes Sydney hours. The launch check is independent of the delivery flags.
+
+Record documented consent on Sheet for selected addresses. No import, membership or priority automatically grants permission. Missing permission holds first messages and follow-ups. Replies, manual stops and opt-outs remain suppressed across all senders. Keep the public production unsubscribe URL available for at least 30 days after the last mailing. GET is confirmation only. POST uses a random revocable recipient token. Check the provider signs both unsubscribe headers and test alignment and delivery before launch.
+
+Check Overview for blocked jobs and domain holds. Compare uncertain IDs with provider records in Mail operations before recording a resolution. Review never requeues, credits an acceptance or schedules another step. Release the domain only once the incident is resolved. Delivery attempts in the previous 24 hours remain counted. Outcomes use unique contacted addresses. Hot and Warm are heuristic labels, Qualified and Meeting are operator decisions. Human review is required.

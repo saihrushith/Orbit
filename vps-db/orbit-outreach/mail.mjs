@@ -1,3 +1,4 @@
+import {classify} from './safeguards.mjs';
 import {ImapFlow} from 'imapflow';
 import nodemailer from 'nodemailer';
 import {simpleParser} from 'mailparser';
@@ -28,12 +29,13 @@ export async function receive(db,box,validity,uid,parsed){
  const bounce=/^(mailer-daemon|postmaster)@/i.test(sender);
  const failed=bounce?text.match(/(?:Final-Recipient: rfc822;\s*|Original-Recipient: rfc822;\s*|^\s*<?)([^\s<>]+@[^\s<>]+)>?\s*(?:\n|:)/im)?.[1]?.toLowerCase():null;
  const address=failed||sender;
+ const rating=bounce?'Bounced':classify(parsed);
  await transaction(db,async()=>{
-   const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients)
-    values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11) on conflict do nothing returning uid`,
-    [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text]);
+   const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients,rating)
+    values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11,$12) on conflict do nothing returning uid`,
+    [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text,rating]);
    if(r.rowCount){
-    if(email(address)&&(!bounce||failed))await suppress(db,address,bounce?'hard_bounce':/\b(unsubscribe|remove me|do not contact)\b/i.test(text.split(/\n>/)[0])?'opt_out':'reply');
+    if(email(address)&&(!bounce||failed))await suppress(db,address,bounce?'hard_bounce':rating==='Opt-out'?'opt_out':'reply');
     await db.query('insert into event(info) values($1)',[(bounce?'Delivery notice':'Incoming mail')+' · '+box.address]);
    }
    await db.query('update mailbox set last_uid=$1,validity=$2 where id=$3',[uid,validity,box.id])

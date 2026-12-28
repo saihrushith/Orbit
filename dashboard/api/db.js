@@ -101,6 +101,30 @@ export function redact(request, data) {
 }
 
 export default async function handler(req, res) {
+  // Only an opaque recipient token can reach this public action. GET never changes data.
+  if (req.query?.unsubscribe !== undefined) {
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('X-Robots-Tag','noindex');
+    const token=req.query.unsubscribe;
+    if(typeof token!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(token))return res.status(400).send('Invalid unsubscribe link');
+    if(req.method==='GET'){
+      res.setHeader('Content-Type','text/html; charset=utf-8');
+      return res.status(200).send('<!doctype html><title>Orbit Outreach</title><h1>Stop Orbit Outreach emails</h1><form method="post"><button name="List-Unsubscribe" value="One-Click">Unsubscribe</button></form>');
+    }
+    const body=typeof req.body==='string'?Object.fromEntries(new URLSearchParams(req.body)):req.body;
+    if(req.method!=='POST'||body?.['List-Unsubscribe']!=='One-Click')return res.status(400).send('Invalid request');
+    const {OUTREACH_URL,OUTREACH_TOKEN,VERCEL_ENV}=process.env;
+    if(VERCEL_ENV==='production'&&OUTREACH_TOKEN&&OUTREACH_URL?.startsWith('https://')){
+      try{
+        const response=await fetch(OUTREACH_URL,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+          headers:{Authorization:'Bearer '+OUTREACH_TOKEN,'Content-Type':'application/json'},
+          body:JSON.stringify({op:'unsubscribe',token})});
+        if(response.ok&&(await response.json()).data)return res.status(200).send('You have unsubscribed from Orbit Outreach.');
+      }catch{ /* Keep the token and upstream errors private. */ }
+    }
+    return res.status(503).send('Unable to unsubscribe. Please retry or reply STOP to the sender.');
+  }
   // Return readiness only. Never expose mailbox metadata or upstream errors.
   if (req.method === 'GET' && req.query?.outreachHealth === '1') {
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=30');

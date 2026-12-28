@@ -1,3 +1,4 @@
+import Launch from './Launch';
 import {Overview,request,Mailboxes,Records,Composer,Sector} from './Panels';
 import React,{useState,useRef,useEffect} from 'react';
 import {ArrowLeft,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,ChartColumn,Database,History,Bell,Orbit,LogOut,Menu,RefreshCw,Play,Pause,LayoutDashboard,CalendarClock,ListOrdered,FileWarning,Mailbox,PenLine} from 'lucide-react';
@@ -27,6 +28,8 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const mounted=useRef(true),running=useRef(false),loaded=useRef(false);
  async function reload(initial=false){
    const next=await request('status');
+   if(!mounted.current)return;
+   if(next.safety)next.review=await request('review').catch(()=>null);
    if(!mounted.current)return;
    setInfo(next);bump(x=>x+1);
    if(initial||!loaded.current){
@@ -86,7 +89,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    setFile(f=>({...f,allocation:null}));
  }
  function number(key,label){
-  return <label>{label}<input type="number" min={key==='fresh'?0:1} value={settings[key]} onChange={e=>update({[key]:e.target.value===''?'':Number(e.target.value)})}/></label>;
+  return <label>{label}<input type="number" min={key==='fresh'?0:1} value={settings[key]??''} onChange={e=>update({[key]:e.target.value===''?'':Number(e.target.value)})}/></label>;
  }
  function run(data){
    if(data.file){
@@ -121,8 +124,8 @@ export default function Outreach({onSwitchPortal,onLogout}){
  },[menu]);
  const paused=info?.config.paused;
  const editing=[0,2,12].includes(tab);
- const state=tab===3?'Simulation':!info?'Local preview':!info.live?'Service connected · Delivery off':paused?'Paused':'Sending enabled';
- const ready=info?.config.version_id&&info?.boxes.some(b=>b.enabled);
+ const state=tab===3?'Simulation':!info?'Local preview':!info.live?'Service connected · Delivery off':paused?'Paused':info.review?.gate||(!info.review?'Checks unavailable':'Sending enabled');
+ const ready=info?.config.version_id&&info.review&&info.review.revision===info.config.revision&&['','Scheduled start'].includes(info.review.gate)&&info.review.domains.some(d=>+d.healthy>0)&&!+info.review.queue.uncertain;
  return <div className="orbit-lab">
  {menu&&<button aria-label="Close navigation" className="ol-shade" onClick={()=>showMenu(false)}/>}
  <aside ref={nav} className={menu?'is-open':''}>
@@ -144,7 +147,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    <div className="ol-tools">
     <button className="ol-refresh" aria-label="Refresh" title="Refresh" disabled={saving} onClick={()=>execute(async()=>{await reload(!info);return 'Refreshed'})}><RefreshCw/></button>
     {info&&editing&&<button className="ol-primary" disabled={saving||!valid} onClick={save}>Save schedule & drafts</button>}
-    {info&&tab!==3&&(!paused||[0,11].includes(tab))&&<button className={paused?'ol-primary':'ol-pause'} disabled={saving||(paused&&(!info.live||!ready))} title={paused&&!ready?'Enable a mailbox and save your sequence first':undefined} onClick={()=>{if(!paused||window.confirm('Resume live email delivery using the saved settings?'))execute(async()=>{await request('pause',{paused:!paused});return 'Delivery updated'})}}>{paused?<Play/>:<Pause/>}{paused?'Resume sending':'Pause now'}</button>}
+    {info&&tab!==3&&(!paused||[0,11].includes(tab))&&<button className={paused?'ol-primary':'ol-pause'} disabled={saving||(paused&&(!info.live||!ready))} title={paused&&!ready?'Check launch settings, mailbox health and uncertain sends':undefined} onClick={()=>{if(!paused||window.confirm('Resume the shared campaign including pending manual and follow-up messages at the saved times?'))execute(async()=>{await request('pause',{paused:!paused});return 'Delivery updated'})}}>{paused?<Play/>:<Pause/>}{paused?'Resume sending':'Pause now'}</button>}
    </div>
  </header>
  {(notice||saving)&&<p className="ol-notice" role="status">{saving?'Working…':notice}</p>}
@@ -162,6 +165,10 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {tab===14&&<article><h3>Last contact file</h3>{!file.summary?<button onClick={()=>setTab(1)}>Check a contact list</button>:['invalid','duplicate'].map(k=><div key={k}><h3>{k==='invalid'?file.summary.invalid:file.summary.duplicates} {k} rows</h3><p>First 30 row numbers · {file.summary[k+'Rows'].join(', ')||'None'}</p></div>)}</article>}
  {tab>=4&&![12,14].includes(tab)&&!info&&notice&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
  {!info&&!notice&&tab===11&&<p role="status">Loading overview…</p>}
+ {info&&[11,9].includes(tab)&&<Launch info={info} go={go} analytics={tab===9} release={domain=>{
+   const reason=window.prompt('Record the provider check and resolution for '+domain+'. Releasing allows pending sends to continue.');
+   if(reason)execute(async()=>{await request('release',{domain,reason});return 'Domain hold released'})
+ }}/>}
  {info&&tab===11&&<Overview {...{info,refresh}} go={go}/>}
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records library={tab===1} initial={tab===7?initial:null} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
@@ -170,6 +177,11 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {file.error&&<p role="alert">{file.error}</p>}
  {tab===0&&<>
  <section className="olab-stats">{[['Fresh per day',fresh*boxes],['At full sequence',demand*boxes],['Slots per mailbox',available],['Spare slots per mailbox',remaining]].map(([label,value])=><article key={label}>{label}<b>{valid?value.toLocaleString():'—'}</b></article>)}</section>
+ <article><h3>Launch safeguards</h3><section>
+ <label>Start from · IST<input type="datetime-local" value={settings.startAt||''} onChange={e=>update({startAt:e.target.value})}/></label>
+ {number('domainLimit','Recipients per domain · rolling 24h')}
+ <label>Business name, contact and postal address<input maxLength={400} value={settings.identity||''} onChange={e=>update({identity:e.target.value})}/></label></section>
+ <p>The business line and unsubscribe link are added to every sequence step. Record consent on Sheet. Manual mail uses Sydney hours.</p></article>
  <article><h3>Recipient hours</h3><p>Each window uses local Australian time. Sydney is the fallback for unknown states.</p>
  <div className="olab-days">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d,i)=><button key={d} aria-pressed={days.includes(i)} onClick={()=>{update({});setDays(days.includes(i)?days.filter(n=>n!==i):[...days,i])}}>{d}</button>)}</div>
  <section>{['start','end'].map(k=><label key={k}>{k==='start'?'Start':'End'}<input type="time" value={settings[k]} onChange={e=>update({[k]:e.target.value})}/></label>)}

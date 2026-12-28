@@ -93,6 +93,6 @@ export function AddContact({sector,execute}){
 export function Worker({info}){
  const active=info.boxes.filter(b=>b.enabled);
  return <article><div className="ol-line"><h3>Orbit worker</h3><span>{info.sync?'Inbox sync enabled':'Inbox sync disabled'}</span></div>
- <section>{[['Enabled mailboxes',active.length],['Accounts with errors',info.boxes.filter(b=>b.issue).length],['Campaign',info.config.paused?'Paused':info.live?'Enabled':'Delivery off']].map(([label,value])=><div key={label}>{label}<h2>{value}</h2></div>)}</section>
+ <section>{[['Enabled mailboxes',active.length],['Accounts with errors',info.boxes.filter(b=>b.issue).length],['Campaign',info.config.paused?'Paused':info.live?(info.review?.gate||'Enabled'):'Delivery off']].map(([label,value])=><div key={label}>{label}<h2>{value}</h2></div>)}</section>
  <details><summary>Worker errors and events</summary>{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</details></article>
 }
