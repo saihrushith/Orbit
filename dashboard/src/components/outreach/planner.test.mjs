@@ -17,3 +17,8 @@ check(timeline('2026-12-25',[0,1,2,3,4],['2026-12-28'],[1,2]).join()==='2026-12-
 check(!timeline('2026-12-25',[],[],[1]).length,'no working days');
 
 });
+test('city names use recipient time and malformed addresses stay out of batches',()=>{
+ const headers=['Email ID','State'];
+ const result=review(headers,[['valid@example.org','Perth'],['bad@example.1','WA']],detect(headers));
+ if(result.contacts.length!==1||result.contacts[0].zone!=='Australia/Perth'||result.invalid[0]!==3)throw Error('Unexpected review');
+});

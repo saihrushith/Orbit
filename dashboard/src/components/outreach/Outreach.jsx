@@ -21,6 +21,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [sender,setSender]=useState('Rahul');
  const [signature,setSignature]=useState('Regards,\n{Sender Name}\nOrbit Migration Advisory');
  const [step,setStep]=useState(0);
+ const [evidence,setEvidence]=useState('');
  const [file,setFile]=useState({});
  const [busy,setBusy]=useState(false);
  const worker=useRef();
@@ -62,19 +63,27 @@ export default function Outreach({onSwitchPortal,onLogout}){
    })
  }
  function persist(){
+   const proof=evidence.trim();
+   if(proof&&!window.confirm('Record the same documented permission for all '+file.summary.valid+' checked addresses, including existing contacts? Suppressed addresses stay stopped.'))return;
    execute(async()=>{
      const w=worker.current;
-     let added=0;
+     let added=0,recorded=0;
      for(let i=0;i<file.summary.valid;i+=500){
        if(!mounted.current)break;
        const rows=await new Promise((resolve,reject)=>{
         const handler=({data})=>{w.removeEventListener('message',handler);if(data.batch)resolve(data.batch);else reject(Error(data.error||'Import failed'))};
         w.addEventListener('message',handler);w.postMessage({batch:i})
        });
-       const r=await request('import',{sector,rows});added+=r.added;
+       try{
+         const r=await request('import',{sector,rows});added+=r.added;
+         if(proof)recorded+=(await request('permission',{emails:rows.map(r=>r.email),evidence:proof})).added;
+       }catch(error){
+         throw Error('Stopped at batch '+(1+i/500)+'. '+added+' new contacts and '+recorded+' permissions confirmed. Recheck the same file to continue safely. '+error.message);
+       }
        message('Imported '+(i+rows.length)+' / '+file.summary.valid)
      }
-     return added+' new contacts. Existing emails were linked without overwriting their records.'
+     setEvidence('');
+     return added+' new contacts. '+recorded+' consent records added. Existing emails were linked without overwriting their records.'
    })
  }
  useEffect(()=>()=>worker.current?.terminate(),[]);
@@ -93,6 +102,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  }
  function run(data){
    if(data.file){
+    setEvidence('');
     worker.current?.terminate();
     const w=new Worker(new URL('./import.worker.js',import.meta.url),{type:'module'});
     worker.current=w;
@@ -200,7 +210,10 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <button disabled={saving||busy||conflict||file.mapping['Email ID']<0} onClick={()=>run({mapping:file.mapping})}>Check rows</button></>}
  {file.summary&&<><h3>{file.summary.valid.toLocaleString()} unique contacts</h3><p>{file.summary.fallback} using Sydney fallback</p>
  {['duplicate','invalid'].map(k=><p key={k}>{k==='duplicate'?file.summary.duplicates:file.summary.invalid} {k} rows · {file.summary[k+'Rows'].join(', ')||'None'}</p>)}
- {info&&<button disabled={saving||!sector||!file.summary.valid} onClick={persist}>Import checked contacts into selected sector</button>}
+ {info?.safety&&<details><summary>Optional shared consent evidence</summary>
+ <p>Use only when every address in this file has the same documented permission. For mixed sources leave blank and record individual consent on Sheet. Missing consent blocks automated mail. Existing permissions and opt-outs are preserved.</p>
+ <label>Basis, date, scope and evidence reference<input value={evidence} disabled={saving} maxLength={400} onChange={e=>setEvidence(e.target.value)}/></label></details>}
+ {info&&<button disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>setTab(2)}>Preview draft →</button></>}</article>}
  {tab===2&&<><article><div className="ol-line"><h3>Universal sequence</h3>
  <button disabled={!info?.config.version_id||saving} onClick={()=>{
