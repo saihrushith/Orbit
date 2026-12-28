@@ -15,7 +15,7 @@ import { apiKey } from '../../../vps-db/linkedin/keys.mjs';
 import LinkedInAlerts from './LinkedInAlerts';
 import LinkedInPortal from './LinkedInPortal';
 
-const ago = new Date(Date.now() - 60_000).toISOString();
+const ago = '2026-12-20T07:59:00Z';
 const message = { id: 4, profile_url: 'https://www.linkedin.com/in/asha/', body: 'Hi Asha', send_at: ago, state: 'scheduled', actor_name: 'Sai' };
 const who = (role, portals = []) => ({ id: 1, name: 'Vivek', role, status: 'approved', access: { portals } });
 let root, box;
@@ -30,8 +30,11 @@ const type = (el, value) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 });
-beforeEach(() => linkedin.mockReset());
-afterEach(async () => { if (root) await act(async () => root.unmount()); box?.remove(); root = null; vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+beforeEach(() => {
+  vi.setSystemTime(new Date('2026-12-20T08:00:00Z'));
+  linkedin.mockReset();
+});
+afterEach(async () => { if (root) await act(async () => root.unmount()); box?.remove(); root = null; vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('LinkedIn messages', () => {
   const answer = (messages) => linkedin.mockImplementation(async (op) => (op === 'list' ? { messages } : { added: 2 }));
@@ -108,25 +111,27 @@ describe('LinkedIn messages', () => {
     expect(messageStatus({ state: 'sent', replied_at: 'x' }).label).toBe('Replied');
   });
 
-  it('is for admins and logins that were given it', () => {
-    expect(canAccessPortal(who('admin'), 'linkedin')).toBe(true);
+  it('keeps the retired LinkedIn portal closed and uses Outreach grants instead', () => {
+    expect(canAccessPortal(who('admin'), 'linkedin')).toBe(false);
+    expect(canAccessPortal(who('admin'), 'outreach')).toBe(true);
+    expect(canAccessPortal(who('custom', ['linkedin']), 'outreach')).toBe(false);
+    expect(canAccessPortal(who('custom', ['outreach']), 'outreach')).toBe(true);
     expect(canAccessPortal(who('sales'), 'linkedin')).toBe(false);
     expect(canAccessPortal({ ...who('admin'), recruiterDemo: true }, 'linkedin')).toBe(false);
-    expect(canAccessPortal(who('custom', ['linkedin']), 'linkedin')).toBe(true);
+    expect(canAccessPortal(who('custom', ['linkedin']), 'linkedin')).toBe(false);
     expect(canAccessPortal(who('custom', ['content']), 'linkedin')).toBe(false);
   });
 });
 
 describe('the alert on every page', () => {
-  it('shows a notification and a reminder once a message is due', async () => {
+  it('does not poll or notify admins for the retired dashboard', async () => {
     getCachedMember.mockReturnValue(who('admin'));
     linkedin.mockResolvedValue({ due: [{ id: 4, send_at: ago }] });
     const shown = vi.fn();
     vi.stubGlobal('Notification', Object.assign(function Notification(title) { shown(title); }, { permission: 'granted' }));
     await render(<LinkedInAlerts />);
-    expect(shown).toHaveBeenCalledExactlyOnceWith('1 LinkedIn message is ready to send');
-    expect(box.textContent).toContain('1 LinkedIn message is ready to send');
-    await act(async () => button('Later').click());
+    expect(linkedin).not.toHaveBeenCalled();
+    expect(shown).not.toHaveBeenCalled();
     expect(box.textContent).toBe('');
   });
 

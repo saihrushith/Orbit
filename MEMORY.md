@@ -34,3 +34,11 @@ Each real admin may set up a Google Web application for Orbit Outreach in ATS �
 ## Registered tab checks
 
 Database → Connections → Check registered access checks file-level edit permission, tab IDs, titles and previous sync timestamps. It never writes. The service account is preferred. If it cannot verify editor access, ATS_REGISTERED_GOOGLE_EMAIL selects exactly one connected admin account by verified Google email. The scheduler uses the same selection before reading a document and never retries a write through another credential. Protected ranges may still prevent edits. DIRECT_SYNC_TABLES remains the independent handoff switch. Do not enable a table until its existing job is removed and drained.
+
+## Shared n8n setup and retired portal
+
+Leads to ATS, ATS to Reports, and ATS to Salesforce Recruitment share the same PostgreSQL helper functions. Keep their Prepare database queries identical to setupSql() in vps-db/sync/consumers.js. Setup uses a transaction-scoped advisory lock and skips DDL when the helpers are current. Apply only the reviewed node parameters to existing workflows. The historical workflow exports can omit newer live changes.
+
+Careers Sync retries transport errors at Website login once and retries Read careers sheet and Site list up to twice, with five seconds between attempts. Keep website and Salesforce mutations out of automatic retries. An invalid session still stops planning.
+
+Orbit Outreach replaces the LinkedIn dashboard. Do not use old LinkedIn grants for Outreach access or send legacy reminders. Existing LinkedIn profile fields and historical records remain separate.

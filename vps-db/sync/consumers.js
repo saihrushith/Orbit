@@ -93,17 +93,37 @@ BEGIN
   EXECUTE format('UPDATE public.%I t SET %s FROM jsonb_populate_record(NULL::public.%I, %L) r WHERE t.id = %s', tbl, sets, tbl, data, rowid);
 END`;
 
-const setupSql = () => [
-  'CREATE TABLE IF NOT EXISTS public.orbit_seen (consumer text NOT NULL, table_name text NOT NULL, row_hash text NOT NULL, ' +
-    'PRIMARY KEY (consumer, table_name, row_hash))',
-  'CREATE TABLE IF NOT EXISTS public.orbit_lease (name text PRIMARY KEY, until timestamptz NOT NULL)',
-  'CREATE OR REPLACE FUNCTION public.orbit_changes(cons text, tbl text) RETURNS jsonb LANGUAGE plpgsql AS ' + lit(SQL_FN_CHANGES),
-  'CREATE OR REPLACE FUNCTION public.orbit_seen_mark(cons text, tbl text, hashes jsonb) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_MARK),
-  'CREATE OR REPLACE FUNCTION public.orbit_seen_baseline(cons text, tbl text) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_BASELINE),
-  'CREATE OR REPLACE FUNCTION public.orbit_insert(tbl text, data jsonb) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_INSERT),
-  'CREATE OR REPLACE FUNCTION public.orbit_upsert(tbl text, keycol text, data jsonb) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_UPSERT),
-  'CREATE OR REPLACE FUNCTION public.orbit_update(tbl text, rowid bigint, data jsonb) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_UPDATE),
-].join(';\n');
+// The reports, intake and recruitment timers share these functions. Keep the
+// check and any DDL under one transaction lock, even with pooled connections.
+const setupSql = () => {
+  const current = [
+    ['orbit_changes(text,text)', SQL_FN_CHANGES],
+    ['orbit_seen_mark(text,text,jsonb)', SQL_FN_MARK],
+    ['orbit_seen_baseline(text,text)', SQL_FN_BASELINE],
+    ['orbit_insert(text,jsonb)', SQL_FN_INSERT],
+    ['orbit_upsert(text,text,jsonb)', SQL_FN_UPSERT],
+    ['orbit_update(text,bigint,jsonb)', SQL_FN_UPDATE],
+  ].map(([signature, body]) =>
+    'EXISTS (SELECT 1 FROM pg_catalog.pg_proc WHERE oid = to_regprocedure(' +
+      lit('public.' + signature) + ') AND prosrc = ' + lit(body) + ')'
+  );
+  const ddl = [
+    'CREATE TABLE IF NOT EXISTS public.orbit_seen (consumer text NOT NULL, table_name text NOT NULL, row_hash text NOT NULL, ' +
+      'PRIMARY KEY (consumer, table_name, row_hash))',
+    'CREATE TABLE IF NOT EXISTS public.orbit_lease (name text PRIMARY KEY, until timestamptz NOT NULL)',
+    'CREATE OR REPLACE FUNCTION public.orbit_changes(cons text, tbl text) RETURNS jsonb LANGUAGE plpgsql AS ' + lit(SQL_FN_CHANGES),
+    'CREATE OR REPLACE FUNCTION public.orbit_seen_mark(cons text, tbl text, hashes jsonb) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_MARK),
+    'CREATE OR REPLACE FUNCTION public.orbit_seen_baseline(cons text, tbl text) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_BASELINE),
+    'CREATE OR REPLACE FUNCTION public.orbit_insert(tbl text, data jsonb) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_INSERT),
+    'CREATE OR REPLACE FUNCTION public.orbit_upsert(tbl text, keycol text, data jsonb) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_UPSERT),
+    'CREATE OR REPLACE FUNCTION public.orbit_update(tbl text, rowid bigint, data jsonb) RETURNS void LANGUAGE plpgsql AS ' + lit(SQL_FN_UPDATE),
+  ];
+  return doBlock([
+    "PERFORM pg_advisory_xact_lock(hashtext('orbit:consumer-setup')::bigint)",
+    "IF to_regclass('public.orbit_seen') IS NULL OR to_regclass('public.orbit_lease') IS NULL OR NOT (" +
+      current.join(' AND ') + ') THEN\n' + ddl.join(';\n') + ';\nEND IF',
+  ]);
+};
 
 // One run at a time per consumer; returns a row only when this run got the turn (a dead run's lease expires).
 const takeSql = (name, minutes = 10) =>
