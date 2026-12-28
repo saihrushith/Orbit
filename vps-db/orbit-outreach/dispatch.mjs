@@ -1,3 +1,4 @@
+import {gate,usage} from './safeguards.mjs';
 import {DateTime} from 'luxon';
 import {randomInt} from 'node:crypto';
 import {transaction,mid,suppress} from './api.mjs';
@@ -15,7 +16,7 @@ export function nextDue(now,zone,v,gap){
  }
  return d.plus({minutes:0}).toISO()
 }
-const allowed=(cfg,now)=>cfg.version_id&&!cfg.paused&&(!cfg.value.pauseAt||now<DateTime.fromISO(cfg.value.pauseAt,{zone:IST}));
+const allowed=(cfg,now)=>!cfg.paused&&!gate(cfg,now);
 export async function plan(db,now=DateTime.now()){
  const day=now.setZone(IST).startOf('day'),cut=day.plus({minutes:30});
  if(now<cut)return;
@@ -26,7 +27,9 @@ export async function plan(db,now=DateTime.now()){
   const local=now.setZone('Australia/Sydney');
   if(!cfg.value.days.includes(local.weekday-1)||cfg.value.holidays.includes(local.toISODate()))return;
   const boxes=(await db.query(`insert into daily(day,mailbox_id,allowance)
-    select $1,id,$2 from mailbox where enabled and verified_at<=$3 on conflict do nothing returning mailbox_id`,[day.toISODate(),fresh,cut.toISO()])).rows;
+    select $1,id,$2 from mailbox where enabled and verified_at<=$3 and issue is null
+    and checked_at>=$4::timestamptz-interval '2 minutes'
+    and not exists(select from domain_hold where domain=split_part(address,'@',2)) on conflict do nothing returning mailbox_id`,[day.toISODate(),fresh,cut.toISO(),now.toISO()])).rows;
   if(!boxes.length||!fresh)return;
   const ids=boxes.map(x=>x.mailbox_id);
   const slots=(await db.query(`select m.id,m.address,g.n from mailbox m
@@ -37,7 +40,7 @@ export async function plan(db,now=DateTime.now()){
   let cursor='0',left=slots.length,priority=true;
   const company=new Map();
   while(left>0){
-   const batch=(await db.query(`select c.id,c.company_key from contact c where c.id>$1 and c.created_at<=$2 and (case when $3::boolean then c.priority_after<=$2 else c.priority_after is null end)
+   const batch=(await db.query(`select c.id,c.company_key from contact c join permission p on p.email=c.email where c.id>$1 and c.created_at<=$2 and (case when $3::boolean then c.priority_after<=$2 else c.priority_after is null end)
     and not exists(select 1 from enrollment where contact_id=c.id)
     and not exists(select 1 from suppression where email=c.email) order by c.id limit 1000`,[cursor,cut.toISO(),priority])).rows;
    if(!batch.length){
@@ -80,6 +83,9 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   const v=cfg.value,s=v.settings;
   const box=await one("select * from mailbox where id=$1 and enabled and issue is null and checked_at>=$2::timestamptz-interval '2 minutes' and (next_send_at is null or next_send_at<=$2) for update skip locked",[id,now.toISO()]);
   if(!box)return;
+  const domain=box.address.split('@')[1];
+  await db.query('select pg_advisory_xact_lock(738,hashtext($1))',[domain]);
+  if(await one('select 1 from domain_hold where domain=$1',[domain]))return;
   const selection=await one("select allowance from daily where mailbox_id=$1 and day=$2",[id,now.setZone(IST).toISODate()]);
   const stats=await one(`select count(*) total,count(*) filter(where step=0) fresh from (
     select step from delivery where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))
@@ -88,6 +94,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   const manual=await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 order by due_at,id limit 1 for update",[id,now.toISO()]);
   let data,mail,table;
   if(manual){
+    if(!openWindow(now,'Australia/Sydney',v))return;
     const blocked=await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[[manual.recipient,...manual.cc.split(','),...manual.bcc.split(',')],manual.recipient,!!manual.reply_to]);
     if(blocked){await db.query("update manual set state='cancelled' where id=$1",[manual.id]);return}
     table='manual';data=manual;
@@ -95,9 +102,9 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   }else{
     const zones=['Sydney','Brisbane','Perth','Melbourne','Darwin','Hobart','Adelaide'].map(c=>'Australia/'+c).filter(z=>openWindow(now,z,v));
     if(!zones.length)return;
-    data=await one(`select d.*,c.email,c.zone,e.merge_snapshot,t.body,b.subject,b.signature,
+    data=await one(`select d.*,p.token,c.email,c.zone,e.merge_snapshot,t.body,b.subject,b.signature,
       (select message_id from delivery where contact_id=d.contact_id and step=d.step-1) parent
-      from delivery d join contact c on c.id=d.contact_id join enrollment e using(contact_id)
+      from delivery d join contact c on c.id=d.contact_id join permission p on p.email=c.email join enrollment e using(contact_id)
       join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id
       where d.mailbox_id=$1 and d.state='pending' and d.due_at<=$2 and c.zone=any($3)
       and (d.step>0 or $4::boolean) and e.stopped_at is null and not exists(select 1 from suppression where email=c.email)
@@ -106,6 +113,14 @@ export async function dispatch(db,id,send,now=DateTime.now()){
     table='delivery';
     const fill=x=>render(x,data.merge_snapshot);
     mail={to:data.email,subject:(data.step?'Re: ':'')+fill(data.subject).replace(/[\r\n]/g,' '),text:fill(data.body)+'\n\n'+fill(data.signature),inReplyTo:data.parent,references:data.parent}
+  }
+  const budget=await one(`select coalesce(sum(n),0) used from (${usage}) u join mailbox m on m.id=u.mailbox_id where split_part(m.address,'@',2)=$2`,[now.toISO(),domain]);
+  const recipients=1+[mail.cc,mail.bcc].filter(Boolean).flatMap(v=>v.split(',')).length;
+  if(+budget.used+recipients>s.domainLimit)return;
+  if(table==='delivery'){
+    const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token;
+    mail.text+='\n'+s.identity+'\nUnsubscribe: '+url;
+    mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};
   }
   mail.messageId=data.message_id;
   await db.query("update "+table+" set state='claimed',claimed_at=$1 where message_id=$2",[now.toISO(),data.message_id]);
@@ -120,7 +135,12 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   const permanent=error.responseCode>=500&&error.responseCode<600;
   await transaction(db,async()=>{
     await db.query('update '+table+' set state=$1,detail=$2 where message_id=$3',[permanent?'failed':'uncertain','Check SMTP before retrying',mail.messageId]);
-    if(permanent&&error.command==='RCPT TO'&&!mail.cc&&!mail.bcc)await suppress(db,mail.to,'hard_bounce');
+    const invalid=permanent&&error.command==='RCPT TO'&&!mail.cc&&!mail.bcc&&/\b5\.1\.[13]\b/.test(error.response||'');
+    if(invalid)await suppress(db,mail.to,'hard_bounce');
+    else {
+      const reason=error.responseCode?'SMTP '+Number(error.responseCode):'Delivery uncertain';
+      await db.query('insert into domain_hold(domain,reason) values($1,$2) on conflict do nothing',[box.address.split('@')[1],reason])
+    }
     await db.query('insert into event(info) values($1)',['Check delivery from '+box.address+' · '+mail.messageId])
   });return
  }

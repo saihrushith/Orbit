@@ -56,7 +56,7 @@ jobs:
       - name: Package verified service without credentials
         working-directory: vps-db/orbit-outreach
         run: |
-          tar -czf ../../orbit-outreach.tar.gz Dockerfile .dockerignore compose.yml package.json package-lock.json schema.sql README.md api.mjs mail.mjs dispatch.mjs server.mjs
+          tar -czf ../../orbit-outreach.tar.gz Dockerfile .dockerignore compose.yml package.json package-lock.json schema.sql README.md api.mjs mail.mjs dispatch.mjs safeguards.mjs server.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: orbit-outreach

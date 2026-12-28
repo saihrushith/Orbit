@@ -1,3 +1,4 @@
+import {gate,review,health} from './safeguards.mjs';
 import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypto';
 import {DateTime} from 'luxon';
 export const email=v=>typeof v==='string'&&/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(v)&&v.length<=254;
@@ -31,8 +32,35 @@ export async function action(db,p,verify){
  const rows=async(sql,args)=>(await db.query(sql,args)).rows;
  const one=async(...args)=>(await rows(...args))[0];
  const op=p.op;
+ if(op==='review')return review(db);
+ if(op==='permission'){
+   check(line(p.evidence)&&p.evidence.trim().length>=8&&Array.isArray(p.emails)&&p.emails.length&&p.emails.length<=500&&p.emails.every(email),'Provide the consent basis, date and evidence reference');
+   const result=await db.query(`insert into permission(email,evidence) select email,$2 from contact where email=any($1) and not exists(select from suppression s where s.email=contact.email) on conflict do nothing`,[p.emails,p.evidence.trim()]);
+   return {added:result.rowCount}
+ }
+ if(op==='unsubscribe')return transaction(db,async()=>{
+   check(/^[a-f0-9-]{36}$/.test(p.token));
+   const record=await one('select email from permission where token=$1',[p.token]);
+   check(record,'Invalid link');await suppress(db,record.email,'opt_out');return {}
+ });
+ if(op==='reconcile')return transaction(db,async()=>{
+   check(line(p.reason)&&p.reason.trim().length>=8,'Record the outcome and provider reference');
+   const outcome=await one(`with updated as (
+     update delivery set detail='Reviewed · no retry' where message_id=$1 and state='uncertain' and detail is distinct from 'Reviewed · no retry' returning message_id
+   ), reviewed as (
+     update manual set detail='Reviewed · no retry' where message_id=$1 and state='uncertain' and detail is distinct from 'Reviewed · no retry' returning message_id
+   ) select * from updated union all select * from reviewed`,[p.messageId]);
+   check(outcome,'Message no longer needs review');
+   await rows('insert into event(info) values($1)',['Reviewed '+p.messageId+' · '+p.reason]);return {}
+ });
+ if(op==='release')return transaction(db,async()=>{
+   check(line(p.reason)&&p.reason.trim().length>=8,'Record the resolution before releasing');
+   check(!await one(`select from (select mailbox_id,state,detail from delivery union all select mailbox_id,state,detail from manual) u join mailbox m on m.id=u.mailbox_id where split_part(m.address,'@',2)=$1 and u.state='uncertain' and u.detail is distinct from 'Reviewed · no retry' limit 1`,[p.domain]),'Reconcile uncertain sends in Mail operations first');
+   check(await one('delete from domain_hold where domain=$1 returning domain',[p.domain]),'Hold already removed');
+   await rows('insert into event(info) values($1)',['Domain released '+p.domain+' · '+p.reason]);return {}
+ });
  if(op==='status')return {
-   config:await one('select * from config'),
+   safety:1,config:await one('select * from config'),
    unread:(await one('select count(*)::int n from inbox where not seen and not trashed')).n,
    boxes:await rows('select id,address,display_name,enabled,verified_at,checked_at,issue,next_send_at from mailbox order by id'),
    sectors:await rows('select * from sector order by name'),
@@ -42,12 +70,14 @@ export async function action(db,p,verify){
  if(op==='save')return transaction(db,async()=>{
    const {settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt}=p.value;
    const clock=x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
+   check(integer(s.domainLimit,1,1000000)&&line(s.identity)&&line(s.startAt)&&DateTime.fromISO(s.startAt,{zone:'Asia/Kolkata'}).isValid,'Set a launch time, business address and domain limit');
+   check(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'})>DateTime.fromISO(s.startAt,{zone:'Asia/Kolkata'}),'Pause must follow launch');
    check(clock(s.start)&&clock(s.end)&&s.start<s.end&&integer(s.min,1,86400)&&integer(s.max,s.min,86400)&&integer(s.limit,1,100000)&&integer(s.fresh,0,s.limit),'Check sending hours, limits and gaps');
    check(days.length&&days.every(d=>integer(d,0,6))&&holidays.every(d=>DateTime.fromISO(d).isValid)&&(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'}).isValid),'Check calendar');
    check(line(subject)&&typeof signature==='string'&&signature.trim()&&drafts.length&&drafts.every(d=>d.trim()&&d.length<=50000)&&gaps.length===drafts.length-1&&gaps.every(g=>integer(g,1,90)),'Complete subject, signature, drafts and gaps');
    const v=await one('insert into sequence_version(subject,signature) values($1,$2) returning id',[subject,signature]);
    for(const [i,d] of drafts.entries())await rows('insert into template values($1,$2,$3,$4)',[v.id,i,i?gaps[i-1]:0,d]);
-   const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt},v.id,p.revision]);
+   const saved=await one('update config set paused=paused or (value #>> \'{settings,startAt}\') is null,value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt},v.id,p.revision]);
    check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=least(allowance,$1) where day=current_date',[s.fresh]);return saved;
  });
  if(op==='cancel'){
@@ -56,7 +86,15 @@ export async function action(db,p,verify){
  }
  if(op==='pause'){
    check(typeof p.paused==='boolean');
-   check(await one('update config set paused=$1 where version_id is not null returning id',[p.paused]),'Save your complete sequence first');return {};
+   if(p.paused){await rows('update config set paused=true');return {}}
+   return transaction(db,async()=>{
+     const cfg=await one('select * from config for update');
+     const reason=gate(cfg);
+     check(!reason||reason==='Scheduled start',reason);
+     check(await one(`select 1 from mailbox m where ${health} limit 1`),'No healthy sender');
+     check(!(await one("select 1 from delivery where state='uncertain' and detail is distinct from 'Reviewed · no retry' union all select 1 from manual where state='uncertain' and detail is distinct from 'Reviewed · no retry' limit 1")),'Resolve uncertain sends first');
+     await rows('update config set paused=false');return {}
+   });
  }
  if(op==='sector'){
    check(line(p.name));return one('insert into sector(name) values($1) on conflict(lower(btrim(name))) do update set name=excluded.name returning *',[p.name.trim()])
@@ -91,6 +129,8 @@ export async function action(db,p,verify){
  if(op==='stop'){check(p.emails.length<=500&&p.emails.every(email));return transaction(db,async()=>{for(const e of p.emails)await suppress(db,e.toLowerCase(),'manual');return {}})}
  if(op==='manual'){
    check(process.env.DELIVERY==='on'&&process.env.SYNC==='on','Delivery is disabled');
+   check(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(p.requestId),'Refresh the composer before queueing');
+   const previous=await one('select id from manual where request_id=$1',[p.requestId]);if(previous)return previous;
    const box=await one('select address from mailbox where id=$1 and enabled',[p.box]);check(box,'Select an enabled mailbox');
    const parent=p.uid?await one("select * from inbox where mailbox_id=$1 and folder='INBOX' and uid_validity=$2 and uid=$3",[p.box,p.validity,p.uid]):null;
    check(!p.uid||parent,'Thread unavailable');
@@ -101,7 +141,7 @@ export async function action(db,p,verify){
    const files=p.files||[];
    check(Array.isArray(files)&&files.length<=5&&files.every(f=>line(f.name)&&!/[/\\]/.test(f.name)&&/\.(pdf|png|jpg|jpeg|txt|csv|xlsx|docx)$/i.test(f.name)&&typeof f.data==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(f.data))&&files.reduce((n,f)=>n+f.data.length,0)<=2800000,'Check attachment types and total size (2 MB)');
    const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}).toISO():new Date().toISOString();check(due);
-   return one(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,reply_to,message_id,due_at,files) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,[p.box,recipient,cc.join(','),bcc.join(','),parent?'Re: '+parent.subject.replace(/^re:\s*/i,''):p.subject,p.body,parent?.message_id,mid(box.address),due,JSON.stringify(files)])
+   return one(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,reply_to,message_id,due_at,files,request_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(request_id) do update set request_id=excluded.request_id returning id`,[p.box,recipient,cc.join(','),bcc.join(','),parent?'Re: '+parent.subject.replace(/^re:\s*/i,''):p.subject,p.body,parent?.message_id,mid(box.address),due,JSON.stringify(files),p.requestId])
  }
  if(op==='overview'){
    const stats=await one(`select
@@ -157,7 +197,7 @@ export async function action(db,p,verify){
  }
  if(op==='triage'){
    check(Array.isArray(p.items)&&p.items.length>0&&p.items.length<=50);
-   check(['read','unread','trash','restore','Hot','Warm','Cold','Neutral','Automated','Bounced'].includes(p.change));
+   check(['read','unread','trash','restore','Hot','Warm','Cold','Neutral','Automated','Bounced','Qualified','Meeting'].includes(p.change));
    const changed=await rows(`update inbox i set seen=case when $2='read' then true when $2='unread' then false else seen end,
     trashed=case when $2='trash' then true when $2='restore' then false else trashed end,
     rating=case when $2 in ('read','unread','trash','restore') then rating else $2 end
@@ -181,7 +221,7 @@ export async function action(db,p,verify){
    check(edited,'Contact changed. Refresh before editing.');return edited
  }
  if(op==='contacts')return rows(`select c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address,m.id mailbox_id,
-   (select count(*) from delivery where contact_id=c.id and state='accepted') sent,
+   exists(select from permission where email=c.email) consented,(select count(*) from delivery where contact_id=c.id and state='accepted') sent,
    (select min(accepted_at) from delivery where contact_id=c.id and state='accepted') first_at,
    (select max(received_at) from inbox where contact_id=c.id) last_incoming
    from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id

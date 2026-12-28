@@ -1,0 +1,73 @@
+import {DateTime} from 'luxon';
+
+// Additive upgrade for the existing single campaign. No contact is opted in by migration.
+export async function upgrade(db){
+ await db.query(`BEGIN;
+ SET LOCAL lock_timeout='5s';
+ SET LOCAL search_path=orbit_outreach,pg_catalog;
+ CREATE TABLE IF NOT EXISTS permission (
+   email text PRIMARY KEY REFERENCES contact(email), evidence text NOT NULL,
+   recorded_at timestamptz NOT NULL DEFAULT now(), token uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
+ ALTER TABLE manual ADD COLUMN IF NOT EXISTS request_id uuid;
+ CREATE UNIQUE INDEX IF NOT EXISTS manual_request ON manual(request_id);
+ CREATE TABLE IF NOT EXISTS domain_hold(domain text PRIMARY KEY, reason text NOT NULL, since timestamptz DEFAULT now());
+ CREATE INDEX IF NOT EXISTS manual_claim ON manual(claimed_at);
+ CREATE INDEX IF NOT EXISTS delivery_claim ON delivery(claimed_at);
+ COMMIT;`)
+}
+export function gate(cfg,now=DateTime.now()){
+ const v=cfg.value, s=v.settings, zone='Asia/Kolkata';
+ if(!cfg.version_id)return 'Save the sequence';
+ if(!s?.domainLimit||!s.startAt||!s.identity?.trim())return 'Complete launch settings';
+ if(v.pauseAt&&now>=DateTime.fromISO(v.pauseAt,{zone}))return 'Scheduled pause';
+ if(now<DateTime.fromISO(s.startAt,{zone}))return 'Scheduled start';
+ return ''
+}
+export const health=`m.enabled and m.verified_at is not null and m.issue is null
+ and m.checked_at>=now()-interval '2 minutes'
+ and not exists(select from domain_hold h where h.domain=split_part(m.address,'@',2))`;
+export const usage=`select mailbox_id,1 as n from delivery where greatest(accepted_at,claimed_at)>$1::timestamptz-interval '24 hours' and state in ('accepted','claimed','uncertain')
+ union all select mailbox_id,1+coalesce(cardinality(string_to_array(nullif(cc,''),',')),0)+coalesce(cardinality(string_to_array(nullif(bcc,''),',')),0)
+ from manual where greatest(accepted_at,claimed_at)>$1::timestamptz-interval '24 hours' and state in ('accepted','claimed','uncertain')`;
+export async function review(db){
+ const rows=async(sql,args)=>(await db.query(sql,args)).rows;
+ const cfg=(await rows('select * from config'))[0];
+ const domains=await rows(`with counts as (select mailbox_id,sum(n) n from (${usage}) u group by mailbox_id)
+ select split_part(m.address,'@',2) domain, count(*) filter(where m.enabled) enabled,
+ count(*) filter(where ${health}) healthy,coalesce(sum(n),0) used,h.reason
+ from mailbox m left join counts on mailbox_id=m.id left join domain_hold h on h.domain=split_part(m.address,'@',2)
+ group by 1,h.reason order by 1`,[new Date()]);
+ const audience=(await rows(`select count(*) total,count(*) filter(where s.email is not null) suppressed,
+ count(*) filter(where s.email is null and p.email is null) missing,
+ count(*) filter(where s.email is null and p.email is not null and e.contact_id is null) fresh
+ from contact c left join suppression s using(email) left join permission p using(email) left join enrollment e on e.contact_id=c.id`))[0];
+ const queue=(await rows(`select count(*) filter(where state='pending') pending,
+ count(*) filter(where state='pending' and kind='manual') manual,
+ count(*) filter(where state='pending' and (not coalesce((${health}),false) or (kind='sequence' and p.email is null))) blocked,
+ count(*) filter(where state='uncertain' and detail is distinct from 'Reviewed · no retry') uncertain,count(*) filter(where state='claimed') sending
+ from (select mailbox_id,state,detail,'sequence' kind,c.email from delivery d join contact c on c.id=d.contact_id where state in ('pending','claimed','uncertain')
+ union all select mailbox_id,state,detail,'manual',recipient from manual where state in ('pending','claimed','uncertain')) j
+ join mailbox m on m.id=j.mailbox_id left join permission p on p.email=j.email`))[0];
+ const results=(await rows(`with reached as (select c.email,min(d.accepted_at) first_at from delivery d join contact c on c.id=d.contact_id where d.state='accepted' group by c.email)
+ select count(distinct r.email) reached,
+ count(distinct r.email) filter(where i.sender is not null and coalesce(i.rating,'Neutral') not in ('Automated','Bounced','Opt-out')) replies,
+ count(distinct r.email) filter(where i.rating in ('Hot','Warm','Qualified','Meeting')) positive,
+ count(distinct r.email) filter(where i.rating in ('Qualified','Meeting')) qualified,
+ count(distinct r.email) filter(where i.rating='Meeting') meetings,
+ count(distinct r.email) filter(where s.reason='hard_bounce') bounced,
+ count(distinct r.email) filter(where s.reason='opt_out') opted
+ from reached r left join inbox i on i.sender=r.email and i.received_at>=r.first_at
+ left join suppression s on s.email=r.email`))[0];
+ return {domains,audience,queue,results,gate:gate(cfg),revision:cfg.revision}
+}
+export function classify(parsed){
+ const subject=parsed.subject||'';
+ const text=(parsed.text||'').split(/^(?:\s*>|On .{1,500}wrote:|From:\s|[-_]{3,}|Sent from my |Regards,|Best regards,)/im)[0].trim();
+ const auto=parsed.headers?.get('auto-submitted');
+ if((auto&&auto!=='no')||/^(out of office|automatic reply|auto.?reply|away from)/i.test(subject)||/\b(?:i am|i.m|currently) (?:currently )?out of (?:the )?office\b/i.test(text))return 'Automated';
+ if(/\b(unsubscribe|remove me|do not (?:email|contact)|stop (?:emailing|contacting|sending)|opt[ -]?out)\b|^(?:please )?stop[.!, ]*$/im.test(text)||/^(?:re:\s*)?(?:stop|unsubscribe|opt out)$/i.test(subject.trim()))return 'Opt-out';
+ if(/\b(not interested|no thanks|no thank you|not a fit)\b/i.test(text))return 'Cold';
+ if(/\b(interested|let.s (talk|meet)|schedule a call|book a meeting)\b/i.test(text))return 'Hot';
+ if(/\b(more (details|information)|tell me more|send details)\b/i.test(text))return 'Warm';
+ return 'Neutral'
+}
