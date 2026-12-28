@@ -37,7 +37,7 @@ export function review(headers,lines,mapping,prior=[]) {
     const cells=lines[i];
     if (!cells.some(v=>String(v??'').trim())) continue;
     const email=String(cells[mapping['Email ID']]??'').trim().toLowerCase();
-    if (email.length>254||!/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
+    if (email.length>254||!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
       invalid.push(i+2);
       continue;
     }

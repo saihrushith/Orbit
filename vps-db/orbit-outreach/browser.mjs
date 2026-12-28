@@ -47,8 +47,11 @@ try{
  await page.locator('input[type=file]').setInputFiles({name:'sample.csv',mimeType:'text/csv',buffer:Buffer.from('Email ID,F1,Website,State\na@fixture.test,Test,fixture.test,WA\nb@fixture.test,Two,fixture.test,VIC')});
  await click('Check rows');
  await page.getByText('2 unique contacts').waitFor();
+ await page.getByText('Optional shared consent evidence').click();
+ await page.getByLabel('Basis, date, scope and evidence reference').fill('Synthetic browser fixture only');
+ page.once('dialog',dialog=>dialog.accept());
  await click('Import checked contacts into selected sector');
- await page.getByText(/2 new contacts/).waitFor();
+ await page.getByText(/2 new contacts. 2 consent records added/).waitFor();
  await click('Test queue');await click('Prepare test queue');await page.getByText(/2 selected/).waitFor();
  await click('Contacts');
  const book=new Excel.Workbook(),sheet=book.addWorksheet('Contacts');
