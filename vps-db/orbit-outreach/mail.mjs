@@ -47,6 +47,9 @@ export async function recoverHtml(db,box,validity,imap){
      and uid_validity=$2 and uid=$3 and body_html is null`,[box.id,validity,uid,html])
  }
 }
+function attachmentNames(parsed){
+ return JSON.stringify((parsed.attachments||[]).filter(f=>!f.related).map(f=>({name:(f.filename||'Attachment').slice(0,180),size:f.size})).slice(0,50))
+}
 export async function receive(db,box,validity,uid,parsed){
  const sender=parsed.from?.value?.[0]?.address?.trim().toLowerCase()||'';
  const text=(parsed.text||'').slice(0,200000);
@@ -55,9 +58,9 @@ export async function receive(db,box,validity,uid,parsed){
  const address=failed||sender;
  const rating=bounce?'Bounced':classify(parsed);
  await transaction(db,async()=>{
-   const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients,rating,body_html)
-    values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict do nothing returning uid`,
-    [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text,rating,htmlBody(parsed)]);
+   const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients,rating,body_html,attachment_names)
+    values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict do nothing returning uid`,
+    [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text,rating,htmlBody(parsed),attachmentNames(parsed)]);
    if(r.rowCount){
     if(email(address)&&(!bounce||failed))await suppress(db,address,bounce?'hard_bounce':rating==='Opt-out'?'opt_out':'reply');
     await db.query('insert into event(info) values($1)',[(bounce?'Delivery notice':'Incoming mail')+' · '+box.address]);
@@ -85,5 +88,24 @@ export async function read(db,box){
    if(count>=50){await db.query("update mailbox set issue='Catching up' where id=$1",[box.id]);return false}
    try{await recoverHtml(db,box,validity,imap)}catch{console.warn('HTML recovery deferred',box.id)}
    await db.query('update mailbox set checked_at=now(),issue=null,validity=$1,last_uid=$2 where id=$3',[validity,end,box.id]);return true
+ }finally{imap.close()}
+}
+
+// Read one attachment from its original mailbox without storing customer files in Postgres.
+export async function attachment(db,p){
+ const box=(await db.query(`select m.* from mailbox m join inbox i on m.id=i.mailbox_id
+  where m.enabled and m.id=$1 and i.folder='INBOX' and i.uid_validity=$2 and i.uid=$3`,[p.box,p.validity,p.uid])).rows[0];
+ if(!box||!Number.isInteger(p.index)||p.index<0||p.index>=50)throw Error('Attachment unavailable');
+ const imap=client(box);
+ try{
+   await imap.connect();
+   const folder=await imap.mailboxOpen('INBOX',{readOnly:true});
+   if(String(folder.uidValidity)!==String(p.validity))throw Error('Mailbox changed');
+   const msg=await imap.fetchOne(String(p.uid),{uid:true,size:true,source:{start:0,maxLength:6000000}},{uid:true});
+   if(!msg?.source||msg.size>6000000||String(msg.uid)!==String(p.uid))throw Error('Use webmail');
+   const parsed=await simpleParser(msg.source,parseOptions);
+   const file=parsed.attachments.filter(f=>!f.related)[p.index];
+   if(!file||file.size>3000000||!/[.](pdf|jpe?g|png|xlsx|csv|docx|txt)$/i.test(file.filename))throw Error('Use webmail');
+   return {data:file.content.toString('base64')}
  }finally{imap.close()}
 }

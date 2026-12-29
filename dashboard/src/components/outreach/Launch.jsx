@@ -12,13 +12,13 @@ export default function Launch({info,go,release,analytics}){
    <section className="olab-stats">{[['Human replies','replies'],['Positive','positive'],['Qualified','qualified'],['Meetings','meetings'],['Bounced','bounced'],['Opted out','opted']].map(([label,key])=>
     <article key={key}>{label}<b>{count(results[key])}</b>{+results.reached?((100*results[key])/results.reached).toFixed(1)+'%':'—'}</article>)}</section></article>;
  return <article className="ol-launch">
-  <h3>Launch centre · one shared campaign</h3>
-  <p>{gate||'Launch time reached'} · {s.startAt?.replace('T',' ')||'Start unset'} IST · {s.start||'—'}–{s.end||'—'} recipient local time</p>
+  <div className="studio-banner"><div><h2>One shared campaign</h2>
+  <p>{gate||'Launch time reached'} · {s.startAt?.replace('T',' ')||'Start unset'} IST · {s.start||'—'}–{s.end||'—'} recipient local time</p></div><button onClick={()=>go(0)}>Review schedule →</button></div>
   <section className="olab-stats">{[['Healthy senders',healthy+' / '+enabled,4],['Consented, unassigned',count(audience.fresh),5],['Missing consent',count(audience.missing),5],['Uncertain sends',count(queue.uncertain),6]].map(([label,n,tab])=>
    <article key={label}><button onClick={()=>go(tab)}>{label}</button><b>{n}</b></article>)}</section>
   <p>{count(audience.total)} contacts · {count(audience.suppressed)} suppressed · {queue.pending} pending including {queue.manual} manual · {queue.blocked} held for consent or mailbox health · {queue.sending} in progress</p>
   {(!healthy||!+audience.fresh||+queue.uncertain>0||+queue.blocked>0)&&<p role="status">{!healthy?'No healthy sender. ':''}{!+audience.fresh?'No new consented contacts. ':''}{+queue.uncertain>0?'Reconcile uncertain jobs with the provider before resuming. ':''}{+queue.blocked>0?'Review held work in Mail operations.':''}</p>}
-  {domains.map(d=><p key={d.domain}><strong>{d.domain}</strong> · {d.healthy}/{d.enabled} healthy · {d.used} / {s.domainLimit||'unset'} recipients in 24h {d.reason&&<> · Held for {d.reason} <button onClick={()=>release(d.domain)}>Review hold</button></>}</p>)}
-  <p>All sectors share this queue. Check domain limits against other sending activity. Pausing leaves in-flight submissions unchanged.</p>
+  <details open={domains.some(d=>d.reason)}><summary>Domain usage &amp; holds</summary>{domains.map(d=><p key={d.domain}><strong>{d.domain}</strong> · {d.healthy}/{d.enabled} healthy · {d.used} / {s.domainLimit||'unset'} recipients in 24h {d.reason&&<> · Held for {d.reason} <button onClick={()=>release(d.domain)}>Review hold</button></>}</p>)}
+  <p>All sectors share this queue. Check domain limits against other sending activity. Pausing leaves in-flight submissions unchanged.</p></details>
  </article>
 }

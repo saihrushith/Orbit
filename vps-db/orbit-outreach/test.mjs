@@ -34,7 +34,28 @@ test('isolated schema',async()=>{
  const ids=[];
  for(const i of [1,2])ids.push((await call({op:'box',address:i+'@example.org',name:'Sender',password:'test-only'})).id);
  await call({op:'enable',ids,enabled:true});
- const value={settings:{domainLimit:10,identity:"Orbit, Sydney",startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
+ // Explicit, user-initiated sends work before a campaign exists and while paused.
+ process.env.DELIVERY='on';process.env.SYNC='on';
+ await db.query('update mailbox set checked_at=now()');
+ const direct={op:'manual',independent:true,requestId:randomUUID(),box:ids[0],to:'studio@example.com',company:'Test',subject:'Hello',body:'Hey',html:'<strong>Hey</strong><script>bad()</script>'};
+ assert.deepEqual(await call(direct),await call(direct));
+ const scheduled=(await call({op:'queue'}))[0];
+ await call({op:'reschedule',manual:true,messageId:scheduled.message_id,when:DateTime.now().plus({days:1}).toISO()});
+ const out=[];
+ const run=()=>dispatch(db,ids[0],async(_,message)=>{out.push(message)});
+ await run();assert.equal(out.length,0);
+ await call({op:'reschedule',manual:true,messageId:scheduled.message_id});
+ await call({op:'manualPause',paused:true});await run();assert.equal(out.length,0);
+ await call({op:'manualPause',paused:false});await run();await run();
+ assert.equal(out.length,1);assert.equal(out[0].html,'<strong>Hey</strong>');
+ assert.equal((await call({op:'outgoing',messageId:scheduled.message_id})).state,'accepted');
+ assert.equal((await call({op:'status'})).config.paused,true);
+ await db.query("delete from manual where recipient='studio@example.com';update mailbox set next_send_at=null,checked_at=null");
+ process.env.DELIVERY='off';process.env.SYNC='off';
+ const letter=await call({name:'Intro',...direct,op:'saveLetter'});
+ assert.equal((await call({op:'letter',id:letter.id})).value.html,'<strong>Hey</strong>');
+ await call({op:'deleteLetter',id:letter.id});
+ const value={rich:['<b>Hi {F1}</b>'],settings:{domainLimit:10,identity:"Orbit, Sydney",startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
  await call({op:'save',value,revision:0});
  await assert.rejects(call({op:'pause',paused:false}),/healthy/);
  await db.query('update mailbox set checked_at=now()');
@@ -64,7 +85,7 @@ test('isolated schema',async()=>{
  for(const id of ids)await dispatch(db,id,async(box,mail)=>{sent.push([box.id,mail]);return {at:time}},time)
  };
  await tick(now);await tick(now);
- assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');
+ assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);assert.match(sent[0][1].html,/Unsubscribe/);
  const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested',html:'<h2>Interested</h2>'};
  for(let i=0;i<2;i++)await receive(db,{id:ids[0],address:'1@example.org'},'1',12,reply);
  assert.equal((await call({op:'inbox'})).length,1);
@@ -108,7 +129,7 @@ test('isolated schema',async()=>{
  await dispatch(db,ids[0],async()=>{throw Error('Timeout')},later);
  assert.equal((await call({op:'queue',state:'uncertain'})).length,1);
  assert.equal((await call({op:'history',address:sent[0][1].to,box:ids[0]})).find(x=>x.kind==='Campaign').body,'Hello\n\nSender');
- for(const op of ['review','overview','contacts','status','inbox','analytics'])await call({op,month:now.toFormat('yyyy-MM')});
+ for(const op of ['outcomes','versions','review','overview','contacts','status','inbox','analytics'])await call({op,month:now.toFormat('yyyy-MM')});
  const incident=(await call({op:'queue',state:'uncertain'}))[0];
  assert.equal((await call({op:'review'})).domains[0].reason,'Delivery uncertain');
  await assert.rejects(call({op:'release',domain:'example.org',reason:'Checked status'}),/Reconcile/);

@@ -2,7 +2,7 @@ import {upgrade} from "./safeguards.mjs";
 import http from 'node:http';
 import pg from 'pg';
 import {action} from './api.mjs';
-import {verify,read,send} from './mail.mjs';
+import {verify,read,send,attachment} from './mail.mjs';
 import {plan,dispatch,previewSelection} from './dispatch.mjs';
 const env=process.env;
 if(!env.DATABASE_URL||!env.OUTREACH_TOKEN||env.OUTREACH_TOKEN.length<32||!/^[a-f0-9]{64}$/i.test(env.MAIL_KEY))throw Error('Missing service configuration');
@@ -33,9 +33,9 @@ http.createServer(async(req,res)=>{
  if(req.url!=='/outreach' || req.method!=='POST'||req.headers.authorization!=='Bearer '+env.OUTREACH_TOKEN)return reply(403,{error:'Denied'});
  try{
    let size=0;const chunks=[];
-   for await(const chunk of req){size+=chunk.length;if(size>3500000)return reply(413,{error:'Batch too large'});chunks.push(chunk)}
+   for await(const chunk of req){size+=chunk.length;if(size>4400000)return reply(413,{error:'Batch too large'});chunks.push(chunk)}
    const p=JSON.parse(Buffer.concat(chunks).toString());
-   reply(200,{data:await use(db=>p.op==='previewSelection'?previewSelection(db):action(db,p,verify))})
+   reply(200,{data:await use(db=>p.op==='attachment'?attachment(db,p):p.op==='previewSelection'?previewSelection(db):action(db,p,verify))})
  }catch(e){reply(e.public?400:500,{error:e.public?e.message:'Operation failed. Check settings or retry.'})}
 }).listen(8080);
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));

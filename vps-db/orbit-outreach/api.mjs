@@ -1,4 +1,4 @@
-import {gate,review,health} from './safeguards.mjs';
+import {cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
 import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypto';
 import {DateTime} from 'luxon';
 export const email=v=>typeof v==='string'&&/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(v)&&v.length<=254;
@@ -59,7 +59,61 @@ export async function action(db,p,verify){
    check(await one('delete from domain_hold where domain=$1 returning domain',[p.domain]),'Hold already removed');
    await rows('insert into event(info) values($1)',['Domain released '+p.domain+' · '+p.reason]);return {}
  });
+ if(op==='manualPause'){
+   check(typeof p.paused==='boolean');
+   await rows('update config set manual_paused=$1',[p.paused]);return {}
+ }
+ if(op==='library')return rows('select id,name,created_at from letter_library order by id desc limit 100');
+ if(op==='manualState')return one('select state,accepted_at,due_at from manual where id=$1',[p.id]);
+ if(op==='outcomes')return rows(`with sent as (
+  select d.mailbox_id,c.email,min(d.accepted_at) first_at from delivery d join contact c on c.id=d.contact_id where d.state='accepted' group by 1,2
+ ) select m.address,count(distinct s.email) reached,
+ count(distinct s.email) filter(where i.sender is not null and coalesce(i.rating,'Neutral') not in ('Automated','Bounced','Opt-out')) replies,
+ count(distinct s.email) filter(where i.rating='Hot') hot,
+ count(distinct s.email) filter(where i.rating='Warm') warm,
+ count(distinct s.email) filter(where i.rating='Cold') cold,
+ count(distinct s.email) filter(where i.rating='Automated') automated,
+ count(distinct s.email) filter(where stop.reason='hard_bounce') bounced,
+ count(distinct s.email) filter(where stop.reason='opt_out') opted
+ from mailbox m left join sent s on s.mailbox_id=m.id left join inbox i on i.mailbox_id=m.id and i.sender=s.email and i.received_at>=s.first_at left join suppression stop on stop.email=s.email group by m.id order by m.address`);
+ if(op==='customTiming')return transaction(db,async()=>{
+   check(Array.isArray(p.emails)&&p.emails.length>0&&p.emails.length<=500&&p.emails.every(email)&&integer(p.step,0,100),'Choose contacts and a step');
+   const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}):DateTime.now();
+   check(due.isValid&&(!p.when||due>DateTime.now()),'Choose a future time in India');
+   const changed=await rows(`update delivery d set due_at=$1 from contact c join permission p on p.email=c.email
+      where d.contact_id=c.id and c.email=any($2) and d.step=$3 and d.state='pending'
+      and not exists(select from suppression s where s.email=c.email) returning d.message_id`,[due.toISO(),p.emails,p.step]);
+   await rows('insert into event(info) values($1)',['Adjusted pending step '+p.step+' for '+changed.length+' contacts']);
+   return {count:changed.length}
+ });
+ if(op==='letter')return one('select * from letter_library where id=$1',[p.id]);
+ if(op==='saveLetter'){
+   const {subject,body,html}=p;
+   check(line(p.name)&&line(subject)&&typeof body==='string'&&body.trim()&&body.length<=50000&&(!html||typeof html==='string'&&html.length<=300000),'Give this template a name, subject and message.');
+   return one('insert into letter_library(name,value) values($1,$2) returning id',[p.name,{subject,body,html:cleanLetter(html)}])
+ }
+ if(op==='deleteLetter'){
+   await rows('delete from letter_library where id=$1',[p.id]);return {}
+ }
+ if(op==='versions')return rows('select id,subject,created_at from sequence_version order by id desc limit 100');
+ if(op==='version'){
+   const version=await one('select * from sequence_version where id=$1',[p.id]);check(version);
+   const steps=await rows('select * from template where version_id=$1 order by step',[p.id]);
+   return {...version,steps}
+ }
+ if(op==='outgoing'){
+   const item=await one(`select recipient,subject,body,html,cc,bcc,company,reply_to,state,due_at,accepted_at,
+     array(select f->>'name' from jsonb_array_elements(files) f) attachments from manual where message_id=$1`,[p.messageId]);
+   check(item,'Message unavailable');return item
+ }
+ if(op==='reschedule'){
+   const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}):DateTime.now();
+   check(due.isValid&&(!p.when||due>DateTime.now()),'Choose a future time in India');
+   const table=p.manual?'manual':'delivery';
+   check(await one("update "+table+" set due_at=$2 where message_id=$1 and state='pending' returning message_id",[p.messageId,due.toISO()]),'Only pending messages can be rescheduled');return {}
+ }
  if(op==='status')return {
+   mailStudio:true,manualDefaults,
    safety:1,config:await one('select * from config'),
    unread:(await one('select count(*)::int n from inbox where not seen and not trashed')).n,
    boxes:await rows('select id,address,display_name,enabled,verified_at,checked_at,issue,next_send_at from mailbox order by id'),
@@ -75,9 +129,12 @@ export async function action(db,p,verify){
    check(clock(s.start)&&clock(s.end)&&s.start<s.end&&integer(s.min,1,86400)&&integer(s.max,s.min,86400)&&integer(s.limit,1,100000)&&integer(s.fresh,0,s.limit),'Check sending hours, limits and gaps');
    check(days.length&&days.every(d=>integer(d,0,6))&&holidays.every(d=>DateTime.fromISO(d).isValid)&&(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'}).isValid),'Check calendar');
    check(line(subject)&&typeof signature==='string'&&signature.trim()&&drafts.length&&drafts.every(d=>d.trim()&&d.length<=50000)&&gaps.length===drafts.length-1&&gaps.every(g=>integer(g,1,90)),'Complete subject, signature, drafts and gaps');
-   const v=await one('insert into sequence_version(subject,signature) values($1,$2) returning id',[subject,signature]);
-   for(const [i,d] of drafts.entries())await rows('insert into template values($1,$2,$3,$4)',[v.id,i,i?gaps[i-1]:0,d]);
-   const saved=await one('update config set paused=paused or (value #>> \'{settings,startAt}\') is null,value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt},v.id,p.revision]);
+   const {rich=[],footerHtml=null}=p.value;
+   check(Array.isArray(rich)&&rich.length<=drafts.length&&rich.every(h=>!h||typeof h==='string'&&h.length<=300000)&&(!footerHtml||typeof footerHtml==='string'&&footerHtml.length<=300000),'Reduce the size of your formatted drafts');
+   const formatted=rich.map(cleanLetter),footer=cleanLetter(footerHtml);
+   const v=await one('insert into sequence_version(subject,signature,footer_html) values($1,$2,$3) returning id',[subject,signature,footer]);
+   for(const [i,d] of drafts.entries())await rows('insert into template(version_id,step,gap_days,body,html) values($1,$2,$3,$4,$5)',[v.id,i,i?gaps[i-1]:0,d,formatted[i]||null]);
+   const saved=await one('update config set paused=paused or (value #>> \'{settings,startAt}\') is null,value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt,rich:formatted,footerHtml:footer},v.id,p.revision]);
    check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=least(allowance,$1) where day=current_date',[s.fresh]);return saved;
  });
  if(op==='cancel'){
@@ -132,6 +189,12 @@ export async function action(db,p,verify){
    check(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(p.requestId),'Refresh the composer before queueing');
    const previous=await one('select id from manual where request_id=$1',[p.requestId]);if(previous)return previous;
    const box=await one('select address from mailbox where id=$1 and enabled',[p.box]);check(box,'Select an enabled mailbox');
+   if(p.independent===true){
+     check(!(await one('select manual_paused from config')).manual_paused,'Manual mail is paused');
+     check(await one(`select m.id from mailbox m where m.id=$1 and ${health}`,[p.box]),'Check mailbox sync and domain holds before sending');
+   }
+   check(!p.html||typeof p.html==='string'&&p.html.length<=320000,'Reduce the image or message size');
+   check(!p.company||line(p.company),'Check the company name');
    const parent=p.uid?await one("select * from inbox where mailbox_id=$1 and folder='INBOX' and uid_validity=$2 and uid=$3",[p.box,p.validity,p.uid]):null;
    check(!p.uid||parent,'Thread unavailable');
    const recipient=parent?.sender||p.to?.trim().toLowerCase(),cc=list(p.cc),bcc=list(p.bcc);
@@ -139,14 +202,14 @@ export async function action(db,p,verify){
    check(recipients.every(email)&&new Set(recipients).size===recipients.length&&p.body?.trim()&&line(parent?.subject||p.subject),'Check recipients, subject and message');
    check(!await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[recipients,recipient,!!parent]),'Address is suppressed');
    const files=p.files||[];
-   check(Array.isArray(files)&&files.length<=5&&files.every(f=>line(f.name)&&!/[/\\]/.test(f.name)&&/\.(pdf|png|jpg|jpeg|txt|csv|xlsx|docx)$/i.test(f.name)&&typeof f.data==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(f.data))&&files.reduce((n,f)=>n+f.data.length,0)<=2800000,'Check attachment types and total size (2 MB)');
-   const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}).toISO():new Date().toISOString();check(due);
-   return one(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,reply_to,message_id,due_at,files,request_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(request_id) do update set request_id=excluded.request_id returning id`,[p.box,recipient,cc.join(','),bcc.join(','),parent?'Re: '+parent.subject.replace(/^re:\s*/i,''):p.subject,p.body,parent?.message_id,mid(box.address),due,JSON.stringify(files),p.requestId])
+   check(Array.isArray(files)&&files.length<=5&&files.every(f=>line(f.name)&&!/[/\\]/.test(f.name)&&/\.(pdf|png|jpg|jpeg|txt|csv|xlsx|docx)$/i.test(f.name)&&typeof f.data==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(f.data))&&files.reduce((n,f)=>n+f.data.length,0)<=4000000,'Check attachment types and total size (3 MB)');
+   const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}).toISO():new Date().toISOString();check(due&&(!p.when||DateTime.fromISO(due)>DateTime.now()),'Choose a future date and time in India');
+   return one(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,reply_to,message_id,due_at,files,request_id,independent,html,company) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict(request_id) do update set request_id=excluded.request_id returning id`,[p.box,recipient,cc.join(','),bcc.join(','),parent?'Re: '+parent.subject.replace(/^re:\s*/i,''):p.subject,p.body,parent?.message_id,mid(box.address),due,JSON.stringify(files),p.requestId,p.independent===true,cleanLetter(p.html),p.company||null])
  }
  if(op==='overview'){
    const stats=await one(`select
     (select count(*) from contact) contacts,
-    (select count(*) from delivery where state='pending') pending,
+    (select count(*) from delivery where state='pending')+(select count(*) from manual where state='pending') pending,
     (select count(*) from delivery where state='accepted' and accepted_at>=current_date and step=0) fresh,
     (select count(*) from delivery where state='accepted' and accepted_at>=current_date and step>0) followups,
     (select count(*) from manual where state='accepted' and accepted_at>=current_date) manual,
@@ -193,7 +256,7 @@ export async function action(db,p,verify){
  const bounds=[p.from||null,p.to||null];
  const category="coalesce(i.rating,case when i.sender ~* '^(postmaster|mailer-daemon)@' then 'Bounced' when i.subject ~* '^(out of office|automatic reply|auto.reply|away from)' then 'Automated' else 'Neutral' end)";
  if(op==='message'){
-   return one("select body_text,body_html from inbox where mailbox_id=$1 and uid=$2 and uid_validity=$3 and folder='INBOX'",[p.box,p.uid,p.validity])
+   return one("select body_text,body_html,attachment_names from inbox where mailbox_id=$1 and uid=$2 and uid_validity=$3 and folder='INBOX'",[p.box,p.uid,p.validity])
  }
  if(op==='triage'){
    check(Array.isArray(p.items)&&p.items.length>0&&p.items.length<=50);
@@ -229,14 +292,14 @@ export async function action(db,p,verify){
    and ($2='' or c.email ilike '%'||$2||'%' or c.fields::text ilike '%'||$2||'%' or c.company_key ilike '%'||$2||'%')
    and ($4='' or $4=coalesce(s.reason,case when e.contact_id is not null then 'assigned' when c.priority_after is not null then 'priority' else 'fresh' end))
    and ($5='' or lower(c.fields->>'State')=lower($5)) order by c.id limit 50 offset $3`,[p.sector||null,search,offset,p.phase||'',p.region||'']);
- if(op==='inbox')return rows(`select i.mailbox_id,i.uid,i.uid_validity,i.sender,i.subject,i.received_at,left(i.body_text,12000) body_text,m.address,i.seen,i.trashed,${category} category
+ if(op==='inbox')return rows(`select i.mailbox_id,i.uid,i.uid_validity,i.sender,i.subject,i.received_at,left(i.body_text,12000) body_text,m.address,i.seen,i.trashed,jsonb_array_length(coalesce(i.attachment_names,'[]')) attachment_count,${category} category
    from inbox i join mailbox m on m.id=i.mailbox_id where i.folder='INBOX' and ($1::bigint is null or m.id=$1)
    and i.trashed=($3='Trash') and ($3 in ('','Trash','All') or $3=${category} or ($3='Inbox' and ${category} not in ('Automated','Bounced')))
    and (not $4 or not i.seen) and ($5='' or concat_ws(' ',i.sender,i.subject,i.body_text) ilike '%'||$5||'%')
    and ($6::date is null or received_at >= $6::date) and ($7::date is null or received_at < $7::date+1)
    order by received_at desc,mailbox_id,uid_validity desc,uid desc limit 50 offset $2`,[p.box||null,offset,p.folder||'',!!p.unread,search,...bounds]);
- if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail from delivery d join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
-   and ($3::bigint is null or mailbox_id=$3) and ($4='' or email ilike '%'||$4||'%') and ($5::int is null or step=$5)
+ if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail,b.subject,null::text company from delivery d join sequence_version b on b.id=d.version_id join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail,a.subject,a.company from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
+   and ($3::bigint is null or mailbox_id=$3) and ($4='' or concat_ws(' ',email,subject,company) ilike '%'||$4||'%') and ($5::int is null or step=$5)
    and ($6::date is null or coalesce(accepted_at,due_at)>=$6::date) and ($7::date is null or coalesce(accepted_at,due_at)<$7::date+1)
    order by coalesce(accepted_at,due_at) desc,email,message_id limit 50 offset $2`,[p.state||'',offset,p.box||null,search,p.step||null,...bounds]);
  check(false,'Unknown operation')
