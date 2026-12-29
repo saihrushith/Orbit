@@ -164,10 +164,10 @@ export async function action(db,p,verify){
  if(op==='history'){
    check(email(p.address));
    const items=await rows(`select * from (
-     select received_at as stamp,'Incoming' as kind,subject,body_text as body,null::jsonb as fields,null::text as signature,0 as step
+     select received_at as stamp,'Incoming' as kind,subject,body_text as body,uid,uid_validity,null::jsonb as fields,null::text as signature,0 as step
        from inbox where sender=$1 and mailbox_id=$2
-     union all select accepted_at,'Manual',subject,body,null,null,0 from manual where recipient=$1 and mailbox_id=$2 and state='accepted'
-     union all select d.accepted_at,'Campaign',v.subject,t.body,e.merge_snapshot,v.signature,d.step from delivery d
+     union all select accepted_at,'Manual',subject,body,null,null,null,null,0 from manual where recipient=$1 and mailbox_id=$2 and state='accepted'
+     union all select d.accepted_at,'Campaign',v.subject,t.body,null,null,e.merge_snapshot,v.signature,d.step from delivery d
      join contact c on c.id=d.contact_id join enrollment e on e.contact_id=d.contact_id join sequence_version v on v.id=d.version_id
      join template t on t.version_id=d.version_id and t.step=d.step
      where c.email=$1 and d.mailbox_id=$2 and d.state='accepted'
@@ -193,7 +193,7 @@ export async function action(db,p,verify){
  const bounds=[p.from||null,p.to||null];
  const category="coalesce(i.rating,case when i.sender ~* '^(postmaster|mailer-daemon)@' then 'Bounced' when i.subject ~* '^(out of office|automatic reply|auto.reply|away from)' then 'Automated' else 'Neutral' end)";
  if(op==='message'){
-   return one("select body_text from inbox where mailbox_id=$1 and uid=$2 and uid_validity=$3 and folder='INBOX'",[p.box,p.uid,p.validity])
+   return one("select body_text,body_html from inbox where mailbox_id=$1 and uid=$2 and uid_validity=$3 and folder='INBOX'",[p.box,p.uid,p.validity])
  }
  if(op==='triage'){
    check(Array.isArray(p.items)&&p.items.length>0&&p.items.length<=50);

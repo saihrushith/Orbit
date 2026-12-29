@@ -1,5 +1,6 @@
+import {emailDocument} from './emailDocument';
 import {aliases,detect,review} from './planner';
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useMemo} from 'react';
 import {Download,Paperclip} from 'lucide-react';
 import {request} from './Panels';
 
@@ -74,13 +75,34 @@ export function Latest({refresh,go}){
 }
 
 export function Body({parent}){
- const [body,set]=useState(parent.body_text),[error,fail]=useState('');
- useEffect(()=>{if(parent.body_text?.length<12000)return;let active=true;
- request('message',{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity}).then(r=>{if(active)set(r.body_text)}).catch(()=>{if(active)fail('Showing a partial message. Refresh to retry.')});
- return ()=>{active=false}},[parent]);
- return <>{error&&<p role="alert">{error}</p>}<pre>{body}</pre></>
+ const [message,set]=useState(null),[error,fail]=useState('');
+ const [plain,setPlain]=useState(false),[images,showImages]=useState(false),[expanded,expand]=useState(false);
+ const {mailbox_id:box,uid,uid_validity:validity}=parent;
+ useEffect(()=>{
+   let active=true;
+   request('message',{box,uid,validity}).then(data=>{
+     if(!active)return;
+     if(data)set(data);else fail('Original unavailable. Showing the saved text.')
+   }).catch(()=>{if(active)fail('Could not load the original. Showing the saved text.')});
+   return ()=>{active=false}
+ },[box,uid,validity]);
+ const view=useMemo(()=>message?.body_html?emailDocument(message.body_html,images):null,[message,images]);
+ const text=message?.body_text||parent.body_text||'';
+ if(!message&&!error)return <p role="status">Opening message…</p>;
+ return <div className="ol-message">
+   {error&&<p role="alert">{error}</p>}
+   {message?.body_html===null&&<p>Original formatting is pending inbox sync. Reopen this message after sync.</p>}
+   {view&&<div className="ol-message-tools">
+     <button aria-pressed={!plain} onClick={()=>setPlain(false)}>Formatted</button>
+     <button aria-pressed={plain} onClick={()=>setPlain(true)}>Plain text</button>
+     {!plain&&view.remote&&<button onClick={()=>showImages(!images)}>{images?'Hide external images':'Show images'}</button>}
+     {!plain&&<button onClick={()=>expand(!expanded)}>{expanded?'Standard view':'Expand'}</button>}
+   </div>}
+   {view&&!plain?<>{view.remote&&!images&&<p className="ol-image-hint">External images are hidden. Loading them can tell the sender you opened this email.</p>}
+     <iframe className={expanded?'ol-mail-frame expanded':'ol-mail-frame'} title="Formatted email" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={view.source}/>
+   </>:<pre>{text.replace(/\n(?:[ \t\r\u200b\u00a0]*\n){2,}/g,'\n\n')||'No text version available.'}</pre>}
+ </div>
 }
-
 export function AddContact({sector,execute}){
  const [fields,set]=useState({});
  const headers=Object.keys(aliases);

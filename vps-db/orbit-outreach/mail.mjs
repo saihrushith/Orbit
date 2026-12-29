@@ -23,6 +23,30 @@ export async function send(box,mail){
  const response=await smtp(box).sendMail(envelope(box,mail));
  if(response.rejected?.length)throw Error('Partial rejection')
 }
+const parseOptions={skipTextToHtml:true,maxInlinedImagesSize:1200000};
+function htmlBody(parsed){
+ const html=typeof parsed.html==='string'?parsed.html.replaceAll('\0',''):'';
+ // Leave room for the text part and JSON escaping under the dashboard response limit.
+ return Buffer.byteLength(JSON.stringify(html))<=2000000?html:''
+}
+
+// Only recover the original HTML. Never re-run classification, suppression or cursor updates.
+export async function recoverHtml(db,box,validity,imap){
+ const ids=(await db.query(`select uid from inbox where mailbox_id=$1 and folder='INBOX'
+   and uid_validity=$2 and body_html is null order by uid desc limit 5`,[box.id,validity])).rows;
+ if(!ids.length)return;
+ const pending=new Map(ids.map(({uid})=>[String(uid),'']));
+ const maxLength=6000000;
+ for await(const msg of imap.fetch([...pending.keys()].join(','),{uid:true,size:true,source:{start:0,maxLength}},{uid:true})){
+   if(!pending.has(String(msg.uid))||!msg.source||msg.size>maxLength)continue;
+   const parsed=await simpleParser(msg.source,parseOptions);
+   pending.set(String(msg.uid),htmlBody(parsed))
+ }
+ for(const [uid,html] of pending){
+   await db.query(`update inbox set body_html=$4 where mailbox_id=$1 and folder='INBOX'
+     and uid_validity=$2 and uid=$3 and body_html is null`,[box.id,validity,uid,html])
+ }
+}
 export async function receive(db,box,validity,uid,parsed){
  const sender=parsed.from?.value?.[0]?.address?.trim().toLowerCase()||'';
  const text=(parsed.text||'').slice(0,200000);
@@ -31,9 +55,9 @@ export async function receive(db,box,validity,uid,parsed){
  const address=failed||sender;
  const rating=bounce?'Bounced':classify(parsed);
  await transaction(db,async()=>{
-   const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients,rating)
-    values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11,$12) on conflict do nothing returning uid`,
-    [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text,rating]);
+   const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients,rating,body_html)
+    values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict do nothing returning uid`,
+    [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text,rating,htmlBody(parsed)]);
    if(r.rowCount){
     if(email(address)&&(!bounce||failed))await suppress(db,address,bounce?'hard_bounce':rating==='Opt-out'?'opt_out':'reply');
     await db.query('insert into event(info) values($1)',[(bounce?'Delivery notice':'Incoming mail')+' · '+box.address]);
@@ -53,12 +77,13 @@ export async function read(db,box){
    if(end>last&&folder.exists){
      for await(const msg of imap.fetch((last+1)+':'+end,{uid:true,source:true},{uid:true})){
        if(msg.uid<=last)continue;
-       const parsed=await simpleParser(msg.source,{skipImageLinks:true,skipTextToHtml:true});
+       const parsed=await simpleParser(msg.source,parseOptions);
        await receive(db,box,validity,msg.uid,parsed);
        if(++count>=50)break
      }
    }
    if(count>=50){await db.query("update mailbox set issue='Catching up' where id=$1",[box.id]);return false}
+   try{await recoverHtml(db,box,validity,imap)}catch{console.warn('HTML recovery deferred',box.id)}
    await db.query('update mailbox set checked_at=now(),issue=null,validity=$1,last_uid=$2 where id=$3',[validity,end,box.id]);return true
  }finally{imap.close()}
 }

@@ -141,3 +141,10 @@
 .orbit-lab .ol-selection p{margin:8px 0;font-size:13px;line-height:1.5}
 .orbit-lab .ol-selection [role=region]{margin-top:14px;max-height:360px;overflow:auto;padding-right:6px}
 .orbit-lab .ol-selection .ol-line{flex-wrap:wrap;gap:8px}
+.orbit-lab .ol-message{margin-top:16px;min-width:0}
+.orbit-lab .ol-message-tools{display:flex;flex-wrap:wrap;gap:6px;border-top:1px solid var(--line);padding:14px 0}
+.orbit-lab .ol-message-tools button[aria-pressed=true]{color:#065f55;background:#e3f6f0;border-color:#9cd6c8}
+.orbit-lab .ol-message-tools button:last-child:not([aria-pressed]){margin-left:auto}
+.orbit-lab .ol-image-hint{font-size:13px;margin:0 0 12px}
+.orbit-lab .ol-mail-frame{display:block;width:100%;height:clamp(340px,64vh,780px);background:white;border:1px solid var(--line);border-radius:10px}
+.orbit-lab .ol-mail-frame.expanded{height:90vh}

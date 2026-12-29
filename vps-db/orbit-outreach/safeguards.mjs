@@ -8,6 +8,8 @@ export async function upgrade(db){
  CREATE TABLE IF NOT EXISTS permission (
    email text PRIMARY KEY REFERENCES contact(email), evidence text NOT NULL,
    recorded_at timestamptz NOT NULL DEFAULT now(), token uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
+ ALTER TABLE inbox ADD COLUMN IF NOT EXISTS body_html text;
+ CREATE INDEX IF NOT EXISTS inbox_missing_html ON inbox(mailbox_id,uid_validity,uid DESC) WHERE body_html IS NULL;
  ALTER TABLE manual ADD COLUMN IF NOT EXISTS request_id uuid;
  CREATE UNIQUE INDEX IF NOT EXISTS manual_request ON manual(request_id);
  CREATE TABLE IF NOT EXISTS domain_hold(domain text PRIMARY KEY, reason text NOT NULL, since timestamptz DEFAULT now());
