@@ -1,3 +1,4 @@
+import {validMapping} from './mailboxImport.js';
 import {AddContact,Worker,Body,Attach,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
 import {ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Inbox,Clock3,Send,Layers,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
@@ -19,37 +20,52 @@ export function Mailboxes({info,execute}){
  const [fields,setFields]=useState({address:'',name:'',password:''}),[headers,setHeaders]=useState([]),[map,setMap]=useState({}),[ids,setIds]=useState([]),[progress,setProgress]=useState('');
  const w=useRef();
  useEffect(()=>()=>w.current?.terminate(),[]);
- function connect(accounts){
+ const [issues,setIssues]=useState([]);
+ const [busy,setBusy]=useState(false);
+ function connect(accounts,skipped=[]){
    execute(async()=>{
-    let done=0;const failed=[];
-    for(const record of accounts){
-     setProgress('Testing '+(done+1)+' / '+accounts.length);
-     try{await request('box',record)}catch{failed.push(record.address||'missing email')}
-     record.password='';done++
+    setBusy(true);
+    const failed=[...skipped];
+    let verified=0;
+    for(const [index,record] of accounts.entries()){
+     setProgress('Testing '+(index+1)+' / '+accounts.length);
+     const address=record.address.trim().toLowerCase();
+     const name=record.name.trim()||info.boxes.find(b=>b.address===address)?.display_name||address.split('@')[0];
+     try{
+       await request('box',{address,name,password:record.password});
+       verified++;
+     }catch(error){
+       const reason=['Domain not configured','SMTP or IMAP verification failed','Check mailbox details'].includes(error.message)?error.message:'Connection failed. Check your session and retry.';
+       failed.push((record.line?'Row '+record.line:'Mailbox')+' · '+reason);
+     }finally{record.password=''}
     }
-    setFields({address:'',name:'',password:''});setHeaders([]);setProgress('');
-    return (done-failed.length)+' verified. '+(failed.length?'Check '+failed.join(', '):'New accounts start disabled.')
+    setFields({address:'',name:'',password:''});setHeaders([]);setProgress('');setBusy(false);setIssues(failed);
+    return verified+' verified. '+(failed.length?failed.length+' need attention. ':'')+'New accounts start disabled.'
    })
  }
  function upload(file){
    if(!file)return;
-   w.current?.terminate();setHeaders([]);
-   w.current=new Worker(new URL('./import.worker.js',import.meta.url),{type:'module'});
-   w.current.onmessage=({data})=>{
-    if(data.error){setProgress(data.error);return}
-    if(data.accounts){w.current.terminate();connect(data.accounts);return}
-    setHeaders(data.headers);
-    setMap(Object.fromEntries(Object.entries({address:/^e-?mail( id| address)?$|^address$/i,name:/^(sender |display |full )?name$/i,password:/password/i}).map(([k,re])=>[k,data.headers.findIndex(x=>re.test(x))])))
+   w.current?.terminate();setHeaders([]);setIssues([]);setProgress('Reading file…');setBusy(true);
+   const worker=new Worker(new URL('./import.worker.js',import.meta.url),{type:'module'});
+   w.current=worker;
+   function fail(message){worker.terminate();setProgress(message);setHeaders([]);setBusy(false)}
+   worker.onerror=()=>fail('Could not read the file. Save as XLSX, CSV or TSV and retry.');
+   worker.onmessage=({data})=>{
+    if(data.error){fail(data.error);return}
+    if(data.accounts){worker.terminate();setHeaders([]);setBusy(false);connect(data.accounts,data.issues);return}
+    setHeaders(data.headers);setMap(data.mapping);setProgress('');setBusy(false)
    };
-   w.current.postMessage({file,mailboxes:true});
+   worker.postMessage({file,mailboxes:true});
  }
- return <><article><h3>Connect Hostinger accounts</h3><p>Verify SMTP and IMAP without sending a message. Only use a private file with Email, Name and Password. Delete the plaintext file after setup.</p>
- <section>{Object.keys(fields).map(key=><label key={key}>{key}<input type={key==='password'?'password':'text'} autoComplete="off" value={fields[key]} onChange={e=>setFields({...fields,[key]:e.target.value})}/></label>)}</section>
- <button disabled={!Object.values(fields).every(Boolean)} onClick={()=>connect([{...fields}])}>Verify account</button>
- <a download="orbit-mailboxes.csv" href="data:text/csv;charset=utf-8,Email%2CName%2CPassword%0D%0A">Download mailbox headers</a>
- <label>Bulk connection<input type="file" accept=".csv,.xlsx,.tsv" onChange={e=>upload(e.target.files[0])}/></label>
- {headers.length>0&&<><section>{Object.keys(map).map(k=><label key={k}>{k}<select value={map[k]} onChange={e=>setMap({...map,[k]:Number(e.target.value)})}><option value={-1}>Choose column</option>{headers.map((h,i)=><option key={h} value={i}>{h}</option>)}</select></label>)}</section>
- <button disabled={Object.values(map).includes(-1)||new Set(Object.values(map)).size!==3} onClick={()=>w.current.postMessage({boxMap:map})}>Verify mapped accounts</button></>}<p>{progress}</p></article>
+ return <><article><h3>Connect Hostinger accounts</h3><p>Verify SMTP and IMAP without sending a message. Use Email and Password in the first worksheet. Name is optional. If blank, Orbit keeps the existing sender name or uses the part before @. Delete the plaintext file after setup.</p>
+ <section>{Object.keys(fields).map(key=><label key={key}>{key}{key==='name'?' (optional)':''}<input disabled={busy} type={key==='password'?'password':'text'} autoComplete="off" value={fields[key]} onChange={e=>setFields({...fields,[key]:e.target.value})}/></label>)}</section>
+ <button disabled={busy||!fields.address.trim()||!fields.password.trim()} onClick={()=>connect([{...fields}])}>Verify account</button>
+ <a download="orbit-mailboxes.csv" href="data:text/csv;charset=utf-8,Email%2CPassword%0D%0A">Download mailbox headers</a>
+ <label>Bulk connection<input type="file" disabled={busy} accept=".csv,.xlsx,.tsv" onChange={e=>{upload(e.target.files[0]);e.target.value=''}}/></label>
+ {headers.length>0&&<><section>{Object.keys(map).map(k=><label key={k}>{k==='name'?'Name (optional)':k==='address'?'Email':'Password'}<select value={map[k]} onChange={e=>setMap({...map,[k]:Number(e.target.value)})}><option value={-1}>{k==='name'?'Use default name':'Choose column'}</option>{headers.map((h,i)=><option key={h} value={i}>{h}</option>)}</select></label>)}</section>
+ {!validMapping(map)&&<p>Choose separate email and password columns. Leave Name on its default if omitted.</p>}
+ <button disabled={busy||!validMapping(map)} onClick={()=>{setBusy(true);w.current.postMessage({boxMap:map})}}>Verify mapped accounts</button></>}<p role="status">{progress}</p>
+ {issues.length>0&&<details open><summary>Check {issues.length} rows</summary>{issues.map((issue,i)=><p key={i}>{issue}</p>)}</details>}</article>
  <article><div className="olab-days"><button onClick={()=>setIds(ids.length?[]:info.boxes.map(b=>b.id))}>{ids.length?'Clear selection':'Select all'}</button>
  {[true,false].map(enabled=><button key={String(enabled)} disabled={!ids.length} onClick={()=>execute(async()=>{await request('enable',{ids,enabled});setIds([]);return 'Accounts updated'})}>{enabled?'Enable':'Disable'} selected</button>)}</div>
  <table><thead><tr><th>Mailbox</th><th>Status</th><th>Last sync · IST</th></tr></thead><tbody>{info.boxes.map(b=><tr key={b.id}><td><label><input type="checkbox" checked={ids.includes(b.id)} onChange={e=>setIds(e.target.checked?[...ids,b.id]:ids.filter(x=>x!==b.id))}/>{b.address}</label></td><td>{b.issue||(b.enabled?'Enabled':'Disabled')}</td><td>{fmt(b.checked_at)}</td></tr>)}</tbody></table></article></>
