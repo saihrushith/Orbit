@@ -62,7 +62,9 @@ export default function Outreach({onSwitchPortal,onLogout}){
  }
  function save(){
    execute(async()=>{
-     const r=await request('save',{revision,value:{settings,days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml}});
+     const startAt=settings.startAt||new Date().toLocaleString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,16).replace(' ','T');
+     const r=await request('save',{revision,value:{settings:{...settings,startAt},days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml}});
+     if(!settings.startAt)setSettings(old=>({...old,startAt:old.startAt||startAt}));
      setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
    })
  }
@@ -143,7 +145,16 @@ export default function Outreach({onSwitchPortal,onLogout}){
  },[menu]);
  const paused=info?.config.paused;
  const editing=[0,2,12].includes(tab);
- const state=tab===3?'Simulation':!info?'Local preview':!info.live?'Service connected · Delivery off':paused?'Campaign paused':info.review?.gate||(!info.review?'Checks unavailable':'Sending enabled');
+ const missingSetup=[
+   [!settings.identity?.trim(),'Business address',0],
+   [!settings.domainLimit,'Domain limit',0],
+   [!valid,'Sending window and limits',0],
+   [!subject.trim(),'Subject',2],
+   ...drafts.map((body,i)=>[!body.trim(),i?'Follow-up '+i:'Initial email',2,i]),
+   [!signature?.trim(),'Signature',2]
+ ].filter(([missing])=>missing);
+ const automatic=!info?.review?'Checks unavailable':!info.config.version_id?'Auto · Setup needed':info.review.gate||(!info.review.domains.some(d=>+d.healthy>0)?'Auto · Waiting for sender':!+info.review.audience.total?'Auto · Waiting for contacts':!+info.review.audience.fresh&&+info.review.queue.pending===+info.review.queue.manual?'Auto · Waiting for eligible contacts':'Automation on');
+ const state=tab===3?'Simulation':!info?'Local preview':!info.live?'Service connected · Delivery off':paused?'Campaign paused':automatic;
  const ready=info?.config.version_id&&info.review&&info.review.revision===info.config.revision&&['','Scheduled start'].includes(info.review.gate)&&info.review.domains.some(d=>+d.healthy>0)&&!+info.review.queue.uncertain;
  return <div className="orbit-lab">
  {menu&&<button aria-label="Close navigation" className="ol-shade" onClick={()=>showMenu(false)}/>}
@@ -163,7 +174,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <header>
    <button className="ol-menu" ref={trigger} aria-expanded={menu} aria-label="Open navigation" onClick={()=>showMenu(true)}><Menu/></button>
    <h1>{tabs[tab]}</h1>
-   <span className={'ol-state'+(state==='Sending enabled'?' active':'')}>{state}</span>
+   <span className={'ol-state'+(state==='Automation on'||state.startsWith('Auto · Waiting for contacts')?' active':'')}>{state}</span>
    <div className="ol-tools">
     <button className="ol-refresh" aria-label="Refresh" title="Refresh" disabled={saving} onClick={()=>execute(async()=>{await reload(!info);return 'Refreshed'})}><RefreshCw/></button>
     {info?.mailStudio&&[6,8,7].includes(tab)&&<button className={info.config.manual_paused?'ol-primary':''} onClick={()=>execute(async()=>{await request('manualPause',{paused:!info.config.manual_paused});return info.config.manual_paused?'Manual mail resumed':'Manual mail paused. Campaign settings unchanged.'})}>{info.config.manual_paused?'Resume manual mail':'Pause manual mail'}</button>}
@@ -172,7 +183,13 @@ export default function Outreach({onSwitchPortal,onLogout}){
    </div>
  </header>
  {(notice||saving)&&<p className="ol-notice" role="status">{saving?'Working…':notice}</p>}
- {tab===0&&<p>Contacts are selected at 00:30 IST. Sending hours use recipient time.</p>}
+ {info&&[0,1,2,12].includes(tab)&&<p className="ol-notice">{paused?'Campaign paused by an operator. Saving or importing will keep it paused.':!info.live?'Delivery is off.':!info.config.version_id?'One-time setup · Save your schedule and drafts to start automatically with eligible contacts. Pause first to keep sending on hold.':'Automation is on. Eligible imports enter the saved schedule automatically. You can close this page.'}</p>}
+ {info&&!info.config.version_id&&editing&&<div className="olab-days">
+   <strong>{missingSetup.length?'Finish setup':'Ready to save'}</strong>
+   {missingSetup.map(([,label,target,index])=><button key={label} onClick={()=>{if(index!==undefined)setStep(index);go(target)}}>{label} →</button>)}
+   {missingSetup.some(([, , ,index])=>index>0)&&<small>Remove unused follow-ups in Drafts.</small>}
+ </div>}
+ {tab===0&&<p>Orbit checks for eligible contacts about every five minutes on sending days. The worker runs with this dashboard closed. Daily limits reset at midnight IST.</p>}
  {info&&tab===0&&<label>Pause from · IST<input type="datetime-local" value={pauseAt} onChange={e=>setPauseAt(e.target.value)}/></label>}
  {info&&tab===1&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
  {tab===12&&<><article><h3>Sequence calendar</h3>
@@ -199,10 +216,10 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {tab===0&&<>
  <section className="olab-stats">{[['Fresh per day',fresh*boxes],['At full sequence',demand*boxes],['Slots per mailbox',available],['Spare slots per mailbox',remaining]].map(([label,value])=><article key={label}>{label}<b>{valid?value.toLocaleString():'—'}</b></article>)}</section>
  <article><h3>Launch safeguards</h3><section>
- <label>Start from · IST<input type="datetime-local" value={settings.startAt||''} onChange={e=>update({startAt:e.target.value})}/></label>
+ <label>Start from · IST (blank starts on save)<input type="datetime-local" value={settings.startAt||''} onChange={e=>update({startAt:e.target.value})}/></label>
  {number('domainLimit','Recipients per domain · rolling 24h')}
  <label>Business name, contact and postal address<input maxLength={400} value={settings.identity||''} onChange={e=>update({identity:e.target.value})}/></label></section>
- <p>The business line and unsubscribe link are added to every sequence step. Record consent on Sheet. Manual mail uses Sydney hours.</p></article>
+ <p>The business line and unsubscribe link are added to every sequence step. Record consent on Sheet. New manual messages have separate pause and scheduling controls.</p></article>
  <article><h3>Recipient hours</h3><p>Each window uses local Australian time. Sydney is the fallback for unknown states.</p>
  <div className="olab-days">{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d,i)=><button key={d} aria-pressed={days.includes(i)} onClick={()=>{update({});setDays(days.includes(i)?days.filter(n=>n!==i):[...days,i])}}>{d}</button>)}</div>
  <section>{['start','end'].map(k=><label key={k}>{k==='start'?'Start':'End'}<input type="time" value={settings[k]} onChange={e=>update({[k]:e.target.value})}/></label>)}

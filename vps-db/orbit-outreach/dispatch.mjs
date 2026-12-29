@@ -84,19 +84,25 @@ export async function previewSelection(db,now=DateTime.now()){
 }
 
 export async function plan(db,now=DateTime.now()){
- const day=now.setZone(IST).startOf('day'),cut=day.plus({minutes:30});
- if(now<cut)return;
+ const day=now.setZone(IST).startOf('day');
  await transaction(db,async()=>{
   const cfg=(await db.query('select * from config for share')).rows[0];
   if(!allowed(cfg,now))return;
   const {fresh}=cfg.value.settings;
   const local=now.setZone('Australia/Sydney');
   if(!cfg.value.days.includes(local.weekday-1)||cfg.value.holidays.includes(local.toISODate()))return;
-  const boxes=(await db.query(`insert into daily(day,mailbox_id,allowance)
-    select $3,id,$4 from mailbox where ${healthyAtCutoff} on conflict do nothing returning mailbox_id`,
-    [cut.toISO(),now.toISO(),day.toISODate(),fresh])).rows;
-  if(!boxes.length||!fresh)return;
-  await allocate(db,boxes.map(x=>x.mailbox_id),cfg.value.settings,day,cut,async selected=>{
+  if(!fresh)return;
+  // Refill unused slots after late imports. A durable per-sender timestamp
+  // keeps retries bounded across restarts. The allocator counts reservations.
+  const boxes=(await db.query(`insert into daily(day,mailbox_id,allowance,planned_at)
+    select $3,id,$4,$2 from mailbox m where ${healthyAtCutoff}
+    and not exists(select from daily d where d.day=$3 and d.mailbox_id=m.id
+      and d.planned_at>$2::timestamptz-interval '5 minutes')
+    on conflict(day,mailbox_id) do update set planned_at=excluded.planned_at,allowance=excluded.allowance
+      where daily.planned_at is null or daily.planned_at<=excluded.planned_at-interval '5 minutes'
+    returning mailbox_id`,[now.toISO(),now.toISO(),day.toISODate(),fresh])).rows;
+  if(!boxes.length)return;
+  await allocate(db,boxes.map(x=>x.mailbox_id),cfg.value.settings,day,now,async selected=>{
    await db.query(`with picks as (select * from jsonb_to_recordset($1::jsonb) as p(cid bigint,bid bigint,msg text)),
      enrolled as (insert into enrollment(contact_id,mailbox_id,company_key,version_id,merge_snapshot)
      select c.id,b.id,c.company_key,$2,c.fields||jsonb_build_object('Sender Name',b.display_name)

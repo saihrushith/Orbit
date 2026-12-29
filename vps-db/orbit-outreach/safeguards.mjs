@@ -12,6 +12,13 @@ export async function upgrade(db){
  CREATE INDEX IF NOT EXISTS inbox_missing_html ON inbox(mailbox_id,uid_validity,uid DESC) WHERE body_html IS NULL;
  ALTER TABLE manual ADD COLUMN IF NOT EXISTS request_id uuid;
  ALTER TABLE config ADD COLUMN IF NOT EXISTS manual_paused boolean NOT NULL DEFAULT false;
+ -- Only the untouched initial configuration inherited a default hold.
+ -- Never clear a pause on a configured campaign or on a subsequent restart.
+ ALTER TABLE config ALTER COLUMN paused SET DEFAULT false;
+ ALTER TABLE config ADD COLUMN IF NOT EXISTS auto_ready_migrated boolean;
+ UPDATE config SET paused=CASE WHEN revision=0 AND version_id IS NULL AND value='{}'::jsonb
+   THEN false ELSE paused END, auto_ready_migrated=true WHERE auto_ready_migrated IS NULL;
+ ALTER TABLE daily ADD COLUMN IF NOT EXISTS planned_at timestamptz;
  ALTER TABLE manual ADD COLUMN IF NOT EXISTS independent boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS html text, ADD COLUMN IF NOT EXISTS company text;
  ALTER TABLE template ADD COLUMN IF NOT EXISTS html text;
  ALTER TABLE sequence_version ADD COLUMN IF NOT EXISTS footer_html text;

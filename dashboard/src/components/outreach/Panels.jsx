@@ -85,7 +85,7 @@ function SelectionTest(){
  }
  return <div className="ol-selection">
    <button className="ol-primary" disabled={busy} onClick={run}>{busy?'Checking contacts…':'Test daily selection'}</button>
-   <p>Preview with the cutoff set to now. No mail is queued or sent.</p>
+   <p>Preview eligible contacts now. No mail is queued or sent.</p>
    {error&&<p role="alert">{error}</p>}
    {result&&<div role="region" aria-label="Selection preview">
      <div className="ol-line"><strong role="status">{result.total.toLocaleString()} selected · {result.senders.length} healthy mailboxes</strong><button onClick={()=>setResult(null)}>Close preview</button></div>
@@ -93,7 +93,7 @@ function SelectionTest(){
      {!result.senders.length?<p>Enable a verified mailbox and let inbox sync finish. Check domain holds in Launch centre.</p>:!result.total&&<p>Check consent, priority dates, company assignments and remaining slots. Existing enrollments and stopped contacts are excluded.</p>}
      {!!result.senders.length&&<details><summary>Contacts per mailbox</summary>{result.senders.map(b=><p key={b.address}>{b.address} · {b.count}</p>)}</details>}
      {!!result.sample.length&&<details><summary>Preview {result.sample.length} of {result.total} assignments</summary>{result.sample.map(c=><p key={c.email}>{c.email} ← {c.sender}</p>)}</details>}
-     <p>This test ignores pause, calendar and whether selection already ran today. Existing first emails still use slots. Assignments may change on each run. Delivery limits apply separately.</p>
+     <p>This test ignores pause, calendar and the five-minute check interval. Existing first emails still use slots. Assignments may change on each run. Delivery limits apply separately.</p>
    </div>}
  </div>
 }
@@ -148,7 +148,7 @@ export function Overview({info,refresh,go}){
      </article>
      <article><div className="ol-line"><h3>Sending schedule</h3><button className="ol-link" onClick={()=>go(0)}>Edit schedule <ChevronRight/></button></div>
        <div className="ol-schedule">
-         <div><Clock3/><b>00:30 IST</b><span>Daily contact selection</span></div>
+         <div><Clock3/><b>Every 5 min</b><span>Automatic selection</span></div>
          <div><CalendarClock/><b>{schedule?schedule.start+' – '+schedule.end:'Not set'}</b><span>Recipient local time</span></div>
          <div><Send/><b>{schedule?number(schedule.fresh):'Not set'}</b><span>First emails per mailbox</span></div>
        </div>
@@ -247,7 +247,7 @@ export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,pr
    const evidence=window.prompt('Record permission for '+chosen.length+' selected contacts. Enter consent basis, date, scope and evidence reference. Suppressed contacts stay stopped.');
    if(evidence)execute(async()=>{const result=await request('permission',{emails:chosen,evidence});patch({});return result.added+' consent records added'})
  }}>Record consent</button>
- <button disabled={!chosen.length} onClick={()=>{if(window.confirm('Stop future outreach to '+chosen.length+' contacts?'))execute(async()=>{await request('stop',{emails:chosen});patch({});return 'Contacts suppressed'})}}>Stop selected</button></div><details open={priority}><summary>Custom queue · prioritise selected contacts</summary><p>Prioritise these rows at the next 00:30 IST selection after the chosen time. The same fresh limit, contact exclusions and mailbox rules apply. Existing assignments stay unchanged.</p><section><label>How many on this page<input type="number" min={1} max={50} value={amount} onChange={e=>setAmount(+e.target.value)}/></label>
+ <button disabled={!chosen.length} onClick={()=>{if(window.confirm('Stop future outreach to '+chosen.length+' contacts?'))execute(async()=>{await request('stop',{emails:chosen});patch({});return 'Contacts suppressed'})}}>Stop selected</button></div><details open={priority}><summary>Custom queue · prioritise selected contacts</summary><p>Prioritise these rows at the next automatic check after the chosen time. The same fresh limit, contact exclusions and mailbox rules apply. Existing assignments stay unchanged.</p><section><label>How many on this page<input type="number" min={1} max={50} value={amount} onChange={e=>setAmount(+e.target.value)}/></label>
  <button disabled={!Number.isInteger(amount)||amount<1||amount>50||!data?.length} onClick={()=>choose(data.filter(r=>r.consented&&!r.reason&&!r.address).slice(0,amount).map(r=>r.email))}>Select eligible contacts</button>
  <span>{chosen.length} selected</span></section><label>Eligible from · IST<input type="datetime-local" value={when} onChange={e=>schedule(e.target.value)}/></label><div className="olab-days">{[false,true].map(clear=><button key={String(clear)} disabled={!chosen.length} onClick={()=>execute(async()=>{const r=await request("priority",{clear,when,ids:data.filter(c=>chosen.includes(c.email)).map(c=>c.id)});patch({});return r.count+" eligible contacts updated"})}>{clear?"Clear priority":"Prioritise selected"}</button>)}</div></details>
  {priority&&<details open><summary>Change timing of assigned messages</summary><p>Choose pending first emails or follow-ups. Leaving time blank makes them due now. Campaign hours, pause and limits still apply.</p>
