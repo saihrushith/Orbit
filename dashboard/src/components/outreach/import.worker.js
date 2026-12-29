@@ -1,3 +1,5 @@
+import {mailboxSheet,mailboxRows} from './mailboxImport.js';
+let offset=0;
 import Excel from 'exceljs';
 import { detect, review, allocate } from './planner.js';
 let headers=[], rows=[], contacts=[];
@@ -36,18 +38,23 @@ self.onmessage=async ({data})=>{
           raw.push(cells);
         });
       }else raw=csv(await file.text());
+      if(data.mailboxes){
+        const sheet=mailboxSheet(raw);
+        rows=sheet.rows;offset=sheet.offset;
+        self.postMessage({headers:sheet.headers,mapping:sheet.mapping});
+        return;
+      }
       if(raw.length<2)throw Error('Include headers and at least one contact.');
       headers=Array.from(raw.shift(),v=>String(v??'').trim());
       if(headers.some(h=>!h)||new Set(headers.map(h=>h.toLowerCase())).size!==headers.length)
         throw Error('Give each column a unique, non-empty header.');
-      if(!data.mailboxes&&headers.some(h=>/password|app secret|api key|access token/i.test(h)))throw Error('Choose a contacts file without credentials.');
+      if(!data.mailboxes&&headers.some(h=>/password|app secret|api key|access token/i.test(h)))throw Error('Use Mailboxes → Bulk connection for email and password files. Remove credentials from contact lists.');
       rows=raw;
       self.postMessage({headers,mapping:detect(headers),total:rows.length});
     }else if(data.batch!=null){
       self.postMessage({batch:contacts.slice(data.batch,data.batch+500)});
     }else if(data.boxMap){
-      const {address,name,password}=data.boxMap;
-      self.postMessage({accounts:rows.filter(r=>r.some(Boolean)).map(r=>({address:r[address],name:r[name],password:r[password]}))});
+      self.postMessage(mailboxRows(rows,data.boxMap,offset));
       rows=[];
     }else if(data.mapping){
       const result=review(headers,rows,data.mapping);

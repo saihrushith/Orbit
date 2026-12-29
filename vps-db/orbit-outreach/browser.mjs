@@ -75,6 +75,13 @@ try{
  await click('Month by month');await page.locator('progress').first().waitFor();
  const pending=page.waitForEvent('download');await click('Download Excel');assert.equal((await pending).suggestedFilename(),'Orbit-Activity.xlsx');
  await click('Mailboxes');await page.getByText('Verify account',{exact:true}).waitFor();
+ const accounts=new Excel.Workbook();
+ accounts.addWorksheet('Mailboxes').addRows([['Email','Password'],['demo@example.org','dummy test value']]);
+ await page.getByLabel('Bulk connection').setInputFiles({name:'mailboxes.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await accounts.xlsx.writeBuffer())});
+ const mapped=page.getByRole('button',{name:'Verify mapped accounts'});
+ await mapped.waitFor();
+ assert.equal(await mapped.isEnabled(),true);
+ assert.equal(await page.getByText('dummy test value').count(),0);
  await click('Follow-up gaps');await page.getByText('Sequence calendar').waitFor();
  await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
  await click('Sent');await page.getByRole('button',{name:'manual@example.com'}).waitFor();
