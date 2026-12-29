@@ -64,11 +64,11 @@ try{
  await page.locator('input[type=file]').setInputFiles({name:'upload.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
  await page.getByText('1 source rows').waitFor();
  await click('Check rows');await page.getByText('1 unique contacts').waitFor();
- await click('Drafts');await click('+ Follow-up');await page.locator('textarea').first().fill('New follow up');await click('Save schedule & drafts');
+ await click('Drafts');await click('+ Follow-up');await page.getByRole('textbox',{name:'Campaign message'}).fill('New follow up');await click('Save schedule & drafts');
  await page.getByText(/Saved\. Existing/).waitFor();
  await page.reload();await page.getByText(/Service connected/).waitFor();
- await click('Drafts');await click('Follow-up 2');assert.equal(await page.locator('textarea').first().inputValue(),'New follow up');
- await click('Prepare test email');await page.getByLabel('Subject',{exact:true}).waitFor();await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
+ await click('Drafts');await click('Follow-up 2');assert.equal(await page.getByRole('textbox',{name:'Campaign message'}).innerText(),'New follow up');
+ await click('Prepare test email');await page.getByLabel('Subject',{exact:true}).waitFor();page.once('dialog',dialog=>dialog.accept());await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
  await page.getByText('Edit contact',{exact:true}).first().click();await page.locator('details[open]').getByLabel('Designation',{exact:true}).first().fill('Director');await click('Save contact');await page.getByText('Contact updated',{exact:true}).waitFor();await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
  const frame=page.frameLocator('iframe[title="Formatted email"]');
  await frame.getByRole('heading',{name:'Interested'}).waitFor();
@@ -98,6 +98,9 @@ try{
  await click('Follow-up gaps');await page.getByText('Sequence calendar').waitFor();
  await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
  await click('Sent');await page.getByRole('button',{name:'manual@example.com'}).waitFor();
- await click('New email');await page.locator('input[type=file]').setInputFiles({name:'test.txt',mimeType:'text/plain',buffer:Buffer.from('test')});await click('test.txt ×');assert.equal(await page.getByRole('button',{name:'Queue message'}).isDisabled(),true);
+ await click('New email');
+ await page.getByRole('textbox',{name:'Message',exact:true}).fill('Hello from Orbit');
+ await click('Preview');await page.frameLocator('iframe[title="Email preview"]').getByText('Hello from Orbit').waitFor();await click('Edit message');
+ await page.locator('input[type=file]').setInputFiles({name:'test.txt',mimeType:'text/plain',buffer:Buffer.from('test')});await click('test.txt ×');assert.equal(await page.getByRole('button',{name:'Send now'}).isDisabled(),true);
  console.log('Outreach browser integration passed')
 }finally{await browser?.close();await site?.close();service.kill()}

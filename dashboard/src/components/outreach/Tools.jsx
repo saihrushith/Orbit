@@ -22,22 +22,6 @@ export function DownloadRows({rows,name}){
  return <><button disabled={busy||!rows.length} onClick={download}><Download/>{busy?'Preparing…':'Download Excel'}</button>{error&&<span role="alert">{error}</span>}</>
 }
 
-export function Attach({form,set}){
- const [error,fail]=useState(''),[busy,lock]=useState(false);
- async function add(e){
-  const files=Array.from(e.target.files);e.target.value='';fail('');
-  if(files.length>5||files.reduce((n,f)=>n+f.size,0)>2000000||files.some(f=>!f.size||!/[.](pdf|png|jpe?g|txt|csv|xlsx|docx)$/i.test(f.name))){fail('Choose up to 5 supported files, 2 MB total.');return}
-  lock(true);set(v=>({...v,loadingFiles:true}));
-  try{
-   const items=await Promise.all(files.map(file=>new Promise((resolve,reject)=>{
-    const reader=new FileReader();reader.onload=()=>resolve({name:file.name,data:reader.result.split(',')[1]});reader.onerror=reject;reader.readAsDataURL(file)
-   })));
-   set(v=>({...v,files:items,loadingFiles:false}))
-  }catch{fail('Unable to read files.');set(v=>({...v,loadingFiles:false}))}finally{lock(false)}
- }
- return <><label><Paperclip/> {form.files?.length?'Replace files':'Attach files'} · 2 MB total<input type="file" multiple disabled={busy} accept=".pdf,.png,.jpeg,.jpg,.txt,.csv,.xlsx,.docx" onChange={add}/></label>
- {form.files?.map((f,i)=><button key={i} onClick={()=>set({...form,files:form.files.filter((_,j)=>i!==j)})}>{f.name} ×</button>)}{error&&<p role="alert">{error}</p>}</>
-}
 export function Dates({filter,patch}){
  return <>{['from','to'].map(k=><label key={k}>{k==='from'?'From':'To'} · IST<input type="date" min={k==='to'?filter.from:undefined} max={k==='from'?filter.to:undefined} value={filter[k]||''} onChange={e=>patch({[k]:e.target.value})}/></label>)}</>
 }
@@ -92,6 +76,14 @@ export function Body({parent}){
  return <div className="ol-message">
    {error&&<p role="alert">{error}</p>}
    {message?.body_html===null&&<p>Original formatting is pending inbox sync. Reopen this message after sync.</p>}
+   {message?.attachment_names?.map((file,index)=><button key={index} onClick={async()=>{
+     try{
+       const {data}=await request('attachment',{box,uid,validity,index});
+       const link=document.createElement('a');
+       link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}));
+       link.download=file.name.replace(/[^a-z0-9_. -]/gi,'_');link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+     }catch{fail('Attachment unavailable here. Open the original in webmail for large or unsupported files.')}
+   }}><Paperclip/>{file.name} · {Math.ceil(file.size/1024)} KB</button>)}
    {view&&<div className="ol-message-tools">
      <button aria-pressed={!plain} onClick={()=>setPlain(false)}>Formatted</button>
      <button aria-pressed={plain} onClick={()=>setPlain(true)}>Plain text</button>

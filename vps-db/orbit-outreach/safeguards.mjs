@@ -8,9 +8,14 @@ export async function upgrade(db){
  CREATE TABLE IF NOT EXISTS permission (
    email text PRIMARY KEY REFERENCES contact(email), evidence text NOT NULL,
    recorded_at timestamptz NOT NULL DEFAULT now(), token uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
- ALTER TABLE inbox ADD COLUMN IF NOT EXISTS body_html text;
+ ALTER TABLE inbox ADD COLUMN IF NOT EXISTS body_html text, ADD COLUMN IF NOT EXISTS attachment_names jsonb;
  CREATE INDEX IF NOT EXISTS inbox_missing_html ON inbox(mailbox_id,uid_validity,uid DESC) WHERE body_html IS NULL;
  ALTER TABLE manual ADD COLUMN IF NOT EXISTS request_id uuid;
+ ALTER TABLE config ADD COLUMN IF NOT EXISTS manual_paused boolean NOT NULL DEFAULT false;
+ ALTER TABLE manual ADD COLUMN IF NOT EXISTS independent boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS html text, ADD COLUMN IF NOT EXISTS company text;
+ ALTER TABLE template ADD COLUMN IF NOT EXISTS html text;
+ ALTER TABLE sequence_version ADD COLUMN IF NOT EXISTS footer_html text;
+ CREATE TABLE IF NOT EXISTS letter_library(id bigint generated always as identity primary key,name text not null,value jsonb not null,created_at timestamptz not null default now());
  CREATE UNIQUE INDEX IF NOT EXISTS manual_request ON manual(request_id);
  CREATE TABLE IF NOT EXISTS domain_hold(domain text PRIMARY KEY, reason text NOT NULL, since timestamptz DEFAULT now());
  CREATE INDEX IF NOT EXISTS manual_claim ON manual(claimed_at);
@@ -72,4 +77,23 @@ export function classify(parsed){
  if(/\b(interested|let.s (talk|meet)|schedule a call|book a meeting)\b/i.test(text))return 'Hot';
  if(/\b(more (details|information)|tell me more|send details)\b/i.test(text))return 'Warm';
  return 'Neutral'
+}
+
+// Manual mail can be used before a sequence exists. Saved lower limits still apply.
+export const manualDefaults={limit:30,domainLimit:100,min:60,max:60};
+import sanitize from 'sanitize-html';
+export const escapeText=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+export function cleanLetter(value){
+ if(!value)return null;
+ return sanitize(value,{
+   allowedTags:['a','br','p','div','span','strong','em','i','b','u','s','strike','blockquote','h1','h2','h3','ul','ol','li','font','img','hr','pre','table','tbody','tr','td','th'],
+   allowedAttributes:{'*':['align','style'],a:['href'],font:['size','color','face'],img:['src','alt','width'],table:['width','cellspacing','cellpadding']},
+   allowedSchemes:['https','http','mailto','tel'],allowedSchemesByTag:{img:['https','data']},allowProtocolRelative:false,
+   allowedStyles:{'*':{
+     display:[/^(inline-block|block|inline)$/], 'font-family':[/^[a-zA-Z0-9 ,"'-]+$/],
+     'border-radius':[/^\d+px$/], 'text-decoration':[/^(none|underline|line-through)$/], 'line-height':[/^[0-9.]+(px|em)?$/],
+     padding:[/^[0-9 .epmx%]+$/],margin:[/^[0-9 .epmx%]+$/],border:[/^\d+px solid #[0-9a-f]+$/i],
+     'font-style':[/^italic$/],'text-align':[/^(left|right|center|justify)$/],color:[/^#[a-f\d]{3,8}$/i,/^rgb\([0-9, ]+\)$/], 'background-color':[/^#[a-f\d]{3,8}$/i], 'font-size':[/^\d+(px|pt)$/], 'font-weight':[/^(bold|[1-9]00)$/], 'max-width':[/^\d+(%|px)$/],width:[/^\d+(%|px)$/],height:[/^auto$/]}},
+   exclusiveFilter:frame=>frame.tag==='img'&&!/^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(frame.attribs.src||'')
+ }).trim()||null
 }

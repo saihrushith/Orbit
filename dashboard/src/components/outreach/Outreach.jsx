@@ -1,9 +1,12 @@
+import RichEmailEditor from '../RichEmailEditor';
+import {Library,LetterPreview,htmlOf,textOf} from './Studio';
 import Launch from './Launch';
 import {Overview,request,Mailboxes,Records,Composer,Sector} from './Panels';
 import React,{useState,useRef,useEffect} from 'react';
 import {ArrowLeft,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,ChartColumn,Database,History,Bell,Orbit,LogOut,Menu,RefreshCw,Play,Pause,LayoutDashboard,CalendarClock,ListOrdered,FileWarning,Mailbox,PenLine} from 'lucide-react';
 import {aliases,capacity,render,timeline} from './planner';
 import './Outreach.css';
+import './Studio.css';
 
 const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications','Overview','Follow-up gaps','Sent','Import issues','Custom queue'];
 const icons=[CalendarDays,Users,FileText,FlaskConical,Mailbox,Database,History,Inbox,PenLine,ChartColumn,Bell,LayoutDashboard,CalendarClock,Send,FileWarning,ListOrdered];
@@ -20,6 +23,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [subject,setSubject]=useState('');
  const [sender,setSender]=useState('Rahul');
  const [signature,setSignature]=useState('Regards,\n{Sender Name}\nOrbit Migration Advisory');
+ const [rich,setRich]=useState([]),[footerHtml,setFooter]=useState(''),[versions,setVersions]=useState(null);
  const [step,setStep]=useState(0);
  const [evidence,setEvidence]=useState('');
  const [file,setFile]=useState({});
@@ -38,7 +42,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
      setRevision(next.config.revision);
      const v=next.config.value;
      if(v.settings){
-       setSettings({...v.settings,boxes:next.boxes.filter(b=>b.enabled).length||v.settings.boxes||1});setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
+       setRich(v.rich||[]);setFooter(v.footerHtml||'');setSettings({...v.settings,boxes:next.boxes.filter(b=>b.enabled).length||v.settings.boxes||1});setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
      }
    }
  }
@@ -58,7 +62,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  }
  function save(){
    execute(async()=>{
-     const r=await request('save',{revision,value:{settings,days,holidays,gaps,subject,drafts,signature,pauseAt}});
+     const r=await request('save',{revision,value:{settings,days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml}});
      setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
    })
  }
@@ -113,6 +117,10 @@ export default function Outreach({onSwitchPortal,onLogout}){
    setBusy(true);worker.current.postMessage(data);
  }
  const row=file.sample||sample;
+ const mergeRow={...row,'Sender Name':sender};
+ const editStep=(html,body)=>{setRich(drafts.map((_,i)=>i===step?html:rich[i]||''));setDrafts(drafts.map((d,i)=>i===step?body:d))};
+ const safeRow=Object.fromEntries(Object.entries(mergeRow).map(([k,v])=>[k,String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')]));
+ const previewHtml=tab===2?render((rich[step]||htmlOf(drafts[step]))+'<br>'+(footerHtml||htmlOf(signature)),safeRow):'';
  const mapped=Object.values(file.mapping||{}).filter(i=>i>=0);
  const conflict=new Set(mapped).size!==mapped.length;
  const [menu,showMenu]=useState(false);
@@ -121,6 +129,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const nav=useRef(null);
  const [initial,open]=useState(null);
  function go(i,item){
+   if(i!==tab&&main.current?.querySelector('.studio-card[data-unsent=true]')&&!window.confirm('Leave this page and discard your unsent message?'))return;
    open(item||null);
    setTab(i);showMenu(false);
    main.current?.scrollTo(0,0);
@@ -134,15 +143,16 @@ export default function Outreach({onSwitchPortal,onLogout}){
  },[menu]);
  const paused=info?.config.paused;
  const editing=[0,2,12].includes(tab);
- const state=tab===3?'Simulation':!info?'Local preview':!info.live?'Service connected · Delivery off':paused?'Paused':info.review?.gate||(!info.review?'Checks unavailable':'Sending enabled');
+ const state=tab===3?'Simulation':!info?'Local preview':!info.live?'Service connected · Delivery off':paused?'Campaign paused':info.review?.gate||(!info.review?'Checks unavailable':'Sending enabled');
  const ready=info?.config.version_id&&info.review&&info.review.revision===info.config.revision&&['','Scheduled start'].includes(info.review.gate)&&info.review.domains.some(d=>+d.healthy>0)&&!+info.review.queue.uncertain;
  return <div className="orbit-lab">
  {menu&&<button aria-label="Close navigation" className="ol-shade" onClick={()=>showMenu(false)}/>}
  <aside ref={nav} className={menu?'is-open':''}>
   <button className="ol-back" onClick={onSwitchPortal}><ArrowLeft/>All workspaces</button>
   <h2><span><Orbit size={21}/></span>Orbit Outreach</h2>
-  <nav aria-label="Outreach">
-  {[['Workspace',[11,7,13,8,10]],['Campaigns',[2,6,15,3,9]],['Audience',[1,5,14]],['Settings',[4,0,12]]].map(([group,items])=><div key={group}>
+  <button className="studio-compose" onClick={()=>go(8)} aria-pressed={tab===8}><PenLine/>New email</button>
+ <nav aria-label="Outreach">
+  {[['Workspace',[11,7,13,10]],['Campaign',[2,6,15,3,9]],['Audience',[1,5,14]],['Settings',[4,0,12]]].map(([group,items])=><div key={group}>
    <h4>{group}</h4>
    {items.map(i=>{const Icon=icons[i];return <button key={i} aria-pressed={tab===i} onClick={()=>go(i)}><Icon/>{tabs[i]}{i===7&&info?.unread>0&&<small aria-hidden="true">{info.unread}</small>}{i===10&&info?.boxes.some(b=>b.issue)&&' •'}</button>})}
   </div>)}
@@ -156,14 +166,15 @@ export default function Outreach({onSwitchPortal,onLogout}){
    <span className={'ol-state'+(state==='Sending enabled'?' active':'')}>{state}</span>
    <div className="ol-tools">
     <button className="ol-refresh" aria-label="Refresh" title="Refresh" disabled={saving} onClick={()=>execute(async()=>{await reload(!info);return 'Refreshed'})}><RefreshCw/></button>
+    {info?.mailStudio&&[6,8,7].includes(tab)&&<button className={info.config.manual_paused?'ol-primary':''} onClick={()=>execute(async()=>{await request('manualPause',{paused:!info.config.manual_paused});return info.config.manual_paused?'Manual mail resumed':'Manual mail paused. Campaign settings unchanged.'})}>{info.config.manual_paused?'Resume manual mail':'Pause manual mail'}</button>}
     {info&&editing&&<button className="ol-primary" disabled={saving||!valid} onClick={save}>Save schedule & drafts</button>}
-    {info&&tab!==3&&(!paused||[0,11].includes(tab))&&<button className={paused?'ol-primary':'ol-pause'} disabled={saving||(paused&&(!info.live||!ready))} title={paused&&!ready?'Check launch settings, mailbox health and uncertain sends':undefined} onClick={()=>{if(!paused||window.confirm('Resume the shared campaign including pending manual and follow-up messages at the saved times?'))execute(async()=>{await request('pause',{paused:!paused});return 'Delivery updated'})}}>{paused?<Play/>:<Pause/>}{paused?'Resume sending':'Pause now'}</button>}
+    {info&&tab!==3&&(!paused||[0,11].includes(tab))&&<button className={paused?'ol-primary':'ol-pause'} disabled={saving||(paused&&(!info.live||!ready))} title={paused&&!ready?'Check launch settings, mailbox health and uncertain sends':undefined} onClick={()=>{if(!paused||window.confirm('Resume campaign messages and follow-ups at the saved times? Manual mail has a separate control.'))execute(async()=>{await request('pause',{paused:!paused});return 'Delivery updated'})}}>{paused?<Play/>:<Pause/>}{paused?'Resume sending':'Pause campaign'}</button>}
    </div>
  </header>
  {(notice||saving)&&<p className="ol-notice" role="status">{saving?'Working…':notice}</p>}
  {tab===0&&<p>Contacts are selected at 00:30 IST. Sending hours use recipient time.</p>}
  {info&&tab===0&&<label>Pause from · IST<input type="datetime-local" value={pauseAt} onChange={e=>setPauseAt(e.target.value)}/></label>}
- {info&&(tab===1||tab===2)&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
+ {info&&tab===1&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
  {tab===12&&<><article><h3>Sequence calendar</h3>
  <p>Preview one recipient’s local dates, assuming every step sends on its due date. Holidays and unselected weekdays are skipped.</p>
  <section><label>Earliest first send<input type="date" value={first} onChange={e=>setFirst(e.target.value)}/></label>
@@ -181,8 +192,8 @@ export default function Outreach({onSwitchPortal,onLogout}){
  }}/>}
  {info&&tab===11&&<Overview {...{info,refresh}} go={go}/>}
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
- {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records library={tab===1} initial={tab===7?initial:null} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
- {info&&tab===8&&<Composer initial={initial} {...{info,execute}}/>}
+ {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} initial={tab===7?initial:null} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
+ {info&&tab===8&&<Composer go={go} initial={initial} {...{info,execute}}/>}
  {info&&tab===10&&<article><h3>Account and delivery activity</h3>{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</article>}
  {file.error&&<p role="alert">{file.error}</p>}
  {tab===0&&<>
@@ -215,20 +226,35 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <label>Basis, date, scope and evidence reference<input value={evidence} disabled={saving} maxLength={400} onChange={e=>setEvidence(e.target.value)}/></label></details>}
  {info&&<button disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>setTab(2)}>Preview draft →</button></>}</article>}
- {tab===2&&<><article><div className="ol-line"><h3>Universal sequence</h3>
+ {tab===2&&<div className="draft-space"><article>
+ <div className="studio-head"><div><h3>Shared sequence</h3><small>Version {info?.config.version_id||'unsaved'}</small></div><div>
+ {info?.mailStudio&&<Library value={{subject,body:drafts[step],html:rich[step]}} apply={v=>{setSubject(v.subject);editStep(v.html||htmlOf(v.body),v.body)}} execute={execute}/>}
  <button disabled={!info?.config.version_id||saving} onClick={()=>{
- if(!window.confirm('Discard draft and gap edits and restore the saved sequence?'))return;
- const v=info.config.value;setSubject(v.subject);setDrafts(v.drafts);setGaps(v.gaps);setSignature(v.signature);setStep(0)
- }}>Discard draft edits</button></div><div className="olab-days">{drafts.map((_,i)=><button key={i} aria-pressed={step===i} onClick={()=>setStep(i)}>{i?'Follow-up '+i:'Initial email'}</button>)}<button onClick={()=>{setGaps([...gaps,1]);setDrafts([...drafts,'']);setStep(drafts.length)}}>+ Follow-up</button></div>
- {step>0&&<button onClick={()=>{if(drafts[step].trim()&&!window.confirm('Remove this follow-up and its gap from the draft?'))return;setGaps(gaps.filter((_,i)=>i!==step-1));setDrafts(drafts.filter((_,i)=>i!==step));setStep(step-1)}}>Remove follow-up {step}</button>}
- <label>Thread subject<input value={subject} onChange={e=>setSubject(e.target.value)}/></label>
- <label>Plain text<textarea rows={7} placeholder="Hi {F1}," value={drafts[step]} onChange={e=>setDrafts(drafts.map((s,i)=>i===step?e.target.value:s))}/></label>
- <div className="olab-days"><button disabled={!drafts[step]||!subject||!info} onClick={()=>go(8,{subject:'[Test] '+render(subject,row),body:render(drafts[step],row)+'\n\n'+render(signature,{...row,'Sender Name':sender})})}>Prepare test email</button><button disabled={!drafts[step]} onClick={async()=>{try{await navigator.clipboard.writeText(render(drafts[step],row)+'\n\n'+render(signature,{...row,'Sender Name':sender}));message('Preview copied')}catch{message('Select the preview text to copy it.')}}}>Copy preview</button>
- {step>0&&<button onClick={()=>{if(!drafts[step]||window.confirm('Replace this follow-up with the previous email?'))setDrafts(drafts.map((d,i)=>i===step?drafts[step-1]:d))}}>Copy previous email</button>}</div>
- <p>Use braces around a column name. Missing values appear blank.</p>
- <div className="olab-days">{Object.keys(aliases).map(k=><button key={k} onClick={()=>setDrafts(drafts.map((d,i)=>i===step?d+'{'+k+'}':d))}>+ {k}</button>)}</div>
- <section><label>Preview sender<input value={sender} onChange={e=>setSender(e.target.value)}/></label><label>Shared signature<textarea rows={4} value={signature} onChange={e=>setSignature(e.target.value)}/></label></section></article>
- <article><h3>{file.sample?'First contact':'Sample contact'}</h3><b>{step?'Re: ':''}{render(subject,row)}</b><pre>{render(drafts[step],row)}{'\n\n'}{render(signature,{...row,'Sender Name':sender})}</pre></article></>}
+ if(!window.confirm('Restore the saved sequence?'))return;
+ const v=info.config.value;setRich(v.rich||[]);setFooter(v.footerHtml||'');setSubject(v.subject);setDrafts(v.drafts);setGaps(v.gaps);setSignature(v.signature);setStep(0)
+ }}>Discard draft edits</button>
+ <button onClick={()=>versions?setVersions(null):execute(async()=>{setVersions(await request('versions'));return ''})}>Versions</button>
+ </div></div>
+ {versions&&<div className="studio-versions">{versions.length?versions.map(v=><button key={v.id} onClick={()=>execute(async()=>{
+ if(!window.confirm('Load this version into the editor? Save to apply to future contacts.'))return '';
+ const old=await request('version',{id:v.id});setSubject(old.subject);setSignature(old.signature);setFooter(old.footer_html||'');setDrafts(old.steps.map(d=>d.body));setRich(old.steps.map(d=>d.html));setGaps(old.steps.slice(1).map(d=>d.gap_days));setStep(0);setVersions(null);return 'Version loaded for editing'
+ })}>v{v.id} · {v.subject} · {new Date(v.created_at).toLocaleDateString()}</button>):'No saved versions yet.'}</div>}
+ <div className="olab-days studio-tabs">{drafts.map((_,i)=><button key={i} aria-pressed={step===i} onClick={()=>setStep(i)}>{i?'Follow-up '+i:'Initial email'}</button>)}<button onClick={()=>{setGaps([...gaps,1]);setDrafts([...drafts,'']);setStep(drafts.length)}}>+ Follow-up</button></div>
+ <label className="studio-line"><span>Thread subject</span><input placeholder="Subject for the sequence" value={subject} onChange={e=>setSubject(e.target.value)}/></label>
+ <RichEmailEditor key={step} label="Campaign message" fields={[...new Set([...Object.keys(aliases),...Object.keys(row),'Sender Name'])]} html={rich[step]||htmlOf(drafts[step])} onChange={h=>editStep(h,textOf(h))}/>
+ <div className="studio-extras">
+ <button disabled={!drafts[step]||!subject||!info} onClick={()=>go(8,{subject:'[Test] '+render(subject,mergeRow),body:render(drafts[step]+'\n\n'+signature,mergeRow),html:previewHtml})}>Prepare test email</button>
+ <button disabled={!drafts[step]} onClick={async()=>{try{await navigator.clipboard.writeText(render(drafts[step]+'\n\n'+signature,mergeRow));message('Preview copied')}catch{message('Select the preview text to copy it.')}}}>Copy preview</button>
+ {step>0&&<><button onClick={()=>{if(!drafts[step]||window.confirm('Replace with previous message?'))editStep(rich[step-1]||'',drafts[step-1])}}>Copy previous email</button>
+ <button onClick={()=>{if(drafts[step].trim()&&!window.confirm('Remove this follow-up and its gap?'))return;setGaps(gaps.filter((_,i)=>i!==step-1));setRich(drafts.map((_,i)=>rich[i]||'').filter((_,i)=>i!==step));setDrafts(drafts.filter((_,i)=>i!==step));setStep(step-1)}}>Remove follow-up {step}</button></>}
+ </div>
+ <details className="studio-footer"><summary>Signature &amp; branding</summary><p>Use the Sender Name field for each mailbox. Add your logo using the picture tool.</p>
+ <RichEmailEditor label="Signature" fields={['Sender Name']} html={footerHtml||htmlOf(signature)} onChange={h=>{setFooter(h);setSignature(textOf(h))}}/></details>
+ </article>
+ <article><h3>{file.sample?'First contact':'Sample contact'}</h3><label>Preview sender<input value={sender} onChange={e=>setSender(e.target.value)}/></label>
+ <LetterPreview html={previewHtml} subject={(step?'Re: ':'')+render(subject,mergeRow)}/>
+ <p>Personalisation uses the first checked contact or sample data. The worker adds your business line and unsubscribe link to campaign messages.</p>
+ </article></div>}
  {tab===3&&<article><h3>Fresh contact allocation</h3><p>Rotates through test mailboxes in file order. A company can use each sender once. This preview covers the current file only.</p>
  {!file.summary?.valid?<button onClick={()=>setTab(1)}>Check a contact list</button>:<button disabled={!valid||busy} onClick={()=>run({plan:Array.from({length:boxes},(_,i)=>({id:i+1,room:Math.min(fresh,available)}))})}>Prepare test queue</button>}
  {file.allocation&&<><h3>{file.allocation.count.toLocaleString()} selected · {file.allocation.deferred} deferred by company · {file.summary.valid-file.allocation.count-file.allocation.deferred} outside capacity</h3><p>First 25 assignments</p><table><thead><tr>{['Email','Company','Zone','Mailbox'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{file.allocation.examples.map(r=><tr key={r[0]}>{r.map((v,i)=><td key={i}>{v}</td>)}</tr>)}</tbody></table></>}</article>}

@@ -1,4 +1,4 @@
-import {gate,usage} from './safeguards.mjs';
+import {gate,usage,manualDefaults,cleanLetter,escapeText} from './safeguards.mjs';
 import {DateTime} from 'luxon';
 import {randomInt} from 'node:crypto';
 import {transaction,mid,suppress} from './api.mjs';
@@ -111,8 +111,9 @@ export async function dispatch(db,id,send,now=DateTime.now()){
  const start=now.setZone(IST).startOf('day').toISO();
  const job=await transaction(db,async()=>{
   const cfg=await one('select * from config for share');
-  if(!allowed(cfg,now))return;
-  const v=cfg.value,s=v.settings;
+  const campaign=allowed(cfg,now);
+  if(!campaign&&cfg.manual_paused)return;
+  const v=cfg.value,s={...manualDefaults,...v.settings};
   const box=await one("select * from mailbox where id=$1 and enabled and issue is null and checked_at>=$2::timestamptz-interval '2 minutes' and (next_send_at is null or next_send_at<=$2) for update skip locked",[id,now.toISO()]);
   if(!box)return;
   const domain=box.address.split('@')[1];
@@ -123,18 +124,19 @@ export async function dispatch(db,id,send,now=DateTime.now()){
     select step from delivery where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))
     union all select -1 from manual where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))) x`,[id,start]);
   if(+stats.total>=s.limit)return;
-  const manual=await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 order by due_at,id limit 1 for update",[id,now.toISO()]);
+  const manual=cfg.manual_paused?null:await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 and (independent or $3) order by due_at,id limit 1 for update",[id,now.toISO(),campaign&&openWindow(now,'Australia/Sydney',v)]);
   let data,mail,table;
   if(manual){
-    if(!openWindow(now,'Australia/Sydney',v))return;
+
     const blocked=await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[[manual.recipient,...manual.cc.split(','),...manual.bcc.split(',')],manual.recipient,!!manual.reply_to]);
     if(blocked){await db.query("update manual set state='cancelled' where id=$1",[manual.id]);return}
     table='manual';data=manual;
-    mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,attachments:(data.files||[]).map(f=>({filename:f.name,content:Buffer.from(f.data,'base64')})),inReplyTo:data.reply_to,references:data.reply_to}
+    mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,html:data.html||undefined,attachDataUrls:true,attachments:(data.files||[]).map(f=>({filename:f.name,content:Buffer.from(f.data,'base64')})),inReplyTo:data.reply_to,references:data.reply_to}
   }else{
+    if(!campaign)return;
     const zones=['Sydney','Brisbane','Perth','Melbourne','Darwin','Hobart','Adelaide'].map(c=>'Australia/'+c).filter(z=>openWindow(now,z,v));
     if(!zones.length)return;
-    data=await one(`select d.*,p.token,c.email,c.zone,e.merge_snapshot,t.body,b.subject,b.signature,
+    data=await one(`select d.*,p.token,c.email,c.zone,e.merge_snapshot,t.body,t.html,b.subject,b.signature,b.footer_html,
       (select message_id from delivery where contact_id=d.contact_id and step=d.step-1) parent
       from delivery d join contact c on c.id=d.contact_id join permission p on p.email=c.email join enrollment e using(contact_id)
       join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id
@@ -152,6 +154,11 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   if(table==='delivery'){
     const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token;
     mail.text+='\n'+s.identity+'\nUnsubscribe: '+url;
+    if(data.html||data.footer_html){
+      const format=(html,text)=>html?cleanLetter(html.replace(/\{([^{}]+)\}/g,(_,k)=>escapeText(Object.hasOwn(data.merge_snapshot,k.trim())?data.merge_snapshot[k.trim()]:''))):escapeText(render(text,data.merge_snapshot)).replace(/\n/g,'<br>');
+      mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+format(data.html,data.body)+'<br>'+format(data.footer_html,data.signature)+'<p>'+escapeText(s.identity)+'<br><a href="'+url+'">Unsubscribe</a></p></div>';
+      mail.attachDataUrls=true
+    }
     mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};
   }
   mail.messageId=data.message_id;
