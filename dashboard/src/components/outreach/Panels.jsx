@@ -1,5 +1,5 @@
 import {validMapping} from './mailboxImport.js';
-import {AddContact,Worker,Body,Attach,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
+import {AddContact,Worker as WorkerStatus,Body,Attach,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
 import {ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Inbox,Clock3,Send,Layers,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
@@ -208,7 +208,7 @@ export function Records({op,info,execute,sector,setSector,refresh,sentOnly,prior
  const rows=(data||[]).map(r=>op==='contacts'?{...r.fields,Email:r.email,Website:r.fields.Website||r.company_key,Timezone:r.zone,Mailbox:r.address,Status:r.reason||'Active',Sent:r.sent,'First sent':fmt(r.first_at),'Latest incoming':fmt(r.last_incoming)}:inbox?{From:r.sender,To:r.address,Subject:r.subject,Received:fmt(r.received_at),Category:r.category,Read:r.seen?'Yes':'No'}:op==='queue'?{Mailbox:r.address,Recipient:r.email,Step:r.step,Status:r.state,Time:fmt(r.accepted_at||r.due_at),Details:r.detail}:r);
  const options=(label,field,values)=><label>{label}<select value={filter[field]||''} onChange={e=>patch({[field]:e.target.value})}><option value="">All</option>{values.map(([value,title])=><option value={value} key={value}>{title}</option>)}</select></label>;
  const actions=items=><div className="olab-days">{['read','unread','Hot','Warm','Cold','Neutral','Qualified','Meeting','Automated','Bounced',filter.folder==='Trash'?'restore':'trash'].map(k=><button key={k} disabled={!items.length} onClick={()=>triage(k,items)}>{({read:'Mark read',unread:'Mark unread',trash:'Move to trash',restore:'Restore'})[k]||k}</button>)}</div>;
- return <>{op==='queue'&&!sentOnly&&<Worker info={info}/>}{op==='analytics'&&<Report {...{info,refresh}}/>}
+ return <>{op==='queue'&&!sentOnly&&<WorkerStatus info={info}/>}{op==='analytics'&&<Report {...{info,refresh}}/>}
  {parent&&<div className="ol-reader" role="region" aria-label="Conversation">
  <button onClick={()=>select(null)}>Close conversation</button>
  {inbox&&<article><h3>{parent.subject}</h3><p>{parent.sender} → {parent.address} · {fmt(parent.received_at)} · {parent.category}</p>{actions([parent])}<Body key={key(parent)} parent={parent}/></article>}
