@@ -17,11 +17,12 @@ test('isolated schema',async()=>{
  try{
  await db.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
  await db.query('set search_path=orbit_outreach,pg_catalog');
+ await db.query('update config set paused=true'); // legacy default
  await upgrade(db);await upgrade(db);
  assert.equal(classify({text:'STOP'}),'Opt-out');
  assert.equal(classify({text:'Interested\nOn Wednesday wrote:\nUnsubscribe'}),'Hot');
  assert.equal(classify({text:'Out',headers:new Map([['auto-submitted','auto-replied']])}),'Automated');
- assert.equal((await db.query('select paused from config')).rows[0].paused,true);
+ assert.equal((await db.query('select paused from config')).rows[0].paused,false);
  process.env.MAIL_KEY='ab'.repeat(32);
  process.env.MAIL_DOMAINS='example.org';
  const call=p=>action(db,p,async box=>assert.equal(open(box),'test-only'));
@@ -34,6 +35,7 @@ test('isolated schema',async()=>{
  const ids=[];
  for(const i of [1,2])ids.push((await call({op:'box',address:i+'@example.org',name:'Sender',password:'test-only'})).id);
  await call({op:'enable',ids,enabled:true});
+ await call({op:'pause',paused:true});await upgrade(db);
  // Explicit, user-initiated sends work before a campaign exists and while paused.
  process.env.DELIVERY='on';process.env.SYNC='on';
  await db.query('update mailbox set checked_at=now()');
@@ -56,7 +58,11 @@ test('isolated schema',async()=>{
  assert.equal((await call({op:'letter',id:letter.id})).value.html,'<strong>Hey</strong>');
  await call({op:'deleteLetter',id:letter.id});
  const value={rich:['<b>Hi {F1}</b>'],settings:{domainLimit:10,identity:"Orbit, Sydney",startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
+ await db.query('update config set paused=false'); // simulate a pristine installation after testing explicit hold
  await call({op:'save',value,revision:0});
+ assert.equal((await call({op:'status'})).config.paused,false);
+ await call({op:'pause',paused:true});await upgrade(db);
+ assert.equal((await call({op:'status'})).config.paused,true);
  await assert.rejects(call({op:'pause',paused:false}),/healthy/);
  await db.query('update mailbox set checked_at=now()');
  await call({op:'permission',emails:rows.map(x=>x.email),evidence:'Test fixture consent'});
@@ -144,13 +150,25 @@ test('isolated schema',async()=>{
  await db.query("insert into contact(email,company_key,zone) select 'row'||i||'@test.example','domain'||(i/3),'Australia/Perth' from generate_series(1,200000) i");
  await call({op:'save',revision:1,value:{...value,settings:{...value.settings,fresh:30,limit:100}}});
  const next=now.plus({days:6});
+ // The later synthetic import fills unused slots on the same day.
+ const earlier=next.minus({minutes:6});
+ await db.query("update mailbox set checked_at=$1 where enabled",[earlier.toISO()]);
+ await plan(db,earlier);
+ assert.equal(+(await db.query("select count(*) n from daily where day=$1",[next.toISODate()])).rows[0].n,100);
+ await db.query("update contact set created_at=$1 where email like 'row%@test.example'",[next.minus({minutes:4}).toISO()]);
  await db.query("insert into permission(email,evidence) select email,'Test fixture' from contact where email like 'row%@test.example'");
  await db.query('update mailbox set checked_at=$1',[next.toISO()]);
+ await plan(db,next.minus({minutes:3}));
+ assert.equal((await db.query("select from delivery where mailbox_id>2 and contact_id in (select id from contact where email like 'row%@test.example')")).rowCount,0);
  const begin=performance.now();
  await plan(db,next);
  console.log('PLAN_BENCHMARK_MS',Math.round(performance.now()-begin));
  const counts=await db.query("select mailbox_id,count(*) as n from delivery where step=0 and state='pending' group by mailbox_id");
  assert.equal(counts.rowCount,100);
+ const refillTime=next.plus({minutes:6});
+ await db.query('update mailbox set checked_at=$1',[refillTime.toISO()]);
+ await plan(db,refillTime);
+ assert.equal((await db.query("select from delivery where mailbox_id>2")).rowCount,3000);
  assert.ok(counts.rows.every(r=>+r.n===30));
  await db.query("update mailbox set checked_at=$1",[next.plus({days:1}).toISO()]);
  await plan(db,next.plus({days:1}));

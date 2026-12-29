@@ -98,7 +98,7 @@ CREATE INDEX inbox_thread ON inbox(mailbox_id,in_reply_to);
 ALTER TABLE mailbox ADD COLUMN last_uid bigint, ADD COLUMN validity bigint, ADD COLUMN checked_at timestamptz, ADD COLUMN issue text;
 ALTER TABLE inbox ADD COLUMN sender text, ADD COLUMN recipients text, ADD COLUMN seen boolean DEFAULT false;
 ALTER TABLE delivery ADD COLUMN claimed_at timestamptz, ADD COLUMN detail text;
-CREATE TABLE config (id boolean PRIMARY KEY DEFAULT true CHECK(id), value jsonb NOT NULL, version_id bigint REFERENCES sequence_version, revision int NOT NULL DEFAULT 0, paused boolean NOT NULL DEFAULT true);
+CREATE TABLE config (id boolean PRIMARY KEY DEFAULT true CHECK(id), value jsonb NOT NULL, version_id bigint REFERENCES sequence_version, revision int NOT NULL DEFAULT 0, paused boolean NOT NULL DEFAULT false);
 INSERT INTO config(value) VALUES('{}');
 CREATE TABLE daily (day date, mailbox_id bigint REFERENCES mailbox, allowance int NOT NULL, PRIMARY KEY(day, mailbox_id));
 CREATE TABLE manual (

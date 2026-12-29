@@ -134,8 +134,8 @@ export async function action(db,p,verify){
    const formatted=rich.map(cleanLetter),footer=cleanLetter(footerHtml);
    const v=await one('insert into sequence_version(subject,signature,footer_html) values($1,$2,$3) returning id',[subject,signature,footer]);
    for(const [i,d] of drafts.entries())await rows('insert into template(version_id,step,gap_days,body,html) values($1,$2,$3,$4,$5)',[v.id,i,i?gaps[i-1]:0,d,formatted[i]||null]);
-   const saved=await one('update config set paused=paused or (value #>> \'{settings,startAt}\') is null,value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt,rich:formatted,footerHtml:footer},v.id,p.revision]);
-   check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=least(allowance,$1) where day=current_date',[s.fresh]);return saved;
+   const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt,rich:formatted,footerHtml:footer},v.id,p.revision]);
+   check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=$1,planned_at=null where day=current_date',[s.fresh]);return saved;
  });
  if(op==='cancel'){
    const cancelled=await db.query("update manual set state='cancelled' where message_id=$1 and state='pending'",[p.messageId]);

@@ -11,9 +11,10 @@ export default function Launch({info,go,release,analytics}){
    <p>Unique contacts since first SMTP acceptance. Rates use {count(results.reached)} reached addresses. Mark qualified leads and booked meetings in Inbox.</p>
    <section className="olab-stats">{[['Human replies','replies'],['Positive','positive'],['Qualified','qualified'],['Meetings','meetings'],['Bounced','bounced'],['Opted out','opted']].map(([label,key])=>
     <article key={key}>{label}<b>{count(results[key])}</b>{+results.reached?((100*results[key])/results.reached).toFixed(1)+'%':'—'}</article>)}</section></article>;
+ const next=!info.config.version_id?['Complete one-time setup',0]:info.config.paused?['Review pause',0]:!healthy?['Check mailboxes',4]:!+audience.total?['Import contacts',1]:+audience.missing?['Review consent',5]:['Review schedule',0];
  return <article className="ol-launch">
   <div className="studio-banner"><div><h2>One shared campaign</h2>
-  <p>{gate||'Launch time reached'} · {s.startAt?.replace('T',' ')||'Start unset'} IST · {s.start||'—'}–{s.end||'—'} recipient local time</p></div><button onClick={()=>go(0)}>Review schedule →</button></div>
+  <p>{info.config.paused?'Paused by an operator':!info.config.version_id?'Save the schedule and email sequence once. Future eligible imports start automatically.':gate==='Scheduled start'?'Automatic start · '+s.startAt.replace('T',' ')+' IST':gate||('Automatic selection · '+s.start+'–'+s.end+' recipient local time')}</p></div><button onClick={()=>go(next[1])}>{next[0]} →</button></div>
   <section className="olab-stats">{[['Healthy senders',healthy+' / '+enabled,4],['Consented, unassigned',count(audience.fresh),5],['Missing consent',count(audience.missing),5],['Uncertain sends',count(queue.uncertain),6]].map(([label,n,tab])=>
    <article key={label}><button onClick={()=>go(tab)}>{label}</button><b>{n}</b></article>)}</section>
   <p>{count(audience.total)} contacts · {count(audience.suppressed)} suppressed · {queue.pending} pending including {queue.manual} manual · {queue.blocked} held for consent or mailbox health · {queue.sending} in progress</p>
