@@ -175,10 +175,17 @@ export function Overview({info,refresh,go}){
    <button onClick={()=>go(9)}>View report</button></article></div>
  </div>
 }
+function HistoryItem({message,box}){
+ const [open,setOpen]=useState(false);
+ return <details onToggle={e=>setOpen(e.currentTarget.open)}>
+   <summary>{fmt(message.stamp)} · {message.kind} · {message.subject}</summary>
+   {open&&(message.kind==='Incoming'&&message.uid?<Body parent={{...message,mailbox_id:box,body_text:message.body}}/>:<pre>{message.body}</pre>)}
+ </details>
+}
 function HistoryPanel({parent}){
  const [messages,set]=useState([]),[error,fail]=useState('');
  useEffect(()=>{let done=false;request('history',{address:parent.sender,box:parent.mailbox_id}).then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[parent]);
- return <article><h3>Recent correspondence · {parent.sender}</h3>{error&&<p>{error}</p>}{messages.map((m,i)=><details key={i}><summary>{fmt(m.stamp)} · {m.kind} · {m.subject}</summary><pre>{m.body}</pre></details>)}</article>
+ return <article><h3>Recent correspondence · {parent.sender}</h3>{error&&<p>{error}</p>}{messages.map((m,i)=><HistoryItem key={[parent.mailbox_id,m.uid_validity,m.uid,i].join('/')} message={m} box={parent.mailbox_id}/>)}</article>
 }
 export function Records({op,info,execute,sector,setSector,refresh,sentOnly,priority,initial,library}){
  const [amount,setAmount]=useState(10);

@@ -22,6 +22,7 @@ try{
  await site.listen();
  browser=await chromium.launch({channel:'chrome',headless:true});
  const page=await browser.newPage();
+ let external=0;await page.route('https://example.org/**',route=>{external++;return route.abort()});
  page.setDefaultTimeout(10000);
  page.on('pageerror',e=>console.log('Page error',e.message));
  await page.goto('http://127.0.0.1:5199/');
@@ -69,6 +70,18 @@ try{
  await click('Drafts');await click('Follow-up 2');assert.equal(await page.locator('textarea').first().inputValue(),'New follow up');
  await click('Prepare test email');await page.getByLabel('Subject',{exact:true}).waitFor();await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
  await page.getByText('Edit contact',{exact:true}).first().click();await page.locator('details[open]').getByLabel('Designation',{exact:true}).first().fill('Director');await click('Save contact');await page.getByText('Contact updated',{exact:true}).waitFor();await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
+ const frame=page.frameLocator('iframe[title="Formatted email"]');
+ await frame.getByRole('heading',{name:'Interested'}).waitFor();
+ assert.equal(await frame.locator('script').count(),0);
+ assert.equal(await frame.locator('img[src^="data:image/png"]').count(),1);
+ assert.equal(await frame.getByRole('link',{name:'See details'}).getAttribute('target'),'_blank');
+ assert.equal(external,0);
+ await click('Show images');
+ await frame.locator('img[src^="https:"]').waitFor({state:'attached'});
+ await click('Plain text');
+ await page.locator('.ol-message pre').getByText('Interested',{exact:true}).or(page.locator('.ol-message pre').filter({hasText:'Interested'})).first().waitFor();
+ await click('Formatted');
+ await frame.getByRole('heading',{name:'Interested'}).waitFor();
  await click('Hot');await page.getByText(/messages updated/).waitFor();await click('Close conversation');await click('Hot');await click('Hello');await click('Move to trash');await page.getByRole('region',{name:'Conversation'}).waitFor({state:'hidden'});await click('Trash');await click('Hello');await click('Restore');
  await click('Mail operations');await page.locator('td').filter({hasText:/uncertain/}).first().waitFor();
  await click('Overview');await page.locator('.olab-chart').waitFor();await page.locator('.olab-chart small').last().waitFor();await click('Analytics');await page.locator('meter').first().waitFor();

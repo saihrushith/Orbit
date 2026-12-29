@@ -22,6 +22,12 @@ async function diagnostics(){
    audience,queue}))
 }
 setTimeout(()=>diagnostics().catch(()=>console.error('Launch checks unavailable')),15000).unref();
+if(env.SYNC==='on')setTimeout(async()=>{
+ try{
+   const {rows}=await pool.query("select count(*) filter(where body_html <> '') formatted,count(*) filter(where body_html is null) pending from inbox");
+   console.log('Inbox formats',rows[0])
+ }catch{console.warn('Inbox format check unavailable')}
+},60000).unref();
 http.createServer(async(req,res)=>{
  const reply=(status,value)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(value))};
  if(req.url!=='/outreach' || req.method!=='POST'||req.headers.authorization!=='Bearer '+env.OUTREACH_TOKEN)return reply(403,{error:'Denied'});

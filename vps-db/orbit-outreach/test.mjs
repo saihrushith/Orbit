@@ -2,7 +2,7 @@ import {upgrade,classify} from './safeguards.mjs';
 import {randomUUID} from 'node:crypto';
 import nodemailer from 'nodemailer';
 import {simpleParser} from 'mailparser';
-import {receive,envelope} from './mail.mjs';
+import {receive,envelope,recoverHtml} from './mail.mjs';
 import {action,open,suppress} from './api.mjs';
 import {plan,dispatch,previewSelection} from './dispatch.mjs';
 import {DateTime} from 'luxon';
@@ -65,8 +65,20 @@ test('isolated schema',async()=>{
  };
  await tick(now);await tick(now);
  assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');
- const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested'};
+ const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested',html:'<h2>Interested</h2>'};
  for(let i=0;i<2;i++)await receive(db,{id:ids[0],address:'1@example.org'},'1',12,reply);
+ assert.equal((await call({op:'inbox'})).length,1);
+ const readMessage=()=>call({op:'message',box:ids[0],uid:12,validity:'1'});
+ assert.equal((await readMessage()).body_html,reply.html);
+ await db.query("update inbox set body_html=null");
+ const fixture=await nodemailer.createTransport({streamTransport:true,buffer:true}).sendMail({
+   from:'sender@example.org',to:'recipient@example.org',html:'<h2>Interested</h2><img src="cid:logo"><img src="https://example.org/banner.png"><a href="https://example.org">See details</a><script>window.bad=true</script>',
+   attachments:[{filename:'logo.png',cid:'logo',content:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+XRG9WQAAAABJRU5ErkJggg==','base64')}]});
+ await recoverHtml(db,{id:ids[0]},'1',{async *fetch(range,query,options){
+   assert.equal(range,'12');assert.equal(options.uid,true);yield {uid:12,source:fixture.message,size:fixture.message.length}
+ }});
+ assert.match((await readMessage()).body_html,/data:image\/png;base64/);
+ assert.equal((await readMessage()).body_text,'Interested');
  assert.equal((await call({op:'inbox'})).length,1);
  await tick(now.plus({days:1}));
  assert.equal(sent.length,3);assert.equal(sent[2][0],sent[1][0]);assert.equal(sent[2][1].inReplyTo,sent[1][1].messageId);
