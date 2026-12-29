@@ -82,7 +82,7 @@ try{
  await page.locator('.ol-message pre').getByText('Interested',{exact:true}).or(page.locator('.ol-message pre').filter({hasText:'Interested'})).first().waitFor();
  await click('Formatted');
  await frame.getByRole('heading',{name:'Interested'}).waitFor();
- await click('Hot');await page.getByText(/messages updated/).waitFor();await click('Close conversation');await click('Hot');await click('Hello');await click('Move to trash');await page.getByRole('region',{name:'Conversation'}).waitFor({state:'hidden'});await click('Trash');await click('Hello');await click('Restore');
+ await click('Hot');await page.getByText(/messages? updated/).waitFor();await click('Close conversation');await click('Hot');await click('Hello');await click('Move to trash');await page.getByRole('region',{name:'Conversation'}).waitFor({state:'hidden'});await click('Trash');await click('Hello');await click('Restore');
  await click('Mail operations');await page.locator('td').filter({hasText:/uncertain/}).first().waitFor();
  await click('Overview');await page.locator('.olab-chart').waitFor();await page.locator('.olab-chart small').last().waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
  await click('Month by month');await page.locator('progress').first().waitFor();

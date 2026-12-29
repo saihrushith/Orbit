@@ -130,7 +130,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [initial,open]=useState(null);
  function go(i,item){
    if(i!==tab&&main.current?.querySelector('.studio-card[data-unsent=true]')&&!window.confirm('Leave this page and discard your unsent message?'))return;
-   open(item||null);
+   message('');open(item||null);
    setTab(i);showMenu(false);
    main.current?.scrollTo(0,0);
  }

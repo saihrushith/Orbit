@@ -90,3 +90,10 @@
  .orbit-lab .studio-inbox td:nth-child(5){grid-area:3/2/4/4;font-size:11px;color:var(--muted)}
  .orbit-lab .studio-inbox .studio-snippet{max-width:100%}
 }
+.orbit-lab .re-bar .re-colour{gap:0}
+.orbit-lab .re-bar .re-colour input{width:21px;height:12px;padding:0;border:0;background:transparent}
+.orbit-lab .re-bar select{max-width:126px}
+.orbit-lab .re-bar{margin:0;gap:2px}
+.orbit-lab .re{margin-top:12px;border-color:#d7e1ea}
+.orbit-lab .re-page p:first-child:last-child:has(>br:only-child)::before{content:'Write your message…';float:left;color:#718395;height:0;pointer-events:none}
+.orbit-lab .re-page:focus p:first-child:last-child::before{display:none}

@@ -206,7 +206,7 @@ export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,pr
      choose([]);
      if(['trash','restore'].includes(change))select(null);
      else if(parent&&items.some(r=>key(r)===key(parent)))select({...parent,...(['read','unread'].includes(change)?{seen:change==='read'}:{category:change})});
-     return result.count+' messages updated'
+     return Number(result.count)===1?'1 message updated':result.count+' messages updated'
    })
  }
  const inbox=op==='inbox';
@@ -215,7 +215,7 @@ export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,pr
  const actions=items=><div className="olab-days">{['read','unread','Hot','Warm','Cold','Neutral','Qualified','Meeting','Automated','Bounced',filter.folder==='Trash'?'restore':'trash'].map(k=><button key={k} disabled={!items.length} onClick={()=>triage(k,items)}>{({read:'Mark read',unread:'Mark unread',trash:'Move to trash',restore:'Restore'})[k]||k}</button>)}</div>;
  return <>{op==='queue'&&!sentOnly&&<WorkerStatus info={info}/>}{op==='analytics'&&<><Report {...{info,refresh}}/><Outcomes refresh={refresh}/></>}
  {parent&&<div className="ol-reader" role="region" aria-label="Conversation">
- <div className="ol-line"><button onClick={()=>select(null)}>Close conversation</button>
+ <div className="ol-line"><button onClick={()=>{if(!document.querySelector('#studio-reply [data-unsent=true]')||window.confirm('Discard your unsent reply?'))select(null)}}>Close conversation</button>
  {inbox&&<><button onClick={()=>document.getElementById('studio-reply')?.scrollIntoView({behavior:'smooth'})}>Reply</button><button onClick={()=>execute(async()=>{
  const full=await request('message',{box:parent.mailbox_id,uid:parent.uid,validity:parent.uid_validity});
  go(8,{box:parent.mailbox_id,subject:'Fwd: '+parent.subject,body:'Forwarded message from '+parent.sender+'\n\n'+full.body_text});return 'Forwarding text only. Add attachments separately.'})}>Forward text</button></>}</div>
