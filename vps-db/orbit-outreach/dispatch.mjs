@@ -9,6 +9,7 @@ export function openWindow(now,zone,v){
  return v.days.includes(t.weekday-1)&&!v.holidays.includes(t.toISODate())&&time>=v.settings.start&&time<v.settings.end
 }
 export function nextDue(now,zone,v,gap){
+ if(gap===0)return now.toISO();
  let d=now.setZone(zone).startOf('day');
  while(gap>0){
   d=d.plus({days:1});
@@ -154,7 +155,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   let data,mail,table;
   if(manual){
 
-    const blocked=await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[[manual.recipient,...manual.cc.split(','),...manual.bcc.split(',')],manual.recipient,!!manual.reply_to]);
+    const blocked=await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[[manual.recipient,...manual.cc.split(','),...manual.bcc.split(',')],manual.recipient,!!manual.reply_to&&!manual.test_run]);
     if(blocked){await db.query("update manual set state='cancelled' where id=$1",[manual.id]);return}
     table='manual';data=manual;
     mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,html:data.html||undefined,attachDataUrls:true,attachments:(data.files||[]).map(f=>({filename:f.name,content:Buffer.from(f.data,'base64')})),inReplyTo:data.reply_to,references:data.reply_to}
@@ -217,6 +218,12 @@ export async function dispatch(db,id,send,now=DateTime.now()){
  await transaction(db,async()=>{
    await db.query("update "+table+" set state='accepted',accepted_at=$1 where message_id=$2",[at.toISO(),mail.messageId]);
    await db.query('update mailbox set next_send_at=$1 where id=$2',[at.plus({seconds:delay}).toISO(),id]);
+   // Only acceptance unlocks the next test. Failure, uncertainty and cancellation end the chain.
+   if(table==='manual'&&data.test_run&&data.remaining?.length){
+     const [next,...rest]=data.remaining;
+     await db.query(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,html,message_id,independent,test_run,test_step,remaining,due_at,reply_to)
+       values($1,$2,'','',$3,$4,$5,$6,true,$7,$8,$9,$10,$11)`,[id,data.recipient,next.subject,next.body,next.html,mid(box.address),data.test_run,data.test_step+1,JSON.stringify(rest),at.plus({minutes:next.minutes}).toISO(),mail.messageId])
+   }
    if(table==='delivery'){
     const next=await one('select gap_days from template where version_id=$1 and step=$2',[data.version_id,data.step+1]);
     if(next)await db.query(`insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)

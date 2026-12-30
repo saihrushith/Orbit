@@ -23,7 +23,7 @@ export async function suppress(db,address,reason){
  await db.query('insert into suppression(email,reason) values($1,$2) on conflict(email) do update set reason=case when suppression.reason=\'reply\' then excluded.reason else suppression.reason end',[address,reason]);
  await db.query('update enrollment set stopped_at=now() where contact_id=(select id from contact where email=$1)',[address]);
  await db.query("update delivery set state='cancelled' where contact_id=(select id from contact where email=$1) and state='pending'",[address]);
- await db.query("update manual set state='cancelled' where recipient=$1 and state='pending' and (reply_to is null or $2<>'reply')",[address,reason]);
+ await db.query("update manual set state='cancelled' where recipient=$1 and state='pending' and (test_run is not null or reply_to is null or $2<>'reply')",[address,reason]);
 }
 const line=v=>typeof v==='string'&&v.trim()&&!/[\r\n]/.test(v)&&v.length<=400;
 const list=value=>(value||'').toLowerCase().split(/[,;]/).map(s=>s.trim()).filter(Boolean);
@@ -98,6 +98,46 @@ export async function action(db,p,verify){
  if(op==='deleteLetter'){
    await rows('delete from letter_library where id=$1',[p.id]);return {}
  }
+ if(op==='work')return rows('select * from work_section where revision=(select revision from config) order by stamp');
+ if(op==='keep')return transaction(db,async()=>{
+   const {section,value:d}=p;
+   const dates=a=>Array.isArray(a)&&a.every(x=>typeof x==='string'&&DateTime.fromISO(x).toISODate()===x);
+   const gaps=Array.isArray(d?.gaps)&&d.gaps.every(x=>integer(x,0,90)||x==='');
+   check(d&&JSON.stringify(d).length<3500000,'Reduce embedded images before saving');
+   if(section==='drafts'){
+     check(gaps&&Array.isArray(d.drafts)&&d.drafts.length===d.gaps.length+1&&d.drafts.every(x=>typeof x==='string')&&Array.isArray(d.rich)&&typeof d.subject==='string'&&typeof d.signature==='string','Check drafts and gaps (0–90 days)');
+     await rows('insert into draft_copy(value) values($1)',[d])
+   }else if(section==='calendar')check(gaps&&dates(d.holidays),'Check holidays and gaps (0–90 days)');
+   else check(section==='schedule'&&d.settings&&Array.isArray(d.days)&&d.days.every(x=>integer(x,0,6)),'Check schedule');
+   check((await one('select revision from config for share')).revision===p.revision,'Campaign changed. Reload before saving.');
+   const saved=await one(`insert into work_section values($1,$2,$3,nextval('work_stamp')) on conflict(section)
+     do update set revision=excluded.revision,value=excluded.value,stamp=excluded.stamp
+     where work_section.revision<>excluded.revision or work_section.stamp=$4 returning stamp`,[section,p.revision,d,p.stamp||null]);
+   check(saved,'A teammate saved this section. Reload to review their changes.');return saved
+ });
+ if(op==='testProgress')return rows(`select test_step,state,due_at,accepted_at,jsonb_array_length(remaining) left_count from manual where test_run=$1 order by test_step`,[p.run]);
+ if(op==='stopTest'){
+   check(await one("update manual set state='cancelled' where test_run=$1 and state='pending' returning id",[p.run]),'No pending test step. Refresh to check progress.');return {}
+ }
+ if(op==='startTest')return transaction(db,async()=>{
+   check(process.env.DELIVERY==='on'&&process.env.SYNC==='on','Delivery is disabled');
+   check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(p.run),'Invalid test ID');
+   const recipient=p.to?.trim().toLowerCase();
+   check(email(recipient)&&Array.isArray(p.steps)&&p.steps.length>=1&&p.steps.length<=26,'Enter one test address and 1–26 steps');
+   const steps=p.steps.map((x,i)=>{
+     check(line(x.subject)&&typeof x.body==='string'&&x.body.trim()&&x.body.length<=60000&&typeof x.html==='string'&&x.html.length<=320000&&integer(x.minutes,0,1440),'Check test message '+(i+1)+' and minutes');
+     return {subject:'[Test] '+x.subject,body:x.body,html:cleanLetter(x.html),minutes:x.minutes}
+   });
+   const box=await one(`select address from mailbox m where m.id=$1 and ${health} for update`,[p.box]);
+   check(box,'Check mailbox sync and domain holds');
+   if(await one('select from manual where test_run=$1',[p.run]))return {};
+   check(!(await one('select manual_paused from config')).manual_paused,'Manual mail is paused');
+   check(!await one('select from suppression where email=$1',[recipient]),'Address is suppressed');
+   const first=steps.shift();
+   await rows(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,html,message_id,independent,test_run,test_step,remaining)
+     values($1,$2,'','',$3,$4,$5,$6,true,$7,0,$8)`,[p.box,recipient,first.subject,first.body,first.html,mid(box.address),p.run,JSON.stringify(steps)]);
+   return {}
+ });
  if(op==='draftCopy')return one('select id,value,created_at from draft_copy order by id desc limit 1');
  if(op==='saveDraftCopy'){
    const d=p.value;
@@ -148,13 +188,18 @@ export async function action(db,p,verify){
    live:process.env.DELIVERY==='on'&&process.env.SYNC==='on',sync:process.env.SYNC==='on'
  };
  if(op==='save')return transaction(db,async()=>{
+   if(p.stamps){
+     await one('select revision from config for update');
+     const current=await rows('select section,stamp from work_section where revision=$1',[p.revision]);
+     check(current.every(c=>c.stamp===p.stamps[c.section]),'A teammate saved changes. Reload and review them before publishing.')
+   }
    const {settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt}=p.value;
    const clock=x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
    check(integer(s.domainLimit,1,1000000)&&line(s.identity)&&line(s.startAt)&&DateTime.fromISO(s.startAt,{zone:'Asia/Kolkata'}).isValid,'Set a launch time, business address and domain limit');
    check(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'})>DateTime.fromISO(s.startAt,{zone:'Asia/Kolkata'}),'Pause must follow launch');
    check(clock(s.start)&&clock(s.end)&&s.start<s.end&&integer(s.min,1,86400)&&integer(s.max,s.min,86400)&&integer(s.limit,1,100000)&&integer(s.fresh,0,s.limit),'Check sending hours, limits and gaps');
    check(days.length&&days.every(d=>integer(d,0,6))&&holidays.every(d=>DateTime.fromISO(d).isValid)&&(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'}).isValid),'Check calendar');
-   check(line(subject)&&typeof signature==='string'&&signature.trim()&&drafts.length&&drafts.every(d=>d.trim()&&d.length<=50000)&&gaps.length===drafts.length-1&&gaps.every(g=>integer(g,1,90)),'Complete subject, signature, drafts and gaps');
+   check(line(subject)&&typeof signature==='string'&&signature.trim()&&drafts.length&&drafts.every(d=>d.trim()&&d.length<=50000)&&gaps.length===drafts.length-1&&gaps.every(g=>integer(g,0,90)),'Complete subject, signature, drafts and gaps');
    const {rich=[],footerHtml=null}=p.value;
    check(Array.isArray(rich)&&rich.length<=drafts.length&&rich.every(h=>!h||typeof h==='string'&&h.length<=300000)&&(!footerHtml||typeof footerHtml==='string'&&footerHtml.length<=300000),'Reduce the size of your formatted drafts');
    const formatted=rich.map(cleanLetter),footer=cleanLetter(footerHtml);
@@ -178,7 +223,7 @@ export async function action(db,p,verify){
        const o=steps[i]||{},custom=i?o.subject||subjects[i]||null:null;
        const text=o.body??base,html=o.body===undefined?formatted[i]:cleanLetter(o.html);
        const gap=i?o.gap??gaps[i-1]:0;
-       check(typeof text==='string'&&text.trim()&&text.length<=50000&&(!custom||line(custom))&&(!i||integer(gap,1,90))&&(!html||html.length<=300000),'Check version '+key+' step '+(i+1));
+       check(typeof text==='string'&&text.trim()&&text.length<=50000&&(!custom||line(custom))&&(!i||integer(gap,0,90))&&(!html||html.length<=300000),'Check version '+key+' step '+(i+1));
        await rows('insert into template(version_id,step,gap_days,body,html,subject) values($1,$2,$3,$4,$5,$6)',[version.id,i,gap,normalizeFields(text),html?normalizeFields(html):null,custom?normalizeFields(custom):null]);
      }
      if(!variant.off)routes.push({key,id:version.id,sector:String(sector),cap});

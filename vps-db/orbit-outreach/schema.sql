@@ -52,7 +52,7 @@ CREATE TABLE template (
   gap_days integer NOT NULL,
   body text NOT NULL CHECK (btrim(body)<>''),
   PRIMARY KEY(version_id,step),
-  CHECK ((step=0 AND gap_days=0) OR (step>0 AND gap_days BETWEEN 1 AND 90))
+  CONSTRAINT template_gap_range CHECK ((step=0 AND gap_days=0) OR (step>0 AND gap_days BETWEEN 0 AND 90))
 );
 CREATE TABLE enrollment (
   contact_id bigint PRIMARY KEY REFERENCES contact,

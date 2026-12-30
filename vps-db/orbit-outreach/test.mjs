@@ -74,6 +74,23 @@ test('isolated schema',async()=>{
  assert.equal(out.length,1);assert.equal(out[0].html,'<strong>Hey</strong>');
  assert.equal((await call({op:'outgoing',messageId:scheduled.message_id})).state,'accepted');
  assert.equal((await call({op:'status'})).config.paused,true);
+ const trial={op:'startTest',run:randomUUID(),box:ids[0],to:'studio@example.com',steps:[0,0,2,1].map((minutes,i)=>({minutes,subject:'Trial '+i,body:'Example',html:'<p>Hello</p>'}))};
+ await assert.rejects(call({...trial,to:'bad,second@example.com'}));
+ await call(trial);await call(trial);
+ const progress=()=>call({op:'testProgress',run:trial.run});
+ assert.equal((await progress()).length,1);
+ const at=DateTime.now().plus({seconds:2});
+ const simulate=async time=>{
+   await db.query('update mailbox set checked_at=$1,next_send_at=null where id=$2',[time.toISO(),ids[0]]);
+   await dispatch(db,ids[0],async(_,m)=>{assert.equal(m.to,trial.to);assert.match(m.subject,/^\[Test\]/);return {at:time}},time)
+ };
+ await simulate(at);await simulate(at);await simulate(at.plus({minutes:1}));
+ assert.deepEqual((await progress()).map(x=>x.state),['accepted','accepted','pending']);
+ await simulate(at.plus({minutes:2}));await simulate(at.plus({minutes:3}));
+ assert.equal((await progress()).filter(x=>x.state==='accepted').length,4);
+ const cancelRun=randomUUID();
+ await call({...trial,run:cancelRun});await call({op:'stopTest',run:cancelRun});
+ assert.equal((await call({op:'testProgress',run:cancelRun}))[0].state,'cancelled');
  await db.query("delete from manual where recipient='studio@example.com';update mailbox set next_send_at=null,checked_at=null");
  process.env.DELIVERY='off';process.env.SYNC='off';
  const letter=await call({name:'Intro',...direct,op:'saveLetter'});
@@ -81,6 +98,12 @@ test('isolated schema',async()=>{
  await call({op:'deleteLetter',id:letter.id});
  const value={rich:['<b>Hi {F1}</b><p><br></p>'],settings:{domainLimit:10,identity:"Orbit, Sydney",startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
  await db.query('update config set paused=false'); // simulate a pristine installation after testing explicit hold
+ const part={op:'keep',section:'calendar',revision:0,value:{gaps:[0,0,0],holidays:['2027-01-01']}};
+ await call(part);await assert.rejects(call(part),/teammate/);
+ await call({...part,section:'drafts',value:{drafts:['','','',''],gaps:[0,0,0],rich:[],signature:'',subject:''}});
+ await call({...part,section:'schedule',value:{days:[],settings:{}}});
+ assert.equal((await call({op:'work'})).length,3);
+ await assert.rejects(call({op:'save',value:{...value,gaps:[0],design:{off:true}},revision:0}),/at least one/);
  await call({op:'saveDraftCopy',value:{...value,subject:''}});
  assert.equal((await call({op:'draftCopy'})).value.subject,'');
  assert.equal((await call({op:'status'})).config.revision,0);

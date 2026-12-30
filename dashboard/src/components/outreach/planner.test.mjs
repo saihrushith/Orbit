@@ -33,3 +33,8 @@ test('Extra blank lines are removed only at the signature boundary',()=>{
  const a='<p>First</p><p><br></p><p>Last?</p>',b='<p>Kind regards,<br>Sophia</p><img src="logo">';
  if(joinLetter(a+'<br><p>&nbsp;</p>', '<div><br></div>'+b)!==a+'<div style="margin:12px 0 0">'+b+'</div>')throw Error('Unexpected signature spacing');
 });
+
+test('same day timing and holiday rollover',()=>{
+ const dates=timeline('2027-01-01',[0,1,2,3,4],['2027-01-01'],[0,0,1]);
+ if(dates.join()!=='2027-01-04,2027-01-04,2027-01-04,2027-01-05')throw Error('Unexpected sequence dates')
+});
