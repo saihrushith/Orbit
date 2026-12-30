@@ -23,3 +23,18 @@
 .orbit-lab .trial-line small{display:block}
 .orbit-lab .trial-line label{width:90px}
 .orbit-lab .test-run button{max-width:100%}
+.orbit-lab .ol-tools .mode-switch{font-weight:700;color:#56349d;background:#f4efff;border-color:#ccbbf6}
+.orbit-lab.testing main>header{border-top:4px solid #7740c1;background:#faf7ff}
+.orbit-lab.testing .ol-tools .mode-switch{background:#53318a;color:white}
+.orbit-lab .testing-line{width:100%;grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#efe6ff;color:#42256f;border-radius:9px;padding:8px 14px;font-size:13px}
+.orbit-lab .testing-line button{margin-left:auto}
+.orbit-lab .test-addresses{border-color:#cdbbeb}
+.orbit-lab .test-addresses :is(form,details>div){display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:10px 0}
+.orbit-lab .test-addresses :is(strong,label){flex:1 1 230px;min-width:0;overflow-wrap:anywhere}
+.orbit-lab .test-addresses summary{font-weight:700;color:#53318a;cursor:pointer}
+@media(max-width:860px){
+.orbit-lab .ol-tools .mode-switch{grid-column:1/3;grid-row:3;justify-self:start;min-height:30px;height:32px;font-size:12px;padding:5px 8px}
+.orbit-lab .ol-tools:has(.oc-save) .mode-switch{grid-row:4;grid-column:1/-1}
+.orbit-lab .testing-line{font-size:12px;gap:5px;padding:5px}
+.orbit-lab .testing-line span{display:none}
+}

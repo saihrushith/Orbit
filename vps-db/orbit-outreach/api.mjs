@@ -28,7 +28,8 @@ export async function suppress(db,address,reason){
 const line=v=>typeof v==='string'&&v.trim()&&!/[\r\n]/.test(v)&&v.length<=400;
 const list=value=>(value||'').toLowerCase().split(/[,;]/).map(s=>s.trim()).filter(Boolean);
 const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
-export async function action(db,p,verify){
+export async function action(db,p,verify,approved=null){
+ const checkTo=addresses=>check(!approved||addresses.every(a=>approved.includes(a)),'Only approved personal addresses can receive tests. Check To, Cc and Bcc.');
  const rows=async(sql,args)=>(await db.query(sql,args)).rows;
  const one=async(...args)=>(await rows(...args))[0];
  const op=p.op;
@@ -124,6 +125,7 @@ export async function action(db,p,verify){
    check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(p.run),'Invalid test ID');
    const recipient=p.to?.trim().toLowerCase();
    check(email(recipient)&&Array.isArray(p.steps)&&p.steps.length>=1&&p.steps.length<=26,'Enter one test address and 1–26 steps');
+   checkTo([recipient]);
    const steps=p.steps.map((x,i)=>{
      check(line(x.subject)&&typeof x.body==='string'&&x.body.trim()&&x.body.length<=60000&&typeof x.html==='string'&&x.html.length<=320000&&integer(x.minutes,0,1440),'Check test message '+(i+1)+' and minutes');
      return {subject:'[Test] '+x.subject,body:x.body,html:cleanLetter(x.html),minutes:x.minutes}
@@ -256,6 +258,7 @@ export async function action(db,p,verify){
    check(line(p.name));return one('insert into sector(name) values($1) on conflict(lower(btrim(name))) do update set name=excluded.name returning *',[p.name.trim()])
  }
  if(op==='import')return transaction(db,async()=>{
+   if(approved)checkTo(p.rows.map(c=>c.email));
    check(Array.isArray(p.rows)&&p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company&&/^Australia\/(Sydney|Perth|Adelaide|Brisbane|Darwin|Melbourne|Hobart)$/.test(c.zone)),'Check imported email addresses and zones');
    check(p.rows.every(c=>c.row&&typeof c.row==='object'&&!Object.keys(c.row).some(h=>/password|app secret|api key|access token/i.test(h))),'Remove sensitive columns from the contact file');
    const data=JSON.stringify(p.rows);
@@ -299,6 +302,7 @@ export async function action(db,p,verify){
    const recipient=parent?(parent.participants?.replyTo?.[0]||parent.sender):p.to?.trim().toLowerCase(),cc=list(p.cc),bcc=list(p.bcc);
    if(parent&&p.to)check(recipient===p.to.trim().toLowerCase(),'The reply address changed. Reopen this conversation.');
    const recipients=[recipient,...cc,...bcc];
+   checkTo(recipients);
    check(recipients.every(email)&&new Set(recipients).size===recipients.length&&p.body?.trim()&&line(parent?.subject||p.subject),'Check recipients, subject and message');
    check(!await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[recipients,recipient,!!parent]),'Address is suppressed');
    const files=p.files||[];

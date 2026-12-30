@@ -119,7 +119,7 @@ export default async function handler(req, res) {
       try{
         const response=await fetch(OUTREACH_URL,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
           headers:{Authorization:'Bearer '+OUTREACH_TOKEN,'Content-Type':'application/json'},
-          body:JSON.stringify({op:'unsubscribe',token})});
+          body:JSON.stringify(req.query.workspace==='test'?{workspace:'test',op:'testing',payload:{op:'unsubscribe',token}}:{op:'unsubscribe',token})});
         if(response.ok&&(await response.json()).data)return res.status(200).send('You have unsubscribed from Orbit Outreach.');
       }catch{ /* Keep the token and upstream errors private. */ }
     }

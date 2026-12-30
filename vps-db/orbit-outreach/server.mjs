@@ -11,6 +11,13 @@ pool.on('error',()=>console.error('Connection unavailable'));
 const use=async fn=>{const db=await pool.connect();try{return await fn(db)}finally{db.release()}};
 await pool.query('select revision from config');
 await upgrade(pool);
+let testing;
+if(env.TEST_DATABASE_URL){
+ const {startTesting}=await import('./testing.mjs');
+ testing=await startTesting(env.TEST_DATABASE_URL,pool);
+ const state=await testing.request({op:'status'});
+ console.log('Testing workspace ready. Separate database verified.',{mailboxes:state.boxes.length,approved:state.approved.length,revision:state.config.revision})
+}
 // Aggregate startup diagnostics only. Never log recipients, subjects or credentials.
 async function diagnostics(){
  const {config,boxes}=await use(db=>action(db,{op:'status'}));
@@ -35,6 +42,12 @@ http.createServer(async(req,res)=>{
    let size=0;const chunks=[];
    for await(const chunk of req){size+=chunk.length;if(size>4400000)return reply(413,{error:'Batch too large'});chunks.push(chunk)}
    const p=JSON.parse(Buffer.concat(chunks).toString());
+   if(p.workspace==='test'){
+     if(p.op!=='testing'||!p.payload)return reply(400,{error:'Invalid test request'});
+     if(!testing)return reply(503,{error:'Testing database unavailable. No live action taken.'});
+     return reply(200,{data:await testing.request(p.payload),workspace:'test'})
+   }
+   if(p.workspace!==undefined&&p.workspace!=='live')return reply(400,{error:'Unknown workspace'});
    reply(200,{data:await use(db=>p.op==='attachment'?attachment(db,p):p.op==='previewSelection'?previewSelection(db):action(db,p,verify))})
  }catch(e){reply(e.public?400:500,{error:e.public?e.message:'Operation failed. Check settings or retry.'})}
 }).listen(8080);
@@ -45,6 +58,7 @@ async function cycle(){
   if(!(await leader.query('select pg_try_advisory_lock(721993) as ok')).rows[0].ok)return;
   await leader.query("update delivery set state='uncertain' where state='claimed' and claimed_at<now()-interval '10 minutes';update manual set state='uncertain' where state='claimed' and claimed_at<now()-interval '10 minutes'");
   if(env.DELIVERY==='on')await plan(leader);
+  if(testing)try{await testing.prepare()}catch{console.error('Test planning unavailable')}
   const queue=(await leader.query("select * from mailbox where enabled and (checked_at is null or checked_at<now()-interval '20 seconds') order by checked_at nulls first")).rows;
   await Promise.all(Array.from({length:6},async()=>{
     while(queue.length){
@@ -52,10 +66,13 @@ async function cycle(){
      try{
        await use(async db=>{
          let ok;
-         try{ok=await read(db,box)}catch{
+         try{ok=await read(db,box,testing)}catch{
            await db.query("update mailbox set issue='Inbox unavailable' where id=$1",[box.id]);return
          }
-         if(ok&&env.DELIVERY==='on')await dispatch(db,box.id,send)
+         if(ok&&env.DELIVERY==='on'){
+           await dispatch(db,box.id,send);
+           if(testing)await testing.processBox(db,box)
+         }
        })
      }catch{console.error('Mailbox processing failed',box.id)}
     }

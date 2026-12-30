@@ -1,3 +1,4 @@
+import {sandbox} from './environment';
 import React,{useEffect,useRef,useState} from 'react';
 import {Search,X,ArrowRight,Check,CalendarDays,SlidersHorizontal,Clock3,Mailbox,ShieldCheck,ArrowUpRight,AlertTriangle,PauseCircle} from 'lucide-react';
 
@@ -69,5 +70,5 @@ export function Schedule({settings,update,number,days,setDays,pauseAt,setPauseAt
  <label><span><PauseCircle/>Schedule a pause</span><input id="oc-pauseAt" type="datetime-local" value={pauseAt} onChange={e=>setPauseAt(e.target.value)}/></label>
  {pauseAt&&<button onClick={()=>setPauseAt('')}>Clear scheduled pause</button>}
  <p>Publish to apply dates. For an immediate stop, use Pause campaign above.</p></article>
- <article><h3><AlertTriangle/>Before sending</h3><p>Check contacts with recorded consent and review your sequence. Selection runs about every five minutes on sending days.</p><div className="ol-line"><button onClick={()=>go(5)}>Review contacts</button><button onClick={()=>go(2)}>Edit drafts <ArrowRight/></button></div></article></div></div>
+ <article><h3><AlertTriangle/>Before sending</h3><p>Check contacts with recorded consent and review your sequence. Selection runs {sandbox?'on each worker cycle':'about every five minutes'} on sending days.</p><div className="ol-line"><button onClick={()=>go(5)}>Review contacts</button><button onClick={()=>go(2)}>Edit drafts <ArrowRight/></button></div></article></div></div>
 }

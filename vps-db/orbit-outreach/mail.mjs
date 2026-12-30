@@ -88,7 +88,7 @@ export async function receive(db,box,validity,uid,parsed){
    await db.query('update mailbox set last_uid=$1,validity=$2 where id=$3',[uid,validity,box.id])
  })
 }
-export async function read(db,box){
+export async function read(db,box,testing){
  const imap=client(box);
  try{
    await imap.connect();
@@ -101,7 +101,9 @@ export async function read(db,box){
      for await(const msg of imap.fetch((last+1)+':'+end,{uid:true,source:true},{uid:true})){
        if(msg.uid<=last)continue;
        const parsed=await simpleParser(msg.source,parseOptions);
-       await receive(db,box,validity,msg.uid,parsed);
+       if(await testing?.incoming(box,validity,msg.uid,parsed)){
+         await db.query('update mailbox set last_uid=$1,validity=$2 where id=$3',[msg.uid,validity,box.id])
+       }else await receive(db,box,validity,msg.uid,parsed);
        if(++count>=50)break
      }
    }
@@ -113,11 +115,12 @@ export async function read(db,box){
 }
 
 // Read one attachment from its original mailbox without storing customer files in Postgres.
-export async function attachment(db,p){
+export async function attachment(db,p,shared){
  const box=(await db.query(`select m.* from mailbox m join inbox i on m.id=i.mailbox_id
   where m.enabled and m.id=$1 and i.folder='INBOX' and i.uid_validity=$2 and i.uid=$3`,[p.box,p.validity,p.uid])).rows[0];
  if(!box||!Number.isInteger(p.index)||p.index<0||p.index>=50)throw Error('Attachment unavailable');
- const imap=client(box);
+ const source=shared?(await shared.query('select * from mailbox where enabled and id=$1 and address=$2',[box.id,box.address])).rows[0]:box;
+ const imap=client(source);
  try{
    await imap.connect();
    const folder=await imap.mailboxOpen('INBOX',{readOnly:true});

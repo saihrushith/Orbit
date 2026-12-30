@@ -1,0 +1,82 @@
+// Disposable PostgreSQL only. No SMTP or IMAP connections.
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {startTesting} from './testing.mjs';
+import {upgrade} from './safeguards.mjs';
+const url=new URL(process.env.DATABASE_URL);
+assert.equal(url.pathname,'/outreach_test');
+assert.ok(['localhost','127.0.0.1'].includes(url.hostname));
+const admin=new pg.Client({connectionString:url.href});
+await admin.connect();
+const created=[];
+let live,testing;
+try{
+ for(const name of ['testing_source','orbit_testing']){
+   await admin.query('create database '+name);created.push(name)
+ }
+ url.pathname='/testing_source';
+ process.env.DATABASE_URL=url.href;
+ live=new pg.Client({connectionString:url.href});
+ await live.connect();
+ await live.query(await readFile('./schema.sql','utf8'));
+ await live.query('set search_path=orbit_outreach,pg_catalog');
+ await upgrade(live);
+ const box=(await live.query("insert into mailbox(address,display_name,secret_ref,verified_at,checked_at,enabled) values('sender@example.org','Sender','never-copy',now(),now(),true) returning *")).rows[0];
+ process.env.DELIVERY='on';process.env.SYNC='on';
+ await assert.rejects(startTesting(url.href,live));
+ url.pathname='/orbit_testing';
+ testing=await startTesting(url.href,live);
+ const call=(op,data)=>testing.request({op,...data});
+ const to='personal@example.org',mail={box:box.id,to,independent:true,requestId:randomUUID(),body:'Hello',subject:'Trial'};
+ assert.deepEqual((await call('status')).approved,[]);
+ await assert.rejects(call('manual',mail),/approved/);
+ await call('approveTest',{email:to,allow:true});
+ await assert.rejects(call('manual',{...mail,bcc:'unknown@example.org'}),/approved/);
+ await assert.rejects(call('manual',{...mail,cc:'unknown@example.org'}),/approved/);
+ await assert.rejects(call('import',{rows:[{email:'unknown@example.org'}]}),/approved/);
+ await assert.rejects(call('box',{}),/Live/);
+ await call('manual',mail);
+ const out=[];
+ await testing.processBox(live,box,async(_,m)=>{out.push(m)});
+ assert.equal(out.length,1);assert.equal(out[0].to,to);assert.match(out[0].subject,/Orbit Test/);
+ const count=async table=>(await live.query('select count(*)::int n from '+table)).rows[0].n;
+ assert.equal(await count('manual'),0);assert.equal(await count('test_usage'),1);
+ await call('manual',{...mail,requestId:randomUUID()});
+ await call('approveTest',{email:to,allow:false});
+ assert.ok((await call('queue')).some(r=>r.state==='cancelled'));
+ const reply={from:{value:[{address:to}]},text:'Thanks',inReplyTo:out[0].messageId,attachments:[]};
+ assert.equal(await testing.incoming(box,1,1,reply),true);
+ assert.equal(await testing.incoming(box,1,2,{...reply,inReplyTo:'unrelated'}),false);
+ assert.equal(+((await call('status')).unread),1);
+ for(const table of ['suppression','contact','inbox','manual','delivery'])assert.equal(await count(table),0);
+ const contact='automation@example.org';
+ await call('approveTest',{email:contact,allow:true});
+ const {id:sector}=await call('sector',{name:'Test'});
+ await call('import',{sector,rows:[{email:contact,company:'Example',row:{F1:'Test'},zone:'Australia/Sydney'}]});
+ await call('permission',{emails:[contact],evidence:'Approved by fixture'});
+ const settings={...(await call('status')).config.value.settings,identity:'Orbit test',startAt:'2020-01-01T00:00'};
+ await call('save',{revision:0,value:{settings,days:[0,1,2,3,4,5,6],holidays:[],gaps:[2,0,1],subject:'Test',drafts:['First','Follow 1','Follow 2','Follow 3'],signature:'Regards'}});
+ await live.query('update mailbox set next_send_at=null,checked_at=now()');
+ const db=new pg.Client({connectionString:url.href});
+ await db.connect();
+ try{
+   await db.query('set search_path=orbit_outreach,pg_catalog');
+   await db.query('update mailbox set next_send_at=null');
+   await testing.prepare();
+   await testing.processBox(live,box,async(_,m)=>{out.push(m)});
+   assert.equal(out.length,2);assert.equal(out[1].to,contact);
+   assert.match(out[1].text,/workspace=test/);
+   const gap=(await db.query('select extract(epoch from b.due_at-a.accepted_at) n from delivery a join delivery b using(contact_id) where a.step=0 and b.step=1')).rows;
+   assert.equal(+gap[0].n,120);
+   assert.equal(await count('contact'),0);
+   assert.equal(await count('delivery'),0);
+   assert.equal((await db.query("select secret_ref from mailbox")).rows[0].secret_ref,'shared')
+ }finally{await db.end()}
+ console.log('Isolated database, approval, revocation, delivery and reply checks passed');
+}finally{
+ await testing?.close();await live?.end();
+ for(const db of created)await admin.query('drop database '+db);
+ await admin.end()
+}

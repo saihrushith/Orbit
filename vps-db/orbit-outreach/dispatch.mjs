@@ -104,7 +104,7 @@ export async function previewSelection(db,now=DateTime.now()){
  })
 }
 
-export async function plan(db,now=DateTime.now()){
+export async function plan(db,now=DateTime.now(),testing=false){
  const day=now.setZone(IST).startOf('day');
  await transaction(db,async()=>{
   const cfg=(await db.query('select * from config for share')).rows[0];
@@ -118,9 +118,9 @@ export async function plan(db,now=DateTime.now()){
   const boxes=(await db.query(`insert into daily(day,mailbox_id,allowance,planned_at)
     select $3,id,$4,$2 from mailbox m where ${healthyAtCutoff}
     and not exists(select from daily d where d.day=$3 and d.mailbox_id=m.id
-      and d.planned_at>$2::timestamptz-interval '5 minutes')
+      and d.planned_at>$2::timestamptz-interval '${testing?'10 seconds':'5 minutes'}')
     on conflict(day,mailbox_id) do update set planned_at=excluded.planned_at,allowance=excluded.allowance
-      where daily.planned_at is null or daily.planned_at<=excluded.planned_at-interval '5 minutes'
+      where daily.planned_at is null or daily.planned_at<=excluded.planned_at-interval '${testing?'10 seconds':'5 minutes'}'
     returning mailbox_id`,[now.toISO(),now.toISO(),day.toISODate(),fresh])).rows;
   if(!boxes.length)return;
   await allocate(db,boxes.map(x=>x.mailbox_id),cfg.value.settings,day,now,async selected=>{
@@ -133,7 +133,7 @@ export async function plan(db,now=DateTime.now()){
   },cfg.value.routes,cfg.value.design?.excluded)
  })
 }
-export async function dispatch(db,id,send,now=DateTime.now()){
+export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
  const one=async(sql,args)=>(await db.query(sql,args)).rows[0];
  const start=now.setZone(IST).startOf('day').toISO();
  const job=await transaction(db,async()=>{
@@ -149,7 +149,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   const selection=await one("select allowance from daily where mailbox_id=$1 and day=$2",[id,now.setZone(IST).toISODate()]);
   const stats=await one(`select count(*) total,count(*) filter(where step=0) fresh from (
     select step from delivery where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))
-    union all select -1 from manual where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))) x`,[id,start]);
+    union all select -1 from test_usage where mailbox_id=$1 and reserved_at>=$2 union all select -1 from manual where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))) x`,[id,start]);
   if(+stats.total>=s.limit)return;
   const manual=cfg.manual_paused?null:await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 and (independent or $3) order by due_at,id limit 1 for update",[id,now.toISO(),campaign&&openWindow(now,'Australia/Sydney',v)]);
   let data,mail,table;
@@ -180,7 +180,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
   const recipients=1+[mail.cc,mail.bcc].filter(Boolean).flatMap(v=>v.split(',')).length;
   if(+budget.used+recipients>s.domainLimit)return;
   if(table==='delivery'){
-    const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token;
+    const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token+(reserve?'&workspace=test':'');
     const brand=data.step?{}:data.branding||{};
     if(brand.disclaimer)mail.text+='\n\n'+brand.disclaimer;
     mail.text+='\n'+s.identity+'\nUnsubscribe: '+url;
@@ -192,9 +192,11 @@ export async function dispatch(db,id,send,now=DateTime.now()){
     }
     mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};
   }
-  mail.messageId=data.message_id;
-  await db.query("update "+table+" set state='claimed',claimed_at=$1 where message_id=$2",[now.toISO(),data.message_id]);
   const delay=randomInt(s.min,s.max+1);
+  mail.messageId=data.message_id;
+  if(reserve&&!await reserve(mail,now,delay))return;
+  await db.query("update "+table+" set state='claimed',claimed_at=$1 where message_id=$2",[now.toISO(),data.message_id]);
+
   await db.query('update mailbox set next_send_at=$1 where id=$2',[now.plus({seconds:delay}).toISO(),id]);
   return {box,data,mail,table,v,delay}
  });
@@ -227,7 +229,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
    if(table==='delivery'){
     const next=await one('select gap_days from template where version_id=$1 and step=$2',[data.version_id,data.step+1]);
     if(next)await db.query(`insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)
-     select contact_id,version_id,mailbox_id,$1,$2,$3 from enrollment where contact_id=$4 and stopped_at is null`,[data.step+1,nextDue(at,data.zone,v,next.gap_days),mid(box.address),data.contact_id])
+     select contact_id,version_id,mailbox_id,$1,$2,$3 from enrollment where contact_id=$4 and stopped_at is null`,[data.step+1,reserve?at.plus({minutes:next.gap_days}).toISO():nextDue(at,data.zone,v,next.gap_days),mid(box.address),data.contact_id])
    }
  });
  return mail.messageId

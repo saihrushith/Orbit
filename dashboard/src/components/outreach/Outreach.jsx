@@ -1,3 +1,5 @@
+import TestRecipients from './TestRecipients';
+import {sandbox,switchMode} from './environment';
 import {working,split,defaults} from './working';
 import Holidays from './Holidays';
 import {campaign} from './campaignStatus';
@@ -66,7 +68,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  useEffect(()=>{
    mounted.current=true;
    let ended=false;
-   reload(true).catch(()=>{if(!ended){fail(true);message('Service offline. Local test mode only.')}});
+   reload(true).catch(()=>{if(!ended){fail(true);message('Service unavailable. Sending and saving are offline.')}});
    const timer=setInterval(()=>{if(!ended&&!document.hidden&&!running.current)reload().catch(()=>{setInfo(prev=>prev?{...prev,stale:true}:prev);fail(true);message('Refresh failed. Check connection before making changes.')})},30000);
    return ()=>{mounted.current=false;ended=true;clearInterval(timer)}
  },[]);
@@ -78,7 +80,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    finally{lock(false);running.current=false}
  }
  function save(){
-   if(info.live&&!paused&&!window.confirm('Publish the current drafts, calendar and schedule? Eligible contacts can start receiving email automatically.'))return;
+   if(info.live&&!paused&&!window.confirm(sandbox?'Publish in Testing? Approved test contacts can receive real emails.':'Publish the current drafts, calendar and schedule? Eligible contacts can start receiving email automatically.'))return;
    execute(async()=>{
      const startAt=settings.startAt||new Date().toLocaleString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,16).replace(' ','T');
      const r=await request('save',{revision,stamps:Object.fromEntries(copies.map(c=>[c.section,c.stamp])),value:{settings:{...settings,startAt},days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design}});
@@ -226,7 +228,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    const warn=e=>{e.preventDefault();e.returnValue=true};
    window.addEventListener('beforeunload',warn);return ()=>window.removeEventListener('beforeunload',warn)
  },[edited,draft]);
- return <div className="orbit-lab">
+ return <div className={sandbox?"orbit-lab testing":"orbit-lab"}>
  {menu&&<button aria-label="Close navigation" className="ol-shade" onClick={()=>showMenu(false)}/>}
  <aside ref={nav} className={menu?'is-open':''}>
   <button className="ol-back" onClick={()=>leave(onSwitchPortal)}><ArrowLeft/>All workspaces</button>
@@ -246,11 +248,13 @@ export default function Outreach({onSwitchPortal,onLogout}){
    <h1>{tabs[tab]}</h1>
    <span role="status" className={'ol-state '+(paused?'oc-held':tone==='active'?'active':tone==='hold'?'oc-held':'')}>{state==='Setup needed'?<button className="setup-jump" onClick={()=>go(0)}>Setup needed →</button>:state}</span>
    <div className="ol-tools">
+    <button className="mode-switch" onClick={()=>leave(switchMode)} disabled={saving}><FlaskConical size={15}/>{sandbox?'Return to Live':'Test workspace'}</button>
     <Finder {...{tabs,icons,go}}/>
     <button className="ol-refresh" aria-label="Refresh" title="Refresh current data" disabled={saving} onClick={()=>execute(async()=>{setControlError('');return 'Refreshed'})}><RefreshCw/></button>
     {info&&editing&&<button className="ol-primary oc-save" disabled={saving} onClick={keep}>{names[section]}</button>}
     {info&&<button className={paused?'oc-resume':'oc-stop'} disabled={changing||(paused&&!!blocked)} onClick={toggleCampaign}>{paused?<Play/>:<Pause/>}{changing?(paused?'Resuming…':'Pausing…'):paused?'Resume campaign':'Pause campaign'}</button>}
    </div>
+   {sandbox&&<div className="testing-line"><b>TEST · {info?.live?'Real mail':'Delivery off'}</b><span>Separate database · Shared senders · Gaps in minutes</span><button onClick={()=>{go(11);setTimeout(()=>{const el=document.querySelector('.test-addresses details');if(el)el.open=true},0)}}>Approved addresses · {info?.approved?.length??'…'}</button></div>}
    {paused&&<div className="oc-hold"><Pause/>New campaign sends and follow-ups are paused. In-flight mail may finish. Manual mail is separate.
     {blocked&&<button onClick={()=>go(+info.review?.queue.uncertain?6:blocked==='Check mailbox health'?4:0)}>{blocked} →</button>}</div>}
    {controlError&&<div role="alert">{controlError}</div>}
@@ -266,18 +270,19 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&tab===1&&<div className="oc-edited">{paused?'Campaign paused. Imports will wait.':!info.config.version_id?'Complete setup before sending.':'Eligible contacts enter the saved campaign automatically.'}<button onClick={()=>go(0)}>Review schedule →</button></div>}
  {info&&tab===1&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
  {tab===12&&<><article><h3>Sequence calendar</h3>
- <p>Preview one recipient’s local dates, assuming every step sends on its due date. Holidays and unselected weekdays are skipped.</p>
- <section><label>Earliest first send<input type="date" value={first} onChange={e=>setFirst(e.target.value)}/></label>
- </section><Holidays {...{holidays,setHolidays}}/>
- <h3>Follow-up timing</h3><p>0 means the same working day, subject to mailbox spacing and available hours. For minutes, open Testing mode in Drafts.</p>
+ <p>{sandbox?'Waits start after acceptance. Sending hours, holidays and shared mailbox limits still apply.':'Preview local dates. Holidays and unselected weekdays are skipped.'}</p>
+ {!sandbox&&<section><label>Earliest first send<input type="date" value={first} onChange={e=>setFirst(e.target.value)}/></label>
+ </section>}<Holidays {...{holidays,setHolidays}}/>
+ <h3>Follow-up timing</h3><p>{sandbox?'0 minutes means the next available slot.':'0 means the same working day, subject to mailbox spacing and available hours.'}</p>
  <button onClick={()=>go(2,'testing')}>Testing mode · minutes →</button>
- <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · working days<input type="number" min="0" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
- {dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={i}>{i?'Follow-up '+i:'First email'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 0–90 working days.</p>}</article>
+ <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · {sandbox?"minutes":"working days"}<input type="number" min="0" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
+ {sandbox?<p>Test intervals · {gaps.join(' → ')} minutes</p>:dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={i}>{i?'Follow-up '+i:'First email'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 0–90 working days.</p>}</article>
  </>}
  {tab===14&&<ImportIssues file={file} go={go}/>}
  {tab>=4&&![12,14].includes(tab)&&!info&&notice&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
  {!info&&!notice&&tab===11&&<p role="status">Loading overview…</p>}
 
+ {sandbox&&info&&[11,1].includes(tab)&&<TestRecipients {...{info,execute,saving,go}}/>}
  {info&&tab===11&&<Overview info={info} refresh={refresh} go={go} release={domain=>{
    const reason=window.prompt('Record the provider check and resolution for '+domain+'. Releasing allows pending sends to continue.');
    if(reason)execute(async()=>{await request('release',{domain,reason});return 'Domain hold released'})

@@ -5,6 +5,8 @@ export async function upgrade(db){
  await db.query(`BEGIN;
  SET LOCAL lock_timeout='5s';
  SET LOCAL search_path=orbit_outreach,pg_catalog;
+ CREATE TABLE IF NOT EXISTS test_usage(mailbox_id bigint references mailbox,reserved_at timestamptz not null,n integer not null);
+ CREATE INDEX IF NOT EXISTS test_usage_at ON test_usage(reserved_at);
  CREATE TABLE IF NOT EXISTS permission (
    email text PRIMARY KEY REFERENCES contact(email), evidence text NOT NULL,
    recorded_at timestamptz NOT NULL DEFAULT now(), token uuid UNIQUE NOT NULL DEFAULT gen_random_uuid());
@@ -52,7 +54,7 @@ export function gate(cfg,now=DateTime.now()){
 export const health=`m.enabled and m.verified_at is not null and m.issue is null
  and m.checked_at>=now()-interval '2 minutes'
  and not exists(select from domain_hold h where h.domain=split_part(m.address,'@',2))`;
-export const usage=`select mailbox_id,1 as n from delivery where greatest(accepted_at,claimed_at)>$1::timestamptz-interval '24 hours' and state in ('accepted','claimed','uncertain')
+export const usage=`select mailbox_id,n from test_usage where reserved_at>$1::timestamptz-interval '24 hours' union all select mailbox_id,1 as n from delivery where greatest(accepted_at,claimed_at)>$1::timestamptz-interval '24 hours' and state in ('accepted','claimed','uncertain')
  union all select mailbox_id,1+coalesce(cardinality(string_to_array(nullif(cc,''),',')),0)+coalesce(cardinality(string_to_array(nullif(bcc,''),',')),0)
  from manual where greatest(accepted_at,claimed_at)>$1::timestamptz-interval '24 hours' and state in ('accepted','claimed','uncertain')`;
 export async function review(db){

@@ -1,7 +1,8 @@
+import {sandbox} from './environment';
 import React,{useState,useEffect,useRef} from 'react';
 import {request} from './Panels';
 
-const storage='outreach-test-run';
+const storage=sandbox?'outreach-sandbox-run':'outreach-test-run';
 const time=value=>new Date(value).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'});
 export default function Testing({box,to,steps,info,saving,execute,version}){
  const [minutes,set]=useState({}),[run,track]=useState(()=>sessionStorage.getItem(storage));
