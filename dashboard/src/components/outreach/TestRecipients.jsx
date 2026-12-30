@@ -9,7 +9,7 @@ export default function TestRecipients({info,execute,saving,go}){
    execute(async()=>{await request('approveTest',{email,allow});type('');return allow?'Approved for tests. Add a contact or send a manual message.':'Test address removed.'})
  }
  return <article className="test-addresses">
- <details open={!list.length||undefined}>
+ <details open>
  <summary>Approved test addresses · {list.length}</summary>
  <p>Shared by the Outreach team. Only these addresses can receive test mail, including Cc and Bcc. Live senders and provider limits are shared. All test records stay in the testing database.</p>
  <form onSubmit={e=>{e.preventDefault();change(input.trim().toLowerCase(),true)}}>
