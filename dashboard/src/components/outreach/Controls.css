@@ -189,10 +189,10 @@
  .orbit-lab .oc-cards meter{width:100%;display:block}
  .orbit-lab .oc-cards td details[open]{min-width:0}
 }
-.orbit-lab .oc-search .oc-show-filters{display:none}
+.orbit-lab .record-filters .oc-show-filters{display:none}
 @media(max-width:700px){
- .orbit-lab .oc-search .oc-show-filters{display:inline-flex}
- .orbit-lab .oc-search:not(.expanded)>:not(:first-child,.oc-show-filters,:last-child){display:none}
- .orbit-lab section.oc-search{gap:8px;grid-template-columns:1fr 1fr}
- .orbit-lab section.oc-search>:not(button){grid-column:1/-1}
+ .orbit-lab .record-filters .oc-show-filters{display:inline-flex}
+ .orbit-lab .record-filters:not(.expanded)>:not(:first-child,.oc-show-filters,:last-child){display:none}
+ .orbit-lab section.record-filters{gap:8px;grid-template-columns:1fr 1fr}
+ .orbit-lab section.record-filters>:not(button){grid-column:1/-1}
 }

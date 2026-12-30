@@ -112,8 +112,15 @@ try{
  await click('Hot');await page.getByText(/messages? updated/).waitFor();await click('Close conversation');await click('Hot');await click('Hello');await click('Move to trash');await page.getByRole('region',{name:'Conversation'}).waitFor({state:'hidden'});await click('Trash');await click('Hello');await click('Restore');
  await click('Mail operations');await page.locator('td').filter({hasText:/uncertain/}).first().waitFor();
  await click('Overview');await page.locator('.olab-chart').waitFor();await page.locator('.olab-chart small').last().waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
+ await page.getByRole('table',{name:'Daily results'}).waitFor();
  await click('Month by month');await page.locator('progress').first().waitFor();
- const pending=page.waitForEvent('download');await click('Download Excel');assert.equal((await pending).suggestedFilename(),'Orbit-Activity.xlsx');
+ const pending=page.waitForEvent('download');await click('Download Excel');const activity=await pending;
+ assert.equal(activity.suggestedFilename(),'Orbit-Activity.xlsx');
+ const workbook=new Excel.Workbook();await workbook.xlsx.readFile(await activity.path());
+ assert.deepEqual(workbook.worksheets.map(w=>w.name),['Months','Days','Sequence','Current queue and overall','Scope']);
+ assert.equal(workbook.getWorksheet('Months').lastRow.getCell(1).value,'Total');
+ await page.getByRole('table',{name:'Monthly results'}).getByRole('button').first().click();
+ await page.getByRole('table',{name:'Daily results'}).waitFor();
  await click('Mailboxes');await page.getByText('Connect Hostinger accounts').click();await page.getByText('Verify account',{exact:true}).waitFor();
  const accounts=new Excel.Workbook();
  accounts.addWorksheet('Mailboxes').addRows([['Email','Password'],['demo@example.org','dummy test value']]);
@@ -124,7 +131,9 @@ try{
  assert.equal(await page.getByText('dummy test value').count(),0);
  await click('Follow-up gaps');await page.getByText('Sequence calendar').waitFor();
  await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
- await click('Sent');await page.getByRole('button',{name:'manual@example.com'}).waitFor();
+ await click('Sent');await page.setViewportSize({width:1920,height:1032});
+ assert.ok(await page.locator('.date-shortcuts button').evaluateAll(buttons=>buttons.length===3&&buttons.every(b=>b.scrollHeight<50)));
+ await page.getByRole('button',{name:'manual@example.com'}).waitFor();
  await page.locator('.mail-sent tr').filter({hasText:'manual@example.com'}).getByText('accepted').click();
  await page.getByText('Use as new email').waitFor();
  await click('Close conversation');
