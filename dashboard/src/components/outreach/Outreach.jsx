@@ -1,3 +1,4 @@
+import {campaign} from './campaignStatus';
 import Notifications from './Notifications';
 import RichEmailEditor from '../RichEmailEditor';
 import {Library,LetterPreview,htmlOf,textOf} from './Studio';
@@ -11,6 +12,7 @@ import './Outreach.css';
 import './Studio.css';
 import {Finder,Schedule,Setup} from './Controls';
 import './Controls.css';
+import './ControlRoom.css';
 
 const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications','Overview','Follow-up gaps','Sent','Import issues','Custom queue'];
 const icons=[CalendarDays,Users,FileText,FlaskConical,Mailbox,Database,History,Inbox,PenLine,ChartColumn,Bell,LayoutDashboard,CalendarClock,Send,FileWarning,ListOrdered];
@@ -45,7 +47,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    next.alerts=next.alerts.filter(a=>!/^incoming mail/i.test(a.info));
    if(next.safety)next.review=await request('review').catch(()=>null);
    if(!mounted.current||stamp!==generation.current)return;
-   setInfo(next);bump(x=>x+1);
+   setInfo({...next,checked:Date.now()});bump(x=>x+1);
    if(initial||!loaded.current){
      loaded.current=true;
      setRevision(next.config.revision);
@@ -59,7 +61,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    mounted.current=true;
    let ended=false;
    reload(true).catch(()=>{if(!ended){fail(true);message('Service offline. Local test mode only.')}});
-   const timer=setInterval(()=>{if(!ended&&!document.hidden&&!running.current)reload().catch(()=>{fail(true);message('Refresh failed. Check connection before making changes.')})},30000);
+   const timer=setInterval(()=>{if(!ended&&!document.hidden&&!running.current)reload().catch(()=>{setInfo(prev=>prev?{...prev,stale:true}:prev);fail(true);message('Refresh failed. Check connection before making changes.')})},30000);
    return ()=>{mounted.current=false;ended=true;clearInterval(timer)}
  },[]);
  async function execute(fn){
@@ -179,8 +181,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    ...drafts.map((body,i)=>[!body.trim(),i?'Follow-up '+i:'Initial email',2,i]),
    [!signature?.trim(),'Signature',2]
  ].filter(([missing])=>missing);
- const automatic=!info?.review?'Checks unavailable':!info.config.version_id?'Auto · Setup needed':info.review.gate||(!info.review.domains.some(d=>+d.healthy>0)?'Auto · Waiting for sender':!+info.review.audience.total?'Auto · Waiting for contacts':!+info.review.audience.fresh&&+info.review.queue.pending===+info.review.queue.manual?'Auto · Waiting for eligible contacts':'Automation on');
- const state=!info?'Connecting…':paused?'Campaign paused':!info.live?'Service connected · Delivery off':automatic;
+ const [state,,tone]=info?campaign(info):['Connecting…'];
  const blocked=!info?'Connecting':!info.live?'Delivery is off':!info.config.version_id?'Save the schedule and drafts first':!info.review||info.review.revision!==info.config.revision?'Refresh to check campaign status':info.review.gate==='Scheduled pause'?'Clear the scheduled pause and save':info.review.gate&&info.review.gate!=='Scheduled start'?info.review.gate:+info.review.queue.uncertain?'Review uncertain sends':!info.review.domains.some(d=>+d.healthy>0)?'Check mailbox health':'';
  async function toggleCampaign(){
    if(changing||!info)return;
@@ -233,7 +234,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <header>
    <button className="ol-menu" ref={trigger} aria-expanded={menu} aria-label="Open navigation" onClick={()=>showMenu(true)}><Menu/></button>
    <h1>{tabs[tab]}</h1>
-   <span role="status" className={'ol-state '+(paused?'oc-held':state==='Automation on'?'active':'')}>{state}</span>
+   <span role="status" className={'ol-state '+(paused?'oc-held':tone==='active'?'active':tone==='hold'?'oc-held':'')}>{state}</span>
    <div className="ol-tools">
     <Finder {...{tabs,icons,go}}/>
     <button className="ol-refresh" aria-label="Refresh" title="Refresh current data" disabled={saving} onClick={()=>execute(async()=>{setControlError('');return 'Refreshed'})}><RefreshCw/></button>
@@ -263,11 +264,12 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {tab===14&&<ImportIssues file={file} go={go}/>}
  {tab>=4&&![12,14].includes(tab)&&!info&&notice&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
  {!info&&!notice&&tab===11&&<p role="status">Loading overview…</p>}
- {info&&[11,9].includes(tab)&&<Launch info={info} go={go} analytics={tab===9} release={domain=>{
+ {info&&tab===9&&<Launch info={info}/>}
+ {info&&tab===11&&<Overview info={info} refresh={refresh} go={go} release={domain=>{
    const reason=window.prompt('Record the provider check and resolution for '+domain+'. Releasing allows pending sends to continue.');
    if(reason)execute(async()=>{await request('release',{domain,reason});return 'Domain hold released'})
  }}/>}
- {info&&tab===11&&<Overview {...{info,refresh}} go={go}/>}
+
  {info&&tab===4&&<Mailboxes initial={initial} {...{info,execute}}/>}
 
  {info&&tab===8&&<Composer key={composeId} draft={draft} remember={remember} go={go} initial={initial} {...{info,execute}}/>}

@@ -1,0 +1,54 @@
+.orbit-lab .cr{--signal:#66e5ca;margin-bottom:24px}
+.orbit-lab .cr-banner{border-radius:18px;background:radial-gradient(ellipse at top right,#196777,transparent 66%),#102b44;color:white;padding:24px 28px 0;margin-bottom:16px}
+.orbit-lab .cr-banner.hold{--signal:#ffd092;background:radial-gradient(ellipse at top right,#433850,transparent 72%),#112a40}
+.orbit-lab .cr-top,.orbit-lab .cr-head,.orbit-lab .cr-head h3,.orbit-lab .cr-banner small{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.orbit-lab .cr-banner small{justify-content:start;color:var(--signal);font-size:11px;font-weight:700;letter-spacing:1px}
+.orbit-lab .cr-banner h2{font-size:clamp(24px,2.2vw,34px);letter-spacing:-.04em;margin:10px 0 4px;color:white}
+.orbit-lab .cr-banner p{margin:0;color:#daecfa;font-size:14px}
+.orbit-lab .cr-services{min-width:245px}
+.orbit-lab .cr-services button,.orbit-lab .cr .ol-metrics button{background:transparent;color:white;border:none;box-shadow:none}
+.orbit-lab .cr-services button{display:flex;width:100%;font-size:13px;min-height:32px;padding:6px 10px;justify-content:space-between}
+.orbit-lab .cr .ol-metrics{margin:18px 0 0;border:none;border-radius:0;background:none;border-top:1px solid #ffffff35}
+.orbit-lab .cr .ol-metrics button{padding:16px 8px;gap:6px}
+.orbit-lab .cr .ol-metrics :is(span,b,svg){color:white}
+.orbit-lab .cr .ol-metrics span{color:#deebf5;font-size:13px}
+.orbit-lab .cr .ol-metrics span svg{color:var(--signal)}
+.orbit-lab .cr .ol-metrics button>svg{right:10px;bottom:20px;opacity:.55}
+.orbit-lab .cr-banner button:hover{background:#ffffff19}
+.orbit-lab .cr-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:16px}
+.orbit-lab .cr-grid article{padding:18px 21px;margin:0;max-height:330px}
+.orbit-lab .cr-head h3{margin:0;font-size:17px;justify-content:start}
+.orbit-lab .cr-head h3 b{font-size:13px;border-radius:18px;background:#fff0d7;color:#914300;padding:4px 9px}
+.orbit-lab .cr-head button{border:none;color:var(--accent);font-size:13px}
+.orbit-lab .cr-grid p,.orbit-lab .cr-domain{color:var(--muted);font-size:13px;margin:10px 0}
+.orbit-lab .cr-grid button.cr-row{width:100%;padding:13px 4px;display:flex;border:none;border-top:1px solid var(--edge);border-radius:0;text-align:left;font-size:13px;white-space:normal}
+.orbit-lab .cr-row strong{flex:none;color:#08695d}
+.orbit-lab .cr-row span{flex:1;overflow-wrap:anywhere}
+.orbit-lab .cr-row svg{flex:none}
+.orbit-lab .cr-blank{display:grid;justify-items:center;text-align:center;color:var(--muted);font-size:13px;gap:6px;padding:16px 0}
+.orbit-lab .cr-blank svg{color:var(--accent);width:24px;height:24px}
+.orbit-lab .cr-blank strong{color:var(--ink);font-size:15px}
+@media(max-width:1100px){
+ .orbit-lab .cr-grid{grid-template-columns:1fr}
+ .orbit-lab .cr .ol-metrics button>svg{display:none}
+}
+@media(max-width:720px){
+ .orbit-lab .cr-banner,.orbit-lab .cr-grid article{padding:16px}
+ .orbit-lab .cr-top{display:block}
+ .orbit-lab .cr-services{min-width:0;margin-top:10px}
+ .orbit-lab .cr-services button{padding-inline:0}
+ .orbit-lab .cr .ol-metrics{grid-template-columns:1fr 1fr;margin-top:8px}
+ .orbit-lab .cr .ol-metrics button{padding:9px 0}
+ .orbit-lab .cr .ol-metrics button:last-child{grid-column:1/-1;display:flex;justify-content:space-between}
+ .orbit-lab .cr-head{flex-wrap:wrap}
+ .orbit-lab .cr-grid button.cr-row{flex-wrap:wrap}
+ .orbit-lab .cr-grid .cr-row span{flex-basis:80%}
+}
+.orbit-lab .cr-pool{padding:13px 21px 17px;margin:16px 0}
+.orbit-lab .cr-bar{display:flex;height:9px;border-radius:9px;overflow:hidden;margin:8px 0 12px}
+.orbit-lab .cr-key{display:flex;flex-wrap:wrap;gap:10px 26px;color:var(--muted);font-size:13px}
+.orbit-lab .cr-key b{color:var(--ink)}
+.orbit-lab .cr-key i{display:inline-block;border-radius:50%;height:9px;width:9px;margin-right:6px}
+@media(max-width:1100px){
+ .orbit-lab .cr-grid[data-attention=true]>article:last-child{order:-1}
+}
