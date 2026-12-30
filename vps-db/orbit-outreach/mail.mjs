@@ -70,19 +70,31 @@ export async function recoverRecipients(db,box,validity,imap){
 function attachmentNames(parsed){
  return JSON.stringify((parsed.attachments||[]).filter(f=>!f.related).map(f=>({name:(f.filename||'Attachment').slice(0,180),size:f.size})).slice(0,50))
 }
+export function isDeliveryReport(parsed){
+ const sender=parsed.from?.value?.[0]?.address||'';
+ const type=parsed.headers?.get('content-type');
+ return /^(mailer-daemon|postmaster|microsoftexchange[0-9a-f]*)@/i.test(sender)||
+   (type?.value==='multipart/report'&&type.params?.['report-type']==='delivery-status')||
+   /^(undeliverable|undelivered|delivery status notification|delivery has failed|delivery failure|mail delivery failed|failure notice)\b/i.test(parsed.subject||'')
+}
 export async function receive(db,box,validity,uid,parsed){
  const sender=parsed.from?.value?.[0]?.address?.trim().toLowerCase()||'';
  const text=(parsed.text||'').slice(0,200000);
- const bounce=/^(mailer-daemon|postmaster)@/i.test(sender);
+ const bounce=isDeliveryReport(parsed);
  const failed=bounce?text.match(/(?:Final-Recipient: rfc822;\s*|Original-Recipient: rfc822;\s*|^\s*<?)([^\s<>]+@[^\s<>]+)>?\s*(?:\n|:)/im)?.[1]?.toLowerCase():null;
- const address=failed||sender;
+ const refs=[parsed.inReplyTo,...[parsed.references].flat().reverse()].filter(x=>typeof x==='string').slice(0,50);
+ if(bounce)refs.push(...(text.match(/<[^<>\s]+@[^<>\s]+>/g)||[]).slice(0,50));
+ const match=refs.length&&(await db.query(`select c.email from delivery d join contact c on c.id=d.contact_id
+   where d.mailbox_id=$1 and d.state='accepted' and d.message_id=any($2::text[])
+   order by array_position($2::text[],d.message_id) limit 1`,[box.id,refs])).rows[0];
+ const address=failed||match?.email||sender;
  const rating=bounce?'Bounced':classify(parsed);
  await transaction(db,async()=>{
    const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients,rating,body_html,attachment_names,participants)
     values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) on conflict do nothing returning uid`,
     [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text,rating,htmlBody(parsed),attachmentNames(parsed),participants(parsed)]);
    if(r.rowCount){
-    if(email(address)&&(!bounce||failed))await suppress(db,address,bounce?'hard_bounce':rating==='Opt-out'?'opt_out':'reply');
+    if(rating!=='Automated'&&email(address)&&(!bounce||failed||match))await suppress(db,address,bounce?'hard_bounce':rating==='Opt-out'?'opt_out':'reply');
     if(bounce)await db.query('insert into event(info) values($1)',['Delivery notice · '+box.address]);
    }
    await db.query('update mailbox set last_uid=$1,validity=$2 where id=$3',[uid,validity,box.id])

@@ -12,8 +12,8 @@ import './DraftStudio.css';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const normalize=html=>(html||'').replace(/\{\{?\s*(First Name|Last Name|Full Name|Email|LinkedIn URL)\s*\}\}?/gi,(_,s)=>'{'+({'first name':'F1','last name':'F2','full name':'Full name',email:'Email ID','linkedin url':'Linkdln Link'}[s.toLowerCase()])+'}').replace(/\{\{([^{}]+)\}\}/g,'{$1}');
 const letter=i=>String.fromCharCode(65+i);
-export default function DraftStudio({testing,info,execute,saving,go,message,settings,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings,setPreview}){
- const [key,choose]=useState('A'),[code,source]=useState(false),[panel,open]=useState(testing?'Testing mode':'Emails');
+export default function DraftStudio({initialVersion,testing,info,execute,saving,go,message,settings,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings,setPreview}){
+ const [key,choose]=useState(initialVersion||'A'),[code,source]=useState(false),[panel,open]=useState(testing?'Testing mode':'Emails');
  const [history,list]=useState(null),[results,show]=useState(null);
  const {sender='',senderId='',values={},to='',minutes={}}=previewSettings;
  const field=k=>value=>setPreview(prev=>({...prev,[k]:value}));
@@ -39,9 +39,24 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  const unknown=used.filter(k=>!columns.includes(k));
  const safe=Object.fromEntries(Object.entries(sample).map(([k,v])=>[k,esc(v)]));
  const brand=i=>i?'':(design.logo&&/^https:\/\//i.test(design.logo)?'<img width="160" alt="Logo" src="'+esc(design.logo)+'">':'')+(design.disclaimer?'<p style="font-size:11px">'+esc(design.disclaimer).replace(/\n/g,'<br>')+'</p>':'');
- const preview=render(normalize(joinLetter(html,footerHtml||htmlOf(signature))),safe)+brand(step);
- const plain=render(normalize(body.trimEnd()+'\n\n'+signature.trimStart()),sample)+(!step&&design.disclaimer?'\n\n'+design.disclaimer:'');
- const previewTitle=render(normalize(actual),sample);
+ const messages=drafts.map((base,i)=>{
+   const o=current?.steps?.[i]||{};
+   const text=o.body??base;
+   const markup=o.body!==undefined?o.html||htmlOf(text):rich[i]||htmlOf(text);
+   const sub=i?o.subject||design.subjects?.[i]||'Re: '+initial:initial;
+   const fields=outreachPlaceholders([normalize(sub),normalize(markup),normalize(footerHtml||signature)]);
+   return {subject:render(normalize(sub),sample),valid:!!initial.trim()&&!!text.trim()&&fields.every(k=>columns.includes(k)),
+    body:render(normalize(text.trimEnd()+'\n\n'+signature.trimStart()),sample)+(!i&&design.disclaimer?'\n\n'+design.disclaimer:''),
+    html:render(normalize(joinLetter(markup,footerHtml||htmlOf(signature))),safe)+brand(i)}
+ });
+ const earlier=messages.slice(0,step).reverse();
+ let {html:preview,body:plain,subject:previewTitle}=messages[step];
+ for(const [index,item] of earlier.entries()){
+   const n=step-index-1;
+   const fields=[['From',name+(box?' <'+box.address+'>':'')],['Sent',n?'Sample follow-up '+n:'Sample initial email'],['To',to||sample['Email ID']||'Sample contact'],['Subject',item.subject]];
+   preview+='<div style="border-top:1px solid #999;margin:18px 0 10px"></div><p>'+fields.map(([k,v])=>'<b>'+k+':</b> '+esc(v)).join('<br>')+'</p>'+item.html;
+   plain+='\n\n----------------\n'+fields.map(([k,v])=>k+': '+v).join('\n')+'\n\n'+item.body
+ }
  const ready=!!body.trim()&&!!initial.trim()&&!unknown.length;
  const test={box:box?.id,to:to.trim(),subject:'[Test] '+previewTitle,body:plain,html:preview};
  const excluded=design.excluded||[];
@@ -85,7 +100,7 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  <div className="olab-days">
  <button disabled={!info||saving} onClick={()=>execute(async()=>{const copy=await request('draftCopy');if(!copy)return 'No saved draft copy yet.';
  if(window.confirm('Replace edits with the team draft from '+new Date(copy.created_at).toLocaleString()+'?')){restore(copy.value)}return ''})}>Restore draft</button>
- <button disabled={!info||saving} onClick={()=>{if(window.confirm('Discard local changes and return to the published sequence?'))restore(info.config.version_id?info.config.value:{subject:'',drafts:['','','',''],signature:'Regards,\n{Sender Name}\nOrbit Migration Advisory',gaps:[1,1,1]})}}>Undo changes</button>
+ <button disabled={!info||saving} onClick={()=>{if(window.confirm('Discard local changes and return to the published sequence?'))restore(info.config.version_id?info.config.value:{subject:'',drafts:['','','',''],signature:'Regards,\n{Sender Name}\nOrbit Migration Advisory',gaps:[2,3,3]})}}>Undo changes</button>
  </div><small>Save drafts includes your test settings and sample fields. The team can open this copy in Live and Testing.</small></article>
  {panel==='Versions & results'&&<article><h3>Version history</h3>
  <div className="olab-days"><button onClick={()=>execute(async()=>{list(await request('versions'));return ''})}>Versions</button>
@@ -102,22 +117,13 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  <section><label>From mailbox<select value={box?.id||''} onChange={e=>setSenderId(e.target.value)}><option value="">Select mailbox</option>{boxes.map(b=><option key={b.id} value={b.id}>{b.address}</option>)}</select></label>
  <label>Send only to<input type="email" placeholder="Your test address" value={to} onChange={e=>setTo(e.target.value)}/></label>
  <label>Test version<select value={key} onChange={e=>choose(e.target.value)}>{['A',...variants.map(v=>v.key)].map(k=><option key={k}>{k}</option>)}</select></label></section>
- <Testing minutes={minutes} set={field('minutes')} {...{box,to,info,saving,execute}} version={key} steps={drafts.map((base,i)=>{
-   const o=current?.steps?.[i]||{};
-   const text=o.body??base;
-   const markup=o.body!==undefined?o.html||htmlOf(text):rich[i]||htmlOf(text);
-   const sub=i?o.subject||design.subjects?.[i]||'Re: '+initial:initial;
-   const fields=outreachPlaceholders([normalize(sub),normalize(markup),normalize(footerHtml||signature)]);
-   return {subject:render(normalize(sub),sample),valid:!!initial.trim()&&!!text.trim()&&fields.every(k=>columns.includes(k)),
-    body:render(normalize(text.trimEnd()+'\n\n'+signature.trimStart()),sample)+(!i&&design.disclaimer?'\n\n'+design.disclaimer:''),
-    html:render(normalize(joinLetter(markup,footerHtml||htmlOf(signature))),safe)+brand(i)}
- })}/>
+ <Testing minutes={minutes} set={field('minutes')} {...{box,to,info,saving,execute}} version={key} steps={messages}/>
  </article>}
  {panel!=='Testing mode'&&panel!=='Versions & results'&&<div className="draft-space">
  <article><div className="studio-head"><h3>{panel==='Emails'?'Shared sequence':'Footer and sender'}</h3>
  {panel==='Emails'&&info?.mailStudio&&<Library value={{subject:actual,body,html}} apply={v=>write(v.html||htmlOf(v.body),v.subject)} execute={execute}/>}</div>
  <div className="olab-days studio-tabs">{drafts.map((_,i)=><button key={i} aria-pressed={step===i} onClick={()=>{setStep(i);source(false)}}>{i?'Follow-up '+i:'Initial email'}</button>)}
- {panel==='Emails'&&<button onClick={()=>{setGaps([...gaps,1]);setDrafts([...drafts,'']);setStep(drafts.length);source(false)}}>+ Follow-up</button>}</div>
+ {panel==='Emails'&&<button onClick={()=>{setGaps([...gaps,gaps.length?3:2]);setDrafts([...drafts,'']);setStep(drafts.length);source(false)}}>+ Follow-up</button>}</div>
  {panel==='Emails'?<>
  <div className="olab-days">{[{key:'A',off:design.off},...variants].map(v=><button key={v.key} aria-pressed={key===v.key} onClick={()=>{choose(v.key);source(false)}}>Version {v.key}{v.off?' · Off':''}</button>)}
  {variants.length<25&&<button onClick={()=>{const id=Array.from({length:25},(_,i)=>letter(i+1)).find(k=>!variants.some(v=>v.key===k));patch({variants:[...variants,{key:id,steps:{},off:true}]});choose(id)}}>+ Add version</button>}</div>
@@ -161,6 +167,7 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  <details><summary>Edit sample contact · {used.filter(k=>k!=='Sender Name').length} fields</summary>
  {used.filter(k=>k!=='Sender Name').map(k=><label key={k}>{k}<input aria-label={'Sample value for '+k} value={sample[k]??''} onChange={e=>fill({...values,[k]:e.target.value})}/></label>)}
  <button onClick={()=>fill({})}>Reset sample</button></details>
+ {step>0&&<small>Sample thread with earlier emails below. Each real follow-up quotes the messages already sent by the same mailbox.</small>}
  <LetterPreview html={preview} subject={previewTitle}/>
  <label>Test email address<input type="email" value={to} onChange={e=>setTo(e.target.value)}/></label>
  <div className="studio-extras"><button className="ol-primary" disabled={!ready||saving||!box||!info?.live||info?.config.manual_paused||!/^\S+@\S+\.\S+$/.test(to.trim())} onClick={sendTest}>Send test</button>

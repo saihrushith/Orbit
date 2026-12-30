@@ -70,6 +70,22 @@ try{
    assert.match(out[1].text,/workspace=test/);
    const gap=(await db.query('select extract(epoch from b.due_at-a.accepted_at) n from delivery a join delivery b using(contact_id) where a.step=0 and b.step=1')).rows;
    assert.equal(+gap[0].n,120);
+   const auto={from:{value:[{address:contact}]},subject:'Automatic reply',text:'Out of office',inReplyTo:out[1].messageId,attachments:[]};
+   assert.equal(await testing.incoming(box,1,3,auto),true);
+   const original=(await call('status')).config.value;
+   const updated=await call('save',{revision:1,value:{...original,gaps:[0,0,0],drafts:['Changed initial','Fresh wording','Next reminder','Last reminder']}});
+   assert.equal(updated.updated,1);
+   for(let i=2;i<=4;i++){
+     await live.query('update mailbox set next_send_at=null,checked_at=now()');
+     await db.query('update mailbox set next_send_at=null');
+     await testing.processBox(live,box,async(sender,m)=>{assert.equal(sender.id,box.id);out.push(m)});
+     assert.equal(out[i]?.inReplyTo,out[i-1].messageId);
+     assert.equal(out[i].references,out[1].messageId);
+     assert.equal(out[i].text.match(/From: /g).length,i-1);
+     assert.doesNotMatch(out[i].html,/Changed initial/)
+   }
+   assert.match(out[4].text,/Last reminder[\s\S]*Next reminder[\s\S]*Fresh wording[\s\S]*First/);
+   assert.equal((await db.query("select count(*) n from delivery where state='pending'")).rows[0].n,'0');
    assert.equal(await count('contact'),0);
    assert.equal(await count('delivery'),0);
    assert.equal((await db.query("select secret_ref from mailbox")).rows[0].secret_ref,'shared')
