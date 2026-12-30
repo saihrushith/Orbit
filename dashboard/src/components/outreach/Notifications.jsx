@@ -16,7 +16,7 @@ export default function Notifications({info,go}){
  return <div className="mail-notifications">
  <article><h3>Needs attention</h3>
  {!info.review&&<p role="alert">Delivery checks unavailable. Refresh to retry.</p>}
- {cards.map(([n,title,tab,detail])=><button key={title} onClick={()=>go(tab)}><TriangleAlert/><span><b>{title} · {n}</b>{detail}</span><ArrowRight/></button>)}
+ {cards.map(([n,title,tab,detail])=><button key={title} onClick={()=>go(tab,tab===4?{status:'issue'}:title==='Unconfirmed sends'?{state:'uncertain'}:null)}><TriangleAlert/><span><b>{title} · {n}</b>{detail}</span><ArrowRight/></button>)}
  {info.review&&!cards.length&&<div className="mail-clear"><CheckCircle2/><span><b>No active issues</b>Mailbox and delivery checks are clear.</span></div>}
  </article>
  <article><h3>Recent activity</h3>

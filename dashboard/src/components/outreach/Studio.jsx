@@ -34,12 +34,12 @@ export function Library({value,apply,execute}){
 }
 const emailAddress=v=>(v?.match(/<([^>]+)>/)?.[1]||v||'').trim().toLowerCase();
 const enabledBox=info=>info.boxes.filter(b=>b.enabled);
-export function Studio({parent,info,execute,initial,go,headers,replyControl}){
+export function Studio({parent,info,execute,initial,go,headers,replyControl,draft,remember}){
  const senders=enabledBox(info);
- const [form,set]=useState(()=>({box:parent?.mailbox_id||initial?.box||(senders.length===1?senders[0].id:''),...initial,html:initial?.html||htmlOf(initial?.body)}));
- const [copies,more]=useState(false),[later,schedule]=useState(false),[preview,show]=useState(false),[problem,fail]=useState(''),[sending,lock]=useState(false);
+ const [form,set]=useState(()=>draft?.form||({...initial,box:parent?.mailbox_id||initial?.box||(senders.length===1?senders[0].id:''),html:initial?.html||htmlOf(initial?.body)}));
+ const [copies,more]=useState(!!draft?.copies),[later,schedule]=useState(!!draft?.later),[preview,show]=useState(false),[problem,fail]=useState(''),[sending,lock]=useState(false);
  const [receipt,track]=useState(null);
- const intent=useRef(null),file=useRef(null);
+ const intent=useRef(draft?.intent||null),file=useRef(null);
  const box=senders.find(b=>String(b.id)===String(form.box));
  const domain=info.review?.domains?.find(d=>d.domain===box?.address.split('@')[1]);
  const config=info.config.value,limits=config.settings||info.manualDefaults||{};
@@ -66,7 +66,13 @@ export function Studio({parent,info,execute,initial,go,headers,replyControl}){
      container?.querySelector('[contenteditable=true]')?.focus({preventScroll:true})
    })
  }}));
- const reason=parent&&!headers?'Loading recipients…':!info.mailStudio?'Refresh after the mail service updates.':!info.live?'Delivery or inbox sync is off.':info.config.manual_paused?'Manual mail is on hold. Resume it under Mail operations.':!senders.length?'Enable a verified account under Mailboxes.':!box?'Choose a sender.':box.issue||(!box.checked_at?'Waiting for initial inbox sync.':domain?.reason?'Domain on hold · '+domain.reason:!to||!/^\S+@\S+\.\S+$/.test(to)?'Enter a recipient email.':!subject?.trim()?'Add a subject.':!form.body?.trim()?'Write a message.':later&&!form.when?'Choose a date and time.':form.loadingFiles?'Reading attachments…':'');
+ const unsent=!!(form.body?.trim()||form.files?.length||form.subject||form.to||form.cc||form.bcc||form.loadingFiles||sending);
+ useEffect(()=>{
+   remember?.(unsent?{form,copies,later,intent:intent.current,sending}:null)
+ },[remember,form,copies,later,unsent,sending]);
+ const extras=[form.cc,form.bcc].flatMap(v=>(v||'').split(/[,;]/).map(x=>x.trim().toLowerCase()).filter(Boolean));
+ const recipients=[to?.toLowerCase(),...extras];
+ const reason=parent&&!headers?'Loading recipients…':!info.mailStudio?'Refresh after the mail service updates.':!info.live?'Delivery or inbox sync is off.':info.config.manual_paused?'Manual mail is on hold. Resume it under Mail operations.':!senders.length?'Enable a verified account under Mailboxes.':!box?'Choose a sender.':box.issue||(!box.checked_at?'Waiting for initial inbox sync.':domain?.reason?'Domain on hold · '+domain.reason:!to||!/^\S+@\S+\.\S+$/.test(to)?'Enter a recipient email.':extras.some(x=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))?'Check the Cc and Bcc addresses.':new Set(recipients).size!==recipients.length?'Remove repeated recipients from To, Cc or Bcc.':!subject?.trim()?'Add a subject.':!form.body?.trim()?'Write a message.':later&&!form.when?'Choose a date and time.':form.loadingFiles?'Reading attachments…':'');
  const field=(key,label,type='text',placeholder='')=><label className="studio-line"><span>{label}</span><input type={type} placeholder={placeholder} value={form[key]||''} onChange={e=>patch({[key]:e.target.value})}/></label>;
  async function addFiles(e){
    const files=Array.from(e.target.files);e.target.value='';
@@ -79,6 +85,7 @@ export function Studio({parent,info,execute,initial,go,headers,replyControl}){
  }
  function send(){
    if(reason||sending)return;
+   if(later&&!(Date.parse(form.when+':00+05:30')>Date.now())){fail('Choose a future date and time in India.');return}
    execute(async()=>{
     fail('');lock(true);
     try{
@@ -99,13 +106,13 @@ export function Studio({parent,info,execute,initial,go,headers,replyControl}){
    return ()=>{active=false;clearInterval(timer)}
  },[receipt]);
  useEffect(()=>{
-   if(!form.body?.trim()&&!form.files?.length)return;
+   if(!parent||!unsent)return;
    const warn=e=>{e.preventDefault();e.returnValue=true};
    window.addEventListener('beforeunload',warn);
    return ()=>window.removeEventListener('beforeunload',warn)
- },[form.body,form.files]);
+ },[parent,unsent]);
  const footer=config.footerHtml||htmlOf(config.signature||'');
- return <article className="studio-card" data-unsent={!!(form.body?.trim()||form.files?.length||form.subject||form.to)}>
+ return <article className="studio-card" data-unsent={unsent}>
  <div className="studio-head"><div><PenLine/><strong>{parent?'Reply from '+parent.address:'Compose'}</strong></div>
  <div>{!parent&&<Library value={form} execute={execute} apply={v=>patch({...v,html:v.html||htmlOf(v.body)})}/>}<button onClick={()=>show(!preview)}><Eye/>{preview?'Edit message':'Preview'}</button></div></div>
  {receipt&&<div className="studio-receipt" role="status"><CheckCircle2/>{receipt.to} · {({pending:receipt.when?'Scheduled':'Waiting for sender',claimed:'Submitting',accepted:'Accepted by mail server',uncertain:'Check Mail operations before retrying',failed:'Failed',cancelled:'Cancelled'})[receipt.state]}{go&&<button onClick={()=>go(receipt.state==='accepted'?13:6)}>View <ArrowRight/></button>}</div>}

@@ -50,7 +50,7 @@ self.onmessage=async ({data})=>{
         throw Error('Give each column a unique, non-empty header.');
       if(!data.mailboxes&&headers.some(h=>/password|app secret|api key|access token/i.test(h)))throw Error('Use Mailboxes → Bulk connection for email and password files. Remove credentials from contact lists.');
       rows=raw;
-      self.postMessage({headers,mapping:detect(headers),total:rows.length});
+      self.postMessage({name:file.name,headers,mapping:detect(headers),total:rows.length});
     }else if(data.batch!=null){
       self.postMessage({batch:contacts.slice(data.batch,data.batch+500)});
     }else if(data.boxMap){
@@ -60,7 +60,7 @@ self.onmessage=async ({data})=>{
       const result=review(headers,rows,data.mapping);
       contacts=result.contacts;
       self.postMessage({summary:{valid:contacts.length,duplicates:result.duplicates.length,invalid:result.invalid.length,
-        fallback:contacts.filter(c=>c.fallback).length,duplicateRows:result.duplicates.slice(0,30),invalidRows:result.invalid.slice(0,30)},sample:contacts[0]?.row});
+        fallback:contacts.filter(c=>c.fallback).length,duplicateRows:result.duplicates,invalidRows:result.invalid},sample:contacts[0]?.row});
     }else if(data.plan){
       
       const {selected,counts,deferred}=allocate(contacts,data.plan);
