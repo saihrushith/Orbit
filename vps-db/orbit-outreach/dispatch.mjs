@@ -1,4 +1,4 @@
-import {senderName,gate,usage,manualDefaults,cleanLetter,escapeText} from './safeguards.mjs';
+import {joinLetter,senderName,gate,usage,manualDefaults,cleanLetter,escapeText} from './safeguards.mjs';
 import {DateTime} from 'luxon';
 import {randomInt} from 'node:crypto';
 import {transaction,mid,suppress} from './api.mjs';
@@ -153,7 +153,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
     table='delivery';
     data.merge_snapshot['Sender Name']=senderName(data.merge_snapshot['Sender Name']);
     const fill=x=>render(x,data.merge_snapshot);
-    mail={to:data.email,subject:(data.step?'Re: ':'')+fill(data.subject).replace(/[\r\n]/g,' '),text:fill(data.body)+'\n\n'+fill(data.signature),inReplyTo:data.parent,references:data.parent}
+    mail={to:data.email,subject:(data.step?'Re: ':'')+fill(data.subject).replace(/[\r\n]/g,' '),text:fill(data.body).trimEnd()+'\n\n'+fill(data.signature).trimStart(),inReplyTo:data.parent,references:data.parent}
   }
   const budget=await one(`select coalesce(sum(n),0) used from (${usage}) u join mailbox m on m.id=u.mailbox_id where split_part(m.address,'@',2)=$2`,[now.toISO(),domain]);
   const recipients=1+[mail.cc,mail.bcc].filter(Boolean).flatMap(v=>v.split(',')).length;
@@ -163,7 +163,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
     mail.text+='\n'+s.identity+'\nUnsubscribe: '+url;
     if(data.html||data.footer_html){
       const format=(html,text)=>html?cleanLetter(html.replace(/\{([^{}]+)\}/g,(_,k)=>escapeText(Object.hasOwn(data.merge_snapshot,k.trim())?data.merge_snapshot[k.trim()]:''))):escapeText(render(text,data.merge_snapshot)).replace(/\n/g,'<br>');
-      mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+format(data.html,data.body)+'<br>'+format(data.footer_html,data.signature)+'<p>'+escapeText(s.identity)+'<br><a href="'+url+'">Unsubscribe</a></p></div>';
+      mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+joinLetter(format(data.html,data.body),format(data.footer_html,data.signature))+'<p>'+escapeText(s.identity)+'<br><a href="'+url+'">Unsubscribe</a></p></div>';
       mail.attachDataUrls=true
     }
     mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};

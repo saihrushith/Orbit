@@ -23,9 +23,13 @@ test('city names use recipient time and malformed addresses stay out of batches'
  if(result.contacts.length!==1||result.contacts[0].zone!=='Australia/Perth'||result.invalid[0]!==3)throw Error('Unexpected review');
 });
 
-import {senderName} from './planner.js';
+import {senderName,joinLetter} from './planner.js';
 test('Sender display name capitalizes only the first letter',()=>{
  for(const [input,output] of [['sophia','Sophia'],['éva','Éva'],['McKay','McKay'],['aLi','ALi'],['','']]){
    if(senderName(input)!==output)throw Error('Unexpected sender capitalization')
  }
+});
+test('Extra blank lines are removed only at the signature boundary',()=>{
+ const a='<p>First</p><p><br></p><p>Last?</p>',b='<p>Kind regards,<br>Sophia</p><img src="logo">';
+ if(joinLetter(a+'<br><p>&nbsp;</p>', '<div><br></div>'+b)!==a+'<div style="margin:12px 0 0">'+b+'</div>')throw Error('Unexpected signature spacing');
 });

@@ -112,3 +112,18 @@ export function timeline(first,days,holidays,gaps) {
 }
 
 export const senderName=value=>(value??'').trim().replace(/^\p{L}/u,letter=>letter.toUpperCase());
+
+// Trim only empty editor lines at the join. Never alter spacing within
+// the message, logo, disclaimer or signature.
+export function joinLetter(body,footer){
+ const blank=/(?:<br\s*\/?>|&nbsp;|&#160;|\s|<(?:p|div)(?:\s[^>]*)?>(?:\s|&nbsp;|&#160;|<br\s*\/?>)*<\/(?:p|div)>)/gi;
+ const parts=value=>String(value||'').split(new RegExp('('+blank.source+')','gi'));
+ const left=parts(body),right=parts(footer);
+ let end=left.length-1,start=0;
+ while(end>=0&&!left[end])end-=2;
+ while(start<right.length&&!right[start])start+=2;
+ const a=left.slice(0,end+1).join('').replace(/(?:<br\s*\/?>)+(<\/(?:p|div)>)$/i,'$1');
+ const b=right.slice(start).join('').replace(/^(<(?:p|div)(?:\s[^>]*)?>)(?:<br\s*\/?>)+/i,'$1');
+ if(!a||!b)return a||b;
+ return a+'<div style="margin:12px 0 0">'+b+'</div>';
+}

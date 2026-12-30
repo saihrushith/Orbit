@@ -79,7 +79,7 @@ test('isolated schema',async()=>{
  const letter=await call({name:'Intro',...direct,op:'saveLetter'});
  assert.equal((await call({op:'letter',id:letter.id})).value.html,'<strong>Hey</strong>');
  await call({op:'deleteLetter',id:letter.id});
- const value={rich:['<b>Hi {F1}</b>'],settings:{domainLimit:10,identity:"Orbit, Sydney",startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
+ const value={rich:['<b>Hi {F1}</b><p><br></p>'],settings:{domainLimit:10,identity:"Orbit, Sydney",startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
  await db.query('update config set paused=false'); // simulate a pristine installation after testing explicit hold
  await call({op:'save',value,revision:0});
  assert.equal((await call({op:'status'})).config.paused,false);
@@ -114,6 +114,7 @@ test('isolated schema',async()=>{
  };
  await tick(now);await tick(now);
  assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);assert.match(sent[0][1].html,/Unsubscribe/);
+ assert.ok(sent[0][1].html.includes('<b>Hi Sam</b><div style="margin:12px 0 0">Sender</div>'));
  const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested',html:'<h2>Interested</h2>'};
  for(let i=0;i<2;i++)await receive(db,{id:ids[0],address:'1@example.org'},'1',12,reply);
  assert.equal((await call({op:'inbox'})).length,1);
