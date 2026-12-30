@@ -1,0 +1,15 @@
+.orbit-lab .draft-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:12px 18px;gap:10px}
+.orbit-lab .draft-actions small{flex-basis:100%;color:var(--muted)}
+.orbit-lab .draft-actions .olab-days{margin:0}
+.orbit-lab .draft-work .dv-html{font:13px/1.65 monospace;min-height:360px;color:#efffff;background:#102a41;padding:16px}
+.orbit-lab .draft-work .dv-options{padding:12px 16px;border-radius:10px;background:#edf6fa}
+.orbit-lab .draft-work .dv-options label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px}
+.orbit-lab .draft-work .dv-options input[type=checkbox]{width:auto}
+.orbit-lab .draft-work .studio-head{margin:8px 0;flex-wrap:wrap}
+.orbit-lab .draft-preview details{padding:10px 0}
+.orbit-lab .draft-work .draft-preview iframe{height:clamp(310px,42vh,600px)}
+.orbit-lab .draft-work .draft-preview{overflow:auto}
+.orbit-lab .draft-work .draft-preview label{margin:10px 0}
+.orbit-lab .draft-work .draft-space>article{padding:18px}
+.orbit-lab .draft-work .draft-space .re-page{min-height:280px}
+@media(min-width:1201px){.orbit-lab .draft-work .draft-preview{position:sticky;top:110px;max-height:calc(100dvh - 125px)}}

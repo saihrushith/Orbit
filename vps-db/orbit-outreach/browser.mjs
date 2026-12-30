@@ -82,7 +82,14 @@ try{
  await page.locator('input[type=file]').setInputFiles({name:'upload.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await book.xlsx.writeBuffer())});
  await page.getByText('1 source rows').waitFor();
  await click('Check rows');await page.getByText('1 unique contacts').waitFor();
- await click('Drafts');await click('+ Follow-up');await page.getByRole('textbox',{name:'Campaign message'}).fill('New follow up');await click('Save schedule & drafts');
+ await click('Drafts');await click('HTML code');
+ await page.getByLabel('Email HTML',{exact:true}).waitFor();
+ await click('Back to writing');await click('Footer and sender');
+ await page.getByLabel('Disclaimer').waitFor();await click('Emails');
+ await click('+ Add version');await page.getByLabel('Give version B to new contacts').waitFor();
+ page.once('dialog',dialog=>dialog.accept());await click('Remove version B');
+ await click('Save drafts');await page.getByText(/Draft copy saved/).waitFor();
+ await click('+ Follow-up');await page.getByRole('textbox',{name:'Campaign message'}).fill('New follow up');await click('Save schedule & drafts');
  await page.getByText(/Saved\. Existing/).waitFor();
  await page.reload();await page.getByText(/Service connected/).waitFor();
  await click('Drafts');await click('Follow-up 2');assert.equal(await page.getByRole('textbox',{name:'Campaign message'}).innerText(),'New follow up');

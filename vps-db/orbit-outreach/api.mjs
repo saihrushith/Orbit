@@ -1,4 +1,4 @@
-import {senderName,cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
+import {normalizeFields,senderName,cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
 import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypto';
 import {DateTime} from 'luxon';
 export const email=v=>typeof v==='string'&&/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(v)&&v.length<=254;
@@ -98,6 +98,19 @@ export async function action(db,p,verify){
  if(op==='deleteLetter'){
    await rows('delete from letter_library where id=$1',[p.id]);return {}
  }
+ if(op==='draftCopy')return one('select id,value,created_at from draft_copy order by id desc limit 1');
+ if(op==='saveDraftCopy'){
+   const d=p.value;
+   check(Array.isArray(d?.drafts)&&d.drafts.every(x=>typeof x==='string')&&Array.isArray(d.gaps)&&Array.isArray(d.rich)&&typeof d.subject==='string'&&typeof d.signature==='string','Invalid draft');
+   check(JSON.stringify(d).length<3500000,'Reduce embedded images before saving');
+   return one('insert into draft_copy(value) values($1) returning id,created_at',[d])
+ }
+ if(op==='variantResults')return rows(`select v.id,v.branding->>'key' letter,v.subject,count(distinct e.contact_id)::int assigned,
+   count(distinct d.contact_id)::int sent,count(distinct e.contact_id) filter(where s.reason='reply')::int replies,
+   count(distinct e.contact_id) filter(where s.reason='hard_bounce')::int bounced
+   from sequence_version v left join enrollment e on e.version_id=v.id left join contact c on c.id=e.contact_id
+   left join suppression s on s.email=c.email left join delivery d on d.contact_id=e.contact_id and d.state='accepted' and d.step=0
+   where v.branding ? 'key' group by v.id order by v.id desc limit 100`);
  if(op==='versions')return rows('select id,subject,created_at from sequence_version order by id desc limit 100');
  if(op==='version'){
    const version=await one('select * from sequence_version where id=$1',[p.id]);check(version);
@@ -105,13 +118,14 @@ export async function action(db,p,verify){
    return {...version,steps}
  }
  if(op==='campaignCopy'){
-   const item=await one(`select c.email recipient,d.state,d.step,d.accepted_at,d.due_at,v.subject,t.body,v.signature,e.merge_snapshot fields
+   const item=await one(`select c.email recipient,d.state,d.step,d.accepted_at,d.due_at,v.subject,t.subject custom,t.body,v.signature,v.branding,e.merge_snapshot fields
     from delivery d join enrollment e on e.contact_id=d.contact_id join contact c on c.id=d.contact_id
     join sequence_version v on v.id=d.version_id join template t on t.version_id=d.version_id and t.step=d.step
     where d.message_id=$1`,[p.messageId]);
    check(item,'Message unavailable');
+   if(item.branding?.sender)item.fields['Sender Name']=senderName(item.branding.sender);
    const fill=s=>s.replace(/\{([^{}]+)\}/g,(_,k)=>Object.hasOwn(item.fields,k.trim())?String(item.fields[k.trim()]??''):'');
-   return {recipient:item.recipient,state:item.state,subject:(item.step?'Re: ':'')+fill(item.subject),body:fill(item.body)+'\n\n'+fill(item.signature),campaign:true}
+   return {recipient:item.recipient,state:item.state,subject:item.custom?fill(item.custom):(item.step?'Re: ':'')+fill(item.subject),body:fill(item.body)+'\n\n'+fill(item.signature)+(!item.step&&item.branding?.disclaimer?'\n\n'+item.branding.disclaimer:''),campaign:true}
  }
  if(op==='outgoing'){
    const item=await one(`select recipient,subject,body,html,cc,bcc,company,reply_to,state,due_at,accepted_at,
@@ -144,9 +158,37 @@ export async function action(db,p,verify){
    const {rich=[],footerHtml=null}=p.value;
    check(Array.isArray(rich)&&rich.length<=drafts.length&&rich.every(h=>!h||typeof h==='string'&&h.length<=300000)&&(!footerHtml||typeof footerHtml==='string'&&footerHtml.length<=300000),'Reduce the size of your formatted drafts');
    const formatted=rich.map(cleanLetter),footer=cleanLetter(footerHtml);
-   const v=await one('insert into sequence_version(subject,signature,footer_html) values($1,$2,$3) returning id',[subject,signature,footer]);
-   for(const [i,d] of drafts.entries())await rows('insert into template(version_id,step,gap_days,body,html) values($1,$2,$3,$4,$5)',[v.id,i,i?gaps[i-1]:0,d,formatted[i]||null]);
-   const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt,rich:formatted,footerHtml:footer},v.id,p.revision]);
+   const design=p.value.design||{};
+   const {variants=[],subjects=[],logo='',disclaimer='',sender=''}=design;
+   check(Array.isArray(variants)&&variants.length<=25&&Array.isArray(subjects)&&subjects.every(x=>!x||line(x)),'Check versions and subjects');
+   check(!logo||(line(logo)&&/^https:\/\//i.test(logo)),'Use an HTTPS logo address');
+   check(typeof disclaimer==='string'&&disclaimer.length<=8000&&(!sender||line(sender)),'Check footer details');
+   const excluded=design.excluded||[];
+   check(Array.isArray(excluded)&&excluded.every(x=>/^\d+$/.test(x)),'Invalid excluded sectors');
+   const keys=new Set(),routes=[];
+   async function persistVariant(variant){
+     const {key,sector='',cap=null,steps={}}=variant;
+     check(/^[A-Z]$/.test(key)&&!keys.has(key)&&(!sector||await one('select id from sector where id=$1',[sector])),'Check version and sector');
+     keys.add(key);
+     check(cap===null||integer(cap,0,1000000),'Check the daily sector limit');
+     const title=normalizeFields(steps[0]?.subject||subject);
+     check(line(title),'Complete the subject');
+     const version=await one('insert into sequence_version(subject,signature,footer_html,branding) values($1,$2,$3,$4) returning id',[title,normalizeFields(signature),footer?normalizeFields(footer):null,{sender,logo,disclaimer,key,sector}]);
+     for(const [i,base] of drafts.entries()){
+       const o=steps[i]||{},custom=i?o.subject||subjects[i]||null:null;
+       const text=o.body??base,html=o.body===undefined?formatted[i]:cleanLetter(o.html);
+       const gap=i?o.gap??gaps[i-1]:0;
+       check(typeof text==='string'&&text.trim()&&text.length<=50000&&(!custom||line(custom))&&(!i||integer(gap,1,90))&&(!html||html.length<=300000),'Check version '+key+' step '+(i+1));
+       await rows('insert into template(version_id,step,gap_days,body,html,subject) values($1,$2,$3,$4,$5,$6)',[version.id,i,gap,normalizeFields(text),html?normalizeFields(html):null,custom?normalizeFields(custom):null]);
+     }
+     if(!variant.off)routes.push({key,id:version.id,sector:String(sector),cap});
+     return version
+   }
+   const v=await persistVariant({key:'A',off:design.off});
+   for(const variant of variants)await persistVariant(variant);
+   for(const r of routes)if(r.sector)check(routes.every(v=>v.sector!==r.sector||v.cap===r.cap),'Use the same daily limit for all versions of one sector');
+   check(routes.some(r=>!r.sector),'Keep at least one version for the shared audience');
+   const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt,rich:formatted,footerHtml:footer,design,routes},v.id,p.revision]);
    check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=$1,planned_at=null where day=current_date',[s.fresh]);return saved;
  });
  if(op==='cancel'){
@@ -243,7 +285,10 @@ export async function action(db,p,verify){
      select received_at as stamp,'Incoming' as kind,subject,body_text as body,uid,uid_validity,null::jsonb as fields,null::text as signature,0 as step
        from inbox where sender=$1 and mailbox_id=$2
      union all select accepted_at,'Manual',subject,body,null,null,null,null,0 from manual where recipient=$1 and mailbox_id=$2 and state='accepted'
-     union all select d.accepted_at,'Campaign',v.subject,t.body,null,null,e.merge_snapshot,v.signature,d.step from delivery d
+     union all select d.accepted_at,'Campaign',coalesce(t.subject,v.subject),t.body,null,null,
+       case when nullif(v.branding->>'sender','') is null then e.merge_snapshot else e.merge_snapshot||jsonb_build_object('Sender Name',upper(left(v.branding->>'sender',1))||substr(v.branding->>'sender',2)) end,
+       v.signature||case when d.step=0 and coalesce(v.branding->>'disclaimer','')<>'' then E'\\n\\n'||(v.branding->>'disclaimer') else '' end,
+       case when t.subject is null then d.step else 0 end from delivery d
      join contact c on c.id=d.contact_id join enrollment e on e.contact_id=d.contact_id join sequence_version v on v.id=d.version_id
      join template t on t.version_id=d.version_id and t.step=d.step
      where c.email=$1 and d.mailbox_id=$2 and d.state='accepted'
@@ -382,7 +427,7 @@ export async function action(db,p,verify){
    and (not $4 or not i.seen) and ($5='' or concat_ws(' ',i.sender,i.subject,i.body_text) ilike '%'||$5||'%')
    and ($6::date is null or received_at >= $6::date) and ($7::date is null or received_at < $7::date+1)
    order by received_at desc,mailbox_id,uid_validity desc,uid desc limit 50 offset $2`,[p.box||null,offset,p.folder||'',!!p.unread,search,...bounds]);
- if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail,b.subject,null::text company from delivery d join sequence_version b on b.id=d.version_id join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail,a.subject,a.company from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
+ if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail,coalesce(t.subject,b.subject) subject,null::text company from delivery d join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail,a.subject,a.company from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
    and ($3::bigint is null or mailbox_id=$3) and ($4='' or concat_ws(' ',email,subject,company) ilike '%'||$4||'%') and ($5::int is null or step=$5)
    and ($6::date is null or coalesce(accepted_at,due_at)>=$6::date) and ($7::date is null or coalesce(accepted_at,due_at)<$7::date+1)
    order by coalesce(accepted_at,due_at) desc,email,message_id limit 50 offset $2`,[p.state||'',offset,p.box||null,search,p.step||null,...bounds]);
