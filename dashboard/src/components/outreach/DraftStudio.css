@@ -38,3 +38,16 @@
 .orbit-lab .testing-line{font-size:12px;gap:5px;padding:5px}
 .orbit-lab .testing-line span{display:none}
 }
+.orbit-lab .holiday-list .studio-head,.orbit-lab .holiday-status{flex-wrap:wrap;gap:10px}
+.orbit-lab .holiday-status,.orbit-lab .holiday-status strong,.orbit-lab .holiday-dates>div{display:flex;align-items:center}
+.orbit-lab .holiday-status{margin:16px 0 10px;font-size:13px;color:var(--muted)}
+.orbit-lab .holiday-status strong{gap:5px;color:#076654;padding:5px 9px;background:#dcf5ee;border-radius:7px;margin-right:auto}
+.orbit-lab .holiday-status .is-dirty{background:#fff1d1;color:#834b00}
+.orbit-lab .holiday-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(252px,100%),1fr));gap:8px}
+.orbit-lab .holiday-dates>div{padding:7px 9px;gap:8px;background:white;border:1px solid var(--edge);border-radius:9px;font-size:13px;flex-wrap:wrap}
+.orbit-lab .holiday-dates :is(span,small){color:var(--muted)}
+.orbit-lab .holiday-dates small{margin-left:auto}
+.orbit-lab .holiday-dates button{padding:5px;min-height:30px;color:#954054;border-color:transparent}
+.orbit-lab .holiday-list>section{align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.orbit-lab .holiday-list textarea{min-height:62px;resize:vertical}
+.orbit-lab .holiday-list>section button{justify-self:start}

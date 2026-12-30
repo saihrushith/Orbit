@@ -1,6 +1,6 @@
 import TestRecipients from './TestRecipients';
 import {sandbox,switchMode} from './environment';
-import {working,split,defaults} from './working';
+import {working,split,defaults,holidayEntries,equal,keepVerified,testDesign} from './working';
 import Holidays from './Holidays';
 import {campaign} from './campaignStatus';
 import Notifications from './Notifications';
@@ -25,13 +25,22 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [settings,setSettings]=useState({boxes:100,fresh:30,start:'09:00',end:'17:00',min:300,max:304,limit:100});
  const [days,setDays]=useState([0,1,2,3,4]);
  const [drafts,setDrafts]=useState(defaults.drafts);
- const [first,setFirst]=useState(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Australia/Sydney'}));
+ const [previewStart,setFirst]=useState('');
+ const [today]=useState(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Australia/Sydney'}));
+ const first=previewStart||today;
+ const [picker,setPicker]=useState(''),[text,type]=useState('');
+ const [older,setOlder]=useState([]);
+ const [preview,setPreview]=useState({});
  const [holidays,setHolidays]=useState([]);
  const [gaps,setGaps]=useState(defaults.gaps);
- const dates=timeline(first,days,holidays,gaps);
+ const entries=holidayEntries(holidays,picker,text);
+ const dates=timeline(first,days,entries.dates,gaps);
+ function apply(){
+   if(entries.invalid.length)throw Error('Correct invalid dates in Follow-up gaps before saving.');
+   setHolidays(entries.dates);setPicker('');type('')
+ }
  const [subject,setSubject]=useState('');
- const [sender,setSender]=useState('');
- const [senderId,setSenderId]=useState('');
+
  const [signature,setSignature]=useState('Regards,\n{Sender Name}\nOrbit Migration Advisory');
  const [rich,setRich]=useState([]),[footerHtml,setFooter]=useState(''),[design,setDesign]=useState({});
  const [copies,setCopies]=useState([]);
@@ -46,21 +55,26 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const mounted=useRef(true),running=useRef(false),loaded=useRef(false);
  async function reload(initial=false){
    const stamp=++generation.current;
-   const next=await request('status');
+   const [next,shared]=await Promise.all([request('status'),sandbox?request('sharedSetup'):null]);
+   next.shared=shared?.config||next.config;
+   next.sharedSectors=shared?.sectors||next.sectors;
    if(!mounted.current||stamp!==generation.current)return;
    next.alerts=next.alerts.filter(a=>!/^incoming mail/i.test(a.info));
    if(next.safety)next.review=await request('review').catch(()=>null);
    if(!mounted.current||stamp!==generation.current)return;
    const initialise=initial||!loaded.current;
    const work=initialise?await request('work'):[];
+   if(initialise&&work.some(c=>Number(c.revision)!==next.shared.revision))throw Error('The campaign changed while loading. Refresh to load the current version.');
+   const previous=initialise&&sandbox?await request('oldWork'):[];
    if(!mounted.current||stamp!==generation.current)return;
    setInfo({...next,checked:Date.now()});bump(x=>x+1);
    if(initial||!loaded.current){
      loaded.current=true;
-     setRevision(next.config.revision);
+     setRevision(next.shared.revision);setOlder(previous);setPicker('');type('');
      setCopies(work);
-     const v=working(next.config,work,next.boxes.filter(b=>b.enabled).length);
+     const v=working(next.shared,work,next.boxes.filter(b=>b.enabled).length);
      if(v.settings){
+       setFirst(v.previewStart||'');setPreview(v.design?.preview||{});
        setDesign(v.design||{});setRich(v.rich||[]);setFooter(v.footerHtml||'');setSettings({...v.settings,boxes:next.boxes.filter(b=>b.enabled).length||v.settings.boxes||1});setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
      }
    }
@@ -72,18 +86,26 @@ export default function Outreach({onSwitchPortal,onLogout}){
    const timer=setInterval(()=>{if(!ended&&!document.hidden&&!running.current)reload().catch(()=>{setInfo(prev=>prev?{...prev,stale:true}:prev);fail(true);message('Refresh failed. Check connection before making changes.')})},30000);
    return ()=>{mounted.current=false;ended=true;clearInterval(timer)}
  },[]);
- async function execute(fn){
+ async function execute(fn,refreshAfter=true){
    if(running.current)return;
    lock(true);fail(false);running.current=true;message('');
-   try{const msg=await fn();if(mounted.current){message(msg);await reload()}}
+   try{const msg=await fn();if(mounted.current){message(msg);if(refreshAfter)await reload().catch(()=>{fail(true);message((msg||'Operation completed.')+' Status refresh failed. Refresh before making other changes.')})}}
    catch(e){fail(true);message(e.message)}
    finally{lock(false);running.current=false}
  }
  function save(){
    if(info.live&&!paused&&!window.confirm(sandbox?'Publish in Testing? Approved test contacts can receive real emails.':'Publish the current drafts, calendar and schedule? Eligible contacts can start receiving email automatically.'))return;
    execute(async()=>{
+     apply();
+     if(sandbox){
+       for(const part of changed)await persistPart(part);
+     }
+     const targetDesign=sandbox?await testDesign(draftDesign,info.sharedSectors,info.sectors,name=>request('sector',{name})):draftDesign;
      const startAt=settings.startAt||new Date().toLocaleString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,16).replace(' ','T');
-     const r=await request('save',{revision,stamps:Object.fromEntries(copies.map(c=>[c.section,c.stamp])),value:{settings:{...settings,startAt},days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design}});
+     const r=await request('save',{revision:sandbox?info.config.revision:revision,stamps:sandbox?undefined:Object.fromEntries(copies.map(c=>[c.section,c.stamp])),value:{settings:{...settings,startAt},days,holidays:entries.dates,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design:targetDesign}});
+     const published=await request('status');
+     if(published.config.revision!==r.revision||!equal(published.config.value.holidays,entries.dates))throw Error('Publication could not be verified. Refresh to check campaign status.');
+     if(sandbox)return 'Test campaign published. Live sending settings unchanged.';
      if(!settings.startAt)setSettings(old=>({...old,startAt:old.startAt||startAt}));
      setCopies([]);setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
    })
@@ -185,7 +207,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    [!signature?.trim(),'Signature',2]
  ].filter(([missing])=>missing);
  const [state,,tone]=info?campaign(info):['Connecting…'];
- const blocked=!info?'Connecting':!info.live?'Delivery is off':!info.config.version_id?'Publish the campaign first':!info.review||info.review.revision!==info.config.revision?'Refresh to check campaign status':info.review.gate==='Scheduled pause'?'Clear the scheduled pause and save':info.review.gate&&info.review.gate!=='Scheduled start'?info.review.gate:+info.review.queue.uncertain?'Review uncertain sends':!info.review.domains.some(d=>+d.healthy>0)?'Check mailbox health':'';
+ const blocked=!info?'Connecting':!info.live?'Delivery is off':!info.config.version_id?'Publish the campaign first':!info.review||info.review.revision!==info.shared.revision?'Refresh to check campaign status':info.review.gate==='Scheduled pause'?'Clear the scheduled pause and save':info.review.gate&&info.review.gate!=='Scheduled start'?info.review.gate:+info.review.queue.uncertain?'Review uncertain sends':!info.review.domains.some(d=>+d.healthy>0)?'Check mailbox health':'';
  async function toggleCampaign(){
    if(changing||!info)return;
    if(paused&&!window.confirm('Resume the campaign and its follow-ups at the saved times?'))return;
@@ -208,20 +230,39 @@ export default function Outreach({onSwitchPortal,onLogout}){
      field?.focus({preventScroll:true});field?.scrollIntoView({block:'center'})
    })
  }
- const parts=split({subject,rich,drafts,signature,footerHtml,design,gaps,days,holidays,pauseAt,settings});
+ const draftDesign=Object.keys(preview).length?{...design,preview}:design;
+ const parts=split({subject,rich,drafts,signature,footerHtml,design:draftDesign,gaps,days,holidays:entries.dates,pauseAt,settings,previewStart});
  const section=tab===2?'drafts':tab===12?'calendar':'schedule';
  const names={drafts:'Save drafts',calendar:'Save gaps & holidays',schedule:'Save schedule'};
  const enabled=info?.boxes.filter(b=>b.enabled).length;
- const baseline=split(working(info?.config||{},copies,enabled));
- const changed=Object.keys(parts).filter(k=>JSON.stringify(parts[k])!==JSON.stringify(baseline[k]));
+ const baseline=split(working(info?.shared||{},copies,enabled));
+ const changed=Object.keys(parts).filter(k=>!equal(parts[k],baseline[k])||(k==='calendar'&&(picker||text.trim())));
  const edited=!!info&&changed.length>0;
+ const priorHolidays=sandbox?(older.find(c=>c.section==='calendar')?.value.holidays||info?.config.value.holidays||[]).filter(d=>!entries.dates.includes(d)):[];
+ async function persistPart(part){
+   if(part==='calendar')apply();
+   const row=await keepVerified(request,part,parts[part],revision,copies.find(c=>c.section===part)?.stamp);
+   setCopies(prev=>[...prev.filter(c=>c.section!==part),row]);
+ }
  function keep(){
    execute(async()=>{
-     const value=parts[section];
-     const {stamp}=await request('keep',{section,value,revision,stamp:copies.find(c=>c.section===section)?.stamp});
-     setCopies(prev=>[...prev.filter(c=>c.section!==section),{section,value,stamp}]);
-     return (section==='drafts'?'Draft copy saved':section==='calendar'?'Gaps and holidays saved':'Schedule saved')+'. Reopens automatically. Live campaign unchanged.'
-   })
+     await persistPart(section);
+     const label=section==='drafts'?'Draft copy saved':section==='calendar'?'Gaps and holidays saved · '+entries.dates.length+' dates':'Schedule saved';
+     return label+'. Verified for Live and Testing. Published campaigns unchanged.'
+   },false)
+ }
+ function restorePrevious(){
+   if(!window.confirm('Load the earlier testing copy into the editor? Save each section to share it.'))return;
+   const v=working({},older,enabled);
+   for(const item of older){
+     if(item.section==='schedule'){setSettings(v.settings);setDays(v.days);setPauseAt(v.pauseAt)}
+     if(item.section==='calendar'){setHolidays(v.holidays);type('');setPicker('');setGaps(current=>current.map((x,i)=>item.value.gaps[i]??x))}
+     if(item.section==='drafts'){
+       setDrafts(v.drafts);setRich(v.rich);setGaps(v.gaps);setSubject(v.subject);setSignature(v.signature);setFooter(v.footerHtml);
+       setPreview({});setStep(0);setDesign({...v.design,excluded:[],variants:(v.design.variants||[]).map(x=>x.sector?{...x,off:true,sector:''}:x)})
+     }
+   }
+   message('Previous test edits loaded. Review sector assignments before saving.')
  }
  useEffect(()=>{
    if(!edited&&!draft)return;
@@ -250,7 +291,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    <div className="ol-tools">
     <button className="mode-switch" onClick={()=>leave(switchMode)} disabled={saving}><FlaskConical size={15}/>{sandbox?'Return to Live':'Test workspace'}</button>
     <Finder {...{tabs,icons,go}}/>
-    <button className="ol-refresh" aria-label="Refresh" title="Refresh current data" disabled={saving} onClick={()=>execute(async()=>{setControlError('');return 'Refreshed'})}><RefreshCw/></button>
+    <button className="ol-refresh" aria-label="Refresh" title="Refresh current data" disabled={saving} onClick={()=>execute(async()=>{setControlError('');await reload(!edited);return edited?'Status refreshed. Your unsaved edits are still open.':'Refreshed from the database'},false)}><RefreshCw/></button>
     {info&&editing&&<button className="ol-primary oc-save" disabled={saving} onClick={keep}>{names[section]}</button>}
     {info&&<button className={paused?'oc-resume':'oc-stop'} disabled={changing||(paused&&!!blocked)} onClick={toggleCampaign}>{paused?<Play/>:<Pause/>}{changing?(paused?'Resuming…':'Pausing…'):paused?'Resume campaign':'Pause campaign'}</button>}
    </div>
@@ -264,15 +305,19 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <button disabled={saving} onClick={()=>execute(async()=>{await request('manualPause',{paused:!info.config.manual_paused});return info.config.manual_paused?'Manual mail resumed':'Manual mail paused. Campaign settings unchanged.'})}>{info.config.manual_paused?'Resume manual mail':'Pause manual mail'}</button></div>}
  {tab===0&&badTiming&&<p role="alert">Schedule the pause after the start time. <button onClick={()=>go(0)}>Edit timing</button></p>}
  {info&&tab===0&&(!info.config.version_id||missingSetup.length>0)&&<Setup missing={missingSetup} jump={jump} paused={paused}/>}
- {info&&revision!==info.config.revision&&editing?<p role="alert">Settings changed in another session. <button onClick={()=>{if(window.confirm('Discard local changes and load the latest saved settings?'))reload(true).catch(e=>message(e.message))}}>Reload saved settings</button></p>:info&&(edited||copies.length>0)&&<div className="oc-edited">{edited?'Unsaved changes · '+changed.join(', '):'Saved for the team · Unpublished'}{!editing&&<button onClick={()=>go(0)}>Review changes →</button>}</div>}
- {info&&editing&&<article className="release-strip"><div><strong>Campaign publication</strong><p>Save each section independently, even with no contacts. Publishing applies all open changes{paused?' while paused.':' and allows automatic sending to eligible contacts.'}</p></div>
+ {info&&revision!==info.shared.revision&&editing?<p role="alert">Settings changed in another session. <button onClick={()=>{if(window.confirm('Discard local changes and load the latest saved settings?'))reload(true).catch(e=>message(e.message))}}>Reload saved settings</button></p>:info&&(edited||copies.length>0)&&<div className="oc-edited">{edited?'Unsaved changes · '+changed.join(', '):'Saved for Live and Testing · Publish separately'}{!editing&&<button onClick={()=>go(0)}>Review changes →</button>}</div>}
+ {sandbox&&editing&&older.some(c=>c.section!=='calendar')&&<button disabled={saving} onClick={restorePrevious}>Recover previous test edits</button>}
+ {info&&editing&&<article className="release-strip"><div><strong>Campaign publication</strong><p>Drafts, schedule and holidays are shared. Gaps use minutes in Testing and working days in Live. Publishing applies all open changes here{paused?' while paused.':' and allows automatic sending to eligible contacts.'}</p></div>
  {missingSetup.length||badTiming||!dates.length?<button onClick={()=>missingSetup.length?jump(missingSetup[0]):go(badTiming?0:12)}>{missingSetup.length?'Complete '+missingSetup[0][1]:badTiming?'Check schedule':'Check gaps'}</button>:<button disabled={saving} onClick={save}>Publish campaign</button>}</article>}
  {info&&tab===1&&<div className="oc-edited">{paused?'Campaign paused. Imports will wait.':!info.config.version_id?'Complete setup before sending.':'Eligible contacts enter the saved campaign automatically.'}<button onClick={()=>go(0)}>Review schedule →</button></div>}
  {info&&tab===1&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
- {tab===12&&<><article><h3>Sequence calendar</h3>
+ {!info&&editing&&<p role="status">Waiting for saved settings…</p>}
+ {info&&tab===12&&<><article><h3>Sequence calendar</h3>
  <p>{sandbox?'Waits start after acceptance. Sending hours, holidays and shared mailbox limits still apply.':'Preview local dates. Holidays and unselected weekdays are skipped.'}</p>
- {!sandbox&&<section><label>Earliest first send<input type="date" value={first} onChange={e=>setFirst(e.target.value)}/></label>
- </section>}<Holidays {...{holidays,setHolidays}}/>
+ {!sandbox&&<section><label>Earliest first send<input type="date" disabled={saving} value={first} onChange={e=>setFirst(e.target.value)}/></label>
+ </section>}
+ {priorHolidays.length>0&&<div className="oc-edited">Earlier test dates · {priorHolidays.join(', ')} <button disabled={saving} onClick={()=>setHolidays([...new Set([...holidays,...priorHolidays])].sort())}>Include previous test dates</button></div>}
+ <Holidays {...{holidays,setHolidays,picker,setPicker,text,type,entries,apply,saving}} save={keep} stored={baseline.calendar.holidays} published={info.config.value.holidays||[]}/>
  <h3>Follow-up timing</h3><p>{sandbox?'0 minutes means the next available slot.':'0 means the same working day, subject to mailbox spacing and available hours.'}</p>
  <button onClick={()=>go(2,'testing')}>Testing mode · minutes →</button>
  <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · {sandbox?"minutes":"working days"}<input type="number" min="0" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
@@ -293,7 +338,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&tab===8&&<Composer key={composeId} draft={draft} remember={remember} go={go} initial={initial} {...{info,execute}}/>}
  {info&&tab===10&&<Notifications info={info} go={go}/>}
  {file.error&&<p role="alert">{file.error}</p>}
- {tab===0&&<Schedule {...{settings,update,number,days,setDays,pauseAt,setPauseAt,valid,available,drafts,info,go}}/>}
+ {info&&tab===0&&<Schedule {...{settings,update,number,days,setDays,pauseAt,setPauseAt,valid,available,drafts,info,go}}/>}
  {tab===1&&<article><h3>Check a contact list</h3><p>CSV, TSV or first worksheet of an XLSX file. Only Email ID is required. Additional columns can be used in drafts.</p>
  <a download="orbit-contacts.csv" href={'data:text/csv;charset=utf-8,'+encodeURIComponent(Object.keys(aliases).join(',')+'\r\n')}>Download contact headers</a>
  <input type="file" disabled={saving||busy} accept=".csv,.tsv,.xlsx" onChange={e=>{if(e.target.files[0])run({file:e.target.files[0]});e.target.value=""}}/>
@@ -311,7 +356,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&<button className="ol-primary" disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>go(2)}>Preview draft →</button></>}</article>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
- {tab===2&&<DraftStudio testing={initial==='testing'} {...{info,execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,sender,setSender,senderId,setSenderId}}/>}
+ {info&&tab===2&&<DraftStudio testing={initial==='testing'} info={{...info,config:{...info.shared,manual_paused:info.config.manual_paused},sectors:info.sharedSectors}} {...{execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings:preview,setPreview}}/>}
  {tab===3&&info&&<article><button onClick={()=>go(2,'testing')}>Testing mode · send a real sequence to one address →</button><h3>Daily selection · saved database</h3><SelectionTest/></article>}
  {tab===3&&<article><h3>Test contact allocation</h3><p className="oc-edited">Simulation only · This test never sends mail. The campaign control above applies to live automation.</p><section><label>Simulated mailboxes<input type="number" disabled={busy} min="1" max="1000" value={simulatedBoxes} onChange={e=>{setSimulation(e.target.value===''?'':Number(e.target.value));setFile(f=>({...f,allocation:null}))}}/></label><button disabled={busy} onClick={()=>{setSimulation(null);setFile(f=>({...f,allocation:null}))}}>Reset to {boxes} mailboxes</button></section><p>Rotates through test mailboxes in file order. A company can use each sender once. This preview covers the current file only.</p>
  {!file.summary?.valid?<button onClick={()=>go(1)}>Check a contact list</button>:<button className="ol-primary" disabled={!valid||busy||!Number.isInteger(simulatedBoxes)||simulatedBoxes<1||simulatedBoxes>1000} onClick={()=>run({plan:Array.from({length:simulatedBoxes},(_,i)=>({id:i+1,room:Math.min(fresh,available)}))})}>Prepare test queue</button>}

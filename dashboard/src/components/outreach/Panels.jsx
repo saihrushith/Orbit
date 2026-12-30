@@ -10,11 +10,14 @@ import {AddContact,Worker as WorkerStatus,Body,Dates,DownloadRows,EditFields,Lat
 import {Reply,ReplyAll,Forward,ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Clock3,Send,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
-export async function request(op,args={}){
- const response=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await getAccessToken()},body:JSON.stringify({outreach:sandbox?{op:'testing',workspace:'test',payload:{...args,op}}:{...args,op,workspace:'live'}})});
- const result=await response.json();
+const sharedOps=new Set(['keep','work','draftCopy','saveDraftCopy','library','letter','saveLetter','deleteLetter','versions','version','sharedSetup','sharedSector']);
+export async function request(operation,args={}){
+ const test=sandbox&&!sharedOps.has(operation);
+ const op=({sharedSetup:'status',sharedSector:'sector',oldWork:'work'})[operation]||operation;
+ const response=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await getAccessToken()},body:JSON.stringify({outreach:test?{op:'testing',workspace:'test',payload:{...args,op}}:{...args,op,workspace:'live'}})});
+ const result=await response.json().catch(()=>{throw Error(response.status===413?'Message too large. Reduce embedded images and retry.':'The service did not respond correctly. Keep this page open and retry.')});
  if(!response.ok)throw Error(result.error?.message||result.error||'Request failed');
- if(sandbox&&result.workspace!=="test")throw Error("Testing workspace unavailable");
+ if(test&&result.workspace!=="test")throw Error("Testing workspace unavailable");
  return result.data
 }
 const fmt=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';

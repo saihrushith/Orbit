@@ -12,9 +12,12 @@ import './DraftStudio.css';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const normalize=html=>(html||'').replace(/\{\{?\s*(First Name|Last Name|Full Name|Email|LinkedIn URL)\s*\}\}?/gi,(_,s)=>'{'+({'first name':'F1','last name':'F2','full name':'Full name',email:'Email ID','linkedin url':'Linkdln Link'}[s.toLowerCase()])+'}').replace(/\{\{([^{}]+)\}\}/g,'{$1}');
 const letter=i=>String.fromCharCode(65+i);
-export default function DraftStudio({testing,info,execute,saving,go,message,settings,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,sender,setSender,senderId,setSenderId}){
+export default function DraftStudio({testing,info,execute,saving,go,message,settings,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings,setPreview}){
  const [key,choose]=useState('A'),[code,source]=useState(false),[panel,open]=useState(testing?'Testing mode':'Emails');
- const [values,fill]=useState({}),[to,setTo]=useState(''),[history,list]=useState(null),[results,show]=useState(null);
+ const [history,list]=useState(null),[results,show]=useState(null);
+ const {sender='',senderId='',values={},to='',minutes={}}=previewSettings;
+ const field=k=>value=>setPreview(prev=>({...prev,[k]:value}));
+ const setSender=field('sender'),setSenderId=field('senderId'),fill=field('values'),setTo=field('to');
  const [footerCode,raw]=useState(false),intent=useRef(null);
  const variants=design.variants||[],current=variants.find(v=>v.key===key);
  const patch=x=>setDesign({...design,...x});
@@ -45,7 +48,7 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  const [sectorName,renameSector]=useState('');
  function restore(v){
    setDrafts(v.drafts);setRich(v.rich||[]);setSignature(v.signature);setFooter(v.footerHtml||'');setGaps(v.gaps);setSubject(v.subject);
-   setDesign(v.design||{});setStep(0);choose('A');source(false);open('Emails')
+   setPreview(v.design?.preview||{});setDesign(v.design||{});setStep(0);choose('A');source(false);open('Emails')
  }
  function write(value,sub){
    const text=textOf(sanitizeEmailHtml(value));
@@ -62,6 +65,7 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
    if(!window.confirm('Delete this follow-up and its timing from every version in this draft?'))return;
    const omit=arr=>drafts.map((_,i)=>arr?.[i]).filter((_,i)=>i!==step);
    patch({subjects:omit(design.subjects),variants:variants.map(v=>({...v,steps:omit(v.steps)}))});
+   field('minutes')(Object.fromEntries(Object.entries(minutes).filter(([k])=>Number(k)!==step).map(([k,v])=>[Number(k)>step?Number(k)-1:k,v])));
    setRich(omit(rich));setDrafts(omit(drafts));setGaps(gaps.filter((_,i)=>i!==step-1));setStep(step-1);source(false)
  }
  function sendTest(){
@@ -82,7 +86,7 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  <button disabled={!info||saving} onClick={()=>execute(async()=>{const copy=await request('draftCopy');if(!copy)return 'No saved draft copy yet.';
  if(window.confirm('Replace edits with the team draft from '+new Date(copy.created_at).toLocaleString()+'?')){restore(copy.value)}return ''})}>Restore draft</button>
  <button disabled={!info||saving} onClick={()=>{if(window.confirm('Discard local changes and return to the published sequence?'))restore(info.config.version_id?info.config.value:{subject:'',drafts:['','','',''],signature:'Regards,\n{Sender Name}\nOrbit Migration Advisory',gaps:[1,1,1]})}}>Undo changes</button>
- </div><small>Save drafts keeps a shared working copy. Publish campaign applies the sequence to new contacts.</small></article>
+ </div><small>Save drafts includes your test settings and sample fields. The team can open this copy in Live and Testing.</small></article>
  {panel==='Versions & results'&&<article><h3>Version history</h3>
  <div className="olab-days"><button onClick={()=>execute(async()=>{list(await request('versions'));return ''})}>Versions</button>
  <button onClick={()=>execute(async()=>{show(await request('variantResults'));return ''})}>Compare results</button></div>
@@ -98,7 +102,7 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  <section><label>From mailbox<select value={box?.id||''} onChange={e=>setSenderId(e.target.value)}><option value="">Select mailbox</option>{boxes.map(b=><option key={b.id} value={b.id}>{b.address}</option>)}</select></label>
  <label>Send only to<input type="email" placeholder="Your test address" value={to} onChange={e=>setTo(e.target.value)}/></label>
  <label>Test version<select value={key} onChange={e=>choose(e.target.value)}>{['A',...variants.map(v=>v.key)].map(k=><option key={k}>{k}</option>)}</select></label></section>
- <Testing {...{box,to,info,saving,execute}} version={key} steps={drafts.map((base,i)=>{
+ <Testing minutes={minutes} set={field('minutes')} {...{box,to,info,saving,execute}} version={key} steps={drafts.map((base,i)=>{
    const o=current?.steps?.[i]||{};
    const text=o.body??base;
    const markup=o.body!==undefined?o.html||htmlOf(text):rich[i]||htmlOf(text);
@@ -120,7 +124,7 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  <details className="dv-options"><summary>Manage sectors · {excluded.length} excluded</summary>
  <p>Excluding a sector stops new assignments after publishing. Existing sequences continue. Contacts in multiple sectors are excluded if any of them is excluded.</p>
  <div className="olab-days">{info?.sectors.map(s=><button key={s.id} onClick={()=>patch({excluded:excluded.includes(s.id)?excluded.filter(k=>k!==s.id):[...excluded,s.id]})}>{excluded.includes(s.id)?'Restore':'Exclude'} {s.name}</button>)}</div>
- <section><label>New sector name<input value={sectorName} onChange={e=>renameSector(e.target.value)}/></label><button disabled={!sectorName.trim()||saving} onClick={()=>execute(async()=>{await request('sector',{name:sectorName.trim()});renameSector('');return 'Sector added to Contacts'})}>Add sector</button></section>
+ <section><label>New sector name<input value={sectorName} onChange={e=>renameSector(e.target.value)}/></label><button disabled={!sectorName.trim()||saving} onClick={()=>execute(async()=>{await request('sharedSector',{name:sectorName.trim()});renameSector('');return 'Sector added to Contacts'})}>Add sector</button></section>
  </details>
  {variants.length>0&&<div className="dv-options">
  <label><input type="checkbox" checked={!(current?current.off:design.off)} disabled={!canDisable&&!(current?current.off:design.off)} onChange={e=>current?change({off:!e.target.checked}):patch({off:!e.target.checked})}/> Give version {key} to new contacts</label>
