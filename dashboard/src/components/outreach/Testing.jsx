@@ -4,8 +4,8 @@ import {request} from './Panels';
 
 const storage=sandbox?'outreach-sandbox-run':'outreach-test-run';
 const time=value=>new Date(value).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'});
-export default function Testing({box,to,steps,info,saving,execute,version}){
- const [minutes,set]=useState({}),[run,track]=useState(()=>sessionStorage.getItem(storage));
+export default function Testing({minutes,set,box,to,steps,info,saving,execute,version}){
+ const [run,track]=useState(()=>sessionStorage.getItem(storage));
  const [progress,show]=useState([]),[error,warn]=useState('');
  const intent=useRef(null);
  const last=progress.at(-1);

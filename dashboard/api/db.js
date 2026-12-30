@@ -165,7 +165,11 @@ export default async function handler(req, res) {
         body: JSON.stringify(req.body.outreach)
       });
       res.setHeader('Cache-Control','private, no-store');
-      return res.status(response.status).json(await response.json());
+      const result = await response.json().catch(() => null);
+      if (!result || typeof result !== 'object') {
+        return res.status(502).json({ error: 'Outreach is temporarily unavailable. Keep your edits open and retry.' });
+      }
+      return res.status(response.status).json(result);
     }
     const request = req.body?.request;
     if (!request || typeof request !== 'object') throw new HttpError(400, 'Invalid request');
