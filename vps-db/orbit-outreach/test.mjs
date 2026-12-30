@@ -206,7 +206,7 @@ test('isolated schema',async()=>{
  assert.doesNotMatch(parsed.text,/New initial/);
  assert.equal(parsed.from.value[0].name,'Sender');
  assert.equal(parsed.from.value[0].address,'sender@example.org');
- assert.ok(parsed.text.startsWith('Following up\n\nSender'));
+ assert.ok(parsed.text.startsWith('Revised follow-up\n\nSender'));
  assert.match(original.message.toString(),/List-Unsubscribe-Post: List-Unsubscribe=One-Click/i);
  await call({op:'pause',paused:true});await tick(now.plus({days:2}));assert.equal(sent.length,3);
  await call({op:'pause',paused:false});await tick(now.plus({days:2}));assert.equal(sent.length,4);
