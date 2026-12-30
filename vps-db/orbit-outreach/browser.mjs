@@ -39,6 +39,21 @@ try{
    console.log('LAYOUT',width,dimensions);
    assert.equal(dimensions[0],width);assert.ok(dimensions[1]<=1);assert.ok(dimensions[2]<52);
  }
+ await page.getByLabel('Open navigation').click();
+ await click('Schedule');
+ for(const width of [320,390,1280,1920]){
+   await page.setViewportSize({width,height:800});
+   assert.ok(await page.locator('main').evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollWidth<=el.clientWidth+1}));
+   const pause=await page.getByRole('button',{name:'Pause campaign',exact:true}).boundingBox();
+   assert.ok(pause&&pause.y>=0&&pause.y<100&&pause.x+pause.width<=width+1)
+ }
+ await click('Find a page');
+ await page.getByLabel('Search pages').fill('sender');
+ await page.keyboard.press('Enter');
+ await page.getByLabel('Find a mailbox').waitFor();
+ assert.equal(await page.locator('dialog').getAttribute('open'),null);
+ await click('Overview');
+ await page.setViewportSize({width:390,height:850});
  await click('Test daily selection');
  const preview=page.getByRole('region',{name:'Selection preview'});
  await preview.getByText(/selected · .*healthy mailboxes/).waitFor();
@@ -102,5 +117,13 @@ try{
  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Hello from Orbit');
  await click('Preview');await page.frameLocator('iframe[title="Email preview"]').getByText('Hello from Orbit').waitFor();await click('Edit message');
  await page.locator('input[type=file]').setInputFiles({name:'test.txt',mimeType:'text/plain',buffer:Buffer.from('test')});await click('test.txt ×');assert.equal(await page.getByRole('button',{name:'Send now'}).isDisabled(),true);
+ page.once('dialog',dialog=>dialog.accept());
+ await click('Discard message');
+ await click('Pause campaign');
+ await page.getByText('Campaign paused',{exact:true}).first().waitFor();
+ await click('Test queue');
+ await page.getByRole('button',{name:'Resume campaign'}).waitFor();
+ await page.reload();
+ await page.getByText('Campaign paused',{exact:true}).first().waitFor();
  console.log('Outreach browser integration passed')
 }finally{await browser?.close();await site?.close();service.kill()}
