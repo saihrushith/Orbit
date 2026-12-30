@@ -81,16 +81,25 @@ test('isolated schema',async()=>{
  await call({op:'deleteLetter',id:letter.id});
  const value={rich:['<b>Hi {F1}</b><p><br></p>'],settings:{domainLimit:10,identity:"Orbit, Sydney",startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
  await db.query('update config set paused=false'); // simulate a pristine installation after testing explicit hold
- await call({op:'save',value,revision:0});
+ await call({op:'saveDraftCopy',value:{...value,subject:''}});
+ assert.equal((await call({op:'draftCopy'})).value.subject,'');
+ assert.equal((await call({op:'status'})).config.revision,0);
+ await assert.rejects(call({op:'save',value:{...value,design:{off:true}},revision:0}),/at least one/);
+ const design={variants:[{key:'B',sector,cap:2,steps:{0:{subject:'Hi {First Name}'},1:{subject:'Checking in',gap:1}}},{key:'C',off:true}]};
+ await call({op:'save',value:{...value,design},revision:0});
  assert.equal((await call({op:'status'})).config.paused,false);
  await call({op:'pause',paused:true});await upgrade(db);
  assert.equal((await call({op:'status'})).config.paused,true);
  await assert.rejects(call({op:'pause',paused:false}),/healthy/);
  await db.query('update mailbox set checked_at=now()');
  await call({op:'permission',emails:rows.map(x=>x.email),evidence:'Test fixture consent'});
+ await db.query("update config set value=jsonb_set(value,'{design,excluded}', $1::jsonb)",[JSON.stringify([sector])]);
+ assert.equal((await previewSelection(db)).total,0);
+ await db.query("update config set value=value #- '{design,excluded}'");
  for(let i=0;i<2;i++){
    const preview=await previewSelection(db);
    assert.equal(preview.total,2);
+   assert.ok(preview.sample.every(r=>r.letter==='B'));
    assert.equal(preview.senders.length,2);
    assert.ok(preview.sample.some(c=>c.email===lead.email));
    assert.equal(preview.remaining,2)
@@ -115,6 +124,7 @@ test('isolated schema',async()=>{
  await tick(now);await tick(now);
  assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);assert.match(sent[0][1].html,/Unsubscribe/);
  assert.ok(sent[0][1].html.includes('<b>Hi Sam</b><div style="margin:12px 0 0">Sender</div>'));
+ assert.equal((await call({op:'variantResults'})).find(r=>r.letter==='B').assigned,2);
  const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested',html:'<h2>Interested</h2>'};
  for(let i=0;i<2;i++)await receive(db,{id:ids[0],address:'1@example.org'},'1',12,reply);
  assert.equal((await call({op:'inbox'})).length,1);
@@ -155,6 +165,7 @@ test('isolated schema',async()=>{
  assert.equal(parsed.bcc,undefined);
  const html=await simpleParser('Content-Type: text/html; charset=utf-8\r\n\r\n<p>Confirm meeting</p>');
  assert.ok(html.text.includes('Confirm meeting'));
+ assert.equal(parsed.subject,'Checking in');
  assert.equal(parsed.from.value[0].name,'Sender');
  assert.equal(parsed.from.value[0].address,'sender@example.org');
  assert.ok(parsed.text.startsWith('Following up\n\nSender'));

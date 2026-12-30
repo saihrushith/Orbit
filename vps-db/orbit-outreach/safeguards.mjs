@@ -21,7 +21,9 @@ export async function upgrade(db){
    THEN false ELSE paused END, auto_ready_migrated=true WHERE auto_ready_migrated IS NULL;
  ALTER TABLE daily ADD COLUMN IF NOT EXISTS planned_at timestamptz;
  ALTER TABLE manual ADD COLUMN IF NOT EXISTS independent boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS html text, ADD COLUMN IF NOT EXISTS company text;
- ALTER TABLE template ADD COLUMN IF NOT EXISTS html text;
+ ALTER TABLE template ADD COLUMN IF NOT EXISTS html text, ADD COLUMN IF NOT EXISTS subject text;
+ ALTER TABLE sequence_version ADD COLUMN IF NOT EXISTS branding jsonb;
+ CREATE TABLE IF NOT EXISTS draft_copy (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,value jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
  ALTER TABLE sequence_version ADD COLUMN IF NOT EXISTS footer_html text;
  CREATE TABLE IF NOT EXISTS letter_library(id bigint generated always as identity primary key,name text not null,value jsonb not null,created_at timestamptz not null default now());
  CREATE UNIQUE INDEX IF NOT EXISTS manual_request ON manual(request_id);
@@ -122,3 +124,5 @@ export function joinLetter(body,footer){
  if(!a||!b)return a||b;
  return a+'<div style="margin:12px 0 0">'+b+'</div>';
 }
+
+export const normalizeFields=html=>(html||'').replace(/\{\{?\s*(First Name|Last Name|Full Name|Email|LinkedIn URL)\s*\}\}?/gi,(_,s)=>'{'+({'first name':'F1','last name':'F2','full name':'Full name',email:'Email ID','linkedin url':'Linkdln Link'}[s.toLowerCase()])+'}').replace(/\{\{([^{}]+)\}\}/g,'{$1}');

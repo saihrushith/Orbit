@@ -1,13 +1,12 @@
 import {campaign} from './campaignStatus';
 import Notifications from './Notifications';
-import RichEmailEditor from '../RichEmailEditor';
-import {Library,LetterPreview,htmlOf,textOf} from './Studio';
+import DraftStudio from './DraftStudio';
 
 import ImportIssues from './ImportIssues';
 import {SelectionTest,Overview,request,Mailboxes,Records,Composer,Sector} from './Panels';
 import React,{useState,useRef,useEffect} from 'react';
 import {ArrowLeft,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,ChartColumn,Database,History,Bell,Orbit,LogOut,Menu,RefreshCw,Play,Pause,LayoutDashboard,CalendarClock,ListOrdered,FileWarning,Mailbox,PenLine} from 'lucide-react';
-import {joinLetter,senderName,aliases,capacity,render,timeline} from './planner';
+import {aliases,capacity,timeline} from './planner';
 import './Outreach.css';
 import './Studio.css';
 import {Finder,Schedule,Setup} from './Controls';
@@ -30,7 +29,8 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [sender,setSender]=useState('');
  const [senderId,setSenderId]=useState('');
  const [signature,setSignature]=useState('Regards,\n{Sender Name}\nOrbit Migration Advisory');
- const [rich,setRich]=useState([]),[footerHtml,setFooter]=useState(''),[versions,setVersions]=useState(null);
+ const [rich,setRich]=useState([]),[footerHtml,setFooter]=useState(''),[design,setDesign]=useState({});
+ const [savedCopy,markSaved]=useState(null);
  const [step,setStep]=useState(0);
  const [evidence,setEvidence]=useState('');
  const [file,setFile]=useState({});
@@ -53,7 +53,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
      setRevision(next.config.revision);
      const v=next.config.value;
      if(v.settings){
-       setRich(v.rich||[]);setFooter(v.footerHtml||'');setSettings({...v.settings,boxes:next.boxes.filter(b=>b.enabled).length||v.settings.boxes||1});setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
+       setDesign(v.design||{});setRich(v.rich||[]);setFooter(v.footerHtml||'');setSettings({...v.settings,boxes:next.boxes.filter(b=>b.enabled).length||v.settings.boxes||1});setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
      }
    }
  }
@@ -74,9 +74,9 @@ export default function Outreach({onSwitchPortal,onLogout}){
  function save(){
    execute(async()=>{
      const startAt=settings.startAt||new Date().toLocaleString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,16).replace(' ','T');
-     const r=await request('save',{revision,value:{settings:{...settings,startAt},days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml}});
+     const r=await request('save',{revision,value:{settings:{...settings,startAt},days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design}});
      if(!settings.startAt)setSettings(old=>({...old,startAt:old.startAt||startAt}));
-     setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
+     markSaved(null);setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
    })
  }
  function persist(){
@@ -134,12 +134,6 @@ export default function Outreach({onSwitchPortal,onLogout}){
    setBusy(true);worker.current.postMessage(data);
  }
  const row=file.sample||sample;
- const senders=info?.boxes.filter(b=>b.enabled)||[];
- const selected=senders.find(b=>String(b.id)===senderId);
- const mergeRow={...row,'Sender Name':senderName(selected?.display_name||sender)||'Sample sender'};
- const editStep=(html,body)=>{setRich(drafts.map((_,i)=>i===step?html:rich[i]||''));setDrafts(drafts.map((d,i)=>i===step?body:d))};
- const safeRow=Object.fromEntries(Object.entries(mergeRow).map(([k,v])=>[k,String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')]));
- const previewHtml=tab===2?render(joinLetter(rich[step]||htmlOf(drafts[step]),footerHtml||htmlOf(signature)),safeRow):'';
  const mapped=Object.values(file.mapping||{}).filter(i=>i>=0);
  const conflict=new Set(mapped).size!==mapped.length;
  const [menu,showMenu]=useState(false);
@@ -199,15 +193,18 @@ export default function Outreach({onSwitchPortal,onLogout}){
    if(index!==undefined)setStep(index);
    go(target);
    requestAnimationFrame(()=>{
-     const selector=({'Business address':'#oc-address','Domain limit':'#oc-domainLimit','Sending window and limits':'#oc-hours input',Subject:'#oc-subject',Signature:'.studio-footer summary'})[label]||'[aria-label="Campaign message"]';
+     const selector=({'Business address':'#oc-address','Domain limit':'#oc-domainLimit','Sending window and limits':'#oc-hours input',Subject:'#oc-subject',Signature:'[data-footer-tab]' })[label]||'[aria-label="Campaign message"]';
      const field=main.current?.querySelector(selector);
-     if(label==='Signature'&&field)field.parentElement.open=true;
+     if(label==='Signature'&&field)field.click();
      field?.focus({preventScroll:true});field?.scrollIntoView({block:'center'})
    })
  }
- const edited=info&&!info.config.version_id?!!(subject||drafts.some(Boolean)||pauseAt||settings.identity||settings.startAt||settings.domainLimit):info?.config.version_id&&info.config.revision===revision&&['settings','days','holidays','gaps','subject','drafts','signature','pauseAt','rich','footerHtml'].some(k=>{
-   const current={settings,days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml}[k],saved=info.config.value[k];
+ const snapshot={subject,rich,drafts,signature,footerHtml,design,gaps,fresh:settings.fresh};
+ const draftSaved=!!savedCopy&&Object.keys(snapshot).every(k=>savedCopy[k]===snapshot[k]);
+ const edited=info&&!info.config.version_id?!!(Object.keys(design).length||footerHtml||subject||drafts.some(Boolean)||pauseAt||settings.identity||settings.startAt||settings.domainLimit):info?.config.version_id&&info.config.revision===revision&&['settings','days','holidays','gaps','subject','drafts','signature','pauseAt','rich','footerHtml','design'].some(k=>{
+   const current={settings,days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design}[k],saved=info.config.value[k];
    if(k==='settings')return Object.keys(settings).some(key=>key!=='boxes'&&settings[key]!==saved?.[key]);
+   if(k==='design')return JSON.stringify(design)!==JSON.stringify(saved||{});
    if(k==='rich')return drafts.some((_,i)=>(rich[i]||'')!==(saved?.[i]||''));
    return JSON.stringify(current||'')!==JSON.stringify(saved||'')
  });
@@ -250,7 +247,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <button disabled={saving} onClick={()=>execute(async()=>{await request('manualPause',{paused:!info.config.manual_paused});return info.config.manual_paused?'Manual mail resumed':'Manual mail paused. Campaign settings unchanged.'})}>{info.config.manual_paused?'Resume manual mail':'Pause manual mail'}</button></div>}
  {editing&&badTiming&&<p role="alert">Schedule the pause after the start time. <button onClick={()=>go(0)}>Edit timing</button></p>}
  {info&&editing&&(!info.config.version_id||missingSetup.length>0)&&<Setup missing={missingSetup} jump={jump} paused={paused}/>}
- {info&&revision!==info.config.revision&&editing?<p role="alert">Settings changed in another session. <button onClick={()=>{if(window.confirm('Discard local changes and load the latest saved settings?'))reload(true).catch(e=>message(e.message))}}>Reload saved settings</button></p>:edited&&<div className="oc-edited">Unsaved schedule or draft changes{!editing&&<button onClick={()=>go(0)}>Review changes →</button>}</div>}
+ {info&&revision!==info.config.revision&&editing?<p role="alert">Settings changed in another session. <button onClick={()=>{if(window.confirm('Discard local changes and load the latest saved settings?'))reload(true).catch(e=>message(e.message))}}>Reload saved settings</button></p>:edited&&<div className="oc-edited">{draftSaved?'Working copy saved · Review the schedule before publishing':'Unpublished schedule or draft changes'}{!editing&&<button onClick={()=>go(0)}>Review changes →</button>}</div>}
  {info&&tab===1&&<div className="oc-edited">{paused?'Campaign paused. Imports will wait.':!info.config.version_id?'Complete setup before sending.':'Eligible contacts enter the saved campaign automatically.'}<button onClick={()=>go(0)}>Review schedule →</button></div>}
  {info&&tab===1&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
  {tab===12&&<><article><h3>Sequence calendar</h3>
@@ -293,36 +290,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&<button className="ol-primary" disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>go(2)}>Preview draft →</button></>}</article>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
- {tab===2&&<div className="draft-space"><article>
- <div className="studio-head"><div><h3>Shared sequence</h3><small>Version {info?.config.version_id||'unsaved'}</small></div><div>
- {info?.mailStudio&&<Library value={{subject,body:drafts[step],html:rich[step]}} apply={v=>{setSubject(v.subject);editStep(v.html||htmlOf(v.body),v.body)}} execute={execute}/>}
- <button disabled={!info?.config.version_id||saving} onClick={()=>{
- if(!window.confirm('Restore the saved sequence?'))return;
- const v=info.config.value;setRich(v.rich||[]);setFooter(v.footerHtml||'');setSubject(v.subject);setDrafts(v.drafts);setGaps(v.gaps);setSignature(v.signature);setStep(0)
- }}>Discard draft edits</button>
- <button onClick={()=>versions?setVersions(null):execute(async()=>{setVersions(await request('versions'));return ''})}>Versions</button>
- </div></div>
- {versions&&<div className="studio-versions">{versions.length?versions.map(v=><button key={v.id} onClick={()=>execute(async()=>{
- if(!window.confirm('Load this version into the editor? Save to apply to future contacts.'))return '';
- const old=await request('version',{id:v.id});setSubject(old.subject);setSignature(old.signature);setFooter(old.footer_html||'');setDrafts(old.steps.map(d=>d.body));setRich(old.steps.map(d=>d.html));setGaps(old.steps.slice(1).map(d=>d.gap_days));setStep(0);setVersions(null);return 'Version loaded for editing'
- })}>v{v.id} · {v.subject} · {new Date(v.created_at).toLocaleDateString()}</button>):'No saved versions yet.'}</div>}
- <div className="olab-days studio-tabs">{drafts.map((_,i)=><button key={i} aria-pressed={step===i} onClick={()=>setStep(i)}>{i?'Follow-up '+i:'Initial email'}</button>)}<button onClick={()=>{setGaps([...gaps,1]);setDrafts([...drafts,'']);setStep(drafts.length)}}>+ Follow-up</button></div>
- <label className="studio-line"><span>Thread subject</span><input id="oc-subject" placeholder="Subject for the sequence" value={subject} onChange={e=>setSubject(e.target.value)}/></label>
- <RichEmailEditor key={step} label="Campaign message" fields={[...new Set([...Object.keys(aliases),...Object.keys(row),'Sender Name'])]} html={rich[step]||htmlOf(drafts[step])} onChange={h=>editStep(h,textOf(h))}/>
- <div className="studio-extras">
- <button disabled={!drafts[step]||!subject||!info} onClick={()=>go(8,{box:selected?.id,subject:'[Test] '+render(subject,mergeRow),body:render(drafts[step].trimEnd()+'\n\n'+signature.trimStart(),mergeRow),html:previewHtml})}>Prepare test email</button>
- <button disabled={!drafts[step]} onClick={async()=>{try{await navigator.clipboard.writeText(render(drafts[step].trimEnd()+'\n\n'+signature.trimStart(),mergeRow));message('Preview copied')}catch{message('Select the preview text to copy it.')}}}>Copy preview</button>
- {step>0&&<><button onClick={()=>{if(!drafts[step]||window.confirm('Replace with previous message?'))editStep(rich[step-1]||'',drafts[step-1])}}>Copy previous email</button>
- <button onClick={()=>{if(drafts[step].trim()&&!window.confirm('Remove this follow-up and its gap?'))return;setGaps(gaps.filter((_,i)=>i!==step-1));setRich(drafts.map((_,i)=>rich[i]||'').filter((_,i)=>i!==step));setDrafts(drafts.filter((_,i)=>i!==step));setStep(step-1)}}>Remove follow-up {step}</button></>}
- </div>
- <details className="studio-footer"><summary>Signature &amp; branding</summary><p>Use the Sender Name field for each mailbox. Add your logo using the picture tool.</p>
- <RichEmailEditor label="Signature" fields={['Sender Name']} html={footerHtml||htmlOf(signature)} onChange={h=>{setFooter(h);setSignature(textOf(h))}}/></details>
- </article>
- <article><h3>{file.sample?'First contact':'Sample contact'}</h3><label>Test mailbox<select value={selected?.id||''} onChange={e=>setSenderId(e.target.value)}><option value="">Sample sender</option>{senders.map(b=><option key={b.id} value={b.id}>{b.display_name} · {b.address}</option>)}</select></label>
- <label>Preview sender<input disabled={!!selected} placeholder="Sample sender" value={selected?.display_name||sender} onBlur={()=>setSender(senderName(sender))} onChange={e=>setSender(e.target.value)}/></label>
- <LetterPreview html={previewHtml} subject={(step?'Re: ':'')+render(subject,mergeRow)}/>
- <p>Personalisation uses the first checked contact or sample data. The worker adds your business line and unsubscribe link to campaign messages.</p>
- </article></div>}
+ {tab===2&&<DraftStudio {...{snapshot,markSaved,info,execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,sender,setSender,senderId,setSenderId}}/>}
  {tab===3&&info&&<article><h3>Daily selection · saved database</h3><SelectionTest/></article>}
  {tab===3&&<article><h3>Test contact allocation</h3><p className="oc-edited">Simulation only · This test never sends mail. The campaign control above applies to live automation.</p><section><label>Simulated mailboxes<input type="number" disabled={busy} min="1" max="1000" value={simulatedBoxes} onChange={e=>{setSimulation(e.target.value===''?'':Number(e.target.value));setFile(f=>({...f,allocation:null}))}}/></label><button disabled={busy} onClick={()=>{setSimulation(null);setFile(f=>({...f,allocation:null}))}}>Reset to {boxes} mailboxes</button></section><p>Rotates through test mailboxes in file order. A company can use each sender once. This preview covers the current file only.</p>
  {!file.summary?.valid?<button onClick={()=>go(1)}>Check a contact list</button>:<button className="ol-primary" disabled={!valid||busy||!Number.isInteger(simulatedBoxes)||simulatedBoxes<1||simulatedBoxes>1000} onClick={()=>run({plan:Array.from({length:simulatedBoxes},(_,i)=>({id:i+1,room:Math.min(fresh,available)}))})}>Prepare test queue</button>}

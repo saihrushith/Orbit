@@ -101,7 +101,7 @@ export function SelectionTest(){
      <p>{fmt(result.asOf)} IST · {result.defaults?'Test default':'Saved limit'} of {result.fresh} new contacts per mailbox · {result.remaining} unused slots</p>
      {!result.senders.length?<p>Enable a verified mailbox and let inbox sync finish. Check domain holds in Launch centre.</p>:!result.total&&<p>Check consent, priority dates, company assignments and remaining slots. Existing enrollments and stopped contacts are excluded.</p>}
      {!!result.senders.length&&<details><summary>Contacts per mailbox</summary>{result.senders.map(b=><p key={b.address}>{b.address} · {b.count}</p>)}</details>}
-     {!!result.sample.length&&<details><summary>Preview {result.sample.length} of {result.total} assignments</summary>{result.sample.map(c=><p key={c.email}>{c.email} ← {c.sender}</p>)}</details>}
+     {!!result.sample.length&&<details><summary>Preview {result.sample.length} of {result.total} assignments</summary>{result.sample.map(c=><p key={c.email}>{c.email} ← {c.sender} · Version {c.letter||'A'}</p>)}</details>}
      <p>This test ignores pause, calendar and the five-minute check interval. Existing first emails still use slots. Assignments may change on each run. Delivery limits apply separately.</p>
    </div>}
  </div>

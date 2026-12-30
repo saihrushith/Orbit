@@ -22,7 +22,15 @@ const healthyAtCutoff=`enabled and verified_at<=$1 and issue is null
     and not exists(select from domain_hold where domain=split_part(address,'@',2))`;
 
 // Use the same allocator for preview and delivery. Only the live caller persists a batch.
-async function allocate(db,ids,{fresh,limit,min},day,cut,onBatch){
+async function allocate(db,ids,{fresh,limit,min},day,cut,onBatch,routes=[],excluded=[]){
+  const scoped=routes.filter(r=>r.sector),common=routes.filter(r=>!r.sector);
+  const sectors=[...new Set(scoped.map(r=>r.sector))];
+  const booked=new Map();
+  if(sectors.length){
+    const used=await db.query(`select v.branding->>'sector' sector,count(*)::int n from delivery d join sequence_version v on v.id=d.version_id
+      where step=0 and (state in ('pending','claimed') or accepted_at>=$1) group by 1`,[day.toISO()]);
+    for(const row of used.rows)booked.set(row.sector,row.n)
+  }
   const slots=(await db.query(`select m.id,m.address,g.n from mailbox m
    left join (select mailbox_id,count(*) as reserved from delivery where step=0 and (state='pending' or state='claimed' or accepted_at>=$3) group by mailbox_id) held on held.mailbox_id=m.id
    cross join lateral generate_series(1,$1::int-coalesce(held.reserved,0)::int) g(n)
@@ -32,8 +40,9 @@ async function allocate(db,ids,{fresh,limit,min},day,cut,onBatch){
   const company=new Map();
   while(left>0){
    const batch=(await db.query(`select c.id,c.company_key,c.email from contact c join permission p on p.email=c.email where c.id>$1 and c.created_at<=$2 and (case when $3::boolean then c.priority_after<=$2 else c.priority_after is null end)
+    and not exists(select 1 from membership where contact_id=c.id and sector_id=any($4::bigint[]))
     and not exists(select 1 from enrollment where contact_id=c.id)
-    and not exists(select 1 from suppression where email=c.email) order by c.id limit 1000`,[cursor,cut.toISO(),priority])).rows;
+    and not exists(select 1 from suppression where email=c.email) order by c.id limit 1000`,[cursor,cut.toISO(),priority,excluded])).rows;
    if(!batch.length){
     if(!priority)break;
     priority=false;cursor='0';continue
@@ -44,9 +53,19 @@ async function allocate(db,ids,{fresh,limit,min},day,cut,onBatch){
     if(!company.has(e.company_key))company.set(e.company_key,new Set());
     company.get(e.company_key).add(e.mailbox_id)
    }
+   const memberships=new Map();
+   if(sectors.length){
+     const links=await db.query('select contact_id,sector_id from membership where contact_id=any($1) and sector_id=any($2) order by sector_id',[batch.map(c=>c.id),sectors]);
+     for(const link of links.rows)if(!memberships.has(link.contact_id))memberships.set(link.contact_id,link.sector_id)
+   }
    const selected=[];
    for(const c of batch){
     if(!left)break;
+    const sector=memberships.get(c.id);
+    const choices=sector?scoped.filter(r=>r.sector===sector):common;
+    const route=choices.length?choices[Number(BigInt(c.id)%BigInt(choices.length))]:null;
+    const cap=sector?choices.find(r=>r.cap!=null)?.cap:null;
+    if(cap!=null&&(booked.get(sector)||0)>=cap)continue;
     const used=company.get(c.company_key)||new Set();
     if(used.size>=ids.length&&ids.every(x=>used.has(x)))continue;
     let i=slots.length-1;
@@ -54,7 +73,8 @@ async function allocate(db,ids,{fresh,limit,min},day,cut,onBatch){
     if(i<0)continue;
     const box=slots.splice(i,1)[0];
     used.add(box.id);company.set(c.company_key,used);
-    selected.push({cid:c.id,bid:box.id,email:c.email,sender:box.address});left--
+    if(sector)booked.set(sector,(booked.get(sector)||0)+1);
+    selected.push({vid:route?.id,letter:route?.key,cid:c.id,bid:box.id,email:c.email,sender:box.address});left--
    }
    if(selected.length)await onBatch(selected)
   }
@@ -75,9 +95,9 @@ export async function previewSelection(db,now=DateTime.now()){
     for(const item of batch){
       total++;
       senders.get(item.bid).count++;
-      if(sample.length<50)sample.push({email:item.email,sender:item.sender})
+      if(sample.length<50)sample.push({email:item.email,sender:item.sender,letter:item.letter||'A'})
     }
-  });
+  },cfg.value.routes,cfg.value.design?.excluded);
   return {asOf:now.toISO(),total,remaining,senders:[...senders.values()],sample,
     fresh:settings.fresh,defaults:!cfg.value.settings}
  })
@@ -103,13 +123,13 @@ export async function plan(db,now=DateTime.now()){
     returning mailbox_id`,[now.toISO(),now.toISO(),day.toISODate(),fresh])).rows;
   if(!boxes.length)return;
   await allocate(db,boxes.map(x=>x.mailbox_id),cfg.value.settings,day,now,async selected=>{
-   await db.query(`with picks as (select * from jsonb_to_recordset($1::jsonb) as p(cid bigint,bid bigint,msg text)),
+   await db.query(`with picks as (select * from jsonb_to_recordset($1::jsonb) as p(cid bigint,bid bigint,msg text,vid bigint)),
      enrolled as (insert into enrollment(contact_id,mailbox_id,company_key,version_id,merge_snapshot)
-     select c.id,b.id,c.company_key,$2,c.fields||jsonb_build_object('Sender Name',upper(left(btrim(b.display_name),1))||substr(btrim(b.display_name),2))
+     select c.id,b.id,c.company_key,coalesce(p.vid,$2::bigint),c.fields||jsonb_build_object('Sender Name',upper(left(btrim(b.display_name),1))||substr(btrim(b.display_name),2))
      from picks p join contact c on c.id=p.cid join mailbox b on b.id=p.bid on conflict do nothing returning *)
      insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)
-     select contact_id,version_id,mailbox_id,0,$3,p.msg from enrolled join picks p on p.cid=contact_id`,[JSON.stringify(selected.map(({cid,bid,sender})=>({cid,bid,msg:mid(sender)}))),cfg.version_id,now.toISO()]);
-  })
+     select contact_id,version_id,mailbox_id,0,$3,p.msg from enrolled join picks p on p.cid=contact_id`,[JSON.stringify(selected.map(({cid,bid,sender,vid})=>({cid,bid,vid,msg:mid(sender)}))),cfg.version_id,now.toISO()]);
+  },cfg.value.routes,cfg.value.design?.excluded)
  })
 }
 export async function dispatch(db,id,send,now=DateTime.now()){
@@ -142,7 +162,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
     if(!campaign)return;
     const zones=['Sydney','Brisbane','Perth','Melbourne','Darwin','Hobart','Adelaide'].map(c=>'Australia/'+c).filter(z=>openWindow(now,z,v));
     if(!zones.length)return;
-    data=await one(`select d.*,p.token,c.email,c.zone,e.merge_snapshot,t.body,t.html,b.subject,b.signature,b.footer_html,
+    data=await one(`select d.*,p.token,c.email,c.zone,e.merge_snapshot,t.body,t.html,t.subject custom,b.subject,b.signature,b.footer_html,b.branding,
       (select message_id from delivery where contact_id=d.contact_id and step=d.step-1) parent
       from delivery d join contact c on c.id=d.contact_id join permission p on p.email=c.email join enrollment e using(contact_id)
       join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id
@@ -151,19 +171,22 @@ export async function dispatch(db,id,send,now=DateTime.now()){
       order by (d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),zones,+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
     if(!data)return;
     table='delivery';
-    data.merge_snapshot['Sender Name']=senderName(data.merge_snapshot['Sender Name']);
+    data.merge_snapshot['Sender Name']=senderName(data.branding?.sender||data.merge_snapshot['Sender Name']);
     const fill=x=>render(x,data.merge_snapshot);
-    mail={to:data.email,subject:(data.step?'Re: ':'')+fill(data.subject).replace(/[\r\n]/g,' '),text:fill(data.body).trimEnd()+'\n\n'+fill(data.signature).trimStart(),inReplyTo:data.parent,references:data.parent}
+    mail={to:data.email,subject:(data.custom?'':data.step?'Re: ':'')+fill(data.custom||data.subject).replace(/[\r\n]/g,' '),text:fill(data.body).trimEnd()+'\n\n'+fill(data.signature).trimStart(),inReplyTo:data.parent,references:data.parent}
   }
   const budget=await one(`select coalesce(sum(n),0) used from (${usage}) u join mailbox m on m.id=u.mailbox_id where split_part(m.address,'@',2)=$2`,[now.toISO(),domain]);
   const recipients=1+[mail.cc,mail.bcc].filter(Boolean).flatMap(v=>v.split(',')).length;
   if(+budget.used+recipients>s.domainLimit)return;
   if(table==='delivery'){
     const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token;
+    const brand=data.step?{}:data.branding||{};
+    if(brand.disclaimer)mail.text+='\n\n'+brand.disclaimer;
     mail.text+='\n'+s.identity+'\nUnsubscribe: '+url;
-    if(data.html||data.footer_html){
+    if(data.html||data.footer_html||brand.logo||brand.disclaimer){
       const format=(html,text)=>html?cleanLetter(html.replace(/\{([^{}]+)\}/g,(_,k)=>escapeText(Object.hasOwn(data.merge_snapshot,k.trim())?data.merge_snapshot[k.trim()]:''))):escapeText(render(text,data.merge_snapshot)).replace(/\n/g,'<br>');
-      mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+joinLetter(format(data.html,data.body),format(data.footer_html,data.signature))+'<p>'+escapeText(s.identity)+'<br><a href="'+url+'">Unsubscribe</a></p></div>';
+      const branding=(brand.logo?'<img width="160" alt="Logo" src="'+escapeText(brand.logo)+'">':'')+(brand.disclaimer?'<p style="font-size:11px">'+escapeText(brand.disclaimer).replace(/\n/g,'<br>')+'</p>':'');
+      mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+joinLetter(format(data.html,data.body),format(data.footer_html,data.signature))+branding+'<p>'+escapeText(s.identity)+'<br><a href="'+url+'">Unsubscribe</a></p></div>';
       mail.attachDataUrls=true
     }
     mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};
