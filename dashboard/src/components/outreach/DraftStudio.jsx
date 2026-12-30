@@ -1,3 +1,4 @@
+import {sandbox} from './environment';
 import Testing from './Testing';
 import React,{useState,useRef} from 'react';
 import RichEmailEditor from '../RichEmailEditor';
@@ -131,7 +132,7 @@ export default function DraftStudio({testing,info,execute,saving,go,message,sett
  <button disabled={!canDisable&&!current.off} onClick={()=>{if(window.confirm('Remove this version from the draft?')){patch({variants:variants.filter(v=>v!==current)});choose('A')}}}>Remove version {key}</button></div>
  </>}</div>}
  <section className="dv-fields"><label>{step?'Follow-up subject':'Thread subject'}<input id="oc-subject" value={title} placeholder={step?'Re: '+initial:'Subject for the sequence'} onChange={e=>rename(e.target.value)}/></label>
- {step>0&&<label>Working days after previous email<input type="number" min="0" max="90" value={gap} onChange={e=>{const n=e.target.value===''?'':Number(e.target.value);if(current)edit({gap:n});else setGaps(gaps.map((x,i)=>i===step-1?n:x))}}/></label>}</section>
+ {step>0&&<label>{sandbox?'Minutes':'Working days'} after previous email<input type="number" min="0" max="90" value={gap} onChange={e=>{const n=e.target.value===''?'':Number(e.target.value);if(current)edit({gap:n});else setGaps(gaps.map((x,i)=>i===step-1?n:x))}}/></label>}</section>
  <div className="studio-head"><strong>Email</strong><button aria-pressed={code} onClick={()=>source(!code)}>{code?'Back to writing':'HTML code'}</button></div>
  {code?<textarea className="dv-html" aria-label="Email HTML" value={html} onChange={e=>write(e.target.value)} spellCheck={false}/>:<RichEmailEditor key={key+step} label="Campaign message" fields={columns} html={html} onChange={write}/>}
  <p>Enter starts a paragraph. Shift+Enter starts a new line. HTML uses email-safe formatting.</p>

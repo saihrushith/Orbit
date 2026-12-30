@@ -1,3 +1,4 @@
+import {sandbox} from './environment';
 import ContactExport from './ContactExport';
 import {Report} from './Reports';
 import Launch from './Launch';
@@ -10,9 +11,10 @@ import {Reply,ReplyAll,Forward,ArrowUpRight,ChevronRight,Check,Mailbox,Users,Fil
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
 export async function request(op,args={}){
- const response=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await getAccessToken()},body:JSON.stringify({outreach:{...args,op}})});
+ const response=await fetch('/api/db',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await getAccessToken()},body:JSON.stringify({outreach:sandbox?{op:'testing',workspace:'test',payload:{...args,op}}:{...args,op,workspace:'live'}})});
  const result=await response.json();
  if(!response.ok)throw Error(result.error?.message||result.error||'Request failed');
+ if(sandbox&&result.workspace!=="test")throw Error("Testing workspace unavailable");
  return result.data
 }
 const fmt=value=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
@@ -65,7 +67,7 @@ export function Mailboxes({info,execute,initial}){
    };
    worker.postMessage({file,mailboxes:true});
  }
- return <><article><details open={!info.boxes.length||undefined}><summary>Connect Hostinger accounts</summary><p>Verify SMTP and IMAP without sending a message. Use Email and Password in the first worksheet. Name is optional. If blank, Orbit keeps the existing sender name or uses the part before @. Delete the plaintext file after setup.</p>
+ return <>{sandbox?<article>These senders are shared with Live. Enable and disable controls here affect test use only. Manage credentials in Live.</article>:<article><details open={!info.boxes.length||undefined}><summary>Connect Hostinger accounts</summary><p>Verify SMTP and IMAP without sending a message. Use Email and Password in the first worksheet. Name is optional. If blank, Orbit keeps the existing sender name or uses the part before @. Delete the plaintext file after setup.</p>
  <section>{Object.keys(fields).map(key=><label key={key}>{key}{key==='name'?' (optional)':''}<input disabled={busy} type={key==='password'?'password':'text'} autoComplete="off" value={fields[key]} onChange={e=>setFields({...fields,[key]:e.target.value})}/></label>)}</section>
  <button className="ol-primary" disabled={busy||!fields.address.trim()||!fields.password.trim()} onClick={()=>connect([{...fields}])}>Verify account</button>
  <a download="orbit-mailboxes.csv" href="data:text/csv;charset=utf-8,Email%2CPassword%0D%0A">Download mailbox headers</a>
@@ -73,7 +75,7 @@ export function Mailboxes({info,execute,initial}){
  {headers.length>0&&<><section>{Object.keys(map).map(k=><label key={k}>{k==='name'?'Name (optional)':k==='address'?'Email':'Password'}<select value={map[k]} onChange={e=>setMap({...map,[k]:Number(e.target.value)})}><option value={-1}>{k==='name'?'Use default name':'Choose column'}</option>{headers.map((h,i)=><option key={h} value={i}>{h}</option>)}</select></label>)}</section>
  {!validMapping(map)&&<p>Choose separate email and password columns. Leave Name on its default if omitted.</p>}
  <button className="ol-primary" disabled={busy||!validMapping(map)} onClick={()=>{setBusy(true);w.current.postMessage({boxMap:map})}}>Verify mapped accounts</button></>}<p role="status">{progress}</p>
- {issues.length>0&&<details open><summary>Check {issues.length} rows</summary>{issues.map((issue,i)=><p key={i}>{issue}</p>)}</details>}</details></article>
+ {issues.length>0&&<details open><summary>Check {issues.length} rows</summary>{issues.map((issue,i)=><p key={i}>{issue}</p>)}</details>}</details></article>}
  <article><div className="oc-quick">{[['','All accounts'],['enabled','Enabled'],['disabled','Disabled'],['issue','Needs attention']].map(([k,label])=><button key={k} aria-pressed={status===k} onClick={()=>{filterBy(k);find('');setIds([])}}>{label} · {info.boxes.filter(b=>!k||(k==='issue'?b.issue:b.enabled===(k==='enabled'))).length}</button>)}</div><div className="oc-filters"><strong>{visible.length} of {info.boxes.length} mailboxes · {ids.length} selected</strong>
  <input type="search" aria-label="Find a mailbox" placeholder="Search by email or domain" value={search} onChange={e=>{find(e.target.value);setIds([])}}/>
  <select aria-label="Mailbox status" value={status} onChange={e=>{filterBy(e.target.value);setIds([])}}><option value="">All accounts</option><option value="issue">Needs attention</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select></div>
