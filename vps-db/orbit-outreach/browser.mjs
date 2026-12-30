@@ -30,10 +30,13 @@ try{
  await page.getByText(/Service connected/).waitFor();
  assert.equal((await fetch('http://127.0.0.1:8080/outreach',{method:'POST'})).status,403);
  await page.locator('.ol-metrics').waitFor();
+ await page.getByRole('heading',{name:'Next due · IST'}).waitFor();
+ await page.getByRole('heading',{name:/Needs attention/}).waitFor();
+ await page.getByRole('heading',{name:'Delivery off'}).waitFor();
  for(const width of [1920,1440,1280,1024,390]){
    await page.setViewportSize({width,height:width===1920?959:850});
    const dimensions=await page.evaluate(()=>{
-     const main=document.querySelector('.orbit-lab main'),last=document.querySelector('.ol-metrics').getBoundingClientRect();
+     const main=document.querySelector('.orbit-lab main'),last=document.querySelector('.cr-banner').getBoundingClientRect();
      return [main.getBoundingClientRect().right,main.scrollWidth-main.clientWidth,window.innerWidth-last.right]
    });
    console.log('LAYOUT',width,dimensions);

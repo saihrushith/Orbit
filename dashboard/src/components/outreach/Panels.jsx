@@ -1,8 +1,9 @@
+import ControlRoom from './ControlRoom';
 import {Studio as Composer, LetterPreview,htmlOf} from './Studio';
 export {Composer};
 import {validMapping} from './mailboxImport.js';
 import {AddContact,Worker as WorkerStatus,Body,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
-import {Reply,ReplyAll,Forward,ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Inbox,Clock3,Send,Layers,Activity} from 'lucide-react';
+import {Reply,ReplyAll,Forward,ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Clock3,Send,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
 export async function request(op,args={}){
@@ -102,10 +103,10 @@ export function SelectionTest(){
    </div>}
  </div>
 }
-export function Overview({info,refresh,go}){
+export function Overview({info,refresh,go,release}){
  const [report,set]=useState(),[error,fail]=useState('');
- useEffect(()=>{let done=false;request('overview').then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[refresh]);
- if(!report)return <p>{error||'Loading report…'}</p>;
+ useEffect(()=>{let done=false;request('overview').then(d=>{if(!done){set(d);fail('')}}).catch(e=>{if(!done)fail(e.message)});return ()=>{done=true}},[refresh]);
+ if(!report||error)return <><ControlRoom {...{info,go,request,release}} report={{stats:{}}}/><p>{error||'Loading report…'}</p></>;
  const {stats:s}=report;
  const boxes=info.boxes.filter(b=>b.enabled);
  const issues=boxes.filter(b=>b.issue).length;
@@ -124,11 +125,8 @@ export function Overview({info,refresh,go}){
  const completed=steps.filter(step=>step[3]).length;
  const date=new Date().toLocaleDateString('en-AU',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long'});
  return <div className="ol-overview">
-   <div className="ol-heading"><h2>Today</h2><span>{date} · IST</span></div>
-   <div className="ol-metrics">
-     {[[Send,'Emails sent',total,13],[Inbox,'Incoming',s.incoming,7],[Layers,'In queue',s.pending,6],[Users,'Contacts',s.contacts,5],[Mailbox,'Enabled mailboxes',boxes.length,4]].map(([Icon,name,n,id])=>
-       <button key={name} onClick={()=>go(id)}><span><Icon/>{name}</span><b>{number(n)}</b><ArrowUpRight/></button>)}
-   </div>
+   <ControlRoom {...{info,report,go,request,release}}/>
+   <div className="ol-heading"><h2>Performance</h2><span>{date} · IST</span></div>
    <div className="ol-columns">
      <article className="ol-volume">
        <div className="ol-line"><h3>Sending activity</h3><span>Last 14 days</span></div>
@@ -186,7 +184,7 @@ function HistoryItem({message,box}){
 }
 function HistoryPanel({parent}){
  const [messages,set]=useState([]),[error,fail]=useState('');
- useEffect(()=>{let done=false;request('history',{address:parent.sender,box:parent.mailbox_id}).then(d=>{if(!done)set(d)}).catch(e=>fail(e.message));return ()=>{done=true}},[parent]);
+ useEffect(()=>{let done=false;request('history',{address:parent.sender,box:parent.mailbox_id}).then(d=>{if(!done){set(d);fail('')}}).catch(e=>{if(!done)fail(e.message)});return ()=>{done=true}},[parent]);
  return <article><h3>Recent correspondence · {parent.sender}</h3>{error&&<p>{error}</p>}{messages.map((m,i)=><HistoryItem key={[parent.mailbox_id,m.uid_validity,m.uid,i].join('/')} message={m} box={parent.mailbox_id}/>)}</article>
 }
 export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,priority,initial,library,views,viewId}){
