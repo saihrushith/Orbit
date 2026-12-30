@@ -1,0 +1,18 @@
+.batch-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.batch-editor article{min-width:0;margin:0}
+.batch-editor .batch-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:14px 0}
+.batch-editor .batch-actions input{width:92px}
+.batch-editor .batch-actions strong{margin-right:auto}
+.batch-editor .batch-table{overflow:auto;max-height:435px;border:1px solid #d6e3ea;border-radius:10px}
+.batch-editor .batch-table table{display:table;min-width:880px;width:100%;margin:0}
+.batch-editor .batch-table thead{display:table-header-group;position:sticky;top:0;z-index:1;background:#ecf4fa}
+.batch-editor .batch-table tbody{display:table-row-group}
+.batch-editor .batch-table tr{display:table-row}
+.batch-editor .batch-table :is(td,th){display:table-cell;width:auto;white-space:nowrap;padding:12px}
+.batch-editor .batch-table td:before{display:none}
+.batch-editor .batch-table tr[aria-selected]{cursor:pointer}
+.batch-editor .batch-table tr[aria-selected=true],.batch-editor .batch-table tr[aria-selected]:hover{background:#ddf6f0}
+.batch-editor small{display:block;color:#506a80}
+.batch-editor .batch-send{border-left:4px solid #068070}
+.batch-editor .batch-send label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}
+.batch-editor input[type=checkbox]{width:16px;height:16px;vertical-align:middle;accent-color:#007965}

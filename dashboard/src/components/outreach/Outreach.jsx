@@ -1,3 +1,4 @@
+import CustomEngine from "./CustomEngine";
 import TestRecipients from './TestRecipients';
 import {sandbox,switchMode} from './environment';
 import {working,split,defaults,holidayEntries,equal,keepVerified,testDesign} from './working';
@@ -26,7 +27,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [days,setDays]=useState([0,1,2,3,4]);
  const [drafts,setDrafts]=useState(defaults.drafts);
  const [previewStart,setFirst]=useState('');
- const [today]=useState(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Australia/Sydney'}));
+ const [today]=useState(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}));
  const first=previewStart||today;
  const [picker,setPicker]=useState(''),[text,type]=useState('');
  const [older,setOlder]=useState([]);
@@ -352,7 +353,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <section>{Object.keys(aliases).map(k=><label key={k}>{{F1:'First name',F2:'Last name','Linkdln Link':'LinkedIn URL'}[k]||k}<select disabled={saving||busy} value={file.mapping[k]} onChange={e=>setFile({...file,summary:null,sample:null,allocation:null,mapping:{...file.mapping,[k]:Number(e.target.value)}})}><option value={-1}>Unmapped</option>{file.headers.map((h,i)=><option value={i} key={h}>{h}</option>)}</select></label>)}</section>
  {conflict&&<p role="alert">Select each source column only once.</p>}
  <button className="ol-primary" disabled={saving||busy||conflict||file.mapping['Email ID']<0} onClick={()=>run({mapping:file.mapping})}>Check rows</button></>}
- {file.summary&&<><h3>{file.summary.valid.toLocaleString()} unique contacts</h3>{!!(file.summary.invalid+file.summary.duplicates)&&<button onClick={()=>go(14)}>Review all skipped rows →</button>}<p>{file.summary.fallback} using Sydney fallback</p>
+ {file.summary&&<><h3>{file.summary.valid.toLocaleString()} unique contacts</h3>{!!(file.summary.invalid+file.summary.duplicates)&&<button onClick={()=>go(14)}>Review all skipped rows →</button>}<p>{file.summary.fallback} without a recognized local zone · all campaigns use IST</p>
  {['duplicate','invalid'].map(k=><p key={k}>{k==='duplicate'?file.summary.duplicates:file.summary.invalid} {k} rows · {file.summary[k+'Rows'].slice(0,10).join(', ')||'None'}</p>)}
  {info?.safety&&<details><summary>Optional shared consent evidence</summary>
  <p>Use only when every address in this file has the same documented permission. For mixed sources leave blank and record individual consent on Sheet. Missing consent blocks automated mail. Existing permissions and opt-outs are preserved.</p>
@@ -360,6 +361,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&!sector&&<p role="alert">Choose or create a sector above to enable import.</p>}
  {info&&<button className="ol-primary" disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>go(2)}>Preview draft →</button></>}</article>}
+ {info&&tab===15&&<CustomEngine {...{info,execute,saving,refresh,go}}/>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===2&&<DraftStudio initialVersion={initial?.version} testing={initial==='testing'} info={{...info,config:{...info.shared,manual_paused:info.config.manual_paused},sectors:info.sharedSectors}} {...{execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings:preview,setPreview}}/>}
  {tab===3&&info&&<article><button onClick={()=>go(2,'testing')}>Testing mode · send a real sequence to one address →</button><h3>Daily selection · saved database</h3><SelectionTest/></article>}

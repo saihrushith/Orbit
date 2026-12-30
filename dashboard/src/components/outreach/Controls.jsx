@@ -43,7 +43,7 @@ export function Schedule({settings,update,number,days,setDays,pauseAt,setPauseAt
  const choose=values=>{setDays(values);update({})};
  const dayNames=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
  return <div className="oc-schedule"><div>
- <article><h3><CalendarDays/>Sending window</h3><button onClick={()=>go(12)}>Holiday list and follow-up gaps →</button><p>Times follow each recipient’s Australian time zone. Unknown locations use Sydney.</p>
+ <article><h3><CalendarDays/>Sending window</h3><button onClick={()=>go(12)}>Holiday list and follow-up gaps →</button><p>Hours, weekdays and holidays use India time (IST) for all mailboxes.</p>
  <div className="oc-days">{dayNames.map((d,i)=><button key={d} aria-pressed={days.includes(i)} onClick={()=>choose(days.includes(i)?days.filter(n=>n!==i):[...days,i])}>{days.includes(i)&&<Check/>}{d}</button>)}</div>
  <div className="oc-presets"><button onClick={()=>choose([0,1,2,3,4])}>Weekdays</button><button onClick={()=>choose([0,1,2,3,4,5,6])}>Every day</button><button onClick={()=>go(12)}>Holidays &amp; follow-ups <ArrowUpRight/></button></div>
  <section id="oc-hours">{['start','end'].map(k=><label key={k}>{k==='start'?'Start':'End'}<input type="time" value={settings[k]} onChange={e=>update({[k]:e.target.value})}/></label>)}</section>

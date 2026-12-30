@@ -20,11 +20,11 @@ async function allocate(db,ids,{fresh,limit,min},day,cut,onBatch,routes=[],exclu
   const booked=new Map();
   if(sectors.length){
     const used=await db.query(`select v.branding->>'sector' sector,count(*)::int n from delivery d join sequence_version v on v.id=d.version_id
-      where step=0 and (state in ('pending','claimed') or accepted_at>=$1) group by 1`,[day.toISO()]);
+      where step=0 and not extra and (state in ('pending','claimed') or accepted_at>=$1) group by 1`,[day.toISO()]);
     for(const row of used.rows)booked.set(row.sector,row.n)
   }
   const slots=(await db.query(`select m.id,m.address,g.n from mailbox m
-   left join (select mailbox_id,count(*) as reserved from delivery where step=0 and (state='pending' or state='claimed' or accepted_at>=$3) group by mailbox_id) held on held.mailbox_id=m.id
+   left join (select mailbox_id,count(*) as reserved from delivery where step=0 and not extra and (state='pending' or state='claimed' or accepted_at>=$3) group by mailbox_id) held on held.mailbox_id=m.id
    cross join lateral generate_series(1,$1::int-coalesce(held.reserved,0)::int) g(n)
    where id=any($2) order by g.n,random()`,[Math.min(fresh,limit,Math.ceil(86400/min)),ids,day.toISO()])).rows;
   // Short batches keep the database memory bounded. A contact can only enter once.
@@ -55,7 +55,7 @@ async function allocate(db,ids,{fresh,limit,min},day,cut,onBatch,routes=[],exclu
     if(!left)break;
     const sector=memberships.get(c.id);
     const choices=sector?scoped.filter(r=>r.sector===sector):common;
-    const route=choices.length?choices[Number(BigInt(c.id)%BigInt(choices.length))]:null;
+    const route=choices.length?choices[randomInt(choices.length)]:null;
     const cap=sector?choices.find(r=>r.cap!=null)?.cap:null;
     if(cap!=null&&(booked.get(sector)||0)>=cap)continue;
     const used=company.get(c.company_key)||new Set();
@@ -101,7 +101,7 @@ export async function plan(db,now=DateTime.now(),testing=false){
   const cfg=(await db.query('select * from config for share')).rows[0];
   if(!allowed(cfg,now))return;
   const {fresh}=cfg.value.settings;
-  const local=now.setZone('Australia/Sydney');
+  const local=now.setZone(IST);
   if(!cfg.value.days.includes(local.weekday-1)||cfg.value.holidays.includes(local.toISODate()))return;
   if(!fresh)return;
   // Refill unused slots after late imports. A durable per-sender timestamp
@@ -139,10 +139,10 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
   if(await one('select 1 from domain_hold where domain=$1',[domain]))return;
   const selection=await one("select allowance from daily where mailbox_id=$1 and day=$2",[id,now.setZone(IST).toISODate()]);
   const stats=await one(`select count(*) total,count(*) filter(where step=0) fresh from (
-    select step from delivery where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))
+    select case when extra then -1 else step end from delivery where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))
     union all select -1 from test_usage where mailbox_id=$1 and reserved_at>=$2 union all select -1 from manual where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))) x`,[id,start]);
   if(+stats.total>=s.limit)return;
-  const manual=cfg.manual_paused?null:await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 and (independent or $3) order by due_at,id limit 1 for update",[id,now.toISO(),campaign&&openWindow(now,'Australia/Sydney',v)]);
+  const manual=cfg.manual_paused?null:await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 and (independent or $3) order by due_at,id limit 1 for update",[id,now.toISO(),campaign&&openWindow(now,IST,v)]);
   let data,mail,table;
   if(manual){
 
@@ -152,16 +152,18 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
     mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,html:data.html||undefined,attachDataUrls:true,attachments:(data.files||[]).map(f=>({filename:f.name,content:Buffer.from(f.data,'base64')})),inReplyTo:data.reply_to,references:data.reply_to}
   }else{
     if(!campaign)return;
-    const zones=['Sydney','Brisbane','Perth','Melbourne','Darwin','Hobart','Adelaide'].map(c=>'Australia/'+c).filter(z=>openWindow(now,z,v));
-    if(!zones.length)return;
-    data=await one(`select d.*,p.token,c.email,c.zone,b.branding
+    data=await one(`select d.*,p.token,c.email,b.branding,c.fields||jsonb_build_object('Sender Name',e.merge_snapshot->>'Sender Name') actual_fields
       from delivery d join contact c on c.id=d.contact_id join permission p on p.email=c.email join enrollment e using(contact_id)
       join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id
-      where d.mailbox_id=$1 and d.state='pending' and d.due_at<=$2 and c.zone=any($3)
-      and (d.step>0 or $4::boolean) and e.stopped_at is null and not exists(select 1 from suppression where email=c.email)
-      order by (d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),zones,+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
+      left join custom_batch cb on cb.id=d.batch_id
+      where d.mailbox_id=$1 and d.state='pending' and (
+       (d.batch_id is not null and cb.send_at<=$2)
+       or (d.batch_id is null and d.due_at<=$2 and $3::boolean and (d.step>0 or $4::boolean)))
+      and e.stopped_at is null and not exists(select 1 from suppression where email=c.email)
+      order by (d.batch_id is not null) desc,cb.send_at,(d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),openWindow(now,IST,v),+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
     if(!data)return;
     table='delivery';
+    await db.query('update delivery set sent_fields=$1 where message_id=$2',[data.actual_fields,data.message_id]);
     mail={to:data.email,...await sequenceMessage(db,data.message_id)}
   }
   const budget=await one(`select coalesce(sum(n),0) used from (${usage}) u join mailbox m on m.id=u.mailbox_id where split_part(m.address,'@',2)=$2`,[now.toISO(),domain]);
@@ -219,7 +221,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
     const version=latest.versions?.[data.branding?.key||'A']||data.version_id;
     const next=await one('select gap_days from template where version_id=$1 and step=$2',[version,data.step+1]);
     if(next)await db.query(`insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)
-     select contact_id,$5,mailbox_id,$1,$2,$3 from enrollment where contact_id=$4 and stopped_at is null`,[data.step+1,reserve?at.plus({minutes:next.gap_days}).toISO():nextDue(at,data.zone,latest,next.gap_days),mid(box.address),data.contact_id,version])
+     select contact_id,$5,mailbox_id,$1,$2,$3 from enrollment where contact_id=$4 and stopped_at is null`,[data.step+1,reserve?at.plus({minutes:next.gap_days}).toISO():nextDue(at,IST,latest,next.gap_days),mid(box.address),data.contact_id,version])
    }
  });
  return mail.messageId

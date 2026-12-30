@@ -146,7 +146,14 @@ try{
  assert.equal(await page.getByLabel('Follow-up 1 · working days').inputValue(),'0');
  await page.getByLabel('Remove 2030-01-02').waitFor();
  await page.getByLabel('Remove 2030-01-03').waitFor();
- await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
+ await click('Custom queue');
+ await page.getByRole('heading',{name:'Custom engine'}).waitFor();
+ await page.getByText(/eligible in this group/).waitFor();
+ await click('Select group');
+ await page.getByRole('button',{name:/Queue now · [1-9]/}).waitFor();
+ await page.locator('.batch-editor').getByRole('button',{name:'Schedule',exact:true}).click();
+ await page.getByLabel(/Start from · IST · next 60 days/).waitFor();
+ await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
  await click('Sent');await page.setViewportSize({width:1920,height:1032});
  assert.ok(await page.locator('.date-shortcuts button').evaluateAll(buttons=>buttons.length===3&&buttons.every(b=>b.scrollHeight<50)));
  await page.getByRole('button',{name:'manual@example.com'}).waitFor();

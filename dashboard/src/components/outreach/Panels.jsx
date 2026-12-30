@@ -160,7 +160,7 @@ export function Overview({info,refresh,go,release}){
      <article><div className="ol-line"><h3>Sending schedule</h3><button className="ol-link" onClick={()=>go(0)}>Edit schedule <ChevronRight/></button></div>
        <div className="ol-schedule">
          <div><Clock3/><b>Every 5 min</b><span>Automatic selection</span></div>
-         <div><CalendarClock/><b>{schedule?schedule.start+' – '+schedule.end:'Not set'}</b><span>Recipient local time</span></div>
+         <div><CalendarClock/><b>{schedule?schedule.start+' – '+schedule.end:'Not set'}</b><span>India time · IST</span></div>
          <div><Send/><b>{schedule?number(schedule.fresh):'Not set'}</b><span>First emails per mailbox</span></div>
        </div>
        <SelectionTest/>

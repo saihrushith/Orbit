@@ -50,7 +50,7 @@ export default function ControlRoom({info,report,go,request,release}){
  <div className="cr-services">
  <button onClick={()=>go(6,{state:'claimed'})}><i/>{q.sending} submitting across all mail<ChevronRight/></button>
  <button onClick={()=>go(6)}>Manual mail · {!info.live?'Off':c.manual_paused?'Paused':'Enabled'}<ChevronRight/></button>
- <button onClick={()=>go(0)}>{settings.start?settings.start+' – '+settings.end+' recipient time':'Set sending hours'}<ChevronRight/></button>
+ <button onClick={()=>go(0)}>{settings.start?settings.start+' – '+settings.end+' IST':'Set sending hours'}<ChevronRight/></button>
  </div></div>
  <div className="ol-metrics">
  {[[Send,'Accepted today',num(+s.fresh + +s.followups + +s.manual),13],[Clock3,'Pending',num(pending),6],[Mailbox,'Healthy senders',healthy+' / '+enabled,4],[Users,'New with consent',num(a.fresh),5],[Inbox,'Incoming today',num(s.incoming),7]].map(([Icon,label,value,id])=><button key={label} onClick={()=>go(id,id===6?{state:'pending'}:null)}><span><Icon/>{label}</span><b>{value}</b><ArrowUpRight/></button>)}

@@ -137,7 +137,7 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  {current&&<>
  <section><label>Audience<select value={current.sector||''} disabled={!canDisable&&!current.off} onChange={e=>change({sector:e.target.value,cap:null})}><option value="">Shared campaign</option>{info?.sectors.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  {current.sector&&<label>Sector daily limit<input type="number" min="0" placeholder="Shared capacity" value={current.cap??''} onChange={e=>change({cap:e.target.value===''?null:Number(e.target.value)})}/></label>}</section>
- <p>Unedited fields follow A. Enabled sector versions take priority over shared versions. A contact in several matching sectors uses the oldest sector. Versions split new assignments by contact ID.</p>
+ <p>Unedited fields follow A. Enabled sector versions take priority over shared versions. A contact in several matching sectors uses the oldest sector. New contacts receive a random active version for their audience.</p>
  <div className="olab-days"><button onClick={()=>change({steps:{...current.steps,[step]:{}}})}>Use version A for this email</button>
  <button disabled={!canDisable&&!current.off} onClick={()=>{if(window.confirm('Remove this version from the draft?')){patch({variants:variants.filter(v=>v!==current)});choose('A')}}}>Remove version {key}</button></div>
  </>}</div>}

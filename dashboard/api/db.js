@@ -162,7 +162,7 @@ export default async function handler(req, res) {
       const response = await fetch(OUTREACH_URL, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
         headers: { Authorization: 'Bearer ' + OUTREACH_TOKEN, 'Content-Type': 'application/json' },
-        body: JSON.stringify(req.body.outreach)
+        body: JSON.stringify({...req.body.outreach, actor:String(member.name||member.id).slice(0,120)})
       });
       res.setHeader('Cache-Control','private, no-store');
       const result = await response.json().catch(() => null);
