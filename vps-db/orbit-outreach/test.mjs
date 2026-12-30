@@ -30,12 +30,32 @@ test('isolated schema',async()=>{
  const rows=[1,2,3].map(i=>({email:i+'@example.com',company:'test',row:{F1:'Sam'},zone:'Australia/Sydney'}));
  assert.equal((await call({op:'import',sector,rows})).added,3);
  assert.equal((await call({op:'import',sector,rows})).added,0);
- const lead=(await call({op:'contacts'}))[2];
+ const allContacts=await call({op:'contacts'});
+ const lead=allContacts[2];
+ assert.equal((await call({op:'contactCounts',sector})).reduce((n,r)=>n+r.n,0),allContacts.length);
+ assert.equal((await call({op:'contacts',exportRows:true,after:allContacts[0].id})).length,allContacts.length-1);
  assert.equal((await call({op:'priority',ids:[lead.id]})).count,1);
  const ids=[];
  for(const i of [1,2])ids.push((await call({op:'box',address:i+'@example.org',name:'Sender',password:'test-only'})).id);
  await call({op:'enable',ids,enabled:true});
  await call({op:'pause',paused:true});await upgrade(db);
+ await db.query('begin');
+ try{
+   await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,sender,rating)
+    select $1,'INBOX',1,n,id,stamp::timestamptz,email,rating from contact cross join (values
+    (1,'2025-01-31T08:00Z','Warm'),(2,'2025-02-01T09:00Z','Hot'),(3,'2025-02-01T10:00Z','Neutral'),
+    (4,'2025-02-01T11:00Z','Automated'),(5,'2025-02-01T12:00Z','Bounced')) f(n,stamp,rating) where id=$2`,[ids[0],lead.id]);
+   await db.query(`insert into manual(mailbox_id,recipient,subject,body,reply_to,message_id,accepted_at,state)
+   values($1,'demo@example.org','reply','text','thread','outbound-test','2025-01-31T09:00Z','accepted')`,[ids[0]]);
+   assert.equal((await call({op:'folderCounts',box:ids[0]})).find(x=>x.kind==='Hot').n,1);
+   const metrics=await call({op:'insights',box:ids[0]});
+   const total=metrics.find(x=>x.period==='Total');
+   assert.deepEqual([total.hot,total.warm,total.replies,total.automated,total.bounced,total.direct,total.active],[1,0,1,1,1,1,2]);
+   assert.equal(metrics.find(x=>x.period==='2025-01').warm,1);
+   assert.equal((await call({op:'insights',to:'2025-01-31'}))[0].warm,1);
+   assert.equal((await call({op:'insights',box:ids[1]})).length,0);
+   assert.equal((await call({op:'stageProgress'}))[0].sent,1);
+ }finally{await db.query('rollback')}
  // Explicit, user-initiated sends work before a campaign exists and while paused.
  process.env.DELIVERY='on';process.env.SYNC='on';
  await db.query('update mailbox set checked_at=now()');

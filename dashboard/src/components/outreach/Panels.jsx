@@ -1,8 +1,11 @@
+import ContactExport from './ContactExport';
+import {Report} from './Reports';
+import Launch from './Launch';
 import ControlRoom from './ControlRoom';
 import {Studio as Composer, LetterPreview,htmlOf} from './Studio';
 export {Composer};
 import {validMapping} from './mailboxImport.js';
-import {AddContact,Worker as WorkerStatus,Body,Dates,DownloadRows,EditFields,Latest,Report} from './Tools';
+import {AddContact,Worker as WorkerStatus,Body,Dates,DownloadRows,EditFields,Latest} from './Tools';
 import {Reply,ReplyAll,Forward,ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Clock3,Send,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
@@ -209,6 +212,19 @@ export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,pr
    const timer=setTimeout(()=>request(op,{...filter,sector:op==='contacts'?sector:''}).then(rows=>{if(!cancelled){setData(rows);fail('')}}).catch(e=>{if(!cancelled){fail(e.message);setData([])}}),180);
    return ()=>{cancelled=true;clearTimeout(timer)}
  },[op,filter,sector,refresh]);
+ const [counts,count]=useState({});
+ useEffect(()=>{
+   if(!['inbox','contacts'].includes(op))return;
+   let active=true;
+   request(op==='inbox'?'folderCounts':'contactCounts',{box:filter.box,sector}).then(rows=>{
+     const totals=Object.fromEntries(rows.map(r=>[r.kind,r.n]));
+     totals.All=rows.reduce((sum,r)=>sum+(r.kind==='Trash'?0:r.n),0);
+     totals.Inbox=totals.All-(totals.Bounced||0)-(totals.Automated||0);
+     if(active)count(totals)
+   }).catch(()=>{if(active)count({})});
+   return ()=>{active=false}
+ },[op,filter.box,sector,refresh]);
+ const phases=[['fresh','Waiting'],['assigned','In sequence'],['priority','Priority'],['reply','Replied'],['hard_bounce','Bounced'],['finished','Finished'],['opt_out','Opted out'],['manual','Stopped']];
  const metrics=['fresh','followups','manual','incoming','contacts'];
  const total=k=>data?.reduce((n,r)=>n+Number(r[k]),0)||0;
  const scroll=useRef(null);
@@ -238,10 +254,10 @@ export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,pr
    })
  }
  const inbox=op==='inbox';
- const rows=(data||[]).map(r=>op==='contacts'?{...r.fields,Email:r.email,Website:r.fields.Website||r.company_key,Timezone:r.zone,Mailbox:r.address,Status:r.reason||'Active',Sent:r.sent,'First sent':fmt(r.first_at),'Latest incoming':fmt(r.last_incoming)}:inbox?{From:r.sender,To:r.address,Subject:r.subject,Received:fmt(r.received_at),Category:r.category,Read:r.seen?'Yes':'No'}:op==='queue'?{Mailbox:r.address,Recipient:r.email,Step:r.step,Status:r.state,Time:fmt(r.accepted_at||r.due_at),Details:r.detail}:r);
+ const rows=(data||[]).map(r=>op==='contacts'?{...r.fields,Email:r.email,Website:r.fields.Website||r.company_key,Timezone:r.zone,Mailbox:r.address,Status:r.phase||r.reason||'Active',Sent:r.sent,'First sent':fmt(r.first_at),'Latest incoming':fmt(r.last_incoming)}:inbox?{From:r.sender,To:r.address,Subject:r.subject,Received:fmt(r.received_at),Category:r.category,Read:r.seen?'Yes':'No'}:op==='queue'?{Mailbox:r.address,Recipient:r.email,Step:r.step,Status:r.state,Time:fmt(r.accepted_at||r.due_at),Details:r.detail}:r);
  const options=(label,field,values)=><label>{label}<select value={filter[field]||''} onChange={e=>patch({[field]:e.target.value})}><option value="">All</option>{values.map(([value,title])=><option value={value} key={value}>{title}</option>)}</select></label>;
  const actions=items=><div className="olab-days oc-actions">{['read','unread','Hot','Warm','Cold','Neutral','Qualified','Meeting','Automated','Bounced',filter.folder==='Trash'?'restore':'trash'].map(k=><button key={k} disabled={!items.length} onClick={()=>triage(k,items)}>{({read:'Mark read',unread:'Mark unread',trash:'Move to trash',restore:'Restore'})[k]||k}</button>)}</div>;
- return <>{op==='queue'&&!sentOnly&&<WorkerStatus info={info}/>}{op==='analytics'&&<><Report {...{info,refresh}}/><Outcomes refresh={refresh}/></>}
+ return <>{op==='queue'&&!sentOnly&&<WorkerStatus info={info}/>}{op==='analytics'&&<><Report {...{info,refresh}}/><Launch info={info}/><Outcomes refresh={refresh}/></>}
  {parent&&<div className="ol-reader" role="region" aria-label="Conversation">
  <div className="ol-line"><button onClick={()=>navigate(null)}>Close conversation</button>
  {(inbox||sentOnly)&&index>=0&&<><button disabled={!index} onClick={()=>navigate(data[index-1])}>Previous message</button><span>{index+1} of {data.length}</span><button disabled={index+1>=data.length} onClick={()=>navigate(data[index+1])}>Next message</button></>}
@@ -255,23 +271,25 @@ export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,pr
  <HistoryPanel key={key(parent)+parent.sender} parent={parent}/>
  {inbox&&!parent.trashed&&<div id="studio-reply"><Composer replyControl={replyControl} headers={addresses} key={key(parent)} {...{parent,info,execute}}/></div>}</div>}
  <article className={inbox?'studio-inbox':op==='queue'?'mail-sent':''} hidden={!!parent&&(inbox||sentOnly)}>
+ {sentOnly&&<div className="sent-kpis">{[['Accepted',rows.length],['First emails',data?.filter(r=>r.step===0).length],['Follow-ups',data?.filter(r=>r.step>0).length],['Manual',data?.filter(r=>r.step===-1).length]].map(([key,n])=><span key={key}>{key} <b>{data?n:'…'}</b></span>)}<small>Current page · acceptance does not confirm inbox delivery</small></div>}
  <div className="ol-line"><h3>{({contacts:priority?'Priority selection':'Contact records',queue:sentOnly?'Sent messages':'Delivery history',inbox:'Mailbox activity',analytics:'Monthly mailbox totals'})[op]}</h3>
- <div className="olab-days">{op!=='analytics'&&<span>Current page · {rows.length} {rows.length===1?'row':'rows'}</span>}<DownloadRows rows={rows} name={sentOnly?'Sent':priority?'Custom queue':op}/></div></div>
- {op!=='analytics'&&<section className={'oc-search '+(expanded?'expanded':'')}>
+ <div className="olab-days">{op!=='analytics'&&<span>Current page · {rows.length} {rows.length===1?'row':'rows'}</span>}{op==='contacts'&&<ContactExport key={JSON.stringify([filter,sector])} filter={filter} sector={sector}/>}<DownloadRows rows={rows} name={sentOnly?'Sent':priority?'Custom queue':op}/></div></div>
+ {op!=='analytics'&&<section className={'record-filters '+(expanded?'expanded':'')}>
  <label>Search<input type="search" placeholder={inbox?'Sender, subject or message':op==='contacts'?'Name, company or email':'Recipient, company or subject'} value={filter.search||''} onChange={e=>patch({search:e.target.value})}/></label>
  <button className="oc-show-filters" aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?'Hide filters':'More filters'}{(filter.box||filter.from||filter.to||filter.step||filter.phase||filter.region)?' · Active':''}</button>
  {op==='contacts'?<>
- {options('Contact status','phase',[['fresh','Not contacted'],['assigned','Assigned'],['priority','Priority'],['reply','Replied'],['hard_bounce','Bounced'],['opt_out','Opted out'],['manual','Stopped']])}
+ {options('Contact status','phase',phases)}
  <label>State<input placeholder="WA" value={filter.region||''} onChange={e=>patch({region:e.target.value})}/></label>
  </>:<><Box all info={info} value={filter.box} change={box=>patch({box})}/><Dates {...{filter,patch}}/></>}
  {op==='queue'&&options('Sequence step','step',[['-1','Manual'],['0','First email'],...(info.config.value.gaps||[]).map((_,i)=>[String(i+1),'Follow-up '+(i+1)])])}
  <button onClick={()=>{patch({});set(defaults);if(op==='contacts')setSector('')}}>Clear filters</button>
  </section>}
  {inbox&&<>
- <div className="olab-days">{['All','Inbox','Hot','Warm','Cold','Neutral','Qualified','Meeting','Opt-out','Automated','Bounced','Trash'].map(k=><button key={k} aria-pressed={(filter.folder||'All')===k} onClick={()=>patch({folder:k})}>{k}</button>)}
+ <div className="olab-days">{['All','Inbox','Hot','Warm','Cold','Neutral','Qualified','Meeting','Opt-out','Automated','Bounced','Trash'].map(k=><button key={k} aria-pressed={(filter.folder||'All')===k} onClick={()=>patch({folder:k})}>{k}{counts.All!=null&&<small aria-hidden="true">{counts[k]||0}</small>}</button>)}
  <button aria-pressed={!!filter.unread} onClick={()=>patch({unread:!filter.unread})}>Unread only</button>
  <button onClick={()=>choose(chosen.length?[]:(data||[]).map(key))}>{chosen.length?'Clear selection':'Select page'}</button></div>
  {chosen.length>0&&actions((data||[]).filter(r=>chosen.includes(key(r))))}</>}
+ {op==='contacts'&&counts.All!=null&&<div className="oc-quick phase-counts" aria-label="Sector totals">{[['','All'],...phases].map(([key,label])=><button key={key} aria-pressed={(filter.phase||'')===key} onClick={()=>patch({phase:key})}>{label} · {(counts[key||'All']||0).toLocaleString()}</button>)}</div>}
  {op==='contacts'&&<AddContact sector={sector} execute={execute}/>}
  {op==='contacts'&&!library&&<><Sector {...{info,sector,execute}} setSector={s=>{setSector(s);patch({})}}/>
  <div className="olab-days"><button onClick={()=>choose(chosen.length?[]:data?.map(c=>c.email)||[])}>{chosen.length?'Clear selection ('+chosen.length+')':'Select page'}</button>
@@ -300,8 +318,8 @@ export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,pr
  {op==='contacts'&&!library&&<button className="ol-primary" onClick={()=>go(1)}>Import contacts</button>}
  {(inbox||sentOnly)&&<button className="ol-primary" onClick={()=>go(8)}>Write an email</button>}</div>:<table className={op==='contacts'||op==='analytics'?'oc-cards':''}><thead><tr>{({contacts:['Contact','Company / state','Timezone','Mailbox','Status','Campaign sends','First sent · IST','Latest incoming · IST'],queue:['Mailbox','Recipient','Step','Status','Time · IST'],analytics:['Account',...metrics],inbox:['Select','Category','Correspondent','Subject','Received · IST']})[op].map(h=><th key={h}>{h}</th>)}</tr></thead>
  <tbody>{data.map((r,i)=><tr onClick={inbox||op==='queue'?e=>{if(!e.target.closest('input,button,label,a,details,summary,select')&&!window.getSelection()?.toString())select(inbox?r:{...r,sender:r.email})}:undefined} key={inbox?key(r):r.id||r.message_id||i} className={inbox&&!r.seen?"ol-unread":""}>
- {op==='contacts'&&<><td data-label="Contact"><label><input type="checkbox" checked={chosen.includes(r.email)} onChange={e=>choose(e.target.checked?[...chosen,r.email]:chosen.filter(x=>x!==r.email))}/>{r.email}</label><small>{r.consented?'Consent recorded':'Consent missing'}</small><details><summary>Sheet fields</summary>{Object.entries(r.fields).map(([k,v])=><p key={k}>{k} · {String(v)}</p>)}</details><EditFields row={r} execute={execute}/>{r.address&&<button onClick={()=>select({...r,sender:r.email})}>History</button>}</td><td data-label="Company / state">{r.fields['Company Name']||r.company_key} · {r.fields.State}</td><td data-label="Time zone">{r.zone}</td><td data-label="Mailbox">{r.address||'—'}</td><td data-label="Status">{r.reason||(r.priority_after&&!r.address?'Priority · '+fmt(r.priority_after):r.address?'Assigned':'Not contacted')}</td><td data-label="Campaign sends">{r.sent}</td><td data-label="First sent · IST">{fmt(r.first_at)}</td><td data-label="Latest incoming · IST">{fmt(r.last_incoming)}</td></>}
- {op==='queue'&&<><td>{r.address}</td><td><button className="mail-recipient" onClick={()=>select({...r,sender:r.email})}>{r.email}</button><small className="studio-snippet">{r.subject} {r.company}</small></td><td>{r.step===-1?'Manual':r.step?'F'+r.step:'First'}</td><td><span className={'oc-badge oc-'+r.state}>{r.state}</span> {r.detail}{r.state==='uncertain'&&r.detail!=='Reviewed · no retry'&&<button onClick={()=>{
+ {op==='contacts'&&<><td data-label="Contact"><label><input type="checkbox" checked={chosen.includes(r.email)} onChange={e=>choose(e.target.checked?[...chosen,r.email]:chosen.filter(x=>x!==r.email))}/>{r.email}</label><small>{r.consented?'Consent recorded':'Consent missing'}</small><details><summary>Sheet fields</summary>{Object.entries(r.fields).map(([k,v])=><p key={k}>{k} · {String(v)}</p>)}</details><EditFields row={r} execute={execute}/>{r.address&&<button onClick={()=>select({...r,sender:r.email})}>History</button>}</td><td data-label="Company / state">{r.fields['Company Name']||r.company_key} · {r.fields.State}</td><td data-label="Time zone">{r.zone}</td><td data-label="Mailbox">{r.address||'—'}</td><td data-label="Status">{r.phase==='finished'?'Finished':r.reason||(r.priority_after&&!r.address?'Priority · '+fmt(r.priority_after):r.address?'Assigned':'Not contacted')}</td><td data-label="Campaign sends">{r.sent}</td><td data-label="First sent · IST">{fmt(r.first_at)}</td><td data-label="Latest incoming · IST">{fmt(r.last_incoming)}</td></>}
+ {op==='queue'&&<><td>{r.address}</td><td><strong className="sent-subject">{r.subject||'(No subject)'}</strong><button className="mail-recipient"  onClick={()=>select({...r,sender:r.email})}>{r.email}</button><small className="studio-snippet">{r.company}</small></td><td>{r.step===-1?'Manual':r.step?'Follow-up '+r.step:'First email'}</td><td><span className={'oc-badge oc-'+r.state}>{r.state}</span> {r.detail}{r.state==='uncertain'&&r.detail!=='Reviewed · no retry'&&<button onClick={()=>{
  const reason=window.prompt('Check provider records for '+r.message_id+'. Enter the outcome and reference. This closes review without resending or scheduling follow-ups.');
  if(reason)execute(async()=>{await request('reconcile',{messageId:r.message_id,reason});return 'Reviewed without retry'})
  }}>Review send</button>}{r.state==='pending'&&<Reschedule row={r} execute={execute}/>}{r.state==='pending'&&r.step===-1&&<button onClick={()=>execute(async()=>{await request('cancel',{messageId:r.message_id});return 'Message cancelled'})}>Cancel</button>}</td><td>{fmt(r.accepted_at||r.due_at)}</td></>}
@@ -318,7 +336,7 @@ function Outcomes({refresh}){
  useEffect(()=>{let active=true;request('outcomes').then(r=>{if(active){set(r);fail('')}}).catch(e=>{if(active)fail(e.message)});return ()=>{active=false}},[refresh]);
  const columns=['address','reached','replies','hot','warm','cold','automated','bounced','opted'];
  return <article><div className="studio-head"><h3>Campaign results by sender · all time</h3><details><summary>Export results</summary><DownloadRows rows={rows} name="Sender results"/></details></div>
- <p>Unique contacts per sender. A contact can appear in several reply categories.</p>
+ <p>Each contact counts once per sender using the latest classified reply.</p>
  {error?<p role="alert">{error}</p>:<table className="oc-cards"><thead><tr>{['Mailbox','Reached','Replies','Hot','Warm','Cold','Automated','Bounced','Opted out'].map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.address}>{columns.map(k=><td data-label={k} key={k}>{r[k]}</td>)}</tr>)}</tbody></table>}</article>
 }
 

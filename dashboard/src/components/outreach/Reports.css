@@ -1,0 +1,44 @@
+.orbit-lab .ar .ar-filters,.orbit-lab section.record-filters{gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
+.orbit-lab section .date-shortcuts{display:flex;flex-wrap:wrap;gap:5px;margin:0;grid-column:span 2;align-self:end}
+.orbit-lab section .date-shortcuts button{white-space:nowrap;padding:9px;font-size:12px}
+.orbit-lab .mail-sent>.ol-line{margin:10px 0}
+.orbit-lab .sent-subject{display:block;font-size:14px;margin-bottom:3px}
+.orbit-lab .mail-sent button.mail-recipient{font-size:13px;color:var(--muted);text-align:left}
+.orbit-lab .ar-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.orbit-lab .ar-kpis>div{background:#eff6fa;border-radius:12px;padding:15px;color:#355575;font-size:14px}
+.orbit-lab .ar-kpis b{display:block;font-size:25px;color:#112e47;margin:6px 0}
+.orbit-lab .ar-kpis>div:nth-child(2){background:#e4f7f1}
+.orbit-lab .ar-kpis>div:nth-child(3){background:#fff3e7}
+.orbit-lab .ar-tags,.orbit-lab .sent-kpis{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0}
+.orbit-lab :is(.ar-tags,.sent-kpis) span{padding:6px 10px;border-radius:7px;color:#274664;background:#eef4fa;font-size:13px}
+.orbit-lab :is(.ar-tags,.sent-kpis) b{margin-left:6px}
+.orbit-lab .sent-kpis{margin:0 0 12px}
+.orbit-lab .sent-kpis small{color:var(--muted)}
+.orbit-lab .ar-scroll{overflow:auto;max-height:450px;border:1px solid var(--edge);border-radius:10px}
+.orbit-lab .ar-scroll table{margin:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+.orbit-lab .ar-scroll :is(td,th){text-align:right;padding:11px 13px}
+.orbit-lab .ar-scroll :is(td,th):first-child{position:sticky;left:0;background:white;text-align:left;z-index:1}
+.orbit-lab .ar-scroll thead th,.orbit-lab .ar-scroll tfoot td{position:sticky;background:#eaf3f8;z-index:2;top:0}
+.orbit-lab .ar-scroll tfoot td{top:auto;bottom:0;font-weight:700}
+.orbit-lab .ar-scroll :is(tfoot,thead) :is(td,th):first-child{z-index:3;background:#eaf3f8}
+.orbit-lab .ar h4{font-size:16px;margin:24px 0 12px}
+.orbit-lab .ar .ol-funnel{grid-template-columns:105px minmax(0,1fr) auto}
+.orbit-lab .ar .olab-days select{width:auto}
+.orbit-lab .ar details{margin:18px 0}
+@media(min-width:701px){
+ .orbit-lab section.record-filters:has(.date-shortcuts){display:flex;align-items:flex-end;flex-wrap:wrap}
+ .orbit-lab section.record-filters:has(.date-shortcuts)>label{flex:1 1 140px;min-width:0}
+ .orbit-lab section.record-filters:has(.date-shortcuts)>label:first-child{flex:1.6 1 220px}
+ .orbit-lab section.record-filters:has(.date-shortcuts)>label:nth-child(3){flex:1.3 1 185px}
+ .orbit-lab section.record-filters .date-shortcuts{order:1}
+ .orbit-lab section.record-filters>button:last-child{order:2}
+}
+@media(max-width:900px){
+ .orbit-lab .ar-kpis{grid-template-columns:1fr 1fr}
+ .orbit-lab .ar .ar-filters{grid-template-columns:minmax(0,1fr)}
+ .orbit-lab .ar .ar-filters .date-shortcuts{grid-column:1/-1}
+ .orbit-lab .ar .ol-funnel{font-size:12px;gap:6px;grid-template-columns:85px minmax(0,1fr) auto}
+}
+.orbit-lab .ol-state .setup-jump{background:none;color:inherit;border:0;min-height:0;padding:0 4px;font-size:inherit}
+.orbit-lab .studio-inbox .olab-days button small{color:inherit;opacity:.8}
+.orbit-lab .phase-counts{margin:12px 0}

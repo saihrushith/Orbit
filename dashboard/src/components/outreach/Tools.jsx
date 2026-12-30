@@ -4,16 +4,23 @@ import React,{useEffect,useState,useMemo} from 'react';
 import {Download,Paperclip} from 'lucide-react';
 import {request} from './Panels';
 
-export function DownloadRows({rows,name}){
+export function DownloadRows({rows,name,sheets}){
  const [busy,set]=useState(false),[error,fail]=useState('');
  async function download(){
   set(true);fail('');
   try{
-   const Excel=(await import('exceljs')).default,book=new Excel.Workbook(),sheet=book.addWorksheet(name);
-   const headers=[...new Set(rows.flatMap(row=>Object.keys(row)))];
+   const Excel=(await import('exceljs')).default,book=new Excel.Workbook();
+   for(const [title,records] of Object.entries(sheets||{[name]:rows})){
+   if(!records.length)continue;
+   const sheet=book.addWorksheet(title);
+   const headers=[...new Set(records.flatMap(row=>Object.keys(row)))];
    sheet.addRow(headers);sheet.getRow(1).font={bold:true};
-   for(const row of rows)sheet.addRow(headers.map(k=>typeof row[k]==='number'?row[k]:String(row[k]??'').slice(0,32767)));
+   for(const row of records)sheet.addRow(headers.map(k=>typeof row[k]==='number'?row[k]:String(row[k]??'').slice(0,32767)));
    sheet.views=[{state:'frozen',ySplit:1}];sheet.columns.forEach(c=>c.width=24);
+   sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};
+   sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF123952'}};
+   if(sheets&&records.at(-1)[headers[0]]==='Total')sheet.lastRow.font={bold:true};
+   }
    const link=document.createElement('a');
    link.href=URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()]));link.download='Orbit-'+name+'.xlsx';link.click();
    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
@@ -29,28 +36,7 @@ function range(n,patch){
    patch({from:date.toISOString().slice(0,10),to})
  }
 export function Dates({filter,patch}){
- return <><div className="oc-quick">{[1,7,30].map(n=><button key={n} onClick={()=>range(n,patch)}>{n===1?'Today':'Last '+n+' days'}</button>)}</div>{['from','to'].map(k=><label key={k}>{k==='from'?'From':'To'} · IST<input type="date" min={k==='to'?filter.from:undefined} max={k==='from'?filter.to:undefined} value={filter[k]||''} onChange={e=>patch({[k]:e.target.value})}/></label>)}</>
-}
-const stepName=n=>({'-1':'Manual','-2':'Matched incoming','-3':'Bounced','-4':'Automated','-5':'Other incoming','0':'First email'})[n]||'Follow-up '+n;
-export function Report({info,refresh}){
- const [filter,set]=useState({}),[period,change]=useState('Day'),[events,show]=useState([]),[error,fail]=useState('');
- const patch=x=>{show([]);fail('');set({...filter,...x})};
- useEffect(()=>{let active=true;if(filter.from&&filter.to&&filter.from>filter.to)return;request('report',filter).then(r=>{if(active){show(r);fail('')}}).catch(e=>{if(active){show([]);fail(e.message)}});return ()=>{active=false}},[filter,refresh]);
- const grouped={},counts={};
- for(const {day,step,n} of events){
-   const key=period==='Day'?day:day.slice(0,7),row=grouped[key]??={[period]:key};
-   const label=stepName(step);
-   row[label]=(row[label]||0)+n;counts[step]=(counts[step]||0)+n
- }
- const steps=Object.keys(counts).map(Number).sort((a,b)=>a-b),rows=Object.values(grouped);
- return <article><div className="ol-line"><h3>Sequence funnel</h3><DownloadRows rows={rows} name="Activity"/></div>
- <section><Dates {...{filter,patch}}/><label>Sending account<select value={filter.box||''} onChange={e=>patch({box:e.target.value})}><option value="">All accounts</option>{info.boxes.map(b=><option key={b.id} value={b.id}>{b.address}</option>)}</select></label><button onClick={()=>{show([]);fail('');set({})}}>Clear filters</button></section>
- {filter.from&&filter.to&&filter.from>filter.to&&<p role="alert">Choose an end date on or after the start date.</p>}
- {error&&<p role="alert">{error}</p>}
- {steps.filter(k=>k>=0).map(k=><div key={k} className="ol-funnel"><span>{stepName(k)}</span><progress value={counts[k]} max={Math.max(...steps.filter(n=>n>=0).map(n=>counts[n]))}/><b>{counts[k]}</b></div>)}
- <div className="olab-days">{['Day','Month'].map(k=><button key={k} aria-pressed={period===k} onClick={()=>change(k)}>{k} by {k.toLowerCase()}</button>)}</div>
- {!rows.length?<p>No activity in this range.</p>:<table className="oc-cards"><thead><tr><th>{period}</th>{steps.map(k=><th key={k}>{stepName(k)}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row[period]}><td>{row[period]}</td>{steps.map(k=><td data-label={stepName(k)} key={k}>{row[stepName(k)]||0}</td>)}</tr>)}</tbody></table>}
- </article>
+ return <><div className="oc-quick date-shortcuts">{[1,7,30].map(n=><button key={n} onClick={()=>range(n,patch)}>{n===1?'Today':'Last '+n+' days'}</button>)}</div>{['from','to'].map(k=><label key={k}>{k==='from'?'From':'To'} · IST<input type="date" min={k==='to'?filter.from:undefined} max={k==='from'?filter.to:undefined} value={filter[k]||''} onChange={e=>patch({[k]:e.target.value})}/></label>)}</>
 }
 export function EditFields({row,execute}){
  const [fields,set]=useState({});

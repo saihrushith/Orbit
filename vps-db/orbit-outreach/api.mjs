@@ -72,10 +72,13 @@ export async function action(db,p,verify){
  count(distinct s.email) filter(where i.rating='Hot') hot,
  count(distinct s.email) filter(where i.rating='Warm') warm,
  count(distinct s.email) filter(where i.rating='Cold') cold,
- count(distinct s.email) filter(where i.rating='Automated') automated,
+ count(distinct s.email) filter(where i.had_auto) automated,
  count(distinct s.email) filter(where stop.reason='hard_bounce') bounced,
  count(distinct s.email) filter(where stop.reason='opt_out') opted
- from mailbox m left join sent s on s.mailbox_id=m.id left join inbox i on i.mailbox_id=m.id and i.sender=s.email and i.received_at>=s.first_at left join suppression stop on stop.email=s.email group by m.id order by m.address`);
+ from mailbox m left join sent s on s.mailbox_id=m.id left join lateral (
+   select sender,rating,bool_or(rating='Automated') over() had_auto from inbox where mailbox_id=m.id and sender=s.email and received_at>=s.first_at
+   order by case when rating in ('Hot','Warm','Cold','Meeting','Qualified') then 0 when rating in ('Bounced','Automated','Opt-out') then 2 else 1 end,received_at desc,uid desc limit 1
+ ) i on true left join suppression stop on stop.email=s.email group by m.id order by m.address`);
  if(op==='customTiming')return transaction(db,async()=>{
    check(Array.isArray(p.emails)&&p.emails.length>0&&p.emails.length<=500&&p.emails.every(email)&&integer(p.step,0,100),'Choose contacts and a step');
    const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}):DateTime.now();
@@ -278,6 +281,69 @@ export async function action(db,p,verify){
     where i.folder='INBOX' and i.mailbox_id=v.mailbox_id and i.uid=v.uid and i.uid_validity=v.uid_validity returning i.uid`,[JSON.stringify(p.items),p.change]);
    return {count:changed.length}
  }
+ // Group at each grain before counting people. Summing daily unique counts
+ // double-counts anyone replying on more than one date.
+ if(op==='insights'){
+   const periods=await rows(`with events as (
+     select accepted_at stamp,step,false direct,null::text sender,null::text rating,null::bigint uid,mailbox_id
+     from delivery where state='accepted'
+     union all select accepted_at,-1,reply_to is not null,null,null,null,mailbox_id from manual where state='accepted'
+     union all select received_at,null,false,case when contact_id is not null or exists(
+       select from manual m where m.recipient=i.sender and m.state='accepted' and m.accepted_at<=i.received_at
+     ) then lower(i.sender) end,${category},uid,mailbox_id from inbox i
+   ), scoped as (
+     select e.*,period from events e cross join lateral
+     (values ('Total'),(to_char(stamp,'YYYY-MM')),(to_char(stamp,'YYYY-MM-DD'))) g(period)
+     where ($1::date is null or stamp >= $1::date) and ($2::date is null or stamp<$2::date+1)
+     and ($3::bigint is null or mailbox_id=$3)
+   ), counts as (
+     select period,count(*) filter(where sender is not null and rating not in ('Bounced','Automated'))::int matched,count(*) filter(where sender is null and rating not in ('Bounced','Automated'))::int other,count(distinct stamp::date)::int active,count(step)::int sent,
+     count(*) filter(where direct)::int direct,count(*) filter(where step=-1)::int manual,
+     count(*) filter(where step=0)::int fresh,count(*) filter(where step>0)::int followups,
+     count(*) filter(where rating='Bounced')::int bounced,count(*) filter(where rating='Automated')::int automated,
+     count(*) filter(where rating is not null)::int incoming
+     from scoped group by period
+   ), stages as (
+     select period,jsonb_object_agg(step,n) steps from (
+       select period,step,count(*) n from scoped where step>=0 group by period,step
+     ) by_step group by period
+   ), people as (
+     select period,count(*)::int replies,count(*) filter(where rating='Hot')::int hot,
+     count(*) filter(where rating='Warm')::int warm,count(*) filter(where rating='Cold')::int cold,
+     count(*) filter(where rating='Qualified')::int qualified,count(*) filter(where rating='Meeting')::int meetings
+     from (
+       select distinct on(period,sender) period,sender,rating from scoped
+       where sender is not null and rating not in ('Bounced','Automated','Opt-out')
+       order by period,sender,(rating<>'Neutral') desc,stamp desc,mailbox_id desc,uid desc
+     ) per_person group by period
+   )
+   select * from counts left join people using(period) left join stages using(period) order by period desc`,[...bounds,p.box||null]);
+   return periods
+ }
+ if(op==='stageProgress'){
+   return rows(`with jobs as (
+     select d.step,d.state,d.accepted_at,d.due_at,d.claimed_at,c.email from delivery d join contact c on c.id=d.contact_id
+     where ($1::bigint is null or d.mailbox_id=$1)
+     union all select -1,state,accepted_at,due_at,claimed_at,recipient from manual where ($1::bigint is null or mailbox_id=$1)
+   ), totals as (
+     select step,count(*) filter(where state='accepted')::int sent,
+     count(*) filter(where state='accepted' and accepted_at>=current_date and accepted_at<current_date+1)::int today,
+     count(*) filter(where state in ('pending','claimed'))::int remaining,
+     count(*) filter(where state in ('pending','claimed') and due_at<current_date+1)::int pending,
+     count(*) filter(where state='failed' and coalesce(claimed_at,due_at)::date=current_date)::int failed
+     from jobs where state<>'cancelled' group by step
+   ), responses as (
+     select step,count(*) filter(where kind='reply')::int replies,count(*) filter(where kind='hard_bounce')::int bounced
+     from (
+       select distinct on (j.email,r.kind) j.step,r.kind,j.email from jobs j join (
+         select sender email,'reply' kind,received_at stamp from inbox i
+         where ${category} not in ('Bounced','Automated','Opt-out') and ($1::bigint is null or mailbox_id=$1)
+         union all select email,reason,recorded_at from suppression where reason='hard_bounce'
+       ) r on r.email=j.email and j.accepted_at<=r.stamp where j.state='accepted'
+       order by j.email,r.kind,r.stamp,j.accepted_at desc,j.step desc
+     ) last_send group by step
+   ) select * from totals left join responses using(step) order by step`,[p.box||null])
+ }
  if(op==='report'){
    return rows(`with events as (
      select accepted_at stamp,mailbox_id,step from delivery where state='accepted'
@@ -293,15 +359,23 @@ export async function action(db,p,verify){
    const edited=await one('update contact set fields=fields||$1::jsonb where id=$2 and fields=$3::jsonb returning id',[p.fields,p.id,p.original]);
    check(edited,'Contact changed. Refresh before editing.');return edited
  }
- if(op==='contacts')return rows(`select c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address,m.id mailbox_id,
+ const phase=`coalesce(s.reason,case when e.contact_id is null then case when c.priority_after is not null then 'priority' else 'fresh' end
+     when exists(select from delivery d where d.contact_id=e.contact_id and d.state='accepted' and
+        d.step=(select max(t.step) from template t where t.version_id=e.version_id)) then 'finished' else 'assigned' end)`;
+ if(op==='contactCounts')return rows(`select ${phase} kind,count(*)::int n from contact c left join suppression s using(email)
+    left join enrollment e on e.contact_id=c.id where ($1::bigint is null or exists(select from membership where contact_id=c.id and sector_id=$1))
+    group by 1`,[p.sector||null]);
+ if(op==='folderCounts')return rows(`select case when i.trashed then 'Trash' else ${category} end kind,count(*)::int n
+    from inbox i where i.folder='INBOX' and ($1::bigint is null or i.mailbox_id=$1) group by 1`,[p.box||null]);
+ if(op==='contacts')return rows(`select ${phase} phase,c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address,m.id mailbox_id,
    exists(select from permission where email=c.email) consented,(select count(*) from delivery where contact_id=c.id and state='accepted') sent,
    (select min(accepted_at) from delivery where contact_id=c.id and state='accepted') first_at,
    (select max(received_at) from inbox where contact_id=c.id) last_incoming
    from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id
    where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1))
    and ($2='' or c.email ilike '%'||$2||'%' or c.fields::text ilike '%'||$2||'%' or c.company_key ilike '%'||$2||'%')
-   and ($4='' or $4=coalesce(s.reason,case when e.contact_id is not null then 'assigned' when c.priority_after is not null then 'priority' else 'fresh' end))
-   and ($5='' or lower(c.fields->>'State')=lower($5)) order by c.id limit 50 offset $3`,[p.sector||null,search,offset,p.phase||'',p.region||'']);
+   and ($4='' or $4=${phase})
+   and ($5='' or lower(c.fields->>'State')=lower($5)) and c.id>$6::bigint order by c.id limit $7 offset $3`,[p.sector||null,search,offset,p.phase||'',p.region||'',p.exportRows?p.after||0:0,p.exportRows?500:50]);
  if(op==='inbox')return rows(`select i.mailbox_id,i.uid,i.uid_validity,i.sender,i.subject,i.received_at,left(i.body_text,12000) body_text,m.address,i.seen,i.trashed,jsonb_array_length(coalesce(i.attachment_names,'[]')) attachment_count,${category} category
    from inbox i join mailbox m on m.id=i.mailbox_id where i.folder='INBOX' and ($1::bigint is null or m.id=$1)
    and i.trashed=($3='Trash') and ($3 in ('','Trash','All') or $3=${category} or ($3='Inbox' and ${category} not in ('Automated','Bounced')))

@@ -2,7 +2,7 @@ import {campaign} from './campaignStatus';
 import Notifications from './Notifications';
 import RichEmailEditor from '../RichEmailEditor';
 import {Library,LetterPreview,htmlOf,textOf} from './Studio';
-import Launch from './Launch';
+
 import ImportIssues from './ImportIssues';
 import {SelectionTest,Overview,request,Mailboxes,Records,Composer,Sector} from './Panels';
 import React,{useState,useRef,useEffect} from 'react';
@@ -234,7 +234,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <header>
    <button className="ol-menu" ref={trigger} aria-expanded={menu} aria-label="Open navigation" onClick={()=>showMenu(true)}><Menu/></button>
    <h1>{tabs[tab]}</h1>
-   <span role="status" className={'ol-state '+(paused?'oc-held':tone==='active'?'active':tone==='hold'?'oc-held':'')}>{state}</span>
+   <span role="status" className={'ol-state '+(paused?'oc-held':tone==='active'?'active':tone==='hold'?'oc-held':'')}>{state==='Setup needed'?<button className="setup-jump" onClick={()=>go(0)}>Setup needed →</button>:state}</span>
    <div className="ol-tools">
     <Finder {...{tabs,icons,go}}/>
     <button className="ol-refresh" aria-label="Refresh" title="Refresh current data" disabled={saving} onClick={()=>execute(async()=>{setControlError('');return 'Refreshed'})}><RefreshCw/></button>
@@ -264,7 +264,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {tab===14&&<ImportIssues file={file} go={go}/>}
  {tab>=4&&![12,14].includes(tab)&&!info&&notice&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
  {!info&&!notice&&tab===11&&<p role="status">Loading overview…</p>}
- {info&&tab===9&&<Launch info={info}/>}
+
  {info&&tab===11&&<Overview info={info} refresh={refresh} go={go} release={domain=>{
    const reason=window.prompt('Record the provider check and resolution for '+domain+'. Releasing allows pending sends to continue.');
    if(reason)execute(async()=>{await request('release',{domain,reason});return 'Domain hold released'})
