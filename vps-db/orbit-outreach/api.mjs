@@ -1,4 +1,4 @@
-import {cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
+import {senderName,cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
 import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypto';
 import {DateTime} from 'luxon';
 export const email=v=>typeof v==='string'&&/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(v)&&v.length<=254;
@@ -128,7 +128,7 @@ export async function action(db,p,verify){
    mailStudio:true,manualDefaults,
    safety:1,config:await one('select * from config'),
    unread:(await one('select count(*)::int n from inbox where not seen and not trashed')).n,
-   boxes:await rows('select id,address,display_name,enabled,verified_at,checked_at,issue,next_send_at from mailbox order by id'),
+   boxes:(await rows('select id,address,display_name,enabled,verified_at,checked_at,issue,next_send_at from mailbox order by id')).map(b=>({...b,display_name:senderName(b.display_name)})),
    sectors:await rows('select * from sector order by name'),
    alerts:await rows("select * from event where info not ilike 'Incoming mail%' order by id desc limit 30"),
    live:process.env.DELIVERY==='on'&&process.env.SYNC==='on',sync:process.env.SYNC==='on'
@@ -185,7 +185,7 @@ export async function action(db,p,verify){
    const secret=seal(p.password,address);
    try{await verify({address,secret_ref:secret})}catch{await rows("insert into event(info) values($1)",['Verification failed for '+address]);check(false,'SMTP or IMAP verification failed')}
    return one(`insert into mailbox(address,display_name,secret_ref,verified_at) values($1,$2,$3,now())
-   on conflict(address) do update set display_name=excluded.display_name,secret_ref=excluded.secret_ref,verified_at=now(),issue=null returning id`,[address,p.name,secret])
+   on conflict(address) do update set display_name=excluded.display_name,secret_ref=excluded.secret_ref,verified_at=now(),issue=null returning id`,[address,senderName(p.name),secret])
  }
  if(op==='enable'){check(typeof p.enabled==='boolean'&&p.ids.length>0);await rows('update mailbox set enabled=$1 where id=any($2::bigint[])',[p.enabled,p.ids]);return {}}
  if(op==='priority'){

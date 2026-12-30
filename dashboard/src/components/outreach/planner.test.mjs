@@ -22,3 +22,10 @@ test('city names use recipient time and malformed addresses stay out of batches'
  const result=review(headers,[['valid@example.org','Perth'],['bad@example.1','WA']],detect(headers));
  if(result.contacts.length!==1||result.contacts[0].zone!=='Australia/Perth'||result.invalid[0]!==3)throw Error('Unexpected review');
 });
+
+import {senderName} from './planner.js';
+test('Sender display name capitalizes only the first letter',()=>{
+ for(const [input,output] of [['sophia','Sophia'],['éva','Éva'],['McKay','McKay'],['aLi','ALi'],['','']]){
+   if(senderName(input)!==output)throw Error('Unexpected sender capitalization')
+ }
+});

@@ -110,3 +110,5 @@ export function timeline(first,days,holidays,gaps) {
   }
   return dates;
 }
+
+export const senderName=value=>(value??'').trim().replace(/^\p{L}/u,letter=>letter.toUpperCase());

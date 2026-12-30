@@ -7,7 +7,7 @@ import ImportIssues from './ImportIssues';
 import {SelectionTest,Overview,request,Mailboxes,Records,Composer,Sector} from './Panels';
 import React,{useState,useRef,useEffect} from 'react';
 import {ArrowLeft,Users,CalendarDays,FileText,FlaskConical,Inbox,Send,ChartColumn,Database,History,Bell,Orbit,LogOut,Menu,RefreshCw,Play,Pause,LayoutDashboard,CalendarClock,ListOrdered,FileWarning,Mailbox,PenLine} from 'lucide-react';
-import {aliases,capacity,render,timeline} from './planner';
+import {senderName,aliases,capacity,render,timeline} from './planner';
 import './Outreach.css';
 import './Studio.css';
 import {Finder,Schedule,Setup} from './Controls';
@@ -136,7 +136,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const row=file.sample||sample;
  const senders=info?.boxes.filter(b=>b.enabled)||[];
  const selected=senders.find(b=>String(b.id)===senderId);
- const mergeRow={...row,'Sender Name':selected?.display_name||sender||'Sample sender'};
+ const mergeRow={...row,'Sender Name':senderName(selected?.display_name||sender)||'Sample sender'};
  const editStep=(html,body)=>{setRich(drafts.map((_,i)=>i===step?html:rich[i]||''));setDrafts(drafts.map((d,i)=>i===step?body:d))};
  const safeRow=Object.fromEntries(Object.entries(mergeRow).map(([k,v])=>[k,String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')]));
  const previewHtml=tab===2?render((rich[step]||htmlOf(drafts[step]))+'<br>'+(footerHtml||htmlOf(signature)),safeRow):'';
@@ -319,7 +319,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <RichEmailEditor label="Signature" fields={['Sender Name']} html={footerHtml||htmlOf(signature)} onChange={h=>{setFooter(h);setSignature(textOf(h))}}/></details>
  </article>
  <article><h3>{file.sample?'First contact':'Sample contact'}</h3><label>Test mailbox<select value={selected?.id||''} onChange={e=>setSenderId(e.target.value)}><option value="">Sample sender</option>{senders.map(b=><option key={b.id} value={b.id}>{b.display_name} · {b.address}</option>)}</select></label>
- <label>Preview sender<input disabled={!!selected} placeholder="Sample sender" value={selected?.display_name||sender} onChange={e=>setSender(e.target.value)}/></label>
+ <label>Preview sender<input disabled={!!selected} placeholder="Sample sender" value={selected?.display_name||sender} onBlur={()=>setSender(senderName(sender))} onChange={e=>setSender(e.target.value)}/></label>
  <LetterPreview html={previewHtml} subject={(step?'Re: ':'')+render(subject,mergeRow)}/>
  <p>Personalisation uses the first checked contact or sample data. The worker adds your business line and unsubscribe link to campaign messages.</p>
  </article></div>}

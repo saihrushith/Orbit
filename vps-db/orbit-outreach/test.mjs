@@ -36,7 +36,9 @@ test('isolated schema',async()=>{
  assert.equal((await call({op:'contacts',exportRows:true,after:allContacts[0].id})).length,allContacts.length-1);
  assert.equal((await call({op:'priority',ids:[lead.id]})).count,1);
  const ids=[];
- for(const i of [1,2])ids.push((await call({op:'box',address:i+'@example.org',name:'Sender',password:'test-only'})).id);
+ for(const i of [1,2])ids.push((await call({op:'box',address:i+'@example.org',name:'sender',password:'test-only'})).id);
+ await db.query("update mailbox set display_name='sender'");
+ assert.equal((await call({op:'status'})).boxes[0].display_name,'Sender');
  await call({op:'enable',ids,enabled:true});
  await call({op:'pause',paused:true});await upgrade(db);
  await db.query('begin');
@@ -145,13 +147,15 @@ test('isolated schema',async()=>{
  await call({op:'cancel',messageId:pending.message_id});
  await assert.rejects(call({op:'cancel',messageId:pending.message_id}),/pending/);
  const transport=nodemailer.createTransport({streamTransport:true,buffer:true});
- const original=await transport.sendMail(envelope({address:'sender@example.org',display_name:'Sender'},{...sent[2][1],bcc:'private@example.org'}));
+ const original=await transport.sendMail(envelope({address:'sender@example.org',display_name:'sender'},{...sent[2][1],bcc:'private@example.org'}));
  assert.ok(original.envelope.to.includes('private@example.org'));
  const parsed=await simpleParser(original.message);
  assert.equal(parsed.inReplyTo,sent[1][1].messageId);
  assert.equal(parsed.bcc,undefined);
  const html=await simpleParser('Content-Type: text/html; charset=utf-8\r\n\r\n<p>Confirm meeting</p>');
  assert.ok(html.text.includes('Confirm meeting'));
+ assert.equal(parsed.from.value[0].name,'Sender');
+ assert.equal(parsed.from.value[0].address,'sender@example.org');
  assert.ok(parsed.text.startsWith('Following up\n\nSender'));
  assert.match(original.message.toString(),/List-Unsubscribe-Post: List-Unsubscribe=One-Click/i);
  await call({op:'pause',paused:true});await tick(now.plus({days:2}));assert.equal(sent.length,3);

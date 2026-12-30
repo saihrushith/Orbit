@@ -1,4 +1,4 @@
-import {gate,usage,manualDefaults,cleanLetter,escapeText} from './safeguards.mjs';
+import {senderName,gate,usage,manualDefaults,cleanLetter,escapeText} from './safeguards.mjs';
 import {DateTime} from 'luxon';
 import {randomInt} from 'node:crypto';
 import {transaction,mid,suppress} from './api.mjs';
@@ -105,7 +105,7 @@ export async function plan(db,now=DateTime.now()){
   await allocate(db,boxes.map(x=>x.mailbox_id),cfg.value.settings,day,now,async selected=>{
    await db.query(`with picks as (select * from jsonb_to_recordset($1::jsonb) as p(cid bigint,bid bigint,msg text)),
      enrolled as (insert into enrollment(contact_id,mailbox_id,company_key,version_id,merge_snapshot)
-     select c.id,b.id,c.company_key,$2,c.fields||jsonb_build_object('Sender Name',b.display_name)
+     select c.id,b.id,c.company_key,$2,c.fields||jsonb_build_object('Sender Name',upper(left(btrim(b.display_name),1))||substr(btrim(b.display_name),2))
      from picks p join contact c on c.id=p.cid join mailbox b on b.id=p.bid on conflict do nothing returning *)
      insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)
      select contact_id,version_id,mailbox_id,0,$3,p.msg from enrolled join picks p on p.cid=contact_id`,[JSON.stringify(selected.map(({cid,bid,sender})=>({cid,bid,msg:mid(sender)}))),cfg.version_id,now.toISO()]);
@@ -151,6 +151,7 @@ export async function dispatch(db,id,send,now=DateTime.now()){
       order by (d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),zones,+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
     if(!data)return;
     table='delivery';
+    data.merge_snapshot['Sender Name']=senderName(data.merge_snapshot['Sender Name']);
     const fill=x=>render(x,data.merge_snapshot);
     mail={to:data.email,subject:(data.step?'Re: ':'')+fill(data.subject).replace(/[\r\n]/g,' '),text:fill(data.body)+'\n\n'+fill(data.signature),inReplyTo:data.parent,references:data.parent}
   }

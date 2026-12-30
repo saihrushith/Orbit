@@ -105,3 +105,5 @@ export function cleanLetter(value){
    exclusiveFilter:frame=>frame.tag==='img'&&!/^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(frame.attribs.src||'')
  }).trim()||null
 }
+
+export const senderName=value=>(value??'').trim().replace(/^\p{L}/u,letter=>letter.toUpperCase());
