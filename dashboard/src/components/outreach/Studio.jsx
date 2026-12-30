@@ -1,3 +1,4 @@
+import {joinLetter} from './planner';
 import React,{useEffect,useRef,useState} from 'react';
 import {CalendarClock,ChevronDown,Eye,FileText,Paperclip,Send,Trash2,Bookmark,CheckCircle2,PenLine,ArrowRight,Clock3} from 'lucide-react';
 import RichEmailEditor from '../RichEmailEditor';
@@ -129,7 +130,7 @@ export function Studio({parent,info,execute,initial,go,headers,replyControl,draf
  <div className="studio-extras">
  <input ref={file} type="file" hidden multiple aria-label="Attachments" onChange={addFiles} accept=".pdf,.png,.jpg,.jpeg,.txt,.csv,.xlsx,.docx"/>
  <button disabled={form.loadingFiles} onClick={()=>file.current.click()}><Paperclip/>Attach</button>
- <button onClick={()=>{const html=(form.html||'')+'<br>'+render(footer||htmlOf('Regards,\n{Sender Name}'),{'Sender Name':(box?.display_name||'').replaceAll('&','&amp;').replaceAll('<','&lt;')});patch({html,body:textOf(html)})}} disabled={!box}>Insert signature</button>
+ <button onClick={()=>{const html=joinLetter(form.html,render(footer||htmlOf('Regards,\n{Sender Name}'),{'Sender Name':(box?.display_name||'').replaceAll('&','&amp;').replaceAll('<','&lt;')}));patch({html,body:textOf(html)})}} disabled={!box}>Insert signature</button>
  <small>5 files · 3 MB total</small>
  {form.files?.map((f,i)=><button key={i} onClick={()=>patch({files:form.files.filter((_,j)=>i!==j)})}>{f.name} ×</button>)}
  </div>

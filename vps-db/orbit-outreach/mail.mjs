@@ -1,4 +1,4 @@
-import {classify} from './safeguards.mjs';
+import {senderName,classify} from './safeguards.mjs';
 import {ImapFlow} from 'imapflow';
 import nodemailer from 'nodemailer';
 import {simpleParser} from 'mailparser';
@@ -16,7 +16,7 @@ export async function verify(b){
 }
 export function envelope(box,{bcc,...mail}){
  const to=[mail.to,...(mail.cc||'').split(','),...(bcc||'').split(',')].filter(Boolean);
- return {...mail,from:{address:box.address,name:box.display_name},envelope:{from:box.address,to}};
+ return {...mail,from:{address:box.address,name:senderName(box.display_name)},envelope:{from:box.address,to}};
 }
 export async function send(box,mail){
  if(process.env.DELIVERY!=='on')throw Error('Delivery disabled');
