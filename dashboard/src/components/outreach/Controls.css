@@ -147,3 +147,28 @@
  .orbit-lab main>header .oc-hold{grid-row:4}
  .orbit-lab .oc-days button{min-height:39px}
 }
+.orbit-lab .mail-notifications{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.65fr);gap:18px;align-items:start}
+.orbit-lab .mail-notifications :is(button,.mail-clear){display:flex;align-items:center;width:100%;gap:15px;text-align:left;padding:15px 8px;border:0;border-top:1px solid var(--edge);border-radius:0;margin-top:10px}
+.orbit-lab .mail-notifications .mail-clear{background:#e8f7f0;padding:18px;border:0;border-radius:10px}
+.orbit-lab .mail-notifications span{color:var(--muted);font-weight:450;font-size:13px;overflow-wrap:anywhere}
+.orbit-lab .mail-notifications b{display:block;color:var(--ink);font-size:14px;margin-bottom:4px}
+.orbit-lab .mail-notifications svg:first-child{color:#ae5c17;width:24px;height:24px}
+.orbit-lab .mail-notifications .mail-clear svg{color:#007462}
+.orbit-lab .mail-notifications svg:last-child{margin-left:auto}
+.orbit-lab .ol-reader button.mail-all{border-color:#83beb5;background:#e1f5f1;color:#006458}
+.orbit-lab .mail-headers{font-size:13px;color:#456074;overflow-wrap:anywhere;padding-bottom:10px}
+.orbit-lab .mail-sent tbody tr{cursor:pointer}
+.orbit-lab .mail-sent tbody tr:hover{background:#e7f5f4;box-shadow:inset 3px 0 #047c70}
+.orbit-lab .mail-sent button.mail-recipient{border:none;background:none;font-size:14px;color:var(--ink);padding:0;min-height:25px}
+.orbit-lab .mail-sent .studio-snippet{font-size:13px}
+@media(max-width:960px){.orbit-lab .mail-notifications{grid-template-columns:1fr;gap:0}}
+@media(max-width:700px){
+ .orbit-lab .mail-sent thead{display:none}
+ .orbit-lab .mail-sent tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;border-top:1px solid var(--edge);padding:12px 4px;gap:6px}
+ .orbit-lab .mail-sent td{padding:0;border:none;font-size:12px}
+ .orbit-lab .mail-sent td:nth-child(2){grid-area:1/1/2/3}
+ .orbit-lab .mail-sent td:nth-child(1){grid-column:1/-1}
+ .orbit-lab .mail-sent td:last-child{grid-column:1/-1;color:var(--muted)}
+ .orbit-lab .mail-sent .studio-snippet{max-width:75vw}
+ .orbit-lab .ol-reader>.ol-line button{font-size:12px;padding:7px}
+}

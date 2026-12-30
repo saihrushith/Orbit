@@ -24,7 +24,7 @@ async function diagnostics(){
 setTimeout(()=>diagnostics().catch(()=>console.error('Launch checks unavailable')),15000).unref();
 if(env.SYNC==='on')setTimeout(async()=>{
  try{
-   const {rows}=await pool.query("select count(*) filter(where body_html <> '') formatted,count(*) filter(where body_html is null) pending from inbox");
+   const {rows}=await pool.query("select count(*) filter(where body_html <> '') formatted,count(*) filter(where body_html is null) pending,count(*) filter(where participants ? 'to') recipient_headers,count(*) filter(where participants is null) headers_pending from inbox");
    console.log('Inbox formats',rows[0])
  }catch{console.warn('Inbox format check unavailable')}
 },60000).unref();

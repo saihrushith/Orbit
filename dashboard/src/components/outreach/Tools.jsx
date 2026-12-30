@@ -58,22 +58,27 @@ export function Latest({refresh,go}){
  {error?<p>{error}</p>:!items.length?<p>New conversations will appear here.</p>:items.map(m=><button className="ol-recent" key={[m.mailbox_id,m.uid_validity,m.uid].join('/')} onClick={()=>go(7,m)}><b>{m.sender}</b><span>{m.subject}</span><span>{m.category}</span></button>)}</article>
 }
 
-export function Body({parent}){
+export function Body({parent,onHeaders}){
  const [message,set]=useState(null),[error,fail]=useState('');
- const [plain,setPlain]=useState(false),[images,showImages]=useState(false),[expanded,expand]=useState(false);
+ const [plain,setPlain]=useState(false),[images,showImages]=useState(true),[expanded,expand]=useState(false);
  const {mailbox_id:box,uid,uid_validity:validity}=parent;
  useEffect(()=>{
    let active=true;
    request('message',{box,uid,validity}).then(data=>{
      if(!active)return;
-     if(data)set(data);else fail('Original unavailable. Showing the saved text.')
-   }).catch(()=>{if(active)fail('Could not load the original. Showing the saved text.')});
+     onHeaders?.(data?.participants||{});if(data)set(data);else fail('Original unavailable. Showing the saved text.')
+   }).catch(()=>{if(active){onHeaders?.({});fail('Could not load the original. Showing the saved text.')}});
    return ()=>{active=false}
- },[box,uid,validity]);
+ },[box,uid,validity,onHeaders]);
  const view=useMemo(()=>message?.body_html?emailDocument(message.body_html,images):null,[message,images]);
  const text=message?.body_text||parent.body_text||'';
  if(!message&&!error)return <p role="status">Opening message…</p>;
  return <div className="ol-message">
+   {message?.participants&&<div className="mail-headers">
+    {message.participants.to?.length>0&&<div>To · {message.participants.to.join(', ')}</div>}
+    {message.participants.cc?.length>0&&<div>Cc · {message.participants.cc.join(', ')}</div>}
+    {message.participants.replyTo?.length>0&&message.participants.replyTo[0]!==parent.sender&&<div>Reply to · {message.participants.replyTo.join(', ')}</div>}
+   </div>}
    {error&&<p role="alert">{error}</p>}
    {message?.body_html===null&&<p>Original formatting is pending inbox sync. Reopen this message after sync.</p>}
    {message?.attachment_names?.map((file,index)=><button key={index} onClick={async()=>{
