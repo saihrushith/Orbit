@@ -1,6 +1,6 @@
 export const defaults={
  settings:{boxes:100,fresh:30,start:'09:00',end:'17:00',min:300,max:304,limit:100},
- days:[0,1,2,3,4],holidays:[],pauseAt:'',drafts:['','','',''],gaps:[1,1,1],
+ days:[0,1,2,3,4],holidays:[],pauseAt:'',drafts:['','','',''],gaps:[2,3,3],
  subject:'',signature:'Regards,\n{Sender Name}\nOrbit Migration Advisory',rich:[],footerHtml:'',design:{}
 };
 export function working(config,sections,enabled){

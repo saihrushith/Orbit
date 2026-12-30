@@ -1,4 +1,4 @@
-import {normalizeFields,senderName,cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
+import {refreshPending,sequenceMessage,normalizeFields,senderName,cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
 import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypto';
 import {DateTime} from 'luxon';
 export const email=v=>typeof v==='string'&&/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(v)&&v.length<=254;
@@ -160,14 +160,10 @@ export async function action(db,p,verify,approved=null){
    return {...version,steps}
  }
  if(op==='campaignCopy'){
-   const item=await one(`select c.email recipient,d.state,d.step,d.accepted_at,d.due_at,v.subject,t.subject custom,t.body,v.signature,v.branding,e.merge_snapshot fields
-    from delivery d join enrollment e on e.contact_id=d.contact_id join contact c on c.id=d.contact_id
-    join sequence_version v on v.id=d.version_id join template t on t.version_id=d.version_id and t.step=d.step
-    where d.message_id=$1`,[p.messageId]);
+   const item=await one('select c.email recipient,d.state from delivery d join contact c on c.id=d.contact_id where d.message_id=$1',[p.messageId]);
    check(item,'Message unavailable');
-   if(item.branding?.sender)item.fields['Sender Name']=senderName(item.branding.sender);
-   const fill=s=>s.replace(/\{([^{}]+)\}/g,(_,k)=>Object.hasOwn(item.fields,k.trim())?String(item.fields[k.trim()]??''):'');
-   return {recipient:item.recipient,state:item.state,subject:item.custom?fill(item.custom):(item.step?'Re: ':'')+fill(item.subject),body:fill(item.body)+'\n\n'+fill(item.signature)+(!item.step&&item.branding?.disclaimer?'\n\n'+item.branding.disclaimer:''),campaign:true}
+   const mail=await sequenceMessage(db,p.messageId);
+   return {...item,subject:mail.subject,body:mail.text,html:mail.html,campaign:true}
  }
  if(op==='outgoing'){
    const item=await one(`select recipient,subject,body,html,cc,bcc,company,reply_to,state,due_at,accepted_at,
@@ -190,8 +186,8 @@ export async function action(db,p,verify,approved=null){
    live:process.env.DELIVERY==='on'&&process.env.SYNC==='on',sync:process.env.SYNC==='on'
  };
  if(op==='save')return transaction(db,async()=>{
+   await one('select revision from config for update');
    if(p.stamps){
-     await one('select revision from config for update');
      const current=await rows('select section,stamp from work_section where revision=$1',[p.revision]);
      check(current.every(c=>c.stamp===p.stamps[c.section]),'A teammate saved changes. Reload and review them before publishing.')
    }
@@ -212,7 +208,7 @@ export async function action(db,p,verify,approved=null){
    check(typeof disclaimer==='string'&&disclaimer.length<=8000&&(!sender||line(sender)),'Check footer details');
    const excluded=design.excluded||[];
    check(Array.isArray(excluded)&&excluded.every(x=>/^\d+$/.test(x)),'Invalid excluded sectors');
-   const keys=new Set(),routes=[];
+   const keys=new Set(),routes=[],versions={};
    async function persistVariant(variant){
      const {key,sector='',cap=null,steps={}}=variant;
      check(/^[A-Z]$/.test(key)&&!keys.has(key)&&(!sector||await one('select id from sector where id=$1',[sector])),'Check version and sector');
@@ -228,6 +224,7 @@ export async function action(db,p,verify,approved=null){
        check(typeof text==='string'&&text.trim()&&text.length<=50000&&(!custom||line(custom))&&(!i||integer(gap,0,90))&&(!html||html.length<=300000),'Check version '+key+' step '+(i+1));
        await rows('insert into template(version_id,step,gap_days,body,html,subject) values($1,$2,$3,$4,$5,$6)',[version.id,i,gap,normalizeFields(text),html?normalizeFields(html):null,custom?normalizeFields(custom):null]);
      }
+     versions[key]=version.id;
      if(!variant.off)routes.push({key,id:version.id,sector:String(sector),cap});
      return version
    }
@@ -235,8 +232,9 @@ export async function action(db,p,verify,approved=null){
    for(const variant of variants)await persistVariant(variant);
    for(const r of routes)if(r.sector)check(routes.every(v=>v.sector!==r.sector||v.cap===r.cap),'Use the same daily limit for all versions of one sector');
    check(routes.some(r=>!r.sector),'Keep at least one version for the shared audience');
-   const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt,rich:formatted,footerHtml:footer,design,routes},v.id,p.revision]);
-   check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=$1,planned_at=null where day=current_date',[s.fresh]);return saved;
+   const saved=await one('update config set value=$1,version_id=$2,revision=revision+1 where revision=$3 returning revision',[{settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt,rich:formatted,footerHtml:footer,design,routes,versions},v.id,p.revision]);
+   check(saved,'Settings changed elsewhere. Reload before saving.');await db.query('update daily set allowance=$1,planned_at=null where day=current_date',[s.fresh]);
+   return {...saved,...await refreshPending(db,versions,{days,holidays,gaps},!!approved)};
  });
  if(op==='cancel'){
    const cancelled=await db.query("update manual set state='cancelled' where message_id=$1 and state='pending'",[p.messageId]);
@@ -454,8 +452,8 @@ export async function action(db,p,verify,approved=null){
    check(edited,'Contact changed. Refresh before editing.');return edited
  }
  const phase=`coalesce(s.reason,case when e.contact_id is null then case when c.priority_after is not null then 'priority' else 'fresh' end
-     when exists(select from delivery d where d.contact_id=e.contact_id and d.state='accepted' and
-        d.step=(select max(t.step) from template t where t.version_id=e.version_id)) then 'finished' else 'assigned' end)`;
+     when exists(select from delivery d where d.contact_id=e.contact_id and d.state='accepted')
+       and not exists(select from delivery d where d.contact_id=e.contact_id and d.state not in ('accepted','cancelled')) then 'finished' else 'assigned' end)`;
  if(op==='contactCounts')return rows(`select ${phase} kind,count(*)::int n from contact c left join suppression s using(email)
     left join enrollment e on e.contact_id=c.id where ($1::bigint is null or exists(select from membership where contact_id=c.id and sector_id=$1))
     group by 1`,[p.sector||null]);

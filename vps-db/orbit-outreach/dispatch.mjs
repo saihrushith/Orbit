@@ -1,22 +1,13 @@
-import {joinLetter,senderName,gate,usage,manualDefaults,cleanLetter,escapeText} from './safeguards.mjs';
+import {nextDue,thread,sequenceMessage,gate,usage,manualDefaults,escapeText} from './safeguards.mjs';
 import {DateTime} from 'luxon';
 import {randomInt} from 'node:crypto';
 import {transaction,mid,suppress} from './api.mjs';
 const IST='Asia/Kolkata';
-const render=(s,row)=>s.replace(/\{([^{}]+)\}/g,(_,k)=>Object.hasOwn(row,k.trim())?String(row[k.trim()]??''):'');
 export function openWindow(now,zone,v){
  const t=now.setZone(zone),time=t.toFormat('HH:mm');
  return v.days.includes(t.weekday-1)&&!v.holidays.includes(t.toISODate())&&time>=v.settings.start&&time<v.settings.end
 }
-export function nextDue(now,zone,v,gap){
- if(gap===0)return now.toISO();
- let d=now.setZone(zone).startOf('day');
- while(gap>0){
-  d=d.plus({days:1});
-  if(v.days.includes(d.weekday-1)&&!v.holidays.includes(d.toISODate()))gap--;
- }
- return d.plus({minutes:0}).toISO()
-}
+export {nextDue};
 const allowed=(cfg,now)=>!cfg.paused&&!gate(cfg,now);
 const healthyAtCutoff=`enabled and verified_at<=$1 and issue is null
     and checked_at>=$2::timestamptz-interval '2 minutes'
@@ -163,8 +154,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
     if(!campaign)return;
     const zones=['Sydney','Brisbane','Perth','Melbourne','Darwin','Hobart','Adelaide'].map(c=>'Australia/'+c).filter(z=>openWindow(now,z,v));
     if(!zones.length)return;
-    data=await one(`select d.*,p.token,c.email,c.zone,e.merge_snapshot,t.body,t.html,t.subject custom,b.subject,b.signature,b.footer_html,b.branding,
-      (select message_id from delivery where contact_id=d.contact_id and step=d.step-1) parent
+    data=await one(`select d.*,p.token,c.email,c.zone,b.branding
       from delivery d join contact c on c.id=d.contact_id join permission p on p.email=c.email join enrollment e using(contact_id)
       join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id
       where d.mailbox_id=$1 and d.state='pending' and d.due_at<=$2 and c.zone=any($3)
@@ -172,25 +162,21 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
       order by (d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),zones,+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
     if(!data)return;
     table='delivery';
-    data.merge_snapshot['Sender Name']=senderName(data.branding?.sender||data.merge_snapshot['Sender Name']);
-    const fill=x=>render(x,data.merge_snapshot);
-    mail={to:data.email,subject:(data.custom?'':data.step?'Re: ':'')+fill(data.custom||data.subject).replace(/[\r\n]/g,' '),text:fill(data.body).trimEnd()+'\n\n'+fill(data.signature).trimStart(),inReplyTo:data.parent,references:data.parent}
+    mail={to:data.email,...await sequenceMessage(db,data.message_id)}
   }
   const budget=await one(`select coalesce(sum(n),0) used from (${usage}) u join mailbox m on m.id=u.mailbox_id where split_part(m.address,'@',2)=$2`,[now.toISO(),domain]);
   const recipients=1+[mail.cc,mail.bcc].filter(Boolean).flatMap(v=>v.split(',')).length;
   if(+budget.used+recipients>s.domainLimit)return;
   if(table==='delivery'){
     const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token+(reserve?'&workspace=test':'');
-    const brand=data.step?{}:data.branding||{};
-    if(brand.disclaimer)mail.text+='\n\n'+brand.disclaimer;
     mail.text+='\n'+s.identity+'\nUnsubscribe: '+url;
-    if(data.html||data.footer_html||brand.logo||brand.disclaimer){
-      const format=(html,text)=>html?cleanLetter(html.replace(/\{([^{}]+)\}/g,(_,k)=>escapeText(Object.hasOwn(data.merge_snapshot,k.trim())?data.merge_snapshot[k.trim()]:''))):escapeText(render(text,data.merge_snapshot)).replace(/\n/g,'<br>');
-      const branding=(brand.logo?'<img width="160" alt="Logo" src="'+escapeText(brand.logo)+'">':'')+(brand.disclaimer?'<p style="font-size:11px">'+escapeText(brand.disclaimer).replace(/\n/g,'<br>')+'</p>':'');
-      mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+joinLetter(format(data.html,data.body),format(data.footer_html,data.signature))+branding+'<p>'+escapeText(s.identity)+'<br><a href="'+url+'">Unsubscribe</a></p></div>';
-      mail.attachDataUrls=true
-    }
+    mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+mail.html+'<p>'+escapeText(s.identity)+'<br><a href="'+url+'">Unsubscribe</a></p></div>';
+    mail.attachDataUrls=true;
     mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};
+  }
+  if(table==='manual'&&data.test_run&&data.test_step){
+    const older=(await db.query("select subject,body as text,html,accepted_at,message_id from manual where test_run=$1 and mailbox_id=$2 and recipient=$3 and state='accepted' and test_step<$4 order by test_step desc",[data.test_run,id,data.recipient,data.test_step])).rows;
+    Object.assign(mail,thread([mail,...older],box.display_name+' <'+box.address+'>',data.recipient))
   }
   const delay=randomInt(s.min,s.max+1);
   mail.messageId=data.message_id;
@@ -218,6 +204,9 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
  }
  const at=result?.at||DateTime.now();
  await transaction(db,async()=>{
+   // A publication can commit while SMTP is in flight. Schedule the next step
+   // under the same config lock used by publishing, using the latest letter.
+   const latest=table==='delivery'?(await one('select value from config for share')).value:null;
    await db.query("update "+table+" set state='accepted',accepted_at=$1 where message_id=$2",[at.toISO(),mail.messageId]);
    await db.query('update mailbox set next_send_at=$1 where id=$2',[at.plus({seconds:delay}).toISO(),id]);
    // Only acceptance unlocks the next test. Failure, uncertainty and cancellation end the chain.
@@ -227,9 +216,10 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
        values($1,$2,'','',$3,$4,$5,$6,true,$7,$8,$9,$10,$11)`,[id,data.recipient,next.subject,next.body,next.html,mid(box.address),data.test_run,data.test_step+1,JSON.stringify(rest),at.plus({minutes:next.minutes}).toISO(),mail.messageId])
    }
    if(table==='delivery'){
-    const next=await one('select gap_days from template where version_id=$1 and step=$2',[data.version_id,data.step+1]);
+    const version=latest.versions?.[data.branding?.key||'A']||data.version_id;
+    const next=await one('select gap_days from template where version_id=$1 and step=$2',[version,data.step+1]);
     if(next)await db.query(`insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)
-     select contact_id,version_id,mailbox_id,$1,$2,$3 from enrollment where contact_id=$4 and stopped_at is null`,[data.step+1,reserve?at.plus({minutes:next.gap_days}).toISO():nextDue(at,data.zone,v,next.gap_days),mid(box.address),data.contact_id])
+     select contact_id,$5,mailbox_id,$1,$2,$3 from enrollment where contact_id=$4 and stopped_at is null`,[data.step+1,reserve?at.plus({minutes:next.gap_days}).toISO():nextDue(at,data.zone,latest,next.gap_days),mid(box.address),data.contact_id,version])
    }
  });
  return mail.messageId

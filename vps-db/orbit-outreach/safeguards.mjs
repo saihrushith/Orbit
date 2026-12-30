@@ -5,6 +5,14 @@ export async function upgrade(db){
  await db.query(`BEGIN;
  SET LOCAL lock_timeout='5s';
  SET LOCAL search_path=orbit_outreach,pg_catalog;
+ -- Freeze the original sender, while allowing each step to point at its own published template.
+ DO $binding$ DECLARE old_binding name; BEGIN
+ IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='delivery'::regclass AND conname='delivery_sender_binding') THEN
+   CREATE UNIQUE INDEX IF NOT EXISTS enrollment_sender ON enrollment(contact_id,mailbox_id);
+   ALTER TABLE delivery ADD CONSTRAINT delivery_sender_binding FOREIGN KEY(contact_id,mailbox_id) REFERENCES enrollment(contact_id,mailbox_id);
+   SELECT conname INTO old_binding FROM pg_constraint WHERE conrelid='delivery'::regclass AND confrelid='enrollment'::regclass AND cardinality(conkey)=3 AND contype='f';
+   IF old_binding IS NOT NULL THEN EXECUTE format('ALTER TABLE delivery DROP CONSTRAINT %I',old_binding); END IF;
+ END IF; END $binding$;
  CREATE TABLE IF NOT EXISTS test_usage(mailbox_id bigint references mailbox,reserved_at timestamptz not null,n integer not null);
  CREATE INDEX IF NOT EXISTS test_usage_at ON test_usage(reserved_at);
  CREATE TABLE IF NOT EXISTS permission (
@@ -92,8 +100,11 @@ export function classify(parsed){
  const subject=parsed.subject||'';
  const text=(parsed.text||'').split(/^(?:\s*>|On .{1,500}wrote:|From:\s|[-_]{3,}|Sent from my |Regards,|Best regards,)/im)[0].trim();
  const auto=parsed.headers?.get('auto-submitted');
- if((auto&&auto!=='no')||/^(out of office|automatic reply|auto.?reply|away from)/i.test(subject)||/\b(?:i am|i.m|currently) (?:currently )?out of (?:the )?office\b/i.test(text))return 'Automated';
- if(/\b(unsubscribe|remove me|do not (?:email|contact)|stop (?:emailing|contacting|sending)|opt[ -]?out)\b|^(?:please )?stop[.!, ]*$/im.test(text)||/^(?:re:\s*)?(?:stop|unsubscribe|opt out)$/i.test(subject.trim()))return 'Opt-out';
+ if(/\b(unsubscribe|remove me|do not (?:email|contact)|stop (?:emailing|contacting|sending)|opt[ -]?out)\b|^(?:please )?(?:stop|remove)[.!, ]*$/im.test(text)||/^(?:re:\s*)?(?:stop|remove|unsubscribe|opt out)$/i.test(subject.trim()))return 'Opt-out';
+ if(/auto-(replied|generated|notified)/i.test(auto)||parsed.headers?.get('x-autoreply')||parsed.headers?.get('x-autorespond')||
+    /auto_reply/i.test(parsed.headers?.get('precedence'))||
+    /\b(automatic reply|auto[- ]?reply|out[- ]of[- ]office|ooo|away from (the )?office|on (annual )?leave)\b/i.test(subject)||
+    /^(i am|i.m|we are|we.re|currently) (currently )?(out of (the )?office|away|on (annual )?leave)\b/i.test(text))return 'Automated';
  if(/\b(not interested|no thanks|no thank you|not a fit)\b/i.test(text))return 'Cold';
  if(/\b(interested|let.s (talk|meet)|schedule a call|book a meeting)\b/i.test(text))return 'Hot';
  if(/\b(more (details|information)|tell me more|send details)\b/i.test(text))return 'Warm';
@@ -137,3 +148,94 @@ export function joinLetter(body,footer){
 }
 
 export const normalizeFields=html=>(html||'').replace(/\{\{?\s*(First Name|Last Name|Full Name|Email|LinkedIn URL)\s*\}\}?/gi,(_,s)=>'{'+({'first name':'F1','last name':'F2','full name':'Full name',email:'Email ID','linkedin url':'Linkdln Link'}[s.toLowerCase()])+'}').replace(/\{\{([^{}]+)\}\}/g,'{$1}');
+
+// A delivery retains the version that was actually submitted. The enrollment
+// retains the initial assignment, even when the next template is republished.
+export function nextDue(now,zone,v,gap){
+ if(gap===0)return now.toISO();
+ let d=now.setZone(zone).startOf('day');
+ const holidays=new Set(v.holidays);
+ while(gap>0){
+   d=d.plus({days:1});
+   if(v.days.includes(d.weekday-1)&&!holidays.has(d.toISODate()))gap--
+ }
+ return d.toISO()
+}
+
+export async function refreshPending(db,versions,calendar,testing){
+ const active=await db.query(`select distinct coalesce(v.branding->>'key','A') letter from delivery d join sequence_version v on v.id=d.version_id
+   where d.state in ('pending','claimed')`);
+ for(const {letter} of active.rows)if(!Object.hasOwn(versions,letter)){
+   throw Object.assign(Error('Version '+letter+' still has contacts. Keep that version and disable it for new contacts.'),{public:true})
+ }
+ const removed=await db.query(`update delivery set state='cancelled',detail='Step removed at publication'
+   where state='pending' and step>$1`,[calendar.gaps.length]);
+ const pending=await db.query(`select d.message_id,d.step,c.zone,t.gap_days,t.version_id,prev.accepted_at from delivery d
+   join contact c on c.id=d.contact_id join sequence_version v on v.id=d.version_id
+   join template t on t.step=d.step and t.version_id=($1::jsonb->>coalesce(v.branding->>'key','A'))::bigint
+   left join delivery prev on prev.contact_id=d.contact_id and prev.step=d.step-1 and prev.state='accepted'
+   where d.state='pending'`,[JSON.stringify(versions)]);
+ const cache=new Map();
+ for(let start=0;start<pending.rows.length;start+=1000){
+   const updates=pending.rows.slice(start,start+1000).map(({message_id,version_id,accepted_at,zone,gap_days,step})=>{
+     let due=null;
+     if(step){
+       if(!accepted_at)throw Error('Previous acceptance unavailable');
+       const at=DateTime.fromJSDate(accepted_at);
+       if(testing)due=at.plus({minutes:gap_days}).toISO();
+       else if(!gap_days)due=at.toISO();
+       else{
+         const key=zone+at.setZone(zone).toISODate()+':'+gap_days;
+         if(!cache.has(key))cache.set(key,nextDue(at,zone,calendar,gap_days));
+         due=cache.get(key)
+       }
+     }
+     return {message_id,version_id,due}
+   });
+   await db.query(`update delivery d set version_id=x.version_id,due_at=coalesce(x.due,d.due_at)
+     from jsonb_to_recordset($1::jsonb) x(message_id text,version_id bigint,due timestamptz)
+     where d.message_id=x.message_id and d.state='pending'`,[JSON.stringify(updates)])
+ }
+ return {updated:pending.rowCount,removed:removed.rowCount}
+}
+
+const stamp=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Kolkata',weekday:'long',year:'numeric',month:'long',day:'numeric',hour:'numeric',minute:'2-digit',hour12:true});
+export function thread(parts,from,to){
+ const [current,...previous]=parts;
+ let html=current.html,text=current.text;
+ for(const item of previous){
+   const sent=stamp.format(new Date(item.accepted_at))+' IST';
+   const fields=[['From',from],['Sent',sent],['To',to],['Subject',item.subject]];
+   text+='\n\n----------------\n'+fields.map(([k,v])=>k+': '+v).join('\n')+'\n\n'+item.text;
+   html+='<div style="border-top:1px solid #999;margin:18px 0 10px 0;"></div><p style="margin:0 0 10px 0;">'+fields.map(([k,v])=>'<b>'+k+':</b> '+escapeText(v)).join('<br>')+'</p>'+item.html
+ }
+ return {subject:current.subject,text,html,inReplyTo:previous[0]?.message_id,references:previous.at(-1)?.message_id}
+}
+
+export async function sequenceMessage(db,id){
+ const {rows}=await db.query(`select d.step,d.accepted_at,d.message_id,m.address,m.display_name,c.email,e.merge_snapshot,t.subject custom,
+   v.subject,v.branding,t.body,t.html,v.signature,v.footer_html
+   from delivery selected join delivery d on d.contact_id=selected.contact_id and d.mailbox_id=selected.mailbox_id
+   join mailbox m on m.id=d.mailbox_id join contact c on c.id=d.contact_id join enrollment e on e.contact_id=d.contact_id
+   join sequence_version v on v.id=d.version_id join template t on t.version_id=v.id and t.step=d.step
+   where selected.message_id=$1 and (d.message_id=selected.message_id or (d.step<selected.step and d.state='accepted'))
+   order by d.step desc`,[id]);
+ if(!rows.length)return null;
+ const parts=rows.map(d=>{
+   const values={...d.merge_snapshot,'Sender Name':senderName(d.branding?.sender||d.merge_snapshot['Sender Name'])};
+   const fill=(s,escape=false)=>s.replace(/\{([^{}]+)\}/g,(_,k)=>{
+     const value=Object.hasOwn(values,k.trim())?values[k.trim()]??'':'';
+     return escape?escapeText(value):value
+   });
+   const format=(html,text)=>html?cleanLetter(fill(html,true)):escapeText(fill(text)).replace(/\n/g,'<br>');
+   const brand=d.step?{}:d.branding||{};
+   const logo=brand.logo?'<img width="160" alt="Logo" src="'+escapeText(brand.logo)+'">':'';
+   const disclaimer=brand.disclaimer?'<p style="font-size:11px">'+escapeText(brand.disclaimer).replace(/\n/g,'<br>')+'</p>':'';
+   return {message_id:d.message_id,accepted_at:d.accepted_at,
+     subject:(d.custom?'':d.step?'Re: ':'')+fill(d.custom||d.subject).replace(/[\r\n]/g,' '),
+     html:joinLetter(format(d.html,d.body),format(d.footer_html,d.signature))+logo+disclaimer,
+     text:fill(d.body).trimEnd()+'\n\n'+fill(d.signature).trimStart()+(brand.disclaimer?'\n\n'+brand.disclaimer:'')}
+ });
+ const first=rows[0];
+ return thread(parts,senderName(first.merge_snapshot['Sender Name']||first.display_name)+' <'+first.address+'>',first.email)
+}

@@ -94,7 +94,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    finally{lock(false);running.current=false}
  }
  function save(){
-   if(info.live&&!paused&&!window.confirm(sandbox?'Publish in Testing? Approved test contacts can receive real emails.':'Publish the current drafts, calendar and schedule? Eligible contacts can start receiving email automatically.'))return;
+   if(info.live&&!paused&&!window.confirm('Pending follow-ups will use the new content and gaps from the last send. Removed steps will be cancelled. A shorter gap can make mail due now.\n\n'+(sandbox?'Publish in Testing? Approved test contacts can receive real emails.':'Publish the current drafts, calendar and schedule? Eligible contacts can start receiving email automatically.')))return;
    execute(async()=>{
      apply();
      if(sandbox){
@@ -105,9 +105,10 @@ export default function Outreach({onSwitchPortal,onLogout}){
      const r=await request('save',{revision:sandbox?info.config.revision:revision,stamps:sandbox?undefined:Object.fromEntries(copies.map(c=>[c.section,c.stamp])),value:{settings:{...settings,startAt},days,holidays:entries.dates,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design:targetDesign}});
      const published=await request('status');
      if(published.config.revision!==r.revision||!equal(published.config.value.holidays,entries.dates))throw Error('Publication could not be verified. Refresh to check campaign status.');
-     if(sandbox)return 'Test campaign published. Live sending settings unchanged.';
+     const changes=r.updated+' pending steps updated · '+r.removed+' removed.';
+     if(sandbox)return 'Test campaign published. Live sending settings unchanged. '+changes;
      if(!settings.startAt)setSettings(old=>({...old,startAt:old.startAt||startAt}));
-     setCopies([]);setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
+     setCopies([]);setRevision(r.revision);return 'Saved. Existing senders and version letters kept. '+changes
    })
  }
  function persist(){
@@ -318,9 +319,13 @@ export default function Outreach({onSwitchPortal,onLogout}){
  </section>}
  {priorHolidays.length>0&&<div className="oc-edited">Earlier test dates · {priorHolidays.join(', ')} <button disabled={saving} onClick={()=>setHolidays([...new Set([...holidays,...priorHolidays])].sort())}>Include previous test dates</button></div>}
  <Holidays {...{holidays,setHolidays,picker,setPicker,text,type,entries,apply,saving}} save={keep} stored={baseline.calendar.holidays} published={info.config.value.holidays||[]}/>
- <h3>Follow-up timing</h3><p>{sandbox?'0 minutes means the next available slot.':'0 means the same working day, subject to mailbox spacing and available hours.'}</p>
+ <h3>Follow-up timing</h3>
+ <p>Each gap starts when the mail server accepts the previous email. Publishing recalculates pending steps. Contacts keep their mailbox and version letter, even if you turn that version off for new contacts.</p><p>{sandbox?'0 minutes means the next available slot.':'0 means the same working day, subject to mailbox spacing and available hours.'}</p>
  <button onClick={()=>go(2,'testing')}>Testing mode · minutes →</button>
  <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · {sandbox?"minutes":"working days"}<input type="number" min="0" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
+ {(design.variants||[]).length>0&&<><h3>Timing by version</h3><p>Select a gap to edit it in Drafts. Save drafts to keep version overrides.</p>
+ {design.variants.map(v=><div key={v.key} className="olab-days"><strong>{v.key} · {info?.sharedSectors?.find(x=>String(x.id)===String(v.sector))?.name||'Shared audience'}{v.off?' · Existing contacts only':''}</strong>
+ {gaps.map((g,i)=><button key={i} onClick={()=>{setStep(i+1);go(2,{version:v.key})}}>Follow-up {i+1} · {v.steps?.[i+1]?.gap??g} {sandbox?'min':'days'}{v.steps?.[i+1]?.gap==null?' (default)':''}</button>)}</div>)}</>}
  {sandbox?<p>Test intervals · {gaps.join(' → ')} minutes</p>:dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={i}>{i?'Follow-up '+i:'First email'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 0–90 working days.</p>}</article>
  </>}
  {tab===14&&<ImportIssues file={file} go={go}/>}
@@ -356,7 +361,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&<button className="ol-primary" disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>go(2)}>Preview draft →</button></>}</article>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
- {info&&tab===2&&<DraftStudio testing={initial==='testing'} info={{...info,config:{...info.shared,manual_paused:info.config.manual_paused},sectors:info.sharedSectors}} {...{execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings:preview,setPreview}}/>}
+ {info&&tab===2&&<DraftStudio initialVersion={initial?.version} testing={initial==='testing'} info={{...info,config:{...info.shared,manual_paused:info.config.manual_paused},sectors:info.sharedSectors}} {...{execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings:preview,setPreview}}/>}
  {tab===3&&info&&<article><button onClick={()=>go(2,'testing')}>Testing mode · send a real sequence to one address →</button><h3>Daily selection · saved database</h3><SelectionTest/></article>}
  {tab===3&&<article><h3>Test contact allocation</h3><p className="oc-edited">Simulation only · This test never sends mail. The campaign control above applies to live automation.</p><section><label>Simulated mailboxes<input type="number" disabled={busy} min="1" max="1000" value={simulatedBoxes} onChange={e=>{setSimulation(e.target.value===''?'':Number(e.target.value));setFile(f=>({...f,allocation:null}))}}/></label><button disabled={busy} onClick={()=>{setSimulation(null);setFile(f=>({...f,allocation:null}))}}>Reset to {boxes} mailboxes</button></section><p>Rotates through test mailboxes in file order. A company can use each sender once. This preview covers the current file only.</p>
  {!file.summary?.valid?<button onClick={()=>go(1)}>Check a contact list</button>:<button className="ol-primary" disabled={!valid||busy||!Number.isInteger(simulatedBoxes)||simulatedBoxes<1||simulatedBoxes>1000} onClick={()=>run({plan:Array.from({length:simulatedBoxes},(_,i)=>({id:i+1,room:Math.min(fresh,available)}))})}>Prepare test queue</button>}

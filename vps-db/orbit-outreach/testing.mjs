@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {action,check,email,transaction} from './api.mjs';
 import {upgrade,manualDefaults,usage,health} from './safeguards.mjs';
 import {previewSelection,plan,dispatch} from './dispatch.mjs';
-import {attachment,receive,send,envelope} from './mail.mjs';
+import {isDeliveryReport,attachment,receive,send,envelope} from './mail.mjs';
 
 export async function startTesting(url,live){
  const target=new URL(url);
@@ -74,7 +74,7 @@ export async function startTesting(url,live){
  async function incoming(box,validity,uid,parsed){
    const refs=[parsed.inReplyTo,...[parsed.references].flat()].filter(Boolean);
    const sender=parsed.from?.value?.[0]?.address?.toLowerCase();
-   const bounce=/^(mailer-daemon|postmaster)@/i.test(sender||'');
+   const bounce=isDeliveryReport(parsed);
    if(bounce)refs.push(...((parsed.text||'').match(/<[^<>\s]+@[^<>\s]+>/g)||[]));
    if(!refs.length)return false;
    return use(async db=>{

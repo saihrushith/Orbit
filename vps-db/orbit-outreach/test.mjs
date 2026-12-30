@@ -1,4 +1,4 @@
-import {upgrade,classify} from './safeguards.mjs';
+import {upgrade,classify,nextDue} from './safeguards.mjs';
 import {randomUUID} from 'node:crypto';
 import nodemailer from 'nodemailer';
 import {simpleParser} from 'mailparser';
@@ -19,6 +19,12 @@ test('isolated schema',async()=>{
  await db.query('set search_path=orbit_outreach,pg_catalog');
  await db.query('update config set paused=true'); // legacy default
  await upgrade(db);await upgrade(db);
+ const friday=DateTime.fromISO('2027-01-01T12:00',{zone:'Australia/Sydney'});
+ const calendar={days:[0,1,2,3,4],holidays:['2027-01-04']};
+ assert.equal(nextDue(friday,friday.zoneName,calendar,0),friday.toISO());
+ assert.match(nextDue(friday,friday.zoneName,calendar,2),/^2027-01-06/);
+ assert.equal(classify({subject:'REMOVE',text:'I am away'}),'Opt-out');
+ assert.equal(classify({subject:'Re: OOO',text:'Away'}),'Automated');
  assert.equal(classify({text:'STOP'}),'Opt-out');
  assert.equal(classify({text:'Interested\nOn Wednesday wrote:\nUnsubscribe'}),'Hot');
  assert.equal(classify({text:'Out',headers:new Map([['auto-submitted','auto-replied']])}),'Automated');
@@ -74,6 +80,7 @@ test('isolated schema',async()=>{
  assert.equal(out.length,1);assert.equal(out[0].html,'<strong>Hey</strong>');
  assert.equal((await call({op:'outgoing',messageId:scheduled.message_id})).state,'accepted');
  assert.equal((await call({op:'status'})).config.paused,true);
+ const trialMail=[];
  const trial={op:'startTest',run:randomUUID(),box:ids[0],to:'studio@example.com',steps:[0,0,2,1].map((minutes,i)=>({minutes,subject:'Trial '+i,body:'Example',html:'<p>Hello</p>'}))};
  await assert.rejects(call({...trial,to:'bad,second@example.com'}));
  await call(trial);await call(trial);
@@ -82,13 +89,16 @@ test('isolated schema',async()=>{
  const at=DateTime.now().plus({seconds:2});
  const simulate=async time=>{
    await db.query('update mailbox set checked_at=$1,next_send_at=null where id=$2',[time.toISO(),ids[0]]);
-   await dispatch(db,ids[0],async(_,m)=>{assert.equal(m.to,trial.to);assert.match(m.subject,/^\[Test\]/);return {at:time}},time)
+   await dispatch(db,ids[0],async(_,m)=>{trialMail.push(m);assert.equal(m.to,trial.to);assert.match(m.subject,/^\[Test\]/);return {at:time}},time)
  };
  await simulate(at);await simulate(at);await simulate(at.plus({minutes:1}));
  assert.deepEqual((await progress()).map(x=>x.state),['accepted','accepted','pending']);
  await simulate(at.plus({minutes:2}));await simulate(at.plus({minutes:3}));
  assert.equal((await progress()).filter(x=>x.state==='accepted').length,4);
  const cancelRun=randomUUID();
+ assert.equal(trialMail[3].references,trialMail[0].messageId);
+ assert.equal(trialMail[3].inReplyTo,trialMail[2].messageId);
+ assert.equal(trialMail[3].text.match(/From: /g).length,3);
  await call({...trial,run:cancelRun});await call({op:'stopTest',run:cancelRun});
  assert.equal((await call({op:'testProgress',run:cancelRun}))[0].state,'cancelled');
  await db.query("delete from manual where recipient='studio@example.com';update mailbox set next_send_at=null,checked_at=null");
@@ -148,6 +158,9 @@ test('isolated schema',async()=>{
  assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);assert.match(sent[0][1].html,/Unsubscribe/);
  assert.ok(sent[0][1].html.includes('<b>Hi Sam</b><div style="margin:12px 0 0">Sender</div>'));
  assert.equal((await call({op:'variantResults'})).find(r=>r.letter==='B').assigned,2);
+ await assert.rejects(call({op:'save',value,revision:1}),/Version B/);
+ const refreshed=await call({op:'save',revision:1,value:{...value,drafts:['New initial','Revised follow-up'],design:{variants:[{...design.variants[0],off:true}]}}});
+ assert.equal(refreshed.updated,2);
  const reply={from:{value:[{address:sent[0][1].to}]},messageId:'<reply@example.com>',subject:'Hello',text:'Interested',html:'<h2>Interested</h2>'};
  for(let i=0;i<2;i++)await receive(db,{id:ids[0],address:'1@example.org'},'1',12,reply);
  assert.equal((await call({op:'inbox'})).length,1);
@@ -189,6 +202,8 @@ test('isolated schema',async()=>{
  const html=await simpleParser('Content-Type: text/html; charset=utf-8\r\n\r\n<p>Confirm meeting</p>');
  assert.ok(html.text.includes('Confirm meeting'));
  assert.equal(parsed.subject,'Checking in');
+ assert.match(parsed.text,/Revised follow-up[\s\S]+Hello/);
+ assert.doesNotMatch(parsed.text,/New initial/);
  assert.equal(parsed.from.value[0].name,'Sender');
  assert.equal(parsed.from.value[0].address,'sender@example.org');
  assert.ok(parsed.text.startsWith('Following up\n\nSender'));
@@ -214,7 +229,7 @@ test('isolated schema',async()=>{
  await db.query('update mailbox set enabled=false');
  await db.query("insert into mailbox(address,display_name,secret_ref,enabled,verified_at) select 'm'||i||'@test.example','Staff','dummy',true,now() from generate_series(1,100) i");
  await db.query("insert into contact(email,company_key,zone) select 'row'||i||'@test.example','domain'||(i/3),'Australia/Perth' from generate_series(1,200000) i");
- await call({op:'save',revision:1,value:{...value,settings:{...value.settings,fresh:30,limit:100}}});
+ await call({op:'save',revision:2,value:{...value,settings:{...value.settings,fresh:30,limit:100}}});
  const next=now.plus({days:6});
  // The later synthetic import fills unused slots on the same day.
  const earlier=next.minus({minutes:6});
