@@ -22,14 +22,20 @@ export function DownloadRows({rows,name}){
  return <><button disabled={busy||!rows.length} onClick={download}><Download/>{busy?'Preparing…':'Download Excel'}</button>{error&&<span role="alert">{error}</span>}</>
 }
 
+function range(n,patch){
+   const date=new Date(new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'})+'T00:00Z');
+   const to=date.toISOString().slice(0,10);
+   date.setUTCDate(date.getUTCDate()-n+1);
+   patch({from:date.toISOString().slice(0,10),to})
+ }
 export function Dates({filter,patch}){
- return <>{['from','to'].map(k=><label key={k}>{k==='from'?'From':'To'} · IST<input type="date" min={k==='to'?filter.from:undefined} max={k==='from'?filter.to:undefined} value={filter[k]||''} onChange={e=>patch({[k]:e.target.value})}/></label>)}</>
+ return <><div className="oc-quick">{[1,7,30].map(n=><button key={n} onClick={()=>range(n,patch)}>{n===1?'Today':'Last '+n+' days'}</button>)}</div>{['from','to'].map(k=><label key={k}>{k==='from'?'From':'To'} · IST<input type="date" min={k==='to'?filter.from:undefined} max={k==='from'?filter.to:undefined} value={filter[k]||''} onChange={e=>patch({[k]:e.target.value})}/></label>)}</>
 }
 const stepName=n=>({'-1':'Manual','-2':'Matched incoming','-3':'Bounced','-4':'Automated','-5':'Other incoming','0':'First email'})[n]||'Follow-up '+n;
 export function Report({info,refresh}){
  const [filter,set]=useState({}),[period,change]=useState('Day'),[events,show]=useState([]),[error,fail]=useState('');
- const patch=x=>set({...filter,...x});
- useEffect(()=>{let active=true;request('report',filter).then(r=>{if(active){show(r);fail('')}}).catch(e=>{if(active)fail(e.message)});return ()=>{active=false}},[filter,refresh]);
+ const patch=x=>{show([]);fail('');set({...filter,...x})};
+ useEffect(()=>{let active=true;if(filter.from&&filter.to&&filter.from>filter.to)return;request('report',filter).then(r=>{if(active){show(r);fail('')}}).catch(e=>{if(active){show([]);fail(e.message)}});return ()=>{active=false}},[filter,refresh]);
  const grouped={},counts={};
  for(const {day,step,n} of events){
    const key=period==='Day'?day:day.slice(0,7),row=grouped[key]??={[period]:key};
@@ -38,17 +44,18 @@ export function Report({info,refresh}){
  }
  const steps=Object.keys(counts).map(Number).sort((a,b)=>a-b),rows=Object.values(grouped);
  return <article><div className="ol-line"><h3>Sequence funnel</h3><DownloadRows rows={rows} name="Activity"/></div>
- <section><Dates {...{filter,patch}}/><label>Sending account<select value={filter.box||''} onChange={e=>patch({box:e.target.value})}><option value="">All accounts</option>{info.boxes.map(b=><option key={b.id} value={b.id}>{b.address}</option>)}</select></label><button onClick={()=>set({})}>Clear filters</button></section>
+ <section><Dates {...{filter,patch}}/><label>Sending account<select value={filter.box||''} onChange={e=>patch({box:e.target.value})}><option value="">All accounts</option>{info.boxes.map(b=><option key={b.id} value={b.id}>{b.address}</option>)}</select></label><button onClick={()=>{show([]);fail('');set({})}}>Clear filters</button></section>
+ {filter.from&&filter.to&&filter.from>filter.to&&<p role="alert">Choose an end date on or after the start date.</p>}
  {error&&<p role="alert">{error}</p>}
- {steps.filter(k=>k>=0).map(k=><div key={k} className="ol-funnel"><span>{stepName(k)}</span><progress value={counts[k]} max={Math.max(...Object.values(counts))}/><b>{counts[k]}</b></div>)}
+ {steps.filter(k=>k>=0).map(k=><div key={k} className="ol-funnel"><span>{stepName(k)}</span><progress value={counts[k]} max={Math.max(...steps.filter(n=>n>=0).map(n=>counts[n]))}/><b>{counts[k]}</b></div>)}
  <div className="olab-days">{['Day','Month'].map(k=><button key={k} aria-pressed={period===k} onClick={()=>change(k)}>{k} by {k.toLowerCase()}</button>)}</div>
- {!rows.length?<p>No activity in this range.</p>:<table><thead><tr><th>{period}</th>{steps.map(k=><th key={k}>{stepName(k)}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row[period]}><td>{row[period]}</td>{steps.map(k=><td key={k}>{row[stepName(k)]||0}</td>)}</tr>)}</tbody></table>}
+ {!rows.length?<p>No activity in this range.</p>:<table className="oc-cards"><thead><tr><th>{period}</th>{steps.map(k=><th key={k}>{stepName(k)}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row[period]}><td>{row[period]}</td>{steps.map(k=><td data-label={stepName(k)} key={k}>{row[stepName(k)]||0}</td>)}</tr>)}</tbody></table>}
  </article>
 }
 export function EditFields({row,execute}){
  const [fields,set]=useState({});
  return <details><summary>Edit contact</summary><p>Existing campaign messages keep their original details.</p>
- {['Full name','F1','F2','Designation','Company Name','Industry','Employee Size','Linkdln Link'].map(k=><label key={k}>{k}<input maxLength={500} value={fields[k]??row.fields[k]??''} onChange={e=>set({...fields,[k]:e.target.value})}/></label>)}
+ {['Full name','F1','F2','Designation','Company Name','Industry','Employee Size','Linkdln Link'].map(k=><label key={k}>{{F1:'First name',F2:'Last name','Linkdln Link':'LinkedIn URL'}[k]||k}<input maxLength={500} value={fields[k]??row.fields[k]??''} onChange={e=>set({...fields,[k]:e.target.value})}/></label>)}
  <button disabled={!Object.keys(fields).length} onClick={()=>execute(async()=>{await request('editFields',{id:row.id,fields,original:row.fields});set({});return 'Contact updated'})}>Save contact</button></details>
 }
 export function Latest({refresh,go}){

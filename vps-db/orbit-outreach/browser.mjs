@@ -24,7 +24,7 @@ try{
  const page=await browser.newPage();
  let external=0;await page.route('https://example.org/**',route=>{external++;return route.abort()});
  page.setDefaultTimeout(10000);
- page.on('pageerror',e=>console.log('Page error',e.message));
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:5199/');
  const click=name=>page.getByRole('button',{name,exact:true}).first().click();
  await page.getByText(/Service connected/).waitFor();
@@ -72,7 +72,7 @@ try{
  page.once('dialog',dialog=>dialog.accept());
  await click('Import checked contacts into selected sector');
  await page.getByText(/2 new contacts. 2 consent records added/).waitFor();
- await click('Test queue');await click('Prepare test queue');await page.getByText(/2 selected/).waitFor();
+ await click('Test queue');await page.getByLabel('Simulated mailboxes').fill('4');await click('Prepare test queue');await page.getByText(/2 selected/).waitFor();
  await click('Contacts');
  const book=new Excel.Workbook(),sheet=book.addWorksheet('Contacts');
  sheet.addRows([['Email','First Name','State'],['new@fixture.test','Aria','SA']]);
@@ -83,7 +83,10 @@ try{
  await page.getByText(/Saved\. Existing/).waitFor();
  await page.reload();await page.getByText(/Service connected/).waitFor();
  await click('Drafts');await click('Follow-up 2');assert.equal(await page.getByRole('textbox',{name:'Campaign message'}).innerText(),'New follow up');
- await click('Prepare test email');await page.getByLabel('Subject',{exact:true}).waitFor();page.once('dialog',dialog=>dialog.accept());await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
+ await click('Prepare test email');await page.getByLabel('Subject',{exact:true}).waitFor();const testSubject=await page.getByLabel('Subject',{exact:true}).inputValue();
+ await click('Sheet');await click('New email');
+ assert.equal(await page.getByLabel('Subject',{exact:true}).inputValue(),testSubject);
+ page.once('dialog',dialog=>dialog.accept());await click('Discard message');await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
  await page.getByText('Edit contact',{exact:true}).first().click();await page.locator('details[open]').getByLabel('Designation',{exact:true}).first().fill('Director');await click('Save contact');await page.getByText('Contact updated',{exact:true}).waitFor();await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
  const frame=page.frameLocator('iframe[title="Formatted email"]');
  await frame.getByRole('heading',{name:'Interested'}).waitFor();
@@ -108,7 +111,7 @@ try{
  await click('Overview');await page.locator('.olab-chart').waitFor();await page.locator('.olab-chart small').last().waitFor();await click('Analytics');await page.locator('meter').first().waitFor();
  await click('Month by month');await page.locator('progress').first().waitFor();
  const pending=page.waitForEvent('download');await click('Download Excel');assert.equal((await pending).suggestedFilename(),'Orbit-Activity.xlsx');
- await click('Mailboxes');await page.getByText('Verify account',{exact:true}).waitFor();
+ await click('Mailboxes');await page.getByText('Connect Hostinger accounts').click();await page.getByText('Verify account',{exact:true}).waitFor();
  const accounts=new Excel.Workbook();
  accounts.addWorksheet('Mailboxes').addRows([['Email','Password'],['demo@example.org','dummy test value']]);
  await page.getByLabel('Bulk connection').setInputFiles({name:'mailboxes.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(await accounts.xlsx.writeBuffer())});
@@ -123,6 +126,7 @@ try{
  await page.getByText('Use as new email').waitFor();
  await click('Close conversation');
  await click('Notifications');
+
  assert.equal(await page.getByText(/Incoming mail ·/).count(),0);
  await click('New email');
  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Hello from Orbit');
@@ -136,5 +140,24 @@ try{
  await page.getByRole('button',{name:'Resume campaign'}).waitFor();
  await page.reload();
  await page.getByText('Campaign paused',{exact:true}).first().waitFor();
+ await click('Contacts');
+ await page.locator('input[type=file]').setInputFiles({name:'errors.csv',mimeType:'text/csv',buffer:Buffer.from('Email ID,State\n'+'bad,WA\n'.repeat(35))});
+ await click('Check rows');await click('Review all skipped rows →');
+ await click('Next');await page.getByText('Row 36 · Invalid email').waitFor();
+ const download=page.waitForEvent('download');await click('Download all issues (CSV)');
+ const csv=await (await download).createReadStream();
+ let content='';for await(const chunk of csv)content+=chunk;
+ assert.equal(content.trim().split('\n').length,36);
+ for(const width of [1440,390]){
+   await page.setViewportSize({width,height:900});
+   for(const name of ['Overview','Inbox','Sent','New email','Notifications','Drafts','Mail operations','Custom queue','Test queue','Analytics','Contacts','Sheet','Import issues','Mailboxes','Schedule','Follow-up gaps']){
+     if(width===390)await page.getByLabel('Open navigation').click();
+     await page.locator('aside').getByRole('button',{name,exact:true}).click();
+     await page.getByRole('heading',{name,exact:true,level:1}).waitFor();
+     await page.getByText('Loading…',{exact:true}).first().waitFor({state:'hidden'});
+     assert.equal(await page.locator('main').evaluate(m=>m.scrollWidth>m.clientWidth+2),false,name+' overflow at '+width)
+   }
+ }
+ assert.deepEqual(errors,[]);
  console.log('Outreach browser integration passed')
 }finally{await browser?.close();await site?.close();service.kill()}
