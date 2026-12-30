@@ -1,3 +1,4 @@
+import Notifications from './Notifications';
 import RichEmailEditor from '../RichEmailEditor';
 import {Library,LetterPreview,htmlOf,textOf} from './Studio';
 import Launch from './Launch';
@@ -39,6 +40,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    const stamp=++generation.current;
    const next=await request('status');
    if(!mounted.current||stamp!==generation.current)return;
+   next.alerts=next.alerts.filter(a=>!/^incoming mail/i.test(a.info));
    if(next.safety)next.review=await request('review').catch(()=>null);
    if(!mounted.current||stamp!==generation.current)return;
    setInfo(next);bump(x=>x+1);
@@ -249,7 +251,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&tab===4&&<Mailboxes {...{info,execute}}/>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} initial={tab===7?initial:null} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===8&&<Composer go={go} initial={initial} {...{info,execute}}/>}
- {info&&tab===10&&<article><h3>Account and delivery activity</h3>{!info.alerts.length&&!info.boxes.some(b=>b.issue)&&<p>No mailbox issues or recent events.</p>}{info.boxes.filter(b=>b.issue).map(b=><p key={b.id}>{b.address} · {b.issue}</p>)}{info.alerts.map(a=><p key={a.id}>{new Date(a.happened_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {a.info}</p>)}</article>}
+ {info&&tab===10&&<Notifications info={info} go={go}/>}
  {file.error&&<p role="alert">{file.error}</p>}
  {tab===0&&<Schedule {...{settings,update,number,days,setDays,pauseAt,setPauseAt,valid,available,drafts,info,go}}/>}
  {tab===1&&<article><h3>Check a contact list</h3><p>CSV, TSV or first worksheet of an XLSX file. Only Email ID is required. Additional columns can be used in drafts.</p>

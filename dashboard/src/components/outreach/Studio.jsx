@@ -6,6 +6,7 @@ import {outreachHtmlToText} from '../../lib/outreachEmail';
 import {attachmentProblem,readAttachment,cleanFileName} from '../../lib/attachments';
 import {request} from './Panels';
 import {emailDocument} from './emailDocument';
+import {replyRecipients} from './replyRecipients';
 import {render} from './planner';
 
 export const textOf=html=>outreachHtmlToText(html.replace(/<a\b[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/gi,'$2 ($1)'));
@@ -33,7 +34,7 @@ export function Library({value,apply,execute}){
 }
 const emailAddress=v=>(v?.match(/<([^>]+)>/)?.[1]||v||'').trim().toLowerCase();
 const enabledBox=info=>info.boxes.filter(b=>b.enabled);
-export function Studio({parent,info,execute,initial,go}){
+export function Studio({parent,info,execute,initial,go,headers,replyControl}){
  const senders=enabledBox(info);
  const [form,set]=useState(()=>({box:parent?.mailbox_id||initial?.box||(senders.length===1?senders[0].id:''),...initial,html:initial?.html||htmlOf(initial?.body)}));
  const [copies,more]=useState(false),[later,schedule]=useState(false),[preview,show]=useState(false),[problem,fail]=useState(''),[sending,lock]=useState(false);
@@ -42,9 +43,30 @@ export function Studio({parent,info,execute,initial,go}){
  const box=senders.find(b=>String(b.id)===String(form.box));
  const domain=info.review?.domains?.find(d=>d.domain===box?.address.split('@')[1]);
  const config=info.config.value,limits=config.settings||info.manualDefaults||{};
- const to=parent?.sender||emailAddress(form.to),subject=parent?'Re: '+(parent.subject||'').replace(/^re:\s*/i,''):form.subject;
+ const group=parent?replyRecipients(parent,headers):null;
+ const [mode,setMode]=useState('');
+ const added=useRef([]);
+ const to=group?.to||emailAddress(form.to),subject=parent?'Re: '+(parent.subject||'').replace(/^re:\s*/i,''):form.subject;
  const patch=v=>set(old=>({...old,...v}));
- const reason=!info.mailStudio?'Refresh after the mail service updates.':!info.live?'Delivery or inbox sync is off.':info.config.manual_paused?'Manual mail is on hold. Resume it under Mail operations.':!senders.length?'Enable a verified account under Mailboxes.':!box?'Choose a sender.':box.issue||(!box.checked_at?'Waiting for initial inbox sync.':domain?.reason?'Domain on hold · '+domain.reason:!to||!/^\S+@\S+\.\S+$/.test(to)?'Enter a recipient email.':!subject?.trim()?'Add a subject.':!form.body?.trim()?'Write a message.':later&&!form.when?'Choose a date and time.':form.loadingFiles?'Reading attachments…':'');
+ React.useImperativeHandle(replyControl,()=>({start(all){
+   const current=(form.cc||'').split(/[,;]/).map(s=>s.trim().toLowerCase()).filter(Boolean);
+   const extra=group.cc.filter(s=>!current.includes(s));
+   if(all){
+     added.current=[...new Set([...added.current,...extra])];
+     patch({cc:[...current,...extra].join(', ')});
+     setMode(!group.known?'The original recipient list is unavailable. Check To and Cc before sending.':group.cc.length?'Reply all · Review To and Cc before sending.':'Only the sender is on this conversation.')
+   }else{
+     patch({cc:current.filter(s=>!added.current.includes(s)).join(', ')});
+     added.current=[];setMode('')
+   }
+   show(false);
+   requestAnimationFrame(()=>{
+     const container=document.getElementById('studio-reply');
+     container?.scrollIntoView({block:'start'});
+     container?.querySelector('[contenteditable=true]')?.focus({preventScroll:true})
+   })
+ }}));
+ const reason=parent&&!headers?'Loading recipients…':!info.mailStudio?'Refresh after the mail service updates.':!info.live?'Delivery or inbox sync is off.':info.config.manual_paused?'Manual mail is on hold. Resume it under Mail operations.':!senders.length?'Enable a verified account under Mailboxes.':!box?'Choose a sender.':box.issue||(!box.checked_at?'Waiting for initial inbox sync.':domain?.reason?'Domain on hold · '+domain.reason:!to||!/^\S+@\S+\.\S+$/.test(to)?'Enter a recipient email.':!subject?.trim()?'Add a subject.':!form.body?.trim()?'Write a message.':later&&!form.when?'Choose a date and time.':form.loadingFiles?'Reading attachments…':'');
  const field=(key,label,type='text',placeholder='')=><label className="studio-line"><span>{label}</span><input type={type} placeholder={placeholder} value={form[key]||''} onChange={e=>patch({[key]:e.target.value})}/></label>;
  async function addFiles(e){
    const files=Array.from(e.target.files);e.target.value='';
@@ -65,7 +87,7 @@ export function Studio({parent,info,execute,initial,go}){
      if(new Blob([signature]).size>4350000)throw Error('Reduce the combined message and attachment size.');
      if(intent.current?.signature!==signature)intent.current={signature,id:crypto.randomUUID()};
      const job=await request('manual',{...payload,requestId:intent.current.id});
-     intent.current=null;track({id:job.id,to,when:payload.when,state:'pending'});set({box:form.box,html:''});show(false);more(false);schedule(false);
+     intent.current=null;track({id:job.id,to,when:payload.when,state:'pending'});set({box:form.box,html:''});added.current=[];setMode('');show(false);more(false);schedule(false);
      return later?'Scheduled for '+payload.when.replace('T',' ')+' IST':'Queued for the next available mailbox slot'
     }catch(e){fail(e.message);return ''}finally{lock(false)}
    })
@@ -88,6 +110,7 @@ export function Studio({parent,info,execute,initial,go}){
  <div>{!parent&&<Library value={form} execute={execute} apply={v=>patch({...v,html:v.html||htmlOf(v.body)})}/>}<button onClick={()=>show(!preview)}><Eye/>{preview?'Edit message':'Preview'}</button></div></div>
  {receipt&&<div className="studio-receipt" role="status"><CheckCircle2/>{receipt.to} · {({pending:receipt.when?'Scheduled':'Waiting for sender',claimed:'Submitting',accepted:'Accepted by mail server',uncertain:'Check Mail operations before retrying',failed:'Failed',cancelled:'Cancelled'})[receipt.state]}{go&&<button onClick={()=>go(receipt.state==='accepted'?13:6)}>View <ArrowRight/></button>}</div>}
  <fieldset disabled={sending}>
+ {mode&&<p role="status" className="oc-edited">{mode}</p>}
  {parent?<div className="studio-line"><span>To</span>{to}</div>:<>
  <div className="studio-pair"><label className="studio-line"><span>From</span><select aria-label="Mailbox" value={form.box} onChange={e=>patch({box:e.target.value})}><option value="">Choose a sender</option>{senders.map(b=><option key={b.id} value={b.id}>{b.display_name} · {b.address}</option>)}</select></label>
  {box&&<small className={box.issue?'studio-warning':''}>{box.issue||'Connected'}</small>}</div>
@@ -108,7 +131,7 @@ export function Studio({parent,info,execute,initial,go}){
  <div className="studio-actions"><button className="ol-primary" disabled={!!reason||sending} onClick={send}><Send/>{sending?'Submitting…':later?'Schedule send':'Send now'}</button>
  <button aria-pressed={later} onClick={()=>schedule(!later)}><CalendarClock/>{later?'Cancel schedule':'Schedule'}</button>
  <small>{reason||'Independent of campaign hours · mailbox limits apply'}</small>
- <button aria-label="Discard message" onClick={()=>{if(window.confirm('Discard this message?')){set({box:form.box,html:''});show(false);fail('');schedule(false)}}}><Trash2/></button></div>
+ <button aria-label="Discard message" onClick={()=>{if(window.confirm('Discard this message?')){set({box:form.box,html:''});added.current=[];setMode('');show(false);fail('');schedule(false)}}}><Trash2/></button></div>
  </fieldset>
  {box&&<div className="studio-budget"><Clock3/> {limits.limit} per mailbox today · {domain?.used||0} / {limits.domainLimit} domain recipients in 24h · {limits.min}s minimum spacing</div>}
  </article>

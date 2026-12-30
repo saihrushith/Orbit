@@ -2,7 +2,7 @@ import {upgrade,classify} from './safeguards.mjs';
 import {randomUUID} from 'node:crypto';
 import nodemailer from 'nodemailer';
 import {simpleParser} from 'mailparser';
-import {receive,envelope,recoverHtml} from './mail.mjs';
+import {receive,envelope,recoverHtml,recoverRecipients} from './mail.mjs';
 import {action,open,suppress} from './api.mjs';
 import {plan,dispatch,previewSelection} from './dispatch.mjs';
 import {DateTime} from 'luxon';
@@ -97,13 +97,20 @@ test('isolated schema',async()=>{
  assert.equal((await call({op:'inbox'})).length,1);
  const readMessage=()=>call({op:'message',box:ids[0],uid:12,validity:'1'});
  assert.equal((await readMessage()).body_html,reply.html);
- await db.query("update inbox set body_html=null");
+ assert.equal((await call({op:'status'})).alerts.some(a=>a.info.startsWith('Incoming mail')),false);
+ await db.query("insert into event(info) values('Incoming mail · fixture');update inbox set body_html=null,participants=null");
+ assert.equal((await call({op:'status'})).alerts.some(a=>a.info.startsWith('Incoming mail')),false);
+ await recoverRecipients(db,{id:ids[0]},'1',{async *fetch(){yield {uid:12,envelope:{to:[{address:'Test@Example.org'}],cc:[{address:'copy@example.org'}],bcc:[{address:'hidden@example.org'}]}}}});
+ assert.deepEqual((await readMessage()).participants,{to:['test@example.org'],cc:['copy@example.org'],replyTo:[]});
+ await db.query('update inbox set participants=null');
+ assert.equal((await call({op:'campaignCopy',messageId:sent[0][1].messageId})).subject,'Hi Sam');
  const fixture=await nodemailer.createTransport({streamTransport:true,buffer:true}).sendMail({
-   from:'sender@example.org',to:'recipient@example.org',html:'<h2>Interested</h2><img src="cid:logo"><img src="https://example.org/banner.png"><a href="https://example.org">See details</a><script>window.bad=true</script>',
+   from:'sender@example.org',to:'recipient@example.org',cc:'Team <Copy@example.org>, COPY@example.org',bcc:'hidden@example.org',html:'<h2>Interested</h2><img src="cid:logo"><img src="https://example.org/banner.png"><a href="https://example.org">See details</a><script>window.bad=true</script>',
    attachments:[{filename:'logo.png',cid:'logo',content:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+XRG9WQAAAABJRU5ErkJggg==','base64')}]});
  await recoverHtml(db,{id:ids[0]},'1',{async *fetch(range,query,options){
    assert.equal(range,'12');assert.equal(options.uid,true);yield {uid:12,source:fixture.message,size:fixture.message.length}
  }});
+ assert.deepEqual((await readMessage()).participants,{to:['recipient@example.org'],cc:['copy@example.org'],replyTo:[]});
  assert.match((await readMessage()).body_html,/data:image\/png;base64/);
  assert.equal((await readMessage()).body_text,'Interested');
  assert.equal((await call({op:'inbox'})).length,1);

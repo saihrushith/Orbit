@@ -101,6 +101,15 @@ export async function action(db,p,verify){
    const steps=await rows('select * from template where version_id=$1 order by step',[p.id]);
    return {...version,steps}
  }
+ if(op==='campaignCopy'){
+   const item=await one(`select c.email recipient,d.state,d.step,d.accepted_at,d.due_at,v.subject,t.body,v.signature,e.merge_snapshot fields
+    from delivery d join enrollment e on e.contact_id=d.contact_id join contact c on c.id=d.contact_id
+    join sequence_version v on v.id=d.version_id join template t on t.version_id=d.version_id and t.step=d.step
+    where d.message_id=$1`,[p.messageId]);
+   check(item,'Message unavailable');
+   const fill=s=>s.replace(/\{([^{}]+)\}/g,(_,k)=>Object.hasOwn(item.fields,k.trim())?String(item.fields[k.trim()]??''):'');
+   return {recipient:item.recipient,state:item.state,subject:(item.step?'Re: ':'')+fill(item.subject),body:fill(item.body)+'\n\n'+fill(item.signature),campaign:true}
+ }
  if(op==='outgoing'){
    const item=await one(`select recipient,subject,body,html,cc,bcc,company,reply_to,state,due_at,accepted_at,
      array(select f->>'name' from jsonb_array_elements(files) f) attachments from manual where message_id=$1`,[p.messageId]);
@@ -118,7 +127,7 @@ export async function action(db,p,verify){
    unread:(await one('select count(*)::int n from inbox where not seen and not trashed')).n,
    boxes:await rows('select id,address,display_name,enabled,verified_at,checked_at,issue,next_send_at from mailbox order by id'),
    sectors:await rows('select * from sector order by name'),
-   alerts:await rows('select * from event order by id desc limit 30'),
+   alerts:await rows("select * from event where info not ilike 'Incoming mail%' order by id desc limit 30"),
    live:process.env.DELIVERY==='on'&&process.env.SYNC==='on',sync:process.env.SYNC==='on'
  };
  if(op==='save')return transaction(db,async()=>{
@@ -197,7 +206,8 @@ export async function action(db,p,verify){
    check(!p.company||line(p.company),'Check the company name');
    const parent=p.uid?await one("select * from inbox where mailbox_id=$1 and folder='INBOX' and uid_validity=$2 and uid=$3",[p.box,p.validity,p.uid]):null;
    check(!p.uid||parent,'Thread unavailable');
-   const recipient=parent?.sender||p.to?.trim().toLowerCase(),cc=list(p.cc),bcc=list(p.bcc);
+   const recipient=parent?(parent.participants?.replyTo?.[0]||parent.sender):p.to?.trim().toLowerCase(),cc=list(p.cc),bcc=list(p.bcc);
+   if(parent&&p.to)check(recipient===p.to.trim().toLowerCase(),'The reply address changed. Reopen this conversation.');
    const recipients=[recipient,...cc,...bcc];
    check(recipients.every(email)&&new Set(recipients).size===recipients.length&&p.body?.trim()&&line(parent?.subject||p.subject),'Check recipients, subject and message');
    check(!await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[recipients,recipient,!!parent]),'Address is suppressed');
@@ -256,7 +266,7 @@ export async function action(db,p,verify){
  const bounds=[p.from||null,p.to||null];
  const category="coalesce(i.rating,case when i.sender ~* '^(postmaster|mailer-daemon)@' then 'Bounced' when i.subject ~* '^(out of office|automatic reply|auto.reply|away from)' then 'Automated' else 'Neutral' end)";
  if(op==='message'){
-   return one("select body_text,body_html,attachment_names from inbox where mailbox_id=$1 and uid=$2 and uid_validity=$3 and folder='INBOX'",[p.box,p.uid,p.validity])
+   return one("select body_text,body_html,attachment_names,participants from inbox where mailbox_id=$1 and uid=$2 and uid_validity=$3 and folder='INBOX'",[p.box,p.uid,p.validity])
  }
  if(op==='triage'){
    check(Array.isArray(p.items)&&p.items.length>0&&p.items.length<=50);

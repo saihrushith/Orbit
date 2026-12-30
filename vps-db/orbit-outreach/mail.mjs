@@ -30,7 +30,13 @@ function htmlBody(parsed){
  return Buffer.byteLength(JSON.stringify(html))<=2000000?html:''
 }
 
-// Only recover the original HTML. Never re-run classification, suppression or cursor updates.
+// Keep only public addressing headers. Never read Bcc into a reply.
+function participants(parsed){
+ const addresses=value=>[...new Set([value].flat().flatMap(v=>v?.value||[v])
+   .flatMap(v=>v?.group||[v]).map(v=>v?.address?.trim().toLowerCase()).filter(email))];
+ return {to:addresses(parsed.to),cc:addresses(parsed.cc),replyTo:addresses(parsed.replyTo)}
+}
+// Only recover display data. Never re-run classification, suppression or cursor updates.
 export async function recoverHtml(db,box,validity,imap){
  const ids=(await db.query(`select uid from inbox where mailbox_id=$1 and folder='INBOX'
    and uid_validity=$2 and body_html is null order by uid desc limit 5`,[box.id,validity])).rows;
@@ -41,11 +47,25 @@ export async function recoverHtml(db,box,validity,imap){
    if(!pending.has(String(msg.uid))||!msg.source||msg.size>maxLength)continue;
    const parsed=await simpleParser(msg.source,parseOptions);
    pending.set(String(msg.uid),htmlBody(parsed))
+   await db.query(`update inbox set participants=$4 where mailbox_id=$1 and folder='INBOX'
+     and uid_validity=$2 and uid=$3 and participants is null`,[box.id,validity,msg.uid,participants(parsed)])
  }
  for(const [uid,html] of pending){
    await db.query(`update inbox set body_html=$4 where mailbox_id=$1 and folder='INBOX'
      and uid_validity=$2 and uid=$3 and body_html is null`,[box.id,validity,uid,html])
  }
+}
+// Backfill older mail in small read-only batches without fetching bodies again.
+export async function recoverRecipients(db,box,validity,imap){
+ const ids=(await db.query(`select uid from inbox where mailbox_id=$1 and folder='INBOX'
+   and uid_validity=$2 and participants is null order by uid desc limit 25`,[box.id,validity])).rows;
+ if(!ids.length)return;
+ const pending=new Map(ids.map(({uid})=>[String(uid),{}]));
+ for await(const msg of imap.fetch([...pending.keys()].join(','),{uid:true,envelope:true},{uid:true})){
+   if(msg.envelope&&pending.has(String(msg.uid)))pending.set(String(msg.uid),participants(msg.envelope))
+ }
+ for(const [uid,headers] of pending)await db.query(`update inbox set participants=$4 where mailbox_id=$1 and folder='INBOX'
+   and uid_validity=$2 and uid=$3 and participants is null`,[box.id,validity,uid,headers])
 }
 function attachmentNames(parsed){
  return JSON.stringify((parsed.attachments||[]).filter(f=>!f.related).map(f=>({name:(f.filename||'Attachment').slice(0,180),size:f.size})).slice(0,50))
@@ -58,12 +78,12 @@ export async function receive(db,box,validity,uid,parsed){
  const address=failed||sender;
  const rating=bounce?'Bounced':classify(parsed);
  await transaction(db,async()=>{
-   const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients,rating,body_html,attachment_names)
-    values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict do nothing returning uid`,
-    [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text,rating,htmlBody(parsed),attachmentNames(parsed)]);
+   const r=await db.query(`insert into inbox(mailbox_id,folder,uid_validity,uid,contact_id,received_at,message_id,in_reply_to,subject,body_text,sender,recipients,rating,body_html,attachment_names,participants)
+    values($1,'INBOX',$2,$3,(select id from contact where email=$4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) on conflict do nothing returning uid`,
+    [box.id,validity,uid,address,parsed.date||new Date(),parsed.messageId,parsed.inReplyTo,parsed.subject||'(no subject)',text,sender,parsed.to?.text,rating,htmlBody(parsed),attachmentNames(parsed),participants(parsed)]);
    if(r.rowCount){
     if(email(address)&&(!bounce||failed))await suppress(db,address,bounce?'hard_bounce':rating==='Opt-out'?'opt_out':'reply');
-    await db.query('insert into event(info) values($1)',[(bounce?'Delivery notice':'Incoming mail')+' · '+box.address]);
+    if(bounce)await db.query('insert into event(info) values($1)',['Delivery notice · '+box.address]);
    }
    await db.query('update mailbox set last_uid=$1,validity=$2 where id=$3',[uid,validity,box.id])
  })
@@ -87,6 +107,7 @@ export async function read(db,box){
    }
    if(count>=50){await db.query("update mailbox set issue='Catching up' where id=$1",[box.id]);return false}
    try{await recoverHtml(db,box,validity,imap)}catch{console.warn('HTML recovery deferred',box.id)}
+   try{await recoverRecipients(db,box,validity,imap)}catch{console.warn('Recipient recovery deferred',box.id)}
    await db.query('update mailbox set checked_at=now(),issue=null,validity=$1,last_uid=$2 where id=$3',[validity,end,box.id]);return true
  }finally{imap.close()}
 }
