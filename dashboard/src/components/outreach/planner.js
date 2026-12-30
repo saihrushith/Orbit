@@ -92,7 +92,7 @@ export function allocate(contacts,mailboxes,previous=new Map()) {
 }
 
 export function timeline(first,days,holidays,gaps) {
-  if(!first || !days.length || gaps.some(n=>!Number.isInteger(n)||n<1||n>90))return [];
+  if(!first || !days.length || gaps.some(n=>!Number.isInteger(n)||n<0||n>90))return [];
   const dt=new Date(first+'T00:00:00Z');
   if(!Number.isFinite(+dt))return [];
   const skip=new Set(holidays);

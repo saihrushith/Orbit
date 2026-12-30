@@ -1,3 +1,5 @@
+import {working,split,defaults} from './working';
+import Holidays from './Holidays';
 import {campaign} from './campaignStatus';
 import Notifications from './Notifications';
 import DraftStudio from './DraftStudio';
@@ -20,17 +22,17 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [tab,setTab]=useState(11);
  const [settings,setSettings]=useState({boxes:100,fresh:30,start:'09:00',end:'17:00',min:300,max:304,limit:100});
  const [days,setDays]=useState([0,1,2,3,4]);
- const [drafts,setDrafts]=useState(['','','']);
+ const [drafts,setDrafts]=useState(defaults.drafts);
  const [first,setFirst]=useState(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Australia/Sydney'}));
  const [holidays,setHolidays]=useState([]);
- const [gaps,setGaps]=useState([1,1]);
+ const [gaps,setGaps]=useState(defaults.gaps);
  const dates=timeline(first,days,holidays,gaps);
  const [subject,setSubject]=useState('');
  const [sender,setSender]=useState('');
  const [senderId,setSenderId]=useState('');
  const [signature,setSignature]=useState('Regards,\n{Sender Name}\nOrbit Migration Advisory');
  const [rich,setRich]=useState([]),[footerHtml,setFooter]=useState(''),[design,setDesign]=useState({});
- const [savedCopy,markSaved]=useState(null);
+ const [copies,setCopies]=useState([]);
  const [step,setStep]=useState(0);
  const [evidence,setEvidence]=useState('');
  const [file,setFile]=useState({});
@@ -47,11 +49,15 @@ export default function Outreach({onSwitchPortal,onLogout}){
    next.alerts=next.alerts.filter(a=>!/^incoming mail/i.test(a.info));
    if(next.safety)next.review=await request('review').catch(()=>null);
    if(!mounted.current||stamp!==generation.current)return;
+   const initialise=initial||!loaded.current;
+   const work=initialise?await request('work'):[];
+   if(!mounted.current||stamp!==generation.current)return;
    setInfo({...next,checked:Date.now()});bump(x=>x+1);
    if(initial||!loaded.current){
      loaded.current=true;
      setRevision(next.config.revision);
-     const v=next.config.value;
+     setCopies(work);
+     const v=working(next.config,work,next.boxes.filter(b=>b.enabled).length);
      if(v.settings){
        setDesign(v.design||{});setRich(v.rich||[]);setFooter(v.footerHtml||'');setSettings({...v.settings,boxes:next.boxes.filter(b=>b.enabled).length||v.settings.boxes||1});setDays(v.days);setHolidays(v.holidays);setGaps(v.gaps);setSubject(v.subject);setDrafts(v.drafts);setSignature(v.signature);setPauseAt(v.pauseAt||'');setStep(0)
      }
@@ -72,11 +78,12 @@ export default function Outreach({onSwitchPortal,onLogout}){
    finally{lock(false);running.current=false}
  }
  function save(){
+   if(info.live&&!paused&&!window.confirm('Publish the current drafts, calendar and schedule? Eligible contacts can start receiving email automatically.'))return;
    execute(async()=>{
      const startAt=settings.startAt||new Date().toLocaleString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,16).replace(' ','T');
-     const r=await request('save',{revision,value:{settings:{...settings,startAt},days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design}});
+     const r=await request('save',{revision,stamps:Object.fromEntries(copies.map(c=>[c.section,c.stamp])),value:{settings:{...settings,startAt},days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design}});
      if(!settings.startAt)setSettings(old=>({...old,startAt:old.startAt||startAt}));
-     markSaved(null);setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
+     setCopies([]);setRevision(r.revision);return 'Saved. Existing sequences keep their original message versions.'
    })
  }
  function persist(){
@@ -176,7 +183,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    [!signature?.trim(),'Signature',2]
  ].filter(([missing])=>missing);
  const [state,,tone]=info?campaign(info):['Connecting…'];
- const blocked=!info?'Connecting':!info.live?'Delivery is off':!info.config.version_id?'Save the schedule and drafts first':!info.review||info.review.revision!==info.config.revision?'Refresh to check campaign status':info.review.gate==='Scheduled pause'?'Clear the scheduled pause and save':info.review.gate&&info.review.gate!=='Scheduled start'?info.review.gate:+info.review.queue.uncertain?'Review uncertain sends':!info.review.domains.some(d=>+d.healthy>0)?'Check mailbox health':'';
+ const blocked=!info?'Connecting':!info.live?'Delivery is off':!info.config.version_id?'Publish the campaign first':!info.review||info.review.revision!==info.config.revision?'Refresh to check campaign status':info.review.gate==='Scheduled pause'?'Clear the scheduled pause and save':info.review.gate&&info.review.gate!=='Scheduled start'?info.review.gate:+info.review.queue.uncertain?'Review uncertain sends':!info.review.domains.some(d=>+d.healthy>0)?'Check mailbox health':'';
  async function toggleCampaign(){
    if(changing||!info)return;
    if(paused&&!window.confirm('Resume the campaign and its follow-ups at the saved times?'))return;
@@ -199,15 +206,21 @@ export default function Outreach({onSwitchPortal,onLogout}){
      field?.focus({preventScroll:true});field?.scrollIntoView({block:'center'})
    })
  }
- const snapshot={subject,rich,drafts,signature,footerHtml,design,gaps,fresh:settings.fresh};
- const draftSaved=!!savedCopy&&Object.keys(snapshot).every(k=>savedCopy[k]===snapshot[k]);
- const edited=info&&!info.config.version_id?!!(Object.keys(design).length||footerHtml||subject||drafts.some(Boolean)||pauseAt||settings.identity||settings.startAt||settings.domainLimit):info?.config.version_id&&info.config.revision===revision&&['settings','days','holidays','gaps','subject','drafts','signature','pauseAt','rich','footerHtml','design'].some(k=>{
-   const current={settings,days,holidays,gaps,subject,drafts,signature,pauseAt,rich,footerHtml,design}[k],saved=info.config.value[k];
-   if(k==='settings')return Object.keys(settings).some(key=>key!=='boxes'&&settings[key]!==saved?.[key]);
-   if(k==='design')return JSON.stringify(design)!==JSON.stringify(saved||{});
-   if(k==='rich')return drafts.some((_,i)=>(rich[i]||'')!==(saved?.[i]||''));
-   return JSON.stringify(current||'')!==JSON.stringify(saved||'')
- });
+ const parts=split({subject,rich,drafts,signature,footerHtml,design,gaps,days,holidays,pauseAt,settings});
+ const section=tab===2?'drafts':tab===12?'calendar':'schedule';
+ const names={drafts:'Save drafts',calendar:'Save gaps & holidays',schedule:'Save schedule'};
+ const enabled=info?.boxes.filter(b=>b.enabled).length;
+ const baseline=split(working(info?.config||{},copies,enabled));
+ const changed=Object.keys(parts).filter(k=>JSON.stringify(parts[k])!==JSON.stringify(baseline[k]));
+ const edited=!!info&&changed.length>0;
+ function keep(){
+   execute(async()=>{
+     const value=parts[section];
+     const {stamp}=await request('keep',{section,value,revision,stamp:copies.find(c=>c.section===section)?.stamp});
+     setCopies(prev=>[...prev.filter(c=>c.section!==section),{section,value,stamp}]);
+     return (section==='drafts'?'Draft copy saved':section==='calendar'?'Gaps and holidays saved':'Schedule saved')+'. Reopens automatically. Live campaign unchanged.'
+   })
+ }
  useEffect(()=>{
    if(!edited&&!draft)return;
    const warn=e=>{e.preventDefault();e.returnValue=true};
@@ -235,7 +248,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
    <div className="ol-tools">
     <Finder {...{tabs,icons,go}}/>
     <button className="ol-refresh" aria-label="Refresh" title="Refresh current data" disabled={saving} onClick={()=>execute(async()=>{setControlError('');return 'Refreshed'})}><RefreshCw/></button>
-    {info&&editing&&<button className="ol-primary oc-save" disabled={saving||!valid||badTiming} onClick={save}>Save schedule & drafts</button>}
+    {info&&editing&&<button className="ol-primary oc-save" disabled={saving} onClick={keep}>{names[section]}</button>}
     {info&&<button className={paused?'oc-resume':'oc-stop'} disabled={changing||(paused&&!!blocked)} onClick={toggleCampaign}>{paused?<Play/>:<Pause/>}{changing?(paused?'Resuming…':'Pausing…'):paused?'Resume campaign':'Pause campaign'}</button>}
    </div>
    {paused&&<div className="oc-hold"><Pause/>New campaign sends and follow-ups are paused. In-flight mail may finish. Manual mail is separate.
@@ -245,18 +258,21 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {(notice||saving)&&<p className="oc-feedback" role={failed?'alert':'status'}><span>{notice||'Working…'}</span>{!saving&&<button aria-label="Dismiss notice" onClick={()=>message('')}>×</button>}</p>}
  {info?.mailStudio&&[6,8,7].includes(tab)&&<div className="oc-manual"><Send/><b>Manual mail · {info.config.manual_paused?'Paused':info.live?'Enabled':'Delivery off'}</b><span>Separate from the campaign</span>
  <button disabled={saving} onClick={()=>execute(async()=>{await request('manualPause',{paused:!info.config.manual_paused});return info.config.manual_paused?'Manual mail resumed':'Manual mail paused. Campaign settings unchanged.'})}>{info.config.manual_paused?'Resume manual mail':'Pause manual mail'}</button></div>}
- {editing&&badTiming&&<p role="alert">Schedule the pause after the start time. <button onClick={()=>go(0)}>Edit timing</button></p>}
- {info&&editing&&(!info.config.version_id||missingSetup.length>0)&&<Setup missing={missingSetup} jump={jump} paused={paused}/>}
- {info&&revision!==info.config.revision&&editing?<p role="alert">Settings changed in another session. <button onClick={()=>{if(window.confirm('Discard local changes and load the latest saved settings?'))reload(true).catch(e=>message(e.message))}}>Reload saved settings</button></p>:edited&&<div className="oc-edited">{draftSaved?'Working copy saved · Review the schedule before publishing':'Unpublished schedule or draft changes'}{!editing&&<button onClick={()=>go(0)}>Review changes →</button>}</div>}
+ {tab===0&&badTiming&&<p role="alert">Schedule the pause after the start time. <button onClick={()=>go(0)}>Edit timing</button></p>}
+ {info&&tab===0&&(!info.config.version_id||missingSetup.length>0)&&<Setup missing={missingSetup} jump={jump} paused={paused}/>}
+ {info&&revision!==info.config.revision&&editing?<p role="alert">Settings changed in another session. <button onClick={()=>{if(window.confirm('Discard local changes and load the latest saved settings?'))reload(true).catch(e=>message(e.message))}}>Reload saved settings</button></p>:info&&(edited||copies.length>0)&&<div className="oc-edited">{edited?'Unsaved changes · '+changed.join(', '):'Saved for the team · Unpublished'}{!editing&&<button onClick={()=>go(0)}>Review changes →</button>}</div>}
+ {info&&editing&&<article className="release-strip"><div><strong>Campaign publication</strong><p>Save each section independently, even with no contacts. Publishing applies all open changes{paused?' while paused.':' and allows automatic sending to eligible contacts.'}</p></div>
+ {missingSetup.length||badTiming||!dates.length?<button onClick={()=>missingSetup.length?jump(missingSetup[0]):go(badTiming?0:12)}>{missingSetup.length?'Complete '+missingSetup[0][1]:badTiming?'Check schedule':'Check gaps'}</button>:<button disabled={saving} onClick={save}>Publish campaign</button>}</article>}
  {info&&tab===1&&<div className="oc-edited">{paused?'Campaign paused. Imports will wait.':!info.config.version_id?'Complete setup before sending.':'Eligible contacts enter the saved campaign automatically.'}<button onClick={()=>go(0)}>Review schedule →</button></div>}
  {info&&tab===1&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
  {tab===12&&<><article><h3>Sequence calendar</h3>
  <p>Preview one recipient’s local dates, assuming every step sends on its due date. Holidays and unselected weekdays are skipped.</p>
  <section><label>Earliest first send<input type="date" value={first} onChange={e=>setFirst(e.target.value)}/></label>
- <label>Exclude a holiday<input type="date" onChange={e=>{const d=e.target.value;if(d&&!holidays.includes(d))setHolidays([...holidays,d].sort());e.target.value=''}}/></label></section>
- <div className="olab-days">{holidays.map(h=><button key={h} onClick={()=>setHolidays(holidays.filter(x=>x!==h))}>{h} ×</button>)}</div>
- <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · working days<input type="number" min="1" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
- {dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={d}>{i?'Follow-up '+i:'First email'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 1–90 working days.</p>}</article>
+ </section><Holidays {...{holidays,setHolidays}}/>
+ <h3>Follow-up timing</h3><p>0 means the same working day, subject to mailbox spacing and available hours. For minutes, open Testing mode in Drafts.</p>
+ <button onClick={()=>go(2,'testing')}>Testing mode · minutes →</button>
+ <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · working days<input type="number" min="0" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
+ {dates.length>0?<div className="olab-days">{dates.map((d,i)=><strong key={i}>{i?'Follow-up '+i:'First email'} · {d}</strong>)}</div>:<p>Select a date, at least one weekday and gaps of 0–90 working days.</p>}</article>
  </>}
  {tab===14&&<ImportIssues file={file} go={go}/>}
  {tab>=4&&![12,14].includes(tab)&&!info&&notice&&<article><h3>Service connection required</h3><p>Mailbox credentials and live records are available only after the secure backend connects.</p></article>}
@@ -290,8 +306,8 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&<button className="ol-primary" disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>go(2)}>Preview draft →</button></>}</article>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
- {tab===2&&<DraftStudio {...{snapshot,markSaved,info,execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,sender,setSender,senderId,setSenderId}}/>}
- {tab===3&&info&&<article><h3>Daily selection · saved database</h3><SelectionTest/></article>}
+ {tab===2&&<DraftStudio testing={initial==='testing'} {...{info,execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,sender,setSender,senderId,setSenderId}}/>}
+ {tab===3&&info&&<article><button onClick={()=>go(2,'testing')}>Testing mode · send a real sequence to one address →</button><h3>Daily selection · saved database</h3><SelectionTest/></article>}
  {tab===3&&<article><h3>Test contact allocation</h3><p className="oc-edited">Simulation only · This test never sends mail. The campaign control above applies to live automation.</p><section><label>Simulated mailboxes<input type="number" disabled={busy} min="1" max="1000" value={simulatedBoxes} onChange={e=>{setSimulation(e.target.value===''?'':Number(e.target.value));setFile(f=>({...f,allocation:null}))}}/></label><button disabled={busy} onClick={()=>{setSimulation(null);setFile(f=>({...f,allocation:null}))}}>Reset to {boxes} mailboxes</button></section><p>Rotates through test mailboxes in file order. A company can use each sender once. This preview covers the current file only.</p>
  {!file.summary?.valid?<button onClick={()=>go(1)}>Check a contact list</button>:<button className="ol-primary" disabled={!valid||busy||!Number.isInteger(simulatedBoxes)||simulatedBoxes<1||simulatedBoxes>1000} onClick={()=>run({plan:Array.from({length:simulatedBoxes},(_,i)=>({id:i+1,room:Math.min(fresh,available)}))})}>Prepare test queue</button>}
  {file.allocation&&<><h3>{file.allocation.count.toLocaleString()} selected · {file.allocation.deferred} deferred by company · {file.summary.valid-file.allocation.count-file.allocation.deferred} outside capacity</h3><p>First 25 assignments</p><table className="oc-cards"><thead><tr>{['Email','Company','Zone','Mailbox'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{file.allocation.examples.map(r=><tr key={r[0]}>{r.map((v,i)=><td data-label={['Email','Company','Zone','Mailbox'][i]} key={i}>{v}</td>)}</tr>)}</tbody></table></>}</article>}

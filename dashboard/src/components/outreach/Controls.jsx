@@ -22,7 +22,7 @@ export function Setup({missing,jump,paused}){
  const [show,toggle]=useState(false);
  return <div className="oc-setup">
  <div><ShieldCheck/><div><strong>{missing.length?'Finish campaign setup':'Settings complete'}</strong>
- <small>{paused?'Saving keeps your campaign paused.':missing.length?'Saving starts automation for eligible contacts.':'Save to use these settings for new contacts.'}</small></div></div>
+ <small>{paused?'Saving keeps your campaign paused.':missing.length?'Save anytime. Complete setup to publish.':'Publish to use these settings for new contacts.'}</small></div></div>
  {missing.length>0&&<><button className="oc-next" onClick={()=>jump(missing[0])}>Next · {missing[0][1]} <ArrowRight/></button>
  <button aria-expanded={show} onClick={()=>toggle(!show)}>{show?'Hide list':missing.length+' remaining'}</button></>}
  {show&&!!missing.length&&<div className="oc-tasks">{missing.map(item=><button key={item[1]} onClick={()=>jump(item)}>{item[1]} <ArrowUpRight/></button>)}<small>Remove unused follow-ups in Drafts.</small></div>}
@@ -42,7 +42,7 @@ export function Schedule({settings,update,number,days,setDays,pauseAt,setPauseAt
  const choose=values=>{setDays(values);update({})};
  const dayNames=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
  return <div className="oc-schedule"><div>
- <article><h3><CalendarDays/>Sending window</h3><p>Times follow each recipient’s Australian time zone. Unknown locations use Sydney.</p>
+ <article><h3><CalendarDays/>Sending window</h3><button onClick={()=>go(12)}>Holiday list and follow-up gaps →</button><p>Times follow each recipient’s Australian time zone. Unknown locations use Sydney.</p>
  <div className="oc-days">{dayNames.map((d,i)=><button key={d} aria-pressed={days.includes(i)} onClick={()=>choose(days.includes(i)?days.filter(n=>n!==i):[...days,i])}>{days.includes(i)&&<Check/>}{d}</button>)}</div>
  <div className="oc-presets"><button onClick={()=>choose([0,1,2,3,4])}>Weekdays</button><button onClick={()=>choose([0,1,2,3,4,5,6])}>Every day</button><button onClick={()=>go(12)}>Holidays &amp; follow-ups <ArrowUpRight/></button></div>
  <section id="oc-hours">{['start','end'].map(k=><label key={k}>{k==='start'?'Start':'End'}<input type="time" value={settings[k]} onChange={e=>update({[k]:e.target.value})}/></label>)}</section>
@@ -64,10 +64,10 @@ export function Schedule({settings,update,number,days,setDays,pauseAt,setPauseAt
  <div><span>{budget==null?'Window capacity':'Capacity with domain limits'}</span><b>{known?fmt(room):'—'}</b></div>
  <p>{!known?'Check hours, limits and mailbox health.':!count?'No healthy mailboxes available.':volume>room?'Planned volume exceeds capacity by '+fmt(volume-room)+'. Reduce new contacts or review your limits.':budget==null?'Set a domain limit to refine this estimate.':'Estimate before manual mail, prior domain usage and delays.'}</p>
  </article>
- <article className="oc-timing"><h3><Clock3/>Campaign timing</h3><p>India time (IST) · Leave both dates blank to run continuously after saving.</p>
+ <article className="oc-timing"><h3><Clock3/>Campaign timing</h3><p>India time (IST) · Leave both dates blank to run continuously after publication.</p>
  <label>Start automatically from<input type="datetime-local" value={settings.startAt||''} onChange={e=>update({startAt:e.target.value})}/></label>
  <label><span><PauseCircle/>Schedule a pause</span><input id="oc-pauseAt" type="datetime-local" value={pauseAt} onChange={e=>setPauseAt(e.target.value)}/></label>
  {pauseAt&&<button onClick={()=>setPauseAt('')}>Clear scheduled pause</button>}
- <p>Save to apply dates. For an immediate stop, use Pause campaign above.</p></article>
+ <p>Publish to apply dates. For an immediate stop, use Pause campaign above.</p></article>
  <article><h3><AlertTriangle/>Before sending</h3><p>Check contacts with recorded consent and review your sequence. Selection runs about every five minutes on sending days.</p><div className="ol-line"><button onClick={()=>go(5)}>Review contacts</button><button onClick={()=>go(2)}>Edit drafts <ArrowRight/></button></div></article></div></div>
 }

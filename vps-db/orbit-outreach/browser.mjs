@@ -89,7 +89,8 @@ try{
  await click('+ Add version');await page.getByLabel('Give version B to new contacts').waitFor();
  page.once('dialog',dialog=>dialog.accept());await click('Remove version B');
  await click('Save drafts');await page.getByText(/Draft copy saved/).waitFor();
- await click('+ Follow-up');await page.getByRole('textbox',{name:'Campaign message'}).fill('New follow up');await click('Save schedule & drafts');
+ await click('+ Follow-up');await page.getByRole('textbox',{name:'Campaign message'}).fill('New follow up');await click('Testing mode');await page.getByLabel('Minutes before follow-up 2').fill('0');
+ await click('Emails');await click('Publish campaign');
  await page.getByText(/Saved\. Existing/).waitFor();
  await page.reload();await page.getByText(/Service connected/).waitFor();
  await click('Drafts');await click('Follow-up 2');assert.equal(await page.getByRole('textbox',{name:'Campaign message'}).innerText(),'New follow up');
@@ -137,6 +138,12 @@ try{
  assert.equal(await mapped.isEnabled(),true);
  assert.equal(await page.getByText('dummy test value').count(),0);
  await click('Follow-up gaps');await page.getByText('Sequence calendar').waitFor();
+ await page.getByLabel('Paste dates',{exact:false}).fill('2030-01-01, 2030-01-02, 2030-01-01');
+ await click('Add dates');await page.getByLabel('Follow-up 1 · working days').fill('0');
+ await click('Save gaps & holidays');await page.getByText(/Gaps and holidays saved/).waitFor();
+ await page.reload();await page.getByText(/Service connected/).waitFor();await click('Follow-up gaps');
+ assert.equal(await page.getByLabel('Follow-up 1 · working days').inputValue(),'0');
+ await page.getByLabel('Remove 2030-01-02').waitFor();
  await click('Custom queue');await page.getByRole('button',{name:'Prioritise selected',exact:true}).waitFor();
  await click('Sent');await page.setViewportSize({width:1920,height:1032});
  assert.ok(await page.locator('.date-shortcuts button').evaluateAll(buttons=>buttons.length===3&&buttons.every(b=>b.scrollHeight<50)));

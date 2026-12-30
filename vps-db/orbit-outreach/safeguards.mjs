@@ -11,6 +11,15 @@ export async function upgrade(db){
  ALTER TABLE inbox ADD COLUMN IF NOT EXISTS body_html text, ADD COLUMN IF NOT EXISTS attachment_names jsonb, ADD COLUMN IF NOT EXISTS participants jsonb;
  CREATE INDEX IF NOT EXISTS inbox_missing_participants ON inbox(mailbox_id,uid_validity,uid DESC) WHERE participants IS NULL;
  CREATE INDEX IF NOT EXISTS inbox_missing_html ON inbox(mailbox_id,uid_validity,uid DESC) WHERE body_html IS NULL;
+ ALTER TABLE template DROP CONSTRAINT IF EXISTS template_check;
+ DO $migration$ BEGIN
+ IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='template'::regclass AND conname='template_gap_range') THEN
+ ALTER TABLE template ADD CONSTRAINT template_gap_range CHECK ((step=0 AND gap_days=0) OR (step>0 AND gap_days BETWEEN 0 AND 90));
+ END IF; END $migration$;
+ CREATE TABLE IF NOT EXISTS work_section (section text PRIMARY KEY,revision bigint NOT NULL,value jsonb NOT NULL,stamp bigint NOT NULL);
+ CREATE SEQUENCE IF NOT EXISTS work_stamp;
+ ALTER TABLE manual ADD COLUMN IF NOT EXISTS test_run uuid, ADD COLUMN IF NOT EXISTS test_step integer, ADD COLUMN IF NOT EXISTS remaining jsonb;
+ CREATE UNIQUE INDEX IF NOT EXISTS test_position ON manual(test_run,test_step) WHERE test_run IS NOT NULL;
  ALTER TABLE manual ADD COLUMN IF NOT EXISTS request_id uuid;
  ALTER TABLE config ADD COLUMN IF NOT EXISTS manual_paused boolean NOT NULL DEFAULT false;
  -- Only the untouched initial configuration inherited a default hold.

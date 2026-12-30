@@ -123,7 +123,7 @@ export function Overview({info,refresh,go,release}){
  const steps=[
    [Mailbox,'Connect a mailbox',4,boxes.length>0],
    [Users,'Import contacts',1,Number(s.contacts)>0],
-   [FileText,'Save drafts and schedule',2,!!info.config.version_id]
+   [FileText,'Publish campaign',2,!!info.config.version_id]
  ];
  const completed=steps.filter(step=>step[3]).length;
  const date=new Date().toLocaleDateString('en-AU',{timeZone:'Asia/Kolkata',weekday:'long',day:'numeric',month:'long'});
