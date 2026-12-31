@@ -13,6 +13,7 @@ export async function upgrade(db){
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS extra boolean NOT NULL DEFAULT false;
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS sent_fields jsonb;
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS sent_subject text;
+ ALTER TABLE contact ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
  CREATE INDEX IF NOT EXISTS custom_waiting ON delivery(batch_id) WHERE batch_id IS NOT NULL;
  -- Freeze the original sender, while allowing each step to point at its own published template.
  DO $binding$ DECLARE old_binding name; BEGIN

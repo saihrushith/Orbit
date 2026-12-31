@@ -136,6 +136,12 @@ export async function action(db,p,verify,approved=null){
    check(box,'Check mailbox sync and domain holds');
    if(await one('select from manual where test_run=$1',[p.run]))return {};
    check(!(await one('select manual_paused from config')).manual_paused,'Manual mail is paused');
+   if(approved&&p.restartAfterReply===true){
+     await rows(`delete from suppression where email=$1 and reason='reply'
+       and exists(select from contact c join enrollment e on e.contact_id=c.id join delivery d on d.contact_id=c.id
+         where c.email=$1 and c.deleted_at is null and e.stopped_at is not null and d.state='accepted')
+       and not exists(select from manual where recipient=$1 and state in ('pending','claimed','uncertain'))`,[recipient]);
+   }
    check(!await one('select from suppression where email=$1',[recipient]),'Address is suppressed');
    const first=steps.shift();
    await rows(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,html,message_id,independent,test_run,test_step,remaining)
@@ -448,17 +454,31 @@ export async function action(db,p,verify,approved=null){
    where ($1::date is null or stamp >= $1::date) and ($2::date is null or stamp < $2::date+1) and ($3::bigint is null or mailbox_id=$3)
    group by 1,2 order by 1 desc,2`,[...bounds,p.box||null])
  }
- if(op==='editFields'){
-   const keys=['Full name','F1','F2','Designation','Company Name','Industry','Employee Size','Linkdln Link'];
-   check(Object.entries(p.fields).every(([k,v])=>keys.includes(k)&&typeof v==='string'&&v.length<=500));
-   const edited=await one('update contact set fields=fields||$1::jsonb where id=$2 and fields=$3::jsonb returning id',[p.fields,p.id,p.original]);
-   check(edited,'Contact changed. Refresh before editing.');return edited
- }
+ if(['editFields','bulkEditFields','deleteContacts'].includes(op))return transaction(db,async()=>{
+   const deleting=op==='deleteContacts';
+   const contacts=op==='editFields'?[{id:p.id,original:p.original}]:p.contacts;
+   check(Array.isArray(contacts)&&contacts.length>=1&&contacts.length<=50&&
+     contacts.every(c=>c&&/^\d{1,18}$/.test(c.id))&&new Set(contacts.map(c=>String(c.id))).size===contacts.length,'Select up to 50 sheet rows');
+   if(deleting){
+     const deleted=await rows(`update contact set deleted_at=now() where id=any($1::bigint[])
+       and deleted_at is null returning email`,[contacts.map(c=>c.id)]);
+     check(deleted.length===contacts.length,'Selection changed. Refresh the sheet and select rows again.');
+     for(const row of deleted)await suppress(db,row.email,'manual');
+     return {count:deleted.length}
+   }
+   const keys=['Full name','F1','F2','Designation','Company Name','Industry','Employee Size','Linkdln Link','State'];
+   check(p.fields&&Object.keys(p.fields).length>0&&Object.entries(p.fields).every(([k,v])=>keys.includes(k)&&typeof v==='string'&&v.length<=500),'Check the selected field and value');
+   const edited=await rows(`update contact c set fields=c.fields||$1::jsonb
+     from jsonb_to_recordset($2::jsonb) row(id bigint,original jsonb)
+     where c.id=row.id and c.deleted_at is null and c.fields=row.original returning c.id`,[p.fields,JSON.stringify(contacts)]);
+   check(edited.length===contacts.length,'A contact changed. Refresh the sheet and select rows again.');
+   return op==='editFields'?edited[0]:{count:edited.length}
+ });
  const phase=`coalesce(s.reason,case when e.contact_id is null then case when c.priority_after is not null then 'priority' else 'fresh' end
      when exists(select from delivery d where d.contact_id=e.contact_id and d.state='accepted')
        and not exists(select from delivery d where d.contact_id=e.contact_id and d.state not in ('accepted','cancelled')) then 'finished' else 'assigned' end)`;
  if(op==='contactCounts')return rows(`select ${phase} kind,count(*)::int n from contact c left join suppression s using(email)
-    left join enrollment e on e.contact_id=c.id where ($1::bigint is null or exists(select from membership where contact_id=c.id and sector_id=$1))
+    left join enrollment e on e.contact_id=c.id where c.deleted_at is null and ($1::bigint is null or exists(select from membership where contact_id=c.id and sector_id=$1))
     group by 1`,[p.sector||null]);
  if(op==='folderCounts')return rows(`select case when i.trashed then 'Trash' else ${category} end kind,count(*)::int n
     from inbox i where i.folder='INBOX' and ($1::bigint is null or i.mailbox_id=$1) group by 1`,[p.box||null]);
@@ -467,7 +487,7 @@ export async function action(db,p,verify,approved=null){
    (select min(accepted_at) from delivery where contact_id=c.id and state='accepted') first_at,
    (select max(received_at) from inbox where contact_id=c.id) last_incoming
    from contact c left join suppression s using(email) left join enrollment e on e.contact_id=c.id left join mailbox m on m.id=e.mailbox_id
-   where ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1))
+   where c.deleted_at is null and ($1::bigint is null or exists(select 1 from membership where contact_id=c.id and sector_id=$1))
    and ($2='' or c.email ilike '%'||$2||'%' or c.fields::text ilike '%'||$2||'%' or c.company_key ilike '%'||$2||'%')
    and ($4='' or $4=${phase})
    and ($5='' or lower(c.fields->>'State')=lower($5)) and c.id>$6::bigint order by c.id limit $7 offset $3`,[p.sector||null,search,offset,p.phase||'',p.region||'',p.exportRows?p.after||0:0,p.exportRows?500:50]);

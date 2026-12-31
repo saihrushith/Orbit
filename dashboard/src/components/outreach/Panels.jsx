@@ -6,7 +6,7 @@ import ControlRoom from './ControlRoom';
 import {Studio as Composer, LetterPreview,htmlOf} from './Studio';
 export {Composer};
 import {validMapping} from './mailboxImport.js';
-import {AddContact,Worker as WorkerStatus,Body,Dates,DownloadRows,EditFields,Latest} from './Tools';
+import {AddContact,Worker as WorkerStatus,Body,Dates,DownloadRows,EditFields,SheetActions,Latest} from './Tools';
 import {Reply,ReplyAll,Forward,ArrowUpRight,ChevronRight,Check,Mailbox,Users,FileText,CalendarClock,Clock3,Send,Activity} from 'lucide-react';
 import React,{useEffect,useState,useRef} from 'react';
 import {getAccessToken} from '../../lib/dbClient';
@@ -300,6 +300,7 @@ export function Records({go,op,info,execute,sector,setSector,refresh,sentOnly,pr
  <div className="olab-days"><button onClick={()=>choose(chosen.length?[]:data?.map(c=>c.email)||[])}>{chosen.length?'Clear selection ('+chosen.length+')':'Select page'}</button>
  <button disabled={!chosen.length||!info.safety} aria-expanded={record} onClick={()=>{setRecord(!record);setProof('')}}>Record consent</button>
  <button disabled={!chosen.length} onClick={()=>{if(window.confirm('Stop future outreach to '+chosen.length+' contacts?'))execute(async()=>{await request('stop',{emails:chosen});patch({});return 'Contacts suppressed'})}}>Stop selected</button></div>
+ {!priority&&<SheetActions rows={(data||[]).filter(row=>chosen.includes(row.email))} execute={execute} refresh={()=>patch({})}/>}
  {record&&chosen.length>0&&<div className="oc-proof"><label>Basis, date, scope and evidence reference for {chosen.length} selected contacts<input maxLength={400} value={proof} onChange={e=>setProof(e.target.value)}/></label>
  <p>Use shared evidence only when it covers every selected address. Suppressed contacts stay stopped.</p>
  <button className="ol-primary" disabled={proof.trim().length<8} onClick={()=>execute(async()=>{const result=await request('permission',{emails:chosen,evidence:proof.trim()});patch({});return result.added+' consent records added'})}>Save consent for {chosen.length}</button>

@@ -91,6 +91,21 @@ try{
    assert.equal(out[2].subject,'Following up on Migration support');
    assert.match(out[4].text,/Last reminder[\s\S]*Next reminder[\s\S]*Fresh wording[\s\S]*First/);
    assert.equal((await db.query("select count(*) n from delivery where state='pending'")).rows[0].n,'0');
+   const originalRows=await call('contacts');
+   const row=originalRows.find(c=>c.email===contact);
+   const patch={contacts:[{id:row.id,original:row.fields}],fields:{Industry:'Healthcare'}};
+   assert.equal((await call('bulkEditFields',patch)).count,1);
+   await assert.rejects(call('bulkEditFields',patch),/changed/);
+   assert.equal((await call('contacts')).find(c=>c.id===row.id).fields.Industry,'Healthcare');
+   await db.query("insert into suppression(email,reason) values($1,'reply')",[contact]);
+   await db.query('update enrollment set stopped_at=now() where contact_id=$1',[row.id]);
+   await call('startTest',{run:randomUUID(),box:box.id,to:contact,restartAfterReply:true,
+     steps:[{subject:'Migration support',body:'Replay',html:'<p>Replay</p>',minutes:0}]});
+   assert.equal((await call('queue',{state:'pending'})).length,1);
+   assert.equal((await call('deleteContacts',{contacts:[{id:row.id}]})).count,1);
+   assert.ok(!(await call('contacts')).some(c=>c.id===row.id));
+   assert.equal((await call('queue',{state:'pending'})).length,0);
+   assert.equal((await call('queue',{state:'accepted'})).filter(m=>m.email===contact).length,4);
    assert.equal(await count('contact'),0);
    assert.equal(await count('delivery'),0);
    assert.equal((await db.query("select secret_ref from mailbox")).rows[0].secret_ref,'shared')

@@ -38,10 +38,46 @@ function range(n,patch){
 export function Dates({filter,patch}){
  return <><div className="oc-quick date-shortcuts">{[1,7,30].map(n=><button key={n} onClick={()=>range(n,patch)}>{n===1?'Today':'Last '+n+' days'}</button>)}</div>{['from','to'].map(k=><label key={k}>{k==='from'?'From':'To'} · IST<input type="date" min={k==='to'?filter.from:undefined} max={k==='from'?filter.to:undefined} value={filter[k]||''} onChange={e=>patch({[k]:e.target.value})}/></label>)}</>
 }
+const editableFields=['Full name','F1','F2','Designation','Company Name','Industry','Employee Size','Linkdln Link','State'];
+const fieldLabel=key=>({F1:'First name',F2:'Last name','Linkdln Link':'LinkedIn URL'}[key]||key);
+export function SheetActions({rows,execute,refresh}){
+ const [open,setOpen]=useState(false),[field,setField]=useState(''),[value,setValue]=useState('');
+ const count=rows.length;
+ function save(){
+  if(!value.trim()&&!window.confirm('Clear '+fieldLabel(field)+' in '+count+' selected rows?'))return;
+  execute(async()=>{
+   const result=await request('bulkEditFields',{contacts:rows.map(row=>({id:row.id,original:row.fields})),fields:{[field]:value}});
+   setOpen(false);setField('');setValue('');refresh();
+   return result.count+' rows updated'
+  })
+ }
+ function remove(){
+  if(!window.confirm('Delete '+count+' selected rows from Outreach? This stops future outreach to these contacts and keeps their sent history.'))return;
+  execute(async()=>{
+   const result=await request('deleteContacts',{contacts:rows.map(row=>({id:row.id}))});
+   setOpen(false);refresh();
+   return result.count+' rows deleted'
+  })
+ }
+ return <>
+  <div className="olab-days">
+   <button disabled={!count} aria-expanded={open&&count>0} onClick={()=>setOpen(!open)}>Bulk edit{count?' ('+count+')':''}</button>
+   <button className="attention" disabled={!count} onClick={remove}>Delete selected{count?' ('+count+')':''}</button>
+  </div>
+  {open&&count>0&&<section className="oc-proof">
+   <label>Field to edit<select value={field} onChange={event=>{setField(event.target.value);setValue('')}}>
+    <option value="">Choose a field</option>{editableFields.map(key=><option key={key} value={key}>{fieldLabel(key)}</option>)}
+   </select></label>
+   <label>Value for {count} selected rows<input maxLength={500} disabled={!field} value={value} onChange={event=>setValue(event.target.value)}/></label>
+   <button className="ol-primary" disabled={!field} onClick={save}>Apply to selected rows</button>
+   <button onClick={()=>setOpen(false)}>Cancel</button>
+  </section>}
+ </>
+}
 export function EditFields({row,execute}){
  const [fields,set]=useState({});
  return <details><summary>Edit contact</summary><p>Existing campaign messages keep their original details.</p>
- {['Full name','F1','F2','Designation','Company Name','Industry','Employee Size','Linkdln Link'].map(k=><label key={k}>{{F1:'First name',F2:'Last name','Linkdln Link':'LinkedIn URL'}[k]||k}<input maxLength={500} value={fields[k]??row.fields[k]??''} onChange={e=>set({...fields,[k]:e.target.value})}/></label>)}
+ {editableFields.map(k=><label key={k}>{fieldLabel(k)}<input maxLength={500} value={fields[k]??row.fields[k]??''} onChange={e=>set({...fields,[k]:e.target.value})}/></label>)}
  <button disabled={!Object.keys(fields).length} onClick={()=>execute(async()=>{await request('editFields',{id:row.id,fields,original:row.fields});set({});return 'Contact updated'})}>Save contact</button></details>
 }
 export function Latest({refresh,go}){
