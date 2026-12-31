@@ -98,7 +98,14 @@ try{
  await click('Sheet');await click('New email');
  assert.equal(await page.getByLabel('Subject',{exact:true}).inputValue(),testSubject);
  page.once('dialog',dialog=>dialog.accept());await click('Discard message');await click('Sheet');await page.getByText('a@fixture.test',{exact:true}).first().waitFor();
- await page.getByText('Edit contact',{exact:true}).first().click();await page.locator('details[open]').getByLabel('Designation',{exact:true}).first().fill('Director');await click('Save contact');await page.getByText('Contact updated',{exact:true}).waitFor();await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
+ const contactRow=page.getByRole('row').filter({hasText:'a@fixture.test'}).first();
+ const designation=contactRow.getByRole('gridcell').nth(5);
+ await designation.dblclick();
+ const editor=page.getByRole('textbox',{name:'Edit cell'});
+ await editor.fill('Director');await editor.press('Enter');
+ await page.getByText('Cell saved.',{exact:true}).waitFor();
+ assert.equal(await designation.innerText(),'Director');
+ await click('Inbox');await click('Hello');await page.getByText(/Reply from/).waitFor();await page.getByText(/Campaign · Hi Sam/).first().waitFor();
  const frame=page.frameLocator('iframe[title="Formatted email"]');
  await frame.getByRole('heading',{name:'Interested'}).waitFor();
  assert.equal(await frame.locator('script').count(),0);
