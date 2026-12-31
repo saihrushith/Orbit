@@ -62,10 +62,20 @@ try{
  await call({op:'stop',emails:[out[1].to]});
  await tick(now.plus({minutes:2}));assert.equal(out.length,2);
  await tick(now.plus({minutes:6}));assert.equal(out.length,3);
- assert.equal(out[2].box,out[0].box);assert.equal(out[2].inReplyTo,out[0].messageId);
+ assert.equal(out[2].box,out[0].box);assert.equal(out[2].inReplyTo,undefined);
  assert.match(out[2].text,/Latest Taylor[\s\S]*Initial Jamie/);
  const history=await call({op:'batchHistory'});
  assert.equal(history[0].sent,1);assert.equal(history[0].cancelled,1);
  assert.equal(history[2].cancelled,1000);
- console.log('Custom batch checks passed');
+ // A genuine inbox reply still carries both threading headers, including with CC.
+ process.env.SYNC='on';process.env.DELIVERY='on';
+ await sql("update mailbox set checked_at=now(),next_send_at=null");
+ await sql("insert into inbox(mailbox_id,folder,uid_validity,uid,received_at,sender,message_id,subject) values(1,'INBOX',1,101,now(),'reader@example.net','<parent@example.net>','Hello')");
+ await call({op:'manual',uid:101,validity:1,box:1,requestId:randomUUID(),independent:true,cc:'team@example.net',body:'Thanks'});
+ await tick(now.plus({minutes:10}));
+ assert.equal(out[3].inReplyTo,'<parent@example.net>');
+ assert.equal(out[3].references,'<parent@example.net>');
+ assert.equal(out[3].subject,'Re: Hello');
+ assert.equal(out[3].cc,'team@example.net');
+ console.log('Custom batch and reply checks passed');
 }finally{await db.end();await admin.query('drop database '+name);await admin.end()}

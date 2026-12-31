@@ -20,7 +20,14 @@ import './ControlRoom.css';
 
 const tabs=['Schedule','Contacts','Drafts','Test queue','Mailboxes','Sheet','Mail operations','Inbox','New email','Analytics','Notifications','Overview','Follow-up gaps','Sent','Import issues','Custom queue'];
 const icons=[CalendarDays,Users,FileText,FlaskConical,Mailbox,Database,History,Inbox,PenLine,ChartColumn,Bell,LayoutDashboard,CalendarClock,Send,FileWarning,ListOrdered];
-const sample={F1:'Alex',F2:'Lee','Company Name':'Example Health'};
+const profiles=[
+ ['Amelia','Brooks','Harbourstone Medical','medical practices'],
+ ['Ethan','Clarke','Banksia Grove Care','aged care providers'],
+ ['Maya','Patel','Fernvale Allied Health','allied health clinics'],
+ ['Liam','Foster','Cedar Bay Dental','dental practices']
+];
+const [first,last,company,industry]=profiles[Math.floor(Math.random()*profiles.length)];
+const sample={F1:first,F2:last,'Full name':first+' '+last,'Company Name':company,Industry:industry,Designation:'People and Culture Manager','Employee Size':'51–200'};
 export default function Outreach({onSwitchPortal,onLogout}){
  const [tab,setTab]=useState(11);
  const [settings,setSettings]=useState({boxes:100,fresh:30,start:'09:00',end:'17:00',min:300,max:304,limit:100});

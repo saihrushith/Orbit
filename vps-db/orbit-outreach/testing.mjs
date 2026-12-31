@@ -66,7 +66,6 @@ export async function startTesting(url,live){
      };
      await dispatch(db,box.id,async(_,mail)=>{
        if(!await approvedNow(db,envelope(box,mail).envelope.to))throw Error('Test approval withdrawn');
-       mail.subject='[Orbit Test] '+mail.subject;
        return transport(box,mail)
      },undefined,reserve)
    })

@@ -1,4 +1,4 @@
-import {refreshPending,sequenceMessage,normalizeFields,senderName,cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
+import {standaloneSubject,refreshPending,sequenceMessage,normalizeFields,senderName,cleanLetter,manualDefaults,gate,review,health} from './safeguards.mjs';
 import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypto';
 import {DateTime} from 'luxon';
 export const email=v=>typeof v==='string'&&/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.-]+\.[a-zA-Z]{2,}$/.test(v)&&v.length<=254;
@@ -127,9 +127,10 @@ export async function action(db,p,verify,approved=null){
    const recipient=p.to?.trim().toLowerCase();
    check(email(recipient)&&Array.isArray(p.steps)&&p.steps.length>=1&&p.steps.length<=26,'Enter one test address and 1–26 steps');
    checkTo([recipient]);
-   const steps=p.steps.map((x,i)=>{
+   const steps=[];
+   p.steps.forEach((x,i)=>{
      check(line(x.subject)&&typeof x.body==='string'&&x.body.trim()&&x.body.length<=60000&&typeof x.html==='string'&&x.html.length<=320000&&integer(x.minutes,0,1440),'Check test message '+(i+1)+' and minutes');
-     return {subject:'[Test] '+x.subject,body:x.body,html:cleanLetter(x.html),minutes:x.minutes}
+     steps.push({subject:standaloneSubject(x.subject,i,steps),body:x.body,html:cleanLetter(x.html),minutes:x.minutes})
    });
    const box=await one(`select address from mailbox m where m.id=$1 and ${health} for update`,[p.box]);
    check(box,'Check mailbox sync and domain holds');
@@ -334,10 +335,10 @@ export async function action(db,p,verify,approved=null){
      select received_at as stamp,'Incoming' as kind,subject,body_text as body,uid,uid_validity,null::jsonb as fields,null::text as signature,0 as step
        from inbox where sender=$1 and mailbox_id=$2
      union all select accepted_at,'Manual',subject,body,null,null,null,null,0 from manual where recipient=$1 and mailbox_id=$2 and state='accepted'
-     union all select d.accepted_at,'Campaign',coalesce(t.subject,v.subject),t.body,null,null,
+     union all select d.accepted_at,'Campaign',coalesce(d.sent_subject,t.subject,v.subject),t.body,null,null,
        case when nullif(v.branding->>'sender','') is null then coalesce(d.sent_fields,e.merge_snapshot) else coalesce(d.sent_fields,e.merge_snapshot)||jsonb_build_object('Sender Name',upper(left(v.branding->>'sender',1))||substr(v.branding->>'sender',2)) end,
        v.signature||case when d.step=0 and coalesce(v.branding->>'disclaimer','')<>'' then E'\\n\\n'||(v.branding->>'disclaimer') else '' end,
-       case when t.subject is null then d.step else 0 end from delivery d
+       case when d.sent_subject is null and t.subject is null then d.step else 0 end from delivery d
      join contact c on c.id=d.contact_id join enrollment e on e.contact_id=d.contact_id join sequence_version v on v.id=d.version_id
      join template t on t.version_id=d.version_id and t.step=d.step
      where c.email=$1 and d.mailbox_id=$2 and d.state='accepted'
@@ -476,7 +477,7 @@ export async function action(db,p,verify,approved=null){
    and (not $4 or not i.seen) and ($5='' or concat_ws(' ',i.sender,i.subject,i.body_text) ilike '%'||$5||'%')
    and ($6::date is null or received_at >= $6::date) and ($7::date is null or received_at < $7::date+1)
    order by received_at desc,mailbox_id,uid_validity desc,uid desc limit 50 offset $2`,[p.box||null,offset,p.folder||'',!!p.unread,search,...bounds]);
- if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,coalesce((select send_at from custom_batch where id=d.batch_id),d.due_at) due_at,d.accepted_at,d.detail,coalesce(t.subject,b.subject) subject,null::text company from delivery d join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail,a.subject,a.company from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
+ if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,coalesce((select send_at from custom_batch where id=d.batch_id),d.due_at) due_at,d.accepted_at,d.detail,coalesce(d.sent_subject,t.subject,b.subject) subject,null::text company from delivery d join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail,a.subject,a.company from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
    and ($3::bigint is null or mailbox_id=$3) and ($4='' or concat_ws(' ',email,subject,company) ilike '%'||$4||'%') and ($5::int is null or step=$5)
    and ($6::date is null or coalesce(accepted_at,due_at)>=$6::date) and ($7::date is null or coalesce(accepted_at,due_at)<$7::date+1)
    order by coalesce(accepted_at,due_at) desc,email,message_id limit 50 offset $2`,[p.state||'',offset,p.box||null,search,p.step||null,...bounds]);

@@ -12,7 +12,13 @@ import './DraftStudio.css';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const normalize=html=>(html||'').replace(/\{\{?\s*(First Name|Last Name|Full Name|Email|LinkedIn URL)\s*\}\}?/gi,(_,s)=>'{'+({'first name':'F1','last name':'F2','full name':'Full name',email:'Email ID','linkedin url':'Linkdln Link'}[s.toLowerCase()])+'}').replace(/\{\{([^{}]+)\}\}/g,'{$1}');
 const letter=i=>String.fromCharCode(65+i);
+function standaloneSubject(raw,step,earlier){
+ const subject=raw.replace(/^(?:\s*re\s*:\s*)+/i,'').trim()||raw;
+ if(!step||!earlier.some(x=>x.subject.trim().toLowerCase()===subject.toLowerCase()))return subject;
+ return (step===1?'Following up on ':step===2?'A quick question about ':('Follow-up '+step+' · '))+subject
+}
 export default function DraftStudio({initialVersion,testing,info,execute,saving,go,message,settings,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings,setPreview}){
+ const [previewTime]=useState(()=>Date.now());
  const [key,choose]=useState(initialVersion||'A'),[code,source]=useState(false),[panel,open]=useState(testing?'Testing mode':'Emails');
  const [history,list]=useState(null),[results,show]=useState(null);
  const {sender='',senderId='',values={},to='',minutes={}}=previewSettings;
@@ -27,7 +33,7 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  const baseTitle=step?design.subjects?.[step]||'':subject;
  const title=override.subject??baseTitle;
  const initial=current?.steps?.[0]?.subject||subject;
- const actual=step?title||baseTitle||'Re: '+initial:initial;
+ const actual=step?title||baseTitle||initial:initial;
  const body=override.body??drafts[step];
  const html=override.body!==undefined?override.html:rich[step]||htmlOf(body);
  const gap=override.gap??gaps[step-1];
@@ -39,26 +45,27 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  const unknown=used.filter(k=>!columns.includes(k));
  const safe=Object.fromEntries(Object.entries(sample).map(([k,v])=>[k,esc(v)]));
  const brand=i=>i?'':(design.logo&&/^https:\/\//i.test(design.logo)?'<img width="160" alt="Logo" src="'+esc(design.logo)+'">':'')+(design.disclaimer?'<p style="font-size:11px">'+esc(design.disclaimer).replace(/\n/g,'<br>')+'</p>':'');
- const messages=drafts.map((base,i)=>{
+ const messages=[];
+ drafts.forEach((base,i)=>{
    const o=current?.steps?.[i]||{};
    const text=o.body??base;
    const markup=o.body!==undefined?o.html||htmlOf(text):rich[i]||htmlOf(text);
-   const sub=i?o.subject||design.subjects?.[i]||'Re: '+initial:initial;
+   const sub=i?o.subject||design.subjects?.[i]||initial:initial;
    const fields=outreachPlaceholders([normalize(sub),normalize(markup),normalize(footerHtml||signature)]);
-   return {subject:render(normalize(sub),sample),valid:!!initial.trim()&&!!text.trim()&&fields.every(k=>columns.includes(k)),
+   messages.push({subject:standaloneSubject(render(normalize(sub),sample),i,messages),valid:!!initial.trim()&&!!text.trim()&&fields.every(k=>columns.includes(k)),
     body:render(normalize(text.trimEnd()+'\n\n'+signature.trimStart()),sample)+(!i&&design.disclaimer?'\n\n'+design.disclaimer:''),
-    html:render(normalize(joinLetter(markup,footerHtml||htmlOf(signature))),safe)+brand(i)}
+    html:render(normalize(joinLetter(markup,footerHtml||htmlOf(signature))),safe)+brand(i)})
  });
  const earlier=messages.slice(0,step).reverse();
  let {html:preview,body:plain,subject:previewTitle}=messages[step];
  for(const [index,item] of earlier.entries()){
    const n=step-index-1;
-   const fields=[['From',name+(box?' <'+box.address+'>':'')],['Sent',n?'Sample follow-up '+n:'Sample initial email'],['To',to||sample['Email ID']||'Sample contact'],['Subject',item.subject]];
+   const fields=[['From',name+(box?' <'+box.address+'>':'')],['Sent',new Date(previewTime-(step-n)*60000).toLocaleString('en-US',{timeZone:'Asia/Kolkata',dateStyle:'full',timeStyle:'short'})],['To',to||sample['Email ID']||sample['Full name']],['Subject',item.subject]];
    preview+='<div style="border-top:1px solid #999;margin:18px 0 10px"></div><p>'+fields.map(([k,v])=>'<b>'+k+':</b> '+esc(v)).join('<br>')+'</p>'+item.html;
    plain+='\n\n----------------\n'+fields.map(([k,v])=>k+': '+v).join('\n')+'\n\n'+item.body
  }
  const ready=!!body.trim()&&!!initial.trim()&&!unknown.length;
- const test={box:box?.id,to:to.trim(),subject:'[Test] '+previewTitle,body:plain,html:preview};
+ const test={box:box?.id,to:to.trim(),subject:previewTitle,body:plain,html:preview};
  const excluded=design.excluded||[];
  const [sectorName,renameSector]=useState('');
  function restore(v){
@@ -141,7 +148,7 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  <div className="olab-days"><button onClick={()=>change({steps:{...current.steps,[step]:{}}})}>Use version A for this email</button>
  <button disabled={!canDisable&&!current.off} onClick={()=>{if(window.confirm('Remove this version from the draft?')){patch({variants:variants.filter(v=>v!==current)});choose('A')}}}>Remove version {key}</button></div>
  </>}</div>}
- <section className="dv-fields"><label>{step?'Follow-up subject':'Thread subject'}<input id="oc-subject" value={title} placeholder={step?'Re: '+initial:'Subject for the sequence'} onChange={e=>rename(e.target.value)}/></label>
+ <section className="dv-fields"><label>{step?'Follow-up subject':'Initial subject'}<input id="oc-subject" value={title} placeholder={step?previewTitle:'Subject for the sequence'} onChange={e=>rename(e.target.value)}/></label>
  {step>0&&<label>{sandbox?'Minutes':'Working days'} after previous email<input type="number" min="0" max="90" value={gap} onChange={e=>{const n=e.target.value===''?'':Number(e.target.value);if(current)edit({gap:n});else setGaps(gaps.map((x,i)=>i===step-1?n:x))}}/></label>}</section>
  <div className="studio-head"><strong>Email</strong><button aria-pressed={code} onClick={()=>source(!code)}>{code?'Back to writing':'HTML code'}</button></div>
  {code?<textarea className="dv-html" aria-label="Email HTML" value={html} onChange={e=>write(e.target.value)} spellCheck={false}/>:<RichEmailEditor key={key+step} label="Campaign message" fields={columns} html={html} onChange={write}/>}
@@ -167,13 +174,13 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  <details><summary>Edit sample contact · {used.filter(k=>k!=='Sender Name').length} fields</summary>
  {used.filter(k=>k!=='Sender Name').map(k=><label key={k}>{k}<input aria-label={'Sample value for '+k} value={sample[k]??''} onChange={e=>fill({...values,[k]:e.target.value})}/></label>)}
  <button onClick={()=>fill({})}>Reset sample</button></details>
- {step>0&&<small>Sample thread with earlier emails below. Each real follow-up quotes the messages already sent by the same mailbox.</small>}
+ {step>0&&<small>Each follow-up is a new email with earlier messages quoted below. Use a distinct subject for each step.</small>}
  <LetterPreview html={preview} subject={previewTitle}/>
  <label>Test email address<input type="email" value={to} onChange={e=>setTo(e.target.value)}/></label>
  <div className="studio-extras"><button className="ol-primary" disabled={!ready||saving||!box||!info?.live||info?.config.manual_paused||!/^\S+@\S+\.\S+$/.test(to.trim())} onClick={sendTest}>Send test</button>
  <button disabled={!ready||!info} onClick={()=>go(8,test)}>Prepare test email</button>
  <button disabled={!body} onClick={async()=>{try{await navigator.clipboard.writeText(plain);message('Preview copied')}catch{message('Select the preview text to copy it.')}}}>Copy preview</button></div>
- <p>{!ready?'Add a subject and body and check the merge fields.':!box?'Choose a mailbox to send a test.':info?.config.manual_paused?'Manual mail is paused.':'Tests use manual mail and the sample values.'} Campaign messages also include business details and an unsubscribe link.</p>
+ <p>{!ready?'Add a subject and body and check the merge fields.':!box?'Choose a mailbox to send a test.':info?.config.manual_paused?'Manual mail is paused.':'Tests use manual mail and the sample values.'} Live campaigns include business details and opt-out instructions.</p>
  </article></div>}
  </div>
 }

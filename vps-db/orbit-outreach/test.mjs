@@ -95,15 +95,15 @@ test('isolated schema',async()=>{
  const at=DateTime.now().plus({seconds:2});
  const simulate=async time=>{
    await db.query('update mailbox set checked_at=$1,next_send_at=null where id=$2',[time.toISO(),ids[0]]);
-   await dispatch(db,ids[0],async(_,m)=>{trialMail.push(m);assert.equal(m.to,trial.to);assert.match(m.subject,/^\[Test\]/);return {at:time}},time)
+   await dispatch(db,ids[0],async(_,m)=>{trialMail.push(m);assert.equal(m.to,trial.to);assert.equal(m.subject,'Trial '+(trialMail.length-1));return {at:time}},time)
  };
  await simulate(at);await simulate(at);await simulate(at.plus({minutes:1}));
  assert.deepEqual((await progress()).map(x=>x.state),['accepted','accepted','pending']);
  await simulate(at.plus({minutes:2}));await simulate(at.plus({minutes:3}));
  assert.equal((await progress()).filter(x=>x.state==='accepted').length,4);
  const cancelRun=randomUUID();
- assert.equal(trialMail[3].references,trialMail[0].messageId);
- assert.equal(trialMail[3].inReplyTo,trialMail[2].messageId);
+ assert.equal(trialMail[3].references,undefined);
+ assert.equal(trialMail[3].inReplyTo,undefined);
  assert.equal(trialMail[3].text.match(/From: /g).length,3);
  await call({...trial,run:cancelRun});await call({op:'stopTest',run:cancelRun});
  assert.equal((await call({op:'testProgress',run:cancelRun}))[0].state,'cancelled');
@@ -161,7 +161,7 @@ test('isolated schema',async()=>{
  for(const id of ids)await dispatch(db,id,async(box,mail)=>{sent.push([box.id,mail]);return {at:time}},time)
  };
  await tick(now);await tick(now);
- assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);assert.match(sent[0][1].html,/Unsubscribe/);
+ assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);assert.match(sent[0][1].html,/reply REMOVE/);
  assert.ok(sent[0][1].html.includes('<b>Hi Sam</b><div style="margin:12px 0 0">Sender</div>'));
  assert.equal((await call({op:'variantResults'})).find(r=>r.letter==='B').assigned,2);
  await assert.rejects(call({op:'save',value,revision:1}),/Version B/);
@@ -190,7 +190,7 @@ test('isolated schema',async()=>{
  assert.equal((await readMessage()).body_text,'Interested');
  assert.equal((await call({op:'inbox'})).length,1);
  await tick(now.plus({days:1}));
- assert.equal(sent.length,3);assert.equal(sent[2][0],sent[1][0]);assert.equal(sent[2][1].inReplyTo,sent[1][1].messageId);
+ assert.equal(sent.length,3);assert.equal(sent[2][0],sent[1][0]);assert.equal(sent[2][1].inReplyTo,undefined);
  await assert.rejects(call({op:'manual',box:ids[1],to:'manual@example.com',body:'Test',subject:'Hi'}),/disabled/);
  process.env.DELIVERY='on';process.env.SYNC='on';
  const manual={op:'manual',requestId:randomUUID(),box:ids[1],to:'manual@example.com',subject:'Test',body:'Hello'};
@@ -203,7 +203,7 @@ test('isolated schema',async()=>{
  const original=await transport.sendMail(envelope({address:'sender@example.org',display_name:'sender'},{...sent[2][1],bcc:'private@example.org'}));
  assert.ok(original.envelope.to.includes('private@example.org'));
  const parsed=await simpleParser(original.message);
- assert.equal(parsed.inReplyTo,sent[1][1].messageId);
+ assert.equal(parsed.inReplyTo,undefined);
  assert.equal(parsed.bcc,undefined);
  const html=await simpleParser('Content-Type: text/html; charset=utf-8\r\n\r\n<p>Confirm meeting</p>');
  assert.ok(html.text.includes('Confirm meeting'));

@@ -12,6 +12,7 @@ export async function upgrade(db){
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS batch_id uuid REFERENCES custom_batch;
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS extra boolean NOT NULL DEFAULT false;
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS sent_fields jsonb;
+ ALTER TABLE delivery ADD COLUMN IF NOT EXISTS sent_subject text;
  CREATE INDEX IF NOT EXISTS custom_waiting ON delivery(batch_id) WHERE batch_id IS NOT NULL;
  -- Freeze the original sender, while allowing each step to point at its own published template.
  DO $binding$ DECLARE old_binding name; BEGIN
@@ -209,20 +210,25 @@ export async function refreshPending(db,versions,calendar,testing){
 }
 
 const stamp=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Kolkata',weekday:'long',year:'numeric',month:'long',day:'numeric',hour:'numeric',minute:'2-digit',hour12:true});
+export function standaloneSubject(raw,step,earlier){
+ const subject=raw.replace(/^(?:\s*re\s*:\s*)+/i,'').trim()||raw;
+ if(!step||!earlier.some(x=>x.subject.trim().toLowerCase()===subject.toLowerCase()))return subject;
+ return (step===1?'Following up on ':step===2?'A quick question about ':('Follow-up '+step+' · '))+subject
+}
 export function thread(parts,from,to){
  const [current,...previous]=parts;
  let html=current.html,text=current.text;
  for(const item of previous){
-   const sent=stamp.format(new Date(item.accepted_at))+' IST';
+   const sent=stamp.format(new Date(item.accepted_at));
    const fields=[['From',from],['Sent',sent],['To',to],['Subject',item.subject]];
    text+='\n\n----------------\n'+fields.map(([k,v])=>k+': '+v).join('\n')+'\n\n'+item.text;
    html+='<div style="border-top:1px solid #999;margin:18px 0 10px 0;"></div><p style="margin:0 0 10px 0;">'+fields.map(([k,v])=>'<b>'+k+':</b> '+escapeText(v)).join('<br>')+'</p>'+item.html
  }
- return {subject:current.subject,text,html,inReplyTo:previous[0]?.message_id,references:previous.at(-1)?.message_id}
+ return {subject:current.subject,text,html}
 }
 
 export async function sequenceMessage(db,id){
- const {rows}=await db.query(`select d.step,d.accepted_at,d.message_id,m.address,m.display_name,c.email,coalesce(d.sent_fields,case when d.state='pending' then c.fields||jsonb_build_object('Sender Name',e.merge_snapshot->>'Sender Name') else e.merge_snapshot end) merge_snapshot,t.subject custom,
+ const {rows}=await db.query(`select d.step,d.state,d.sent_subject,d.accepted_at,d.message_id,m.address,m.display_name,c.email,coalesce(d.sent_fields,case when d.state='pending' then c.fields||jsonb_build_object('Sender Name',e.merge_snapshot->>'Sender Name') else e.merge_snapshot end) merge_snapshot,t.subject custom,
    v.subject,v.branding,t.body,t.html,v.signature,v.footer_html
    from delivery selected join delivery d on d.contact_id=selected.contact_id and d.mailbox_id=selected.mailbox_id
    join mailbox m on m.id=d.mailbox_id join contact c on c.id=d.contact_id join enrollment e on e.contact_id=d.contact_id
@@ -241,10 +247,11 @@ export async function sequenceMessage(db,id){
    const logo=brand.logo?'<img width="160" alt="Logo" src="'+escapeText(brand.logo)+'">':'';
    const disclaimer=brand.disclaimer?'<p style="font-size:11px">'+escapeText(brand.disclaimer).replace(/\n/g,'<br>')+'</p>':'';
    return {message_id:d.message_id,accepted_at:d.accepted_at,
-     subject:(d.custom?'':d.step?'Re: ':'')+fill(d.custom||d.subject).replace(/[\r\n]/g,' '),
+     subject:d.sent_subject??((d.state!=='pending'&&!d.custom&&d.step?'Re: ':'')+fill(d.custom||d.subject).replace(/[\r\n]/g,' ')),
      html:joinLetter(format(d.html,d.body),format(d.footer_html,d.signature))+logo+disclaimer,
      text:fill(d.body).trimEnd()+'\n\n'+fill(d.signature).trimStart()+(brand.disclaimer?'\n\n'+brand.disclaimer:'')}
  });
  const first=rows[0];
+ if(first.state==='pending')parts[0].subject=standaloneSubject(parts[0].subject,first.step,parts.slice(1));
  return thread(parts,senderName(first.merge_snapshot['Sender Name']||first.display_name)+' <'+first.address+'>',first.email)
 }

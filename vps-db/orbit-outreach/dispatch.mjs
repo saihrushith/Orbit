@@ -149,7 +149,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
     const blocked=await one("select 1 from suppression where email=any($1) and not(reason='reply' and email=$2 and $3)",[[manual.recipient,...manual.cc.split(','),...manual.bcc.split(',')],manual.recipient,!!manual.reply_to&&!manual.test_run]);
     if(blocked){await db.query("update manual set state='cancelled' where id=$1",[manual.id]);return}
     table='manual';data=manual;
-    mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,html:data.html||undefined,attachDataUrls:true,attachments:(data.files||[]).map(f=>({filename:f.name,content:Buffer.from(f.data,'base64')})),inReplyTo:data.reply_to,references:data.reply_to}
+    mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,html:data.html||undefined,attachDataUrls:true,attachments:(data.files||[]).map(f=>({filename:f.name,content:Buffer.from(f.data,'base64')})),...(!data.test_run&&data.reply_to?{inReplyTo:data.reply_to,references:data.reply_to}:{})}
   }else{
     if(!campaign)return;
     data=await one(`select d.*,p.token,c.email,b.branding,c.fields||jsonb_build_object('Sender Name',e.merge_snapshot->>'Sender Name') actual_fields
@@ -171,8 +171,10 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
   if(+budget.used+recipients>s.domainLimit)return;
   if(table==='delivery'){
     const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token+(reserve?'&workspace=test':'');
-    mail.text+='\n'+s.identity+'\nUnsubscribe: '+url;
-    mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+mail.html+'<p>'+escapeText(s.identity)+'<br><a href="'+url+'">Unsubscribe</a></p></div>';
+    await db.query('update delivery set sent_subject=$1 where message_id=$2',[mail.subject,data.message_id]);
+    const footer=reserve?'':s.identity+' · To stop receiving these emails, reply REMOVE.';
+    if(footer)mail.text+='\n\n'+footer;
+    mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+mail.html+(footer?'<p style="font-size:12px">'+escapeText(footer)+'</p>':'')+'</div>';
     mail.attachDataUrls=true;
     mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};
   }
@@ -214,8 +216,8 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
    // Only acceptance unlocks the next test. Failure, uncertainty and cancellation end the chain.
    if(table==='manual'&&data.test_run&&data.remaining?.length){
      const [next,...rest]=data.remaining;
-     await db.query(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,html,message_id,independent,test_run,test_step,remaining,due_at,reply_to)
-       values($1,$2,'','',$3,$4,$5,$6,true,$7,$8,$9,$10,$11)`,[id,data.recipient,next.subject,next.body,next.html,mid(box.address),data.test_run,data.test_step+1,JSON.stringify(rest),at.plus({minutes:next.minutes}).toISO(),mail.messageId])
+     await db.query(`insert into manual(mailbox_id,recipient,cc,bcc,subject,body,html,message_id,independent,test_run,test_step,remaining,due_at)
+       values($1,$2,'','',$3,$4,$5,$6,true,$7,$8,$9,$10)`,[id,data.recipient,next.subject,next.body,next.html,mid(box.address),data.test_run,data.test_step+1,JSON.stringify(rest),at.plus({minutes:next.minutes}).toISO()])
    }
    if(table==='delivery'){
     const version=latest.versions?.[data.branding?.key||'A']||data.version_id;

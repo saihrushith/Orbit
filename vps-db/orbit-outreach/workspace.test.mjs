@@ -40,7 +40,7 @@ try{
  await call('manual',mail);
  const out=[];
  await testing.processBox(live,box,async(_,m)=>{out.push(m)});
- assert.equal(out.length,1);assert.equal(out[0].to,to);assert.match(out[0].subject,/Orbit Test/);
+ assert.equal(out.length,1);assert.equal(out[0].to,to);assert.equal(out[0].subject,mail.subject);
  const count=async table=>(await live.query('select count(*)::int n from '+table)).rows[0].n;
  assert.equal(await count('manual'),0);assert.equal(await count('test_usage'),1);
  await call('manual',{...mail,requestId:randomUUID()});
@@ -57,7 +57,7 @@ try{
  await call('import',{sector,rows:[{email:contact,company:'Example',row:{F1:'Test'},zone:'Australia/Sydney'}]});
  await call('permission',{emails:[contact],evidence:'Approved by fixture'});
  const settings={...(await call('status')).config.value.settings,identity:'Orbit test',startAt:'2020-01-01T00:00'};
- await call('save',{revision:0,value:{settings,days:[0,1,2,3,4,5,6],holidays:[],gaps:[2,0,1],subject:'Test',drafts:['First','Follow 1','Follow 2','Follow 3'],signature:'Regards'}});
+ await call('save',{revision:0,value:{settings,days:[0,1,2,3,4,5,6],holidays:[],gaps:[2,0,1],subject:'Migration support',design:{subjects:['','Re: Migration support']},drafts:['First','Follow 1','Follow 2','Follow 3'],signature:'Regards'}});
  await live.query('update mailbox set next_send_at=null,checked_at=now()');
  const db=new pg.Client({connectionString:url.href});
  await db.connect();
@@ -67,7 +67,8 @@ try{
    await testing.prepare();
    await testing.processBox(live,box,async(_,m)=>{out.push(m)});
    assert.equal(out.length,2);assert.equal(out[1].to,contact);
-   assert.match(out[1].text,/workspace=test/);
+   assert.match(out[1].headers['List-Unsubscribe'],/workspace=test/);
+   assert.doesNotMatch(out[1].text+out[1].html,/workspace=test|Unsubscribe|Internal test only/);
    const gap=(await db.query('select extract(epoch from b.due_at-a.accepted_at) n from delivery a join delivery b using(contact_id) where a.step=0 and b.step=1')).rows;
    assert.equal(+gap[0].n,120);
    const auto={from:{value:[{address:contact}]},subject:'Automatic reply',text:'Out of office',inReplyTo:out[1].messageId,attachments:[]};
@@ -79,11 +80,15 @@ try{
      await live.query('update mailbox set next_send_at=null,checked_at=now()');
      await db.query('update mailbox set next_send_at=null');
      await testing.processBox(live,box,async(sender,m)=>{assert.equal(sender.id,box.id);out.push(m)});
-     assert.equal(out[i]?.inReplyTo,out[i-1].messageId);
-     assert.equal(out[i].references,out[1].messageId);
+     assert.equal(out[i].inReplyTo,undefined);
+     assert.equal(out[i].references,undefined);
+     assert.doesNotMatch(out[i].subject,/^Re:|Orbit Test/);
+     assert.doesNotMatch(out[i].text+out[i].html,/ IST|Unsubscribe|workspace=test/);
      assert.equal(out[i].text.match(/From: /g).length,i-1);
      assert.doesNotMatch(out[i].html,/Changed initial/)
    }
+   assert.equal(new Set(out.slice(1).map(m=>m.subject)).size,4);
+   assert.equal(out[2].subject,'Following up on Migration support');
    assert.match(out[4].text,/Last reminder[\s\S]*Next reminder[\s\S]*Fresh wording[\s\S]*First/);
    assert.equal((await db.query("select count(*) n from delivery where state='pending'")).rows[0].n,'0');
    assert.equal(await count('contact'),0);
