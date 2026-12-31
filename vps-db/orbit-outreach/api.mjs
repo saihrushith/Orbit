@@ -454,11 +454,30 @@ export async function action(db,p,verify,approved=null){
    where ($1::date is null or stamp >= $1::date) and ($2::date is null or stamp < $2::date+1) and ($3::bigint is null or mailbox_id=$3)
    group by 1,2 order by 1 desc,2`,[...bounds,p.box||null])
  }
+ if(op==='sheetCells')return transaction(db,async()=>{
+   const keys=['Full name','F1','F2','Designation','Company Name','Industry','Employee Size','Linkdln Link','State','Website'];
+   const cells=p.cells;
+   check(Array.isArray(cells)&&cells.length>0&&cells.length<=1000&&cells.every(c=>
+     c&&/^\d{1,18}$/.test(c.rowId)&&keys.includes(c.column)&&typeof c.original==='string'&&
+     typeof c.value==='string'&&c.value.length<=500)&&
+     new Set(cells.map(c=>c.rowId+':'+c.column)).size===cells.length,'Select up to 1,000 editable cells, with up to 500 characters per cell');
+   const updated=await rows(`with changes as (
+     select * from jsonb_to_recordset($1::jsonb) x("rowId" bigint,"column" text,original text,value text)
+   ), grouped as (
+     select "rowId" id,jsonb_object_agg("column",value) fields from changes group by "rowId"
+   )
+   update contact c set fields=c.fields||g.fields from grouped g
+   where c.id=g.id and c.deleted_at is null and not exists (
+     select from changes x where x."rowId"=c.id and coalesce(c.fields->>x."column",'')<>x.original
+   ) returning c.id`,[JSON.stringify(cells)]);
+   check(updated.length===new Set(cells.map(c=>String(c.rowId))).size,'A cell changed. Refresh the sheet and try again.');
+   return {count:cells.length}
+ });
  if(['editFields','bulkEditFields','deleteContacts'].includes(op))return transaction(db,async()=>{
    const deleting=op==='deleteContacts';
    const contacts=op==='editFields'?[{id:p.id,original:p.original}]:p.contacts;
-   check(Array.isArray(contacts)&&contacts.length>=1&&contacts.length<=50&&
-     contacts.every(c=>c&&/^\d{1,18}$/.test(c.id))&&new Set(contacts.map(c=>String(c.id))).size===contacts.length,'Select up to 50 sheet rows');
+   check(Array.isArray(contacts)&&contacts.length>=1&&contacts.length<=(deleting?1000:50)&&
+     contacts.every(c=>c&&/^\d{1,18}$/.test(c.id))&&new Set(contacts.map(c=>String(c.id))).size===contacts.length,deleting?'Select up to 1,000 rows to delete':'Select up to 50 sheet rows');
    if(deleting){
      const deleted=await rows(`update contact set deleted_at=now() where id=any($1::bigint[])
        and deleted_at is null returning email`,[contacts.map(c=>c.id)]);

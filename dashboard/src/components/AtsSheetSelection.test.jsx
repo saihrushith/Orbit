@@ -163,3 +163,34 @@ describe('ATS sheet selection, like Google Sheets', () => {
     expect(document.body.textContent).toContain('Last updated by Vivek (Latest Comments)');
   });
 });
+
+it('routes spreadsheet edits and row deletion through the supplied data source', async () => {
+  const source = {
+    namespace: 'outreach-testing',
+    load: vi.fn(async () => ({ columns, rows })),
+    editable: key => key === 'Full Name' || key === 'Position',
+    saveCells: vi.fn(async () => {}),
+    remove: vi.fn(async () => {})
+  };
+  const originalUpdates = updateAtsCell.mock.calls.length;
+  await act(async () => root.render(<AtsSheetWorkspace
+    embedded allowedTables={['contacts']} extraSheets={[{ table_name: 'contacts', label: 'All contacts' }]} dataSource={source}
+  />));
+  await flush();
+  await mouse(cell(0, 1));
+  await paste(grid(), 'Amelia Brooks\nMaya Patel');
+  expect(source.saveCells).toHaveBeenCalledWith([
+    { rowId: 2, column: 'Full Name', original: 'Person 1', value: 'Amelia Brooks' },
+    { rowId: 3, column: 'Full Name', original: 'Person 2', value: 'Maya Patel' }
+  ]);
+  expect(updateAtsCell.mock.calls.length).toBe(originalUpdates);
+  await mouse(rowNumber(0));
+  await mouse(rowNumber(1), { shiftKey: true });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    await key(grid(), 'Delete');
+    expect(source.remove).toHaveBeenCalledWith([2, 3]);
+  } finally {
+    confirm.mockRestore();
+  }
+});

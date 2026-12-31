@@ -95,8 +95,14 @@ try{
    const row=originalRows.find(c=>c.email===contact);
    const patch={contacts:[{id:row.id,original:row.fields}],fields:{Industry:'Healthcare'}};
    assert.equal((await call('bulkEditFields',patch)).count,1);
+   const cells=[{rowId:row.id,column:'Industry',original:'Healthcare',value:'Allied health'},
+     {rowId:row.id,column:'Designation',original:'',value:'Practice manager'}];
+   assert.equal((await call('sheetCells',{cells})).count,2);
+   await assert.rejects(call('sheetCells',{cells}),/cell changed/);
+   await assert.rejects(call('sheetCells',{cells:[{...cells[0],column:'Email ID'}]}),/editable cells/);
+
    await assert.rejects(call('bulkEditFields',patch),/changed/);
-   assert.equal((await call('contacts')).find(c=>c.id===row.id).fields.Industry,'Healthcare');
+   assert.equal((await call('contacts')).find(c=>c.id===row.id).fields.Industry,'Allied health');
    await db.query("insert into suppression(email,reason) values($1,'reply')",[contact]);
    await db.query('update enrollment set stopped_at=now() where contact_id=$1',[row.id]);
    await call('startTest',{run:randomUUID(),box:box.id,to:contact,restartAfterReply:true,

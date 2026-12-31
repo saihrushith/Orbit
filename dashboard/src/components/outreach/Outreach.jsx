@@ -6,6 +6,7 @@ import Holidays from './Holidays';
 import {campaign} from './campaignStatus';
 import Notifications from './Notifications';
 import DraftStudio from './DraftStudio';
+import ContactSheet from './ContactSheet';
 
 import ImportIssues from './ImportIssues';
 import {SelectionTest,Overview,request,Mailboxes,Records,Composer,Sector} from './Panels';
@@ -28,7 +29,7 @@ const profiles=[
 ];
 const [first,last,company,industry]=profiles[Math.floor(Math.random()*profiles.length)];
 const sample={F1:first,F2:last,'Full name':first+' '+last,'Company Name':company,Industry:industry,Designation:'People and Culture Manager','Employee Size':'51–200'};
-export default function Outreach({onSwitchPortal,onLogout}){
+export default function Outreach({member,onSwitchPortal,onLogout}){
  const [tab,setTab]=useState(11);
  const [settings,setSettings]=useState({boxes:100,fresh:30,start:'09:00',end:'17:00',min:300,max:304,limit:100});
  const [days,setDays]=useState([0,1,2,3,4]);
@@ -369,7 +370,8 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&<button className="ol-primary" disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>go(2)}>Preview draft →</button></>}</article>}
  {info&&tab===15&&<CustomEngine {...{info,execute,saving,refresh,go}}/>}
- {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
+ {info&&tab===5&&<ContactSheet {...{member,info,execute,go,sector,setSector,views,refresh}}/>}
+ {info&&[1,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===2&&<DraftStudio initialVersion={initial?.version} testing={initial==='testing'} info={{...info,config:{...info.shared,manual_paused:info.config.manual_paused},sectors:info.sharedSectors}} {...{execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings:preview,setPreview}}/>}
  {tab===3&&info&&<article><button onClick={()=>go(2,'testing')}>Testing mode · send a real sequence to one address →</button><h3>Daily selection · saved database</h3><SelectionTest/></article>}
  {tab===3&&<article><h3>Test contact allocation</h3><p className="oc-edited">Simulation only · This test never sends mail. The campaign control above applies to live automation.</p><section><label>Simulated mailboxes<input type="number" disabled={busy} min="1" max="1000" value={simulatedBoxes} onChange={e=>{setSimulation(e.target.value===''?'':Number(e.target.value));setFile(f=>({...f,allocation:null}))}}/></label><button disabled={busy} onClick={()=>{setSimulation(null);setFile(f=>({...f,allocation:null}))}}>Reset to {boxes} mailboxes</button></section><p>Rotates through test mailboxes in file order. A company can use each sender once. This preview covers the current file only.</p>

@@ -15,7 +15,7 @@ export const istZone='Asia/Kolkata';
 const istFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:istZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 export const istTimestamp=value=>value?istFormat.format(new Date(value)):'';
 const personal = new Set(['gmail.com','outlook.com','hotmail.com','yahoo.com','icloud.com','live.com']);
-function company(row,email) {
+export function company(row,email) {
   const site = String(row.Website||'').toLowerCase().trim().replace(/^https?:\/\//,'').split(/[/:?#]/)[0].replace(/^www\./,'').replace(/\.$/,'');
   if (/^[a-z0-9.-]+\.[a-z]{2,}$/.test(site)) return site;
   const domain = email.split('@')[1];

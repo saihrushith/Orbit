@@ -104,9 +104,10 @@ const toolbarButton = {
 // allowedTables: the sheets this screen shows (the WhatsApp dashboard shows ATS only; the email dashboard shows its contacts sheet).
 // scope: 'marketing' | 'migration' shows only that dashboard's ATS rows (by Reference) and its own analytics; none shows every row.
 // addableTables: sheets where this person may paste new rows even without being an admin (an email dashboard's contact lists).
-export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet, outreach, extraSheets = NO_SHEETS }) {
-  const [sheet, setSheet] = useState(() => { const last = initialSheet || rememberedSheet(); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
-  const [sheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
+export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, allowedTables = [PINNED_SHEET], embedded = false, scope, addableTables = [], initialSheet, outreach, extraSheets = NO_SHEETS, dataSource }) {
+  const [sheet, setSheet] = useState(() => { const last = initialSheet || (!dataSource && rememberedSheet()); return allowedTables.includes(last) ? last : allowedTables[0]; }); // table name of the open sheet
+  const [loadedSheets, setSheets] = useState([]); // [{ table_name, label, row_count }]
+  const sheets = dataSource ? extraSheets : loadedSheets;
   const [analyticsOpen, setAnalyticsOpen] = useState(false); // the Analytics tab is open instead of a sheet
   const [salesOpen, setSalesOpen] = useState(false); // the admin-only Sales analytics tab is open instead of a sheet
   const [reportOpen, setReportOpen] = useState(false); // which performance report tab is open instead of a sheet: 'marketing', 'migration', 'calls' (admins) or false
@@ -149,6 +150,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const viewLoadedRef = useRef(false);
   const saveTimerRef = useRef(null);
   const busyRef = useRef(false);
+  const sheetSavingRef = useRef(false);
   // The editor can finish twice (Enter, then the blur as it closes); this ref makes the second a no-op.
   const editingRef = useRef(null);
   const viewRef = useRef(view);
@@ -175,7 +177,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const refresh = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setIsRefreshing(true);
     try {
-      const payload = await loadAts(sheet, scope);
+      const payload = await (dataSource ? dataSource.load(sheet) : loadAts(sheet, scope));
       if (sheetRef.current !== sheet) return; // the person opened another sheet meanwhile
       const [pk, ...columns] = payload.columns || [];
       setData({ pk, columns, rows: payload.rows || [] });
@@ -191,11 +193,12 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     } finally {
       if (!quiet) setIsRefreshing(false);
     }
-  }, [sheet, scope]);
+  }, [sheet, scope, dataSource]);
 
   // The tab list. A slow or failed answer used to leave no tabs at all (the sectors vanished "sometimes"):
   // now it is asked up to 3 times, and if it still fails the tabs are shown without row counts.
   useEffect(() => {
+    if (dataSource) return;
     let off = false;
     const attempt = (n) => listSheets(outreach)
       .then(res => { if (!off) setSheets(shownSheets(res, allowedTables, extraSheets)); })
@@ -210,8 +213,8 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
 
   // Opening another sheet starts it fresh: its own data, saved view and selection.
   const openSheet = useCallback((next) => {
-    if (next === sheetRef.current) return;
-    try { localStorage.setItem(LAST_SHEET_KEY, next); } catch { /* remembering is optional */ }
+    if (next === sheetRef.current || sheetSavingRef.current) return;
+    try { if (!dataSource) localStorage.setItem(LAST_SHEET_KEY, next); } catch { /* remembering is optional */ }
     sheetRef.current = next;
     viewLoadedRef.current = false;
     versionRef.current = null;
@@ -227,7 +230,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     setKeepVisible(new Set());
     setView({ filters: {}, sort: null, widths: {} });
     setSheet(next);
-  }, []);
+  }, [dataSource]);
 
   useEffect(() => {
     const first = setTimeout(() => refresh(), 0);
@@ -239,7 +242,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     let disposed = false;
     let polling = false;
     const id = setInterval(async () => {
-      if (polling || document.hidden || busyRef.current || !versionRef.current) return;
+      if (dataSource || polling || document.hidden || busyRef.current || !versionRef.current) return;
       polling = true;
       try {
         const status = await getAtsVersion(sheet);
@@ -253,7 +256,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
       disposed = true;
       clearInterval(id);
     };
-  }, [refresh, sheet]);
+  }, [refresh, sheet, dataSource]);
 
   // Admins: refresh the copy tracking now and every 15 seconds. Nobody else ever asks for it.
   useEffect(() => {
@@ -300,19 +303,20 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     return () => clearInterval(id);
   }, []);
   const sheetAge = sheetSync?.lagMs == null ? null : sheetSync.lagMs + Math.max(0, now - sheetSync.at);
-  const dbOnly = isDbOnlySheet(sheet);   // no Google Sheet behind it, so nothing to wait for
+  const dbOnly = Boolean(dataSource) || isDbOnlySheet(sheet);   // no Google Sheet behind it, so nothing to wait for
   const sheetStale = !readOnly && !dbOnly && Boolean(sheetSync) && (sheetAge === null || sheetAge > staleAfterMs(sheet));
   const sheetLabel = sheets.find(s => s.table_name === sheet)?.label || (sheet === PINNED_SHEET ? 'ATS' : sheet);
 
   const updateView = useCallback((next) => {
     setView(next);
     setKeepVisible(new Set());
+    if (dataSource) return;
     clearTimeout(saveTimerRef.current);
     const savedFor = sheetRef.current;
     saveTimerRef.current = setTimeout(() => {
       saveAtsView(savedFor, next).catch(() => showToast('error', 'Your filters could not be saved to your account. They still apply on this screen.'));
     }, 800);
-  }, [showToast]);
+  }, [showToast, dataSource]);
 
   useEffect(() => () => clearTimeout(saveTimerRef.current), []);
 
@@ -414,14 +418,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
 
   // ---- editing ----
   const startEdit = useCallback((rowId, column, initialDraft) => {
-    if (readOnly) return;
+    if (readOnly || sheetSavingRef.current) return;
+    if (dataSource && !dataSource.editable(column)) { showToast('error', column + ' is read-only.'); return; }
     const row = data?.rows.find(r => Number(r[pk]) === rowId);
     if (!row) return;
     const original = cellText(row[column]);
     setExtra([]);
     setSelected({ rowId, column });
     setEditing({ rowId, column, original, draft: initialDraft ?? original });
-  }, [data, pk, readOnly]);
+  }, [data, pk, readOnly, dataSource, showToast]);
 
   const setCellLocally = useCallback((rowId, column, value) => {
     setData(prev => prev && ({
@@ -430,8 +435,43 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     }));
   }, []);
 
+  const saveSheetCells = useCallback(async (changes) => {
+    if (!changes.length || sheetSavingRef.current) return;
+    const activeSheet = sheetRef.current;
+    sheetSavingRef.current = true;
+    setPending(new Set(['sheet']));
+    try {
+      await dataSource.saveCells(changes);
+      if (sheetRef.current === activeSheet) {
+        setKeepVisible(prev => new Set([...prev, ...changes.map(cell => cell.rowId)]));
+        const patches = new Map();
+        for (const { rowId, column, value } of changes) {
+          if (!patches.has(rowId)) patches.set(rowId, {});
+          patches.get(rowId)[column] = value === '' ? null : value;
+        }
+        setData(prev => prev && ({
+          ...prev,
+          rows: prev.rows.map(row => {
+            const patch = patches.get(Number(row[prev.pk]));
+            return patch ? { ...row, ...patch } : row;
+          })
+        }));
+        showToast('success', changes.length === 1 ? 'Cell saved.' : changes.length + ' cells saved.');
+      }
+    } catch (error) {
+      if (sheetRef.current === activeSheet) {
+        showToast('error', error.message);
+        await refresh({ quiet: true });
+      }
+    } finally {
+      sheetSavingRef.current = false;
+      setPending(new Set());
+    }
+  }, [dataSource, refresh, showToast]);
+
   const saveCell = useCallback(async (rowId, column, original, value) => {
     if (value === original) return;
+    if (dataSource) return saveSheetCells([{ rowId, column, original, value }]);
     const key = `${rowId}|${column}`;
     setKeepVisible(prev => new Set(prev).add(rowId));
     setPending(prev => new Set(prev).add(key));
@@ -446,7 +486,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     } finally {
       setPending(prev => { const next = new Set(prev); next.delete(key); return next; });
     }
-  }, [refresh, setCellLocally, showToast]);
+  }, [refresh, setCellLocally, showToast, dataSource, saveSheetCells]);
 
   // Move the cursor (or, with extend, the far corner of the block) to a position.
   const moveTo = useCallback((nr, nc, extend = false) => {
@@ -539,13 +579,16 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   const rowsSelectedCount = rowsSelected ? wholeRowIndexes(ranges, columns.length).length : 0;
   const [isDeleting, setIsDeleting] = useState(false);
   const deleteSelectedRows = async () => {
-    if (!rowsSelected || isDeleting) return;
+    if (!rowsSelected || isDeleting || sheetSavingRef.current) return;
     const ids = wholeRowIndexes(ranges, columns.length).filter(r => visibleRows[r]).map(r => Number(visibleRows[r][pk]));
     if (!ids.length) return;
-    if (!window.confirm(`Delete ${ids.length} row${ids.length === 1 ? '' : 's'}? They are removed from the Google Sheet too. This cannot be undone.`)) return;
+    const consequence = dataSource ? 'This stops future outreach and keeps sent history.' : 'They are removed from the Google Sheet too. This cannot be undone.';
+    if (!window.confirm(`Delete ${ids.length} row${ids.length === 1 ? '' : 's'}? ${consequence}`)) return;
     setIsDeleting(true);
+    if (dataSource) sheetSavingRef.current = true;
     try {
-      await deleteAtsRows(sheetRef.current, ids);
+      if (dataSource) await dataSource.remove(ids);
+      else await deleteAtsRows(sheetRef.current, ids);
       const gone = new Set(ids);
       setData(prev => prev && ({ ...prev, rows: prev.rows.filter(r => !gone.has(Number(r[prev.pk]))) }));
       setSelected(null); setFocus(null); setExtra([]);
@@ -553,6 +596,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     } catch (err) {
       showToast('error', err.message);
     } finally {
+      if (dataSource) sheetSavingRef.current = false;
       setIsDeleting(false);
       refresh({ quiet: true });
     }
@@ -569,7 +613,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
       if (text) cells.push({ rowId: Number(visibleRows[r][pk]), column: columns[c], text });
     }
     if (!cells.length) return;
+    if (dataSource && cells.some(({ column }) => !dataSource.editable(column))) {
+      showToast('error', 'Select editable contact fields to clear.');
+      return;
+    }
     if (!window.confirm(`Clear ${cells.length} cell${cells.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
+    if (dataSource) {
+      saveSheetCells(cells.map(({ rowId, column, text }) => ({ rowId, column, original: text, value: '' })));
+      return;
+    }
     // A row left with no text at all is deleted, so clearing a block never leaves empty rows behind.
     const clearedBy = new Map();
     cells.forEach(({ rowId, column }) => clearedBy.set(rowId, (clearedBy.get(rowId) || new Set()).add(column)));
@@ -667,7 +719,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
   // Paste, like Google Sheets: the copied cells go into the sheet from the selected cell, overwriting what is there. No rows are added
   // (use "Add rows" for that); cells that would fall past the last row or column are left out and the message says how many.
   const handleGridPaste = (e) => {
-    if (editing || !selected) return;
+    if (readOnly || editing || !selected) return;
     const text = e.clipboardData.getData('text/plain');
     e.preventDefault();
     const table = parseClipboardTable(text);
@@ -676,7 +728,13 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
     const changes = writes.map(({ r, c, value }) => ({ rowId: Number(visibleRows[r][pk]), column: columns[c], original: cellText(visibleRows[r]?.[columns[c]]), value }))
       .filter(w => w.value !== w.original);
     if (changes.length > 50 && !window.confirm(`Paste into ${changes.length} cells? They are overwritten and this cannot be undone.`)) return;
-    changes.forEach(w => saveCell(w.rowId, w.column, w.original, w.value));
+    if (dataSource) {
+      if (changes.some(({ column }) => !dataSource.editable(column))) {
+        showToast('error', 'The pasted range includes a read-only column. Paste into editable contact fields.');
+        return;
+      }
+      saveSheetCells(changes);
+    } else changes.forEach(w => saveCell(w.rowId, w.column, w.original, w.value));
     if (to && (table.length > 1 || (table[0] || []).length > 1)) { // a pasted block becomes the selection, as in Sheets
       const top = writes.reduce((m, w) => Math.min(m, w.r), Infinity), left = writes.reduce((m, w) => Math.min(m, w.c), Infinity);
       setExtra([]);
@@ -777,7 +835,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
             <X size={13} />Clear filters
           </button>
         )}
-        <SavedFilters scope={`ats:${sheet}`} canSave={hasFilters}
+        <SavedFilters scope={`${dataSource ? dataSource.namespace : 'ats'}:${sheet}`} canSave={hasFilters}
           value={{ filters: view.filters, sort: view.sort, search: search.trim() }}
           onApply={(v) => {
             // A column that no longer exists in this sheet is dropped instead of hiding every row.
@@ -793,7 +851,7 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
           <Download size={14} />Download{hasFilters ? ' filtered' : ''} ({visibleRows.length})
         </button>
         {rowsSelected && !readOnly && (
-          <button style={{ ...toolbarButton, color: '#b91c1c', borderColor: '#fca5a5' }} onClick={deleteSelectedRows} disabled={isDeleting} title="Delete the selected rows, here and in the Google Sheet">
+          <button style={{ ...toolbarButton, color: '#b91c1c', borderColor: '#fca5a5' }} onClick={deleteSelectedRows} disabled={isDeleting} title={dataSource ? "Delete selected contacts" : "Delete the selected rows, here and in the Google Sheet"}>
             <Trash2 size={14} />Delete {rowsSelectedCount} row{rowsSelectedCount === 1 ? '' : 's'}
           </button>
         )}
@@ -994,14 +1052,15 @@ export default function AtsSheetWorkspace({ member, onSwitchPortal, onLogout, al
           sheet={sheet}
           scope={sheet === PINNED_SHEET ? scope : undefined}
           sheetLabel={sheetLabel}
-          columns={columns}
+          columns={dataSource ? columns.filter(dataSource.insertable) : columns}
+          appendRows={dataSource?.append}
           initialPaste={addPanel.paste}
           onClose={() => setAddPanel(null)}
           onAdded={(result) => {
             setAddPanel(null);
-            showToast('success', addedMessage(result, sheetLabel));
+            showToast('success', dataSource ? result.added + ' rows added' + (result.skipped ? ' · ' + result.skipped + ' already in Outreach' : '') : addedMessage(result, sheetLabel));
             refresh({ quiet: true });
-            listSheets(outreach).then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => {});
+            if (!dataSource) listSheets(outreach).then(res => setSheets(shownSheets(res, allowedTables, extraSheets))).catch(() => {});
           }}
         />
       )}
@@ -1213,7 +1272,7 @@ const tabStyle = (active) => ({ flex: 1, padding: '7px 12px', borderRadius: '8px
 // Adds rows to the bottom of the open sheet's Google Sheet tab: paste many rows copied from Excel / Google Sheets,
 // or fill in one row. Pasted columns are matched to sheet columns, and the person can adjust the match.
 // Also used by the Sales team portal (Leads page), so the team adds leads exactly like in the ATS dashboard: paste rows copied from a sheet, or fill in one.
-export function AddRowsPanel({ sheet, scope, sheetLabel, columns, initialPaste, onClose, onAdded }) {
+export function AddRowsPanel({ sheet, scope, sheetLabel, columns, initialPaste, onClose, onAdded, appendRows }) {
   const [mode, setMode] = useState('paste');
   const [pasteText, setPasteText] = useState(initialPaste || '');
   const [headerChoice, setHeaderChoice] = useState(null); // null = detected automatically
@@ -1256,7 +1315,7 @@ export function AddRowsPanel({ sheet, scope, sheetLabel, columns, initialPaste, 
       // In a split dashboard a blank Reference gets that dashboard's default, and a Reference of the other dashboard is refused.
       const prepared = prepareScopedRows(rows, scope);
       if (prepared.problem) { setError(prepared.problem); setIsSaving(false); return; }
-      const result = await appendAtsRows(sheet, prepared.rows, (done, total) => setProgress(`${done} of ${total} added…`));
+      const result = await (appendRows || appendAtsRows)(sheet, prepared.rows, (done, total) => setProgress(`${done} of ${total} added…`));
       onAdded(result);
     } catch (err) {
       setError(err.message);
