@@ -99,7 +99,7 @@ export function AddContact({sector,execute}){
  const rows=review(headers,[headers.map(k=>fields[k]||'')],detect(headers)).contacts;
  return <details><summary>Add one contact</summary>
  <section>{headers.map(k=><label key={k}>{k}<input value={fields[k]||''} onChange={e=>set({...fields,[k]:e.target.value})}/></label>)}</section>
- <p>{!sector?'Choose a sector first.':rows.length?'Recipient time zone · '+rows[0].zone:'Enter an email address.'} Existing addresses keep their details.</p>
+ <p>{!sector?'Choose a sector first.':rows.length?'Sending time · IST':'Enter an email address.'} Existing addresses keep their details.</p>
  <button disabled={!sector||!rows.length} onClick={()=>execute(async()=>{const r=await request('import',{sector,rows});set({});return r.added?'Contact added':'Existing contact linked to sector'})}>Add contact</button></details>
 }
 export function Worker({info}){

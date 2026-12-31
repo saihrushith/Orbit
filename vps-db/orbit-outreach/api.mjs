@@ -259,11 +259,11 @@ export async function action(db,p,verify,approved=null){
  }
  if(op==='import')return transaction(db,async()=>{
    if(approved)checkTo(p.rows.map(c=>c.email));
-   check(Array.isArray(p.rows)&&p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company&&/^Australia\/(Sydney|Perth|Adelaide|Brisbane|Darwin|Melbourne|Hobart)$/.test(c.zone)),'Check imported email addresses and zones');
+   check(Array.isArray(p.rows)&&p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company),'Check imported email addresses and companies');
    check(p.rows.every(c=>c.row&&typeof c.row==='object'&&!Object.keys(c.row).some(h=>/password|app secret|api key|access token/i.test(h))),'Remove sensitive columns from the contact file');
    const data=JSON.stringify(p.rows);
    const added=await db.query(`insert into contact(email,company_key,zone,fields)
-     select x->>'email',x->>'company',x->>'zone',x->'row' from jsonb_array_elements($1::jsonb) x
+     select x->>'email',x->>'company','Asia/Kolkata',x->'row' from jsonb_array_elements($1::jsonb) x
      on conflict(email) do nothing`,[data]);
    await rows(`insert into membership select $2,c.id from jsonb_array_elements($1::jsonb) x join contact c on c.email=x->>'email' on conflict do nothing`,[data,p.sector]);
    return {added:added.rowCount}
@@ -461,7 +461,7 @@ export async function action(db,p,verify,approved=null){
     group by 1`,[p.sector||null]);
  if(op==='folderCounts')return rows(`select case when i.trashed then 'Trash' else ${category} end kind,count(*)::int n
     from inbox i where i.folder='INBOX' and ($1::bigint is null or i.mailbox_id=$1) group by 1`,[p.box||null]);
- if(op==='contacts')return rows(`select ${phase} phase,c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address,m.id mailbox_id,
+ if(op==='contacts')return rows(`select ${phase} phase,c.id,c.email,c.priority_after,c.company_key,'Asia/Kolkata'::text zone,c.fields,s.reason,m.address,m.id mailbox_id,
    exists(select from permission where email=c.email) consented,(select count(*) from delivery where contact_id=c.id and state='accepted') sent,
    (select min(accepted_at) from delivery where contact_id=c.id and state='accepted') first_at,
    (select max(received_at) from inbox where contact_id=c.id) last_incoming

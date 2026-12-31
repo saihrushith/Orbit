@@ -11,14 +11,9 @@ export function detect(headers) {
     return [key,headers.findIndex(h=>accepted.includes(canonical(h)))];
   }));
 }
-const zones = {
-  perth:'Perth',sydney:'Sydney',melbourne:'Melbourne',adelaide:'Adelaide',
-  canberra:'Sydney',brisbane:'Brisbane',darwin:'Darwin',hobart:'Hobart',
-  nsw:'Sydney', newsouthwales:'Sydney', act:'Sydney', australiancapitalterritory:'Sydney',
-  vic:'Melbourne',victoria:'Melbourne',qld:'Brisbane',queensland:'Brisbane',
-  wa:'Perth',westernaustralia:'Perth',sa:'Adelaide',southaustralia:'Adelaide',
-  nt:'Darwin',northernterritory:'Darwin',tas:'Hobart',tasmania:'Hobart'
-};
+export const istZone='Asia/Kolkata';
+const istFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:istZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+export const istTimestamp=value=>value?istFormat.format(new Date(value)):'';
 const personal = new Set(['gmail.com','outlook.com','hotmail.com','yahoo.com','icloud.com','live.com']);
 function company(row,email) {
   const site = String(row.Website||'').toLowerCase().trim().replace(/^https?:\/\//,'').split(/[/:?#]/)[0].replace(/^www\./,'').replace(/\.$/,'');
@@ -48,9 +43,7 @@ export function review(headers,lines,mapping,prior=[]) {
     seen.add(email);
     const row=Object.fromEntries(headers.map((h,index)=>[h,cells[index]??'']));
     for(const [key,index] of fields) row[key]=cells[index]??'';
-    const key=canonical(row.State);
-    const city=Object.hasOwn(zones,key)?zones[key]:null;
-    contacts.push({email,row,company:company(row,email),zone:'Australia/'+(city||'Sydney'),fallback:!city});
+    contacts.push({email,row,company:company(row,email),zone:istZone});
   }
   return {contacts,duplicates,invalid};
 }

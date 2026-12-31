@@ -4,7 +4,7 @@ import nodemailer from 'nodemailer';
 import {simpleParser} from 'mailparser';
 import {receive,envelope,recoverHtml,recoverRecipients} from './mail.mjs';
 import {action,open,suppress} from './api.mjs';
-import {plan,dispatch,previewSelection} from './dispatch.mjs';
+import {plan,dispatch,previewSelection,openWindow} from './dispatch.mjs';
 import {DateTime} from 'luxon';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,10 +19,15 @@ test('isolated schema',async()=>{
  await db.query('set search_path=orbit_outreach,pg_catalog');
  await db.query('update config set paused=true'); // legacy default
  await upgrade(db);await upgrade(db);
+ const window={settings:{start:'09:00',end:'17:00'},days:[0],holidays:[]};
+ assert.equal(openWindow(DateTime.fromISO('2027-01-04T03:29Z'),window),false);
+ assert.equal(openWindow(DateTime.fromISO('2027-01-04T03:30Z'),window),true);
+ assert.equal(openWindow(DateTime.fromISO('2027-01-04T11:30Z'),window),false);
+ assert.equal(openWindow(DateTime.fromISO('2027-01-04T03:30Z'),{...window,holidays:['2027-01-04']}),false);
  const friday=DateTime.fromISO('2027-01-01T12:00',{zone:'Australia/Sydney'});
  const calendar={days:[0,1,2,3,4],holidays:['2027-01-04']};
- assert.equal(nextDue(friday,friday.zoneName,calendar,0),friday.toISO());
- assert.match(nextDue(friday,friday.zoneName,calendar,2),/^2027-01-06/);
+ assert.equal(nextDue(friday,calendar,0),friday.toISO());
+ assert.match(nextDue(friday,calendar,2),/^2027-01-06/);
  assert.equal(classify({subject:'REMOVE',text:'I am away'}),'Opt-out');
  assert.equal(classify({subject:'Re: OOO',text:'Away'}),'Automated');
  assert.equal(classify({text:'STOP'}),'Opt-out');
@@ -38,6 +43,7 @@ test('isolated schema',async()=>{
  assert.equal((await call({op:'import',sector,rows})).added,0);
  const allContacts=await call({op:'contacts'});
  const lead=allContacts[2];
+ assert.ok(allContacts.every(c=>c.zone==='Asia/Kolkata'));
  assert.equal((await call({op:'contactCounts',sector})).reduce((n,r)=>n+r.n,0),allContacts.length);
  assert.equal((await call({op:'contacts',exportRows:true,after:allContacts[0].id})).length,allContacts.length-1);
  assert.equal((await call({op:'priority',ids:[lead.id]})).count,1);

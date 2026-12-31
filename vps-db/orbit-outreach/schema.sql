@@ -13,7 +13,7 @@ CREATE TABLE contact (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   email text NOT NULL UNIQUE CHECK (email=lower(btrim(email)) AND email<>''),
   company_key text NOT NULL CHECK (company_key<>''),
-  zone text NOT NULL DEFAULT 'Australia/Sydney',
+  zone text NOT NULL DEFAULT 'Asia/Kolkata',
   fields jsonb NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now()
 );

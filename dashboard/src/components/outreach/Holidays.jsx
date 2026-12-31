@@ -2,7 +2,7 @@ import React from 'react';
 import {CalendarDays,CheckCircle2,X} from 'lucide-react';
 import {sandbox} from './environment';
 
-const weekday=new Intl.DateTimeFormat('en-AU',{weekday:'short',timeZone:'UTC'});
+const weekday=new Intl.DateTimeFormat('en-AU',{weekday:'short',timeZone:'Asia/Kolkata'});
 export default function Holidays({holidays,setHolidays,picker,setPicker,text,type,entries,apply,save,saving,stored,published}){
  const pending=!!(picker||text.trim());
  const dirty=pending||JSON.stringify(holidays)!==JSON.stringify(stored);

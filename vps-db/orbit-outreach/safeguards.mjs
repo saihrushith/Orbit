@@ -5,6 +5,7 @@ export async function upgrade(db){
  await db.query(`BEGIN;
  SET LOCAL lock_timeout='5s';
  SET LOCAL search_path=orbit_outreach,pg_catalog;
+ ALTER TABLE contact ALTER COLUMN zone SET DEFAULT 'Asia/Kolkata';
  CREATE TABLE IF NOT EXISTS custom_batch(
    id uuid primary key, actor text not null, created_at timestamptz not null default now(),
    send_at timestamptz not null, extra boolean not null, items jsonb not null);
@@ -158,7 +159,8 @@ export const normalizeFields=html=>(html||'').replace(/\{\{?\s*(First Name|Last 
 
 // A delivery retains the version that was actually submitted. The enrollment
 // retains the initial assignment, even when the next template is republished.
-export function nextDue(now,zone,v,gap){
+export function nextDue(now,v,gap){
+ const zone='Asia/Kolkata';
  if(gap===0)return now.toISO();
  let d=now.setZone(zone).startOf('day');
  const holidays=new Set(v.holidays);
@@ -193,7 +195,7 @@ export async function refreshPending(db,versions,calendar,testing){
        else if(!gap_days)due=at.toISO();
        else{
          const key=zone+at.setZone(zone).toISODate()+':'+gap_days;
-         if(!cache.has(key))cache.set(key,nextDue(at,zone,calendar,gap_days));
+         if(!cache.has(key))cache.set(key,nextDue(at,calendar,gap_days));
          due=cache.get(key)
        }
      }

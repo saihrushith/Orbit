@@ -3,8 +3,8 @@ import {DateTime} from 'luxon';
 import {randomInt} from 'node:crypto';
 import {transaction,mid,suppress} from './api.mjs';
 const IST='Asia/Kolkata';
-export function openWindow(now,zone,v){
- const t=now.setZone(zone),time=t.toFormat('HH:mm');
+export function openWindow(now,v){
+ const t=now.setZone(IST),time=t.toFormat('HH:mm');
  return v.days.includes(t.weekday-1)&&!v.holidays.includes(t.toISODate())&&time>=v.settings.start&&time<v.settings.end
 }
 export {nextDue};
@@ -142,7 +142,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
     select case when extra then -1 else step end from delivery where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))
     union all select -1 from test_usage where mailbox_id=$1 and reserved_at>=$2 union all select -1 from manual where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))) x`,[id,start]);
   if(+stats.total>=s.limit)return;
-  const manual=cfg.manual_paused?null:await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 and (independent or $3) order by due_at,id limit 1 for update",[id,now.toISO(),campaign&&openWindow(now,IST,v)]);
+  const manual=cfg.manual_paused?null:await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 and (independent or $3) order by due_at,id limit 1 for update",[id,now.toISO(),campaign&&openWindow(now,v)]);
   let data,mail,table;
   if(manual){
 
@@ -160,7 +160,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
        (d.batch_id is not null and cb.send_at<=$2)
        or (d.batch_id is null and d.due_at<=$2 and $3::boolean and (d.step>0 or $4::boolean)))
       and e.stopped_at is null and not exists(select 1 from suppression where email=c.email)
-      order by (d.batch_id is not null) desc,cb.send_at,(d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),openWindow(now,IST,v),+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
+      order by (d.batch_id is not null) desc,cb.send_at,(d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),openWindow(now,v),+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
     if(!data)return;
     table='delivery';
     await db.query('update delivery set sent_fields=$1 where message_id=$2',[data.actual_fields,data.message_id]);
@@ -221,7 +221,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
     const version=latest.versions?.[data.branding?.key||'A']||data.version_id;
     const next=await one('select gap_days from template where version_id=$1 and step=$2',[version,data.step+1]);
     if(next)await db.query(`insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)
-     select contact_id,$5,mailbox_id,$1,$2,$3 from enrollment where contact_id=$4 and stopped_at is null`,[data.step+1,reserve?at.plus({minutes:next.gap_days}).toISO():nextDue(at,IST,latest,next.gap_days),mid(box.address),data.contact_id,version])
+     select contact_id,$5,mailbox_id,$1,$2,$3 from enrollment where contact_id=$4 and stopped_at is null`,[data.step+1,reserve?at.plus({minutes:next.gap_days}).toISO():nextDue(at,latest,next.gap_days),mid(box.address),data.contact_id,version])
    }
  });
  return mail.messageId
