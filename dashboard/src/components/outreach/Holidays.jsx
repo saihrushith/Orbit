@@ -2,7 +2,7 @@ import React from 'react';
 import {CalendarDays,CheckCircle2,X} from 'lucide-react';
 import {sandbox} from './environment';
 
-const weekday=new Intl.DateTimeFormat('en-AU',{weekday:'short',timeZone:'UTC'});
+const weekday=new Intl.DateTimeFormat('en-AU',{weekday:'short',timeZone:'Asia/Kolkata'});
 export default function Holidays({holidays,setHolidays,picker,setPicker,text,type,entries,apply,save,saving,stored,published}){
  const pending=!!(picker||text.trim());
  const dirty=pending||JSON.stringify(holidays)!==JSON.stringify(stored);
@@ -11,7 +11,7 @@ export default function Holidays({holidays,setHolidays,picker,setPicker,text,typ
  return <div className="holiday-list">
  <div className="studio-head"><h3><CalendarDays size={18}/> Holiday list · {entries.dates.length}</h3>
  <button className="ol-primary" onClick={save} disabled={saving}>Save holidays</button></div>
- <p>Pick a date or paste a list. Save includes both fields. Campaigns skip these dates in each recipient’s local time.</p>
+ <p>Pick a date or paste a list. Save includes both fields. Campaigns skip these dates in India time (IST).</p>
  <section><label>Exclude a holiday<input type="date" value={picker} disabled={saving} onChange={e=>setPicker(e.target.value)}/></label>
  <label>Paste dates · YYYY-MM-DD or DD/MM/YYYY<textarea rows="2" disabled={saving} placeholder="01/01/2027, 26/01/2027" value={text} onChange={e=>type(e.target.value)}/></label>
  <button disabled={saving||!pending||!!entries.invalid.length} onClick={apply}>Add dates</button></section>

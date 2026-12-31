@@ -5,6 +5,14 @@ export async function upgrade(db){
  await db.query(`BEGIN;
  SET LOCAL lock_timeout='5s';
  SET LOCAL search_path=orbit_outreach,pg_catalog;
+ ALTER TABLE contact ALTER COLUMN zone SET DEFAULT 'Asia/Kolkata';
+ CREATE TABLE IF NOT EXISTS custom_batch(
+   id uuid primary key, actor text not null, created_at timestamptz not null default now(),
+   send_at timestamptz not null, extra boolean not null, items jsonb not null);
+ ALTER TABLE delivery ADD COLUMN IF NOT EXISTS batch_id uuid REFERENCES custom_batch;
+ ALTER TABLE delivery ADD COLUMN IF NOT EXISTS extra boolean NOT NULL DEFAULT false;
+ ALTER TABLE delivery ADD COLUMN IF NOT EXISTS sent_fields jsonb;
+ CREATE INDEX IF NOT EXISTS custom_waiting ON delivery(batch_id) WHERE batch_id IS NOT NULL;
  -- Freeze the original sender, while allowing each step to point at its own published template.
  DO $binding$ DECLARE old_binding name; BEGIN
  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='delivery'::regclass AND conname='delivery_sender_binding') THEN
@@ -151,7 +159,8 @@ export const normalizeFields=html=>(html||'').replace(/\{\{?\s*(First Name|Last 
 
 // A delivery retains the version that was actually submitted. The enrollment
 // retains the initial assignment, even when the next template is republished.
-export function nextDue(now,zone,v,gap){
+export function nextDue(now,v,gap){
+ const zone='Asia/Kolkata';
  if(gap===0)return now.toISO();
  let d=now.setZone(zone).startOf('day');
  const holidays=new Set(v.holidays);
@@ -170,7 +179,7 @@ export async function refreshPending(db,versions,calendar,testing){
  }
  const removed=await db.query(`update delivery set state='cancelled',detail='Step removed at publication'
    where state='pending' and step>$1`,[calendar.gaps.length]);
- const pending=await db.query(`select d.message_id,d.step,c.zone,t.gap_days,t.version_id,prev.accepted_at from delivery d
+ const pending=await db.query(`select d.message_id,d.step,'Asia/Kolkata'::text zone,t.gap_days,t.version_id,prev.accepted_at from delivery d
    join contact c on c.id=d.contact_id join sequence_version v on v.id=d.version_id
    join template t on t.step=d.step and t.version_id=($1::jsonb->>coalesce(v.branding->>'key','A'))::bigint
    left join delivery prev on prev.contact_id=d.contact_id and prev.step=d.step-1 and prev.state='accepted'
@@ -186,7 +195,7 @@ export async function refreshPending(db,versions,calendar,testing){
        else if(!gap_days)due=at.toISO();
        else{
          const key=zone+at.setZone(zone).toISODate()+':'+gap_days;
-         if(!cache.has(key))cache.set(key,nextDue(at,zone,calendar,gap_days));
+         if(!cache.has(key))cache.set(key,nextDue(at,calendar,gap_days));
          due=cache.get(key)
        }
      }
@@ -213,7 +222,7 @@ export function thread(parts,from,to){
 }
 
 export async function sequenceMessage(db,id){
- const {rows}=await db.query(`select d.step,d.accepted_at,d.message_id,m.address,m.display_name,c.email,e.merge_snapshot,t.subject custom,
+ const {rows}=await db.query(`select d.step,d.accepted_at,d.message_id,m.address,m.display_name,c.email,coalesce(d.sent_fields,case when d.state='pending' then c.fields||jsonb_build_object('Sender Name',e.merge_snapshot->>'Sender Name') else e.merge_snapshot end) merge_snapshot,t.subject custom,
    v.subject,v.branding,t.body,t.html,v.signature,v.footer_html
    from delivery selected join delivery d on d.contact_id=selected.contact_id and d.mailbox_id=selected.mailbox_id
    join mailbox m on m.id=d.mailbox_id join contact c on c.id=d.contact_id join enrollment e on e.contact_id=d.contact_id

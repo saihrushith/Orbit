@@ -1,6 +1,6 @@
 import React,{useRef,useState,useEffect} from 'react';
 import {request} from './Panels';
-import {aliases} from './planner';
+import {aliases,istTimestamp} from './planner';
 
 function csv(values){
  return values.map(value=>{
@@ -16,7 +16,7 @@ export default function ContactExport({filter,sector}){
    const id=Symbol();
    task.current=id;setCount(0);fail('');
    const fields=Object.keys(aliases);
-   const parts=['\ufeff',csv([...fields,'Timezone','Mailbox','Status','Consent recorded','Sent','First sent','Last incoming'])];
+   const parts=['\ufeff',csv([...fields,'Timezone','Mailbox','Status','Consent recorded','Sent','First sent (IST)','Last incoming (IST)'])];
    let after=0,total=0;
    try{
      for(;;){
@@ -24,8 +24,8 @@ export default function ContactExport({filter,sector}){
        if(task.current!==id)return;
        if(!items.length)break;
        if(+items.at(-1).id<=+after)throw Error('Refresh to reconnect to the export service.');
-       parts.push(items.map(r=>csv([...fields.map(k=>k==='Email ID'?r.email:r.fields[k]),r.zone,r.address,
-         r.phase||r.reason||(r.address?'Assigned':r.priority_after?'Priority':'Not contacted'),r.consented?'Yes':'No',r.sent,r.first_at,r.last_incoming])).join(''));
+       parts.push(items.map(r=>csv([...fields.map(k=>k==='Email ID'?r.email:r.fields[k]),'IST',r.address,
+         r.phase||r.reason||(r.address?'Assigned':r.priority_after?'Priority':'Not contacted'),r.consented?'Yes':'No',r.sent,istTimestamp(r.first_at),istTimestamp(r.last_incoming)])).join(''));
        after=items.at(-1).id;total+=items.length;setCount(total)
      }
      if(!total)throw Error('No matching contacts.');

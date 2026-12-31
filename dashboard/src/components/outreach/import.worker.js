@@ -60,11 +60,11 @@ self.onmessage=async ({data})=>{
       const result=review(headers,rows,data.mapping);
       contacts=result.contacts;
       self.postMessage({summary:{valid:contacts.length,duplicates:result.duplicates.length,invalid:result.invalid.length,
-        fallback:contacts.filter(c=>c.fallback).length,duplicateRows:result.duplicates,invalidRows:result.invalid},sample:contacts[0]?.row});
+        duplicateRows:result.duplicates,invalidRows:result.invalid},sample:contacts[0]?.row});
     }else if(data.plan){
       
       const {selected,counts,deferred}=allocate(contacts,data.plan);
-      self.postMessage({allocation:{count:selected.length,counts,deferred:deferred.length,examples:selected.slice(0,25).map(({contact,sender})=>[contact.email,contact.company,contact.zone,sender])}});
+      self.postMessage({allocation:{count:selected.length,counts,deferred:deferred.length,examples:selected.slice(0,25).map(({contact,sender})=>[contact.email,contact.company,'IST',sender])}});
     }
   }catch(error){self.postMessage({error:error.message});}
 };

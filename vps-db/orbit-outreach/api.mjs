@@ -33,6 +33,7 @@ export async function action(db,p,verify,approved=null){
  const rows=async(sql,args)=>(await db.query(sql,args)).rows;
  const one=async(...args)=>(await rows(...args))[0];
  const op=p.op;
+ if(['batchCandidates','batchQueue','batchCancel','batchHistory'].includes(op))return customBatch(db,p,approved);
  if(op==='review')return review(db);
  if(op==='permission'){
    check(line(p.evidence)&&p.evidence.trim().length>=8&&Array.isArray(p.emails)&&p.emails.length&&p.emails.length<=500&&p.emails.every(email),'Provide the consent basis, date and evidence reference');
@@ -85,7 +86,7 @@ export async function action(db,p,verify,approved=null){
    const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}):DateTime.now();
    check(due.isValid&&(!p.when||due>DateTime.now()),'Choose a future time in India');
    const changed=await rows(`update delivery d set due_at=$1 from contact c join permission p on p.email=c.email
-      where d.contact_id=c.id and c.email=any($2) and d.step=$3 and d.state='pending'
+      where d.contact_id=c.id and c.email=any($2) and d.step=$3 and d.state='pending' and d.batch_id is null
       and not exists(select from suppression s where s.email=c.email) returning d.message_id`,[due.toISO(),p.emails,p.step]);
    await rows('insert into event(info) values($1)',['Adjusted pending step '+p.step+' for '+changed.length+' contacts']);
    return {count:changed.length}
@@ -173,6 +174,7 @@ export async function action(db,p,verify,approved=null){
  if(op==='reschedule'){
    const due=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}):DateTime.now();
    check(due.isValid&&(!p.when||due>DateTime.now()),'Choose a future time in India');
+   if(!p.manual)check(!await one('select from delivery where message_id=$1 and batch_id is not null',[p.messageId]),'Cancel the waiting custom batch before rescheduling this step.');
    const table=p.manual?'manual':'delivery';
    check(await one("update "+table+" set due_at=$2 where message_id=$1 and state='pending' returning message_id",[p.messageId,due.toISO()]),'Only pending messages can be rescheduled');return {}
  }
@@ -257,11 +259,11 @@ export async function action(db,p,verify,approved=null){
  }
  if(op==='import')return transaction(db,async()=>{
    if(approved)checkTo(p.rows.map(c=>c.email));
-   check(Array.isArray(p.rows)&&p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company&&/^Australia\/(Sydney|Perth|Adelaide|Brisbane|Darwin|Melbourne|Hobart)$/.test(c.zone)),'Check imported email addresses and zones');
+   check(Array.isArray(p.rows)&&p.rows.length<=1000&&p.rows.every(c=>email(c.email)&&c.email===c.email.toLowerCase()&&c.company),'Check imported email addresses and companies');
    check(p.rows.every(c=>c.row&&typeof c.row==='object'&&!Object.keys(c.row).some(h=>/password|app secret|api key|access token/i.test(h))),'Remove sensitive columns from the contact file');
    const data=JSON.stringify(p.rows);
    const added=await db.query(`insert into contact(email,company_key,zone,fields)
-     select x->>'email',x->>'company',x->>'zone',x->'row' from jsonb_array_elements($1::jsonb) x
+     select x->>'email',x->>'company','Asia/Kolkata',x->'row' from jsonb_array_elements($1::jsonb) x
      on conflict(email) do nothing`,[data]);
    await rows(`insert into membership select $2,c.id from jsonb_array_elements($1::jsonb) x join contact c on c.email=x->>'email' on conflict do nothing`,[data,p.sector]);
    return {added:added.rowCount}
@@ -333,7 +335,7 @@ export async function action(db,p,verify,approved=null){
        from inbox where sender=$1 and mailbox_id=$2
      union all select accepted_at,'Manual',subject,body,null,null,null,null,0 from manual where recipient=$1 and mailbox_id=$2 and state='accepted'
      union all select d.accepted_at,'Campaign',coalesce(t.subject,v.subject),t.body,null,null,
-       case when nullif(v.branding->>'sender','') is null then e.merge_snapshot else e.merge_snapshot||jsonb_build_object('Sender Name',upper(left(v.branding->>'sender',1))||substr(v.branding->>'sender',2)) end,
+       case when nullif(v.branding->>'sender','') is null then coalesce(d.sent_fields,e.merge_snapshot) else coalesce(d.sent_fields,e.merge_snapshot)||jsonb_build_object('Sender Name',upper(left(v.branding->>'sender',1))||substr(v.branding->>'sender',2)) end,
        v.signature||case when d.step=0 and coalesce(v.branding->>'disclaimer','')<>'' then E'\\n\\n'||(v.branding->>'disclaimer') else '' end,
        case when t.subject is null then d.step else 0 end from delivery d
      join contact c on c.id=d.contact_id join enrollment e on e.contact_id=d.contact_id join sequence_version v on v.id=d.version_id
@@ -414,7 +416,7 @@ export async function action(db,p,verify,approved=null){
  }
  if(op==='stageProgress'){
    return rows(`with jobs as (
-     select d.step,d.state,d.accepted_at,d.due_at,d.claimed_at,c.email from delivery d join contact c on c.id=d.contact_id
+     select d.step,d.state,d.accepted_at,coalesce((select send_at from custom_batch where id=d.batch_id),d.due_at) due_at,d.claimed_at,c.email from delivery d join contact c on c.id=d.contact_id
      where ($1::bigint is null or d.mailbox_id=$1)
      union all select -1,state,accepted_at,due_at,claimed_at,recipient from manual where ($1::bigint is null or mailbox_id=$1)
    ), totals as (
@@ -459,7 +461,7 @@ export async function action(db,p,verify,approved=null){
     group by 1`,[p.sector||null]);
  if(op==='folderCounts')return rows(`select case when i.trashed then 'Trash' else ${category} end kind,count(*)::int n
     from inbox i where i.folder='INBOX' and ($1::bigint is null or i.mailbox_id=$1) group by 1`,[p.box||null]);
- if(op==='contacts')return rows(`select ${phase} phase,c.id,c.email,c.priority_after,c.company_key,c.zone,c.fields,s.reason,m.address,m.id mailbox_id,
+ if(op==='contacts')return rows(`select ${phase} phase,c.id,c.email,c.priority_after,c.company_key,'Asia/Kolkata'::text zone,c.fields,s.reason,m.address,m.id mailbox_id,
    exists(select from permission where email=c.email) consented,(select count(*) from delivery where contact_id=c.id and state='accepted') sent,
    (select min(accepted_at) from delivery where contact_id=c.id and state='accepted') first_at,
    (select max(received_at) from inbox where contact_id=c.id) last_incoming
@@ -474,9 +476,125 @@ export async function action(db,p,verify,approved=null){
    and (not $4 or not i.seen) and ($5='' or concat_ws(' ',i.sender,i.subject,i.body_text) ilike '%'||$5||'%')
    and ($6::date is null or received_at >= $6::date) and ($7::date is null or received_at < $7::date+1)
    order by received_at desc,mailbox_id,uid_validity desc,uid desc limit 50 offset $2`,[p.box||null,offset,p.folder||'',!!p.unread,search,...bounds]);
- if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,d.due_at,d.accepted_at,d.detail,coalesce(t.subject,b.subject) subject,null::text company from delivery d join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail,a.subject,a.company from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
+ if(op==='queue')return rows(`select * from (select d.message_id,m.id as mailbox_id,m.address,c.email,d.step,d.state,coalesce((select send_at from custom_batch where id=d.batch_id),d.due_at) due_at,d.accepted_at,d.detail,coalesce(t.subject,b.subject) subject,null::text company from delivery d join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id join contact c on c.id=d.contact_id join mailbox m on m.id=d.mailbox_id union all select a.message_id,m.id,m.address,a.recipient,-1,a.state,a.due_at,a.accepted_at,a.detail,a.subject,a.company from manual a join mailbox m on m.id=a.mailbox_id) q where ($1='' or state=$1)
    and ($3::bigint is null or mailbox_id=$3) and ($4='' or concat_ws(' ',email,subject,company) ilike '%'||$4||'%') and ($5::int is null or step=$5)
    and ($6::date is null or coalesce(accepted_at,due_at)>=$6::date) and ($7::date is null or coalesce(accepted_at,due_at)<$7::date+1)
    order by coalesce(accepted_at,due_at) desc,email,message_id limit 50 offset $2`,[p.state||'',offset,p.box||null,search,p.step||null,...bounds]);
  check(false,'Unknown operation')
+}
+
+// A batch reserves the same delivery row as automation. Its normal due date
+// remains intact, so cancelling a batch returns the step to automation.
+async function customBatch(db,p,approved){
+ const query=async(sql,args)=>(await db.query(sql,args)).rows;
+ if(p.op==='batchHistory')return query(`select b.id,b.actor,b.created_at,b.send_at,b.extra,
+   count(*)::int total,min(x.step) first_step,max(x.step) last_step,
+   count(*) filter(where d.state='pending')::int waiting,
+   count(*) filter(where d.state='claimed')::int sending,
+   count(*) filter(where d.state='accepted')::int sent,
+   count(*) filter(where d.state='uncertain')::int uncertain,
+   count(*) filter(where d.state='failed')::int failed,
+   count(*) filter(where d.state='cancelled' or d.state is null)::int cancelled
+   from (select * from custom_batch order by created_at desc limit 30) b
+   cross join lateral jsonb_to_recordset(b.items) x(msg text,step int)
+   left join delivery d on d.message_id=x.msg and d.batch_id=b.id
+   group by b.id,b.actor,b.created_at,b.send_at,b.extra order by b.created_at desc`);
+ const now=DateTime.now().setZone('Asia/Kolkata');
+ const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+ return transaction(db,async()=>{
+   const browse=p.op==='batchCandidates';
+   const [cfg]=await query('select * from config'+(browse?'':' for update'));
+   if(!browse)check(uuid.test(p.id),'Invalid batch');
+   if(p.op==='batchCancel'){
+     const pending=await query(`select d.contact_id,x.fresh from delivery d join custom_batch b on b.id=d.batch_id
+       cross join lateral jsonb_to_recordset(b.items) x(msg text,fresh boolean)
+       where b.id=$1 and x.msg=d.message_id and d.state='pending' for update of d`,[p.id]);
+     const fresh=pending.filter(x=>x.fresh).map(x=>x.contact_id);
+     await query("delete from delivery where batch_id=$1 and contact_id=any($2) and step=0 and state='pending'",[p.id,fresh]);
+     await query('delete from enrollment e where contact_id=any($1) and not exists(select from delivery where contact_id=e.contact_id)',[fresh]);
+     await query("update delivery set batch_id=null,extra=false where batch_id=$1 and state='pending'",[p.id]);
+     return {count:pending.length}
+   }
+   if(!browse){
+     const [before]=await query('select jsonb_array_length(items) n from custom_batch where id=$1',[p.id]);
+     if(before)return {count:before.n};
+     check(cfg.version_id&&cfg.revision===p.revision,'Published campaign changed. Refresh and review your selection.');
+     check(line(p.actor)&&typeof p.extra==='boolean'&&Array.isArray(p.items)&&p.items.length>0&&p.items.length<=1000&&
+       p.items.every(i=>/^\d+$/.test(i.id)&&integer(i.step,0,1000)&&email(i.email)),'Select 1–1,000 eligible contacts');
+     const [waiting]=await query("select count(*)::int n from delivery where batch_id is not null and state='pending'");
+     check(waiting.n+p.items.length<=3000,'Up to 3,000 custom messages may wait at once')
+   }
+   const f=browse?p.filter||{}:{};
+   const after=f.after||0;
+   check(/^\d+$/.test(after)&&(!f.last||/^\d{4}-\d\d-\d\d$/.test(f.last))&&(!f.sector||/^\d+$/.test(f.sector)),'Invalid filter');
+   const scoped=(cfg.value.routes||[]).map(r=>r.sector).filter(Boolean);
+   const candidates=await query(`select c.id,c.email,c.company_key,c.fields->>'Company Name' company,
+     coalesce(c.fields->>'F1',c.fields->>'Full name') name,coalesce(d.step,0) step,d.due_at,prev.accepted_at last_sent,
+     m.address sender, d.message_id, s.id sector_id,s.name sector,
+     (select gap_days from template t where t.version_id=d.version_id and t.step=d.step+1) gap
+     from contact c join permission pm on pm.email=c.email
+     left join enrollment e on e.contact_id=c.id
+     left join delivery d on d.contact_id=c.id and d.state='pending'
+     left join delivery prev on prev.contact_id=c.id and prev.step=d.step-1 and prev.state='accepted'
+     left join mailbox m on m.id=e.mailbox_id
+     left join lateral (select z.id,z.name from membership ms join sector z on z.id=ms.sector_id
+       where ms.contact_id=c.id order by (z.id=any($1::bigint[])) desc,z.id limit 1) s on true
+     where c.id>$2 and ($3::bigint[] is null or c.id=any($3))
+       and d.batch_id is null and e.stopped_at is null and (e.contact_id is null or d.message_id is not null)
+       and not exists(select from suppression where email=c.email)
+       and ($4::text[] is null or c.email=any($4))
+       and not exists(select from membership where contact_id=c.id and sector_id=any($5::bigint[]))
+       and ($6::bigint is null or exists(select from membership where contact_id=c.id and sector_id=$6))
+       and ($7::int is null or coalesce(d.step,0)=$7)
+       and ($8::date is null or prev.accepted_at::date=$8)
+       and ($9='' or concat_ws(' ',c.email,c.fields->>'Full name',c.fields->>'F1',c.fields->>'Company Name') ilike '%'||$9||'%')
+       order by c.id limit 1001`,[scoped,after,browse?null:p.items.map(i=>i.id),approved,cfg.value.design?.excluded||[],
+       f.sector||null,f.step===''||f.step==null?null:f.step,f.last||null,String(f.search||'').trim().slice(0,150)]);
+   if(browse){
+     const rows=candidates.slice(0,1000);
+     for(const c of rows){
+       if(!c.message_id){
+         const routes=(cfg.value.routes||[]).filter(r=>scoped.includes(c.sector_id)?r.sector===c.sector_id:!r.sector);
+         const gaps=routes.map(r=>cfg.value.design?.variants?.find(v=>v.key===r.key)?.steps?.[1]?.gap??cfg.value.gaps?.[0]);
+         c.gap=new Set(gaps).size>1?'varies':gaps[0]
+       }
+       delete c.message_id;delete c.company_key
+     }
+     return {rows,more:candidates.length>1000,revision:cfg.revision}
+   }
+   const at=p.when?DateTime.fromISO(p.when,{zone:'Asia/Kolkata'}):now;
+   check(at.isValid&&at>=now&&at<=now.plus({days:60}),'Choose a future time within 60 days');
+   const chosen=new Map(p.items.map(i=>[String(i.id),i]));
+   check(candidates.length===p.items.length&&candidates.every(c=>chosen.get(c.id)?.email===c.email&&chosen.get(c.id).step===c.step),
+     'Eligibility changed. No messages queued. Refresh the list and select again.');
+   const fresh=candidates.filter(c=>!c.message_id);
+   const boxes=await query(`select m.id,m.address from mailbox m where ${health} order by random()`);
+   const used=await query('select company_key,mailbox_id from enrollment where company_key=any($1)',[fresh.map(c=>c.company_key)]);
+   const taken=new Set(used.map(r=>r.mailbox_id+':'+r.company_key));
+   const assignments=[];
+   for(const c of fresh){
+     const box=boxes.find(b=>!taken.has(b.id+':'+c.company_key));
+     check(box,'No distinct healthy sender available for every company. Reduce this batch or enable more mailboxes.');
+     taken.add(box.id+':'+c.company_key);
+     boxes.push(...boxes.splice(boxes.indexOf(box),1));
+     const routes=cfg.value.routes||[{id:cfg.version_id,sector:''}];
+     const choices=routes.filter(r=>scoped.includes(c.sector_id)?r.sector===c.sector_id:!r.sector);
+     check(choices.length,'No active version for this sector');
+     const route=choices[Math.floor(Math.random()*choices.length)];
+     c.message_id=mid(box.address);
+     assignments.push({cid:c.id,bid:box.id,vid:route.id,msg:c.message_id})
+   }
+   const items=candidates.map(c=>({msg:c.message_id,step:c.step,fresh:!c.sender}));
+   await query('insert into custom_batch(id,actor,send_at,extra,items) values($1,$2,$3,$4,$5)',[p.id,p.actor,at.toISO(),p.extra,JSON.stringify(items)]);
+   if(assignments.length)await query(`with picks as (select * from jsonb_to_recordset($1) x(cid bigint,bid bigint,vid bigint,msg text)),
+     created as (insert into enrollment(contact_id,mailbox_id,company_key,version_id,merge_snapshot)
+       select c.id,m.id,c.company_key,p.vid,c.fields||jsonb_build_object('Sender Name',m.display_name)
+       from picks p join contact c on c.id=p.cid join mailbox m on m.id=p.bid returning *)
+     insert into delivery(contact_id,version_id,mailbox_id,step,due_at,message_id)
+       select contact_id,version_id,mailbox_id,0,now(),msg from created join picks on cid=contact_id`,[JSON.stringify(assignments)]);
+   const updated=await query(`update delivery set batch_id=$1,extra=($2 and step=0)
+     where message_id=any($3) and state='pending' and batch_id is null returning message_id`,[p.id,p.extra,items.map(i=>i.msg)]);
+   check(updated.length===items.length,'A message changed. Refresh the selection.');
+   return {count:updated.length}
+ })
 }

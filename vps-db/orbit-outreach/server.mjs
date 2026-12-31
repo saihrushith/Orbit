@@ -45,7 +45,7 @@ http.createServer(async(req,res)=>{
    if(p.workspace==='test'){
      if(p.op!=='testing'||!p.payload)return reply(400,{error:'Invalid test request'});
      if(!testing)return reply(503,{error:'Testing database unavailable. No live action taken.'});
-     return reply(200,{data:await testing.request(p.payload),workspace:'test'})
+     return reply(200,{data:await testing.request({...p.payload,actor:p.actor}),workspace:'test'})
    }
    if(p.workspace!==undefined&&p.workspace!=='live')return reply(400,{error:'Unknown workspace'});
    reply(200,{data:await use(db=>p.op==='attachment'?attachment(db,p):p.op==='previewSelection'?previewSelection(db):action(db,p,verify))})

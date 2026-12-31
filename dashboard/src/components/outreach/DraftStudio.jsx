@@ -5,7 +5,7 @@ import RichEmailEditor from '../RichEmailEditor';
 import {sanitizeEmailHtml} from '../../lib/security';
 import {outreachPlaceholders} from '../../lib/outreachEmail';
 import {Library,LetterPreview,htmlOf,textOf} from './Studio';
-import {senderName,joinLetter,render,aliases} from './planner';
+import {istTimestamp,senderName,joinLetter,render,aliases} from './planner';
 import {request} from './Panels';
 import './DraftStudio.css';
 
@@ -99,7 +99,7 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  <div className="olab-days">{['Emails','Footer and sender','Testing mode','Versions & results'].map(p=><button key={p} data-footer-tab={p==='Footer and sender'?true:undefined} aria-pressed={panel===p} onClick={()=>open(p)}>{p}</button>)}</div>
  <div className="olab-days">
  <button disabled={!info||saving} onClick={()=>execute(async()=>{const copy=await request('draftCopy');if(!copy)return 'No saved draft copy yet.';
- if(window.confirm('Replace edits with the team draft from '+new Date(copy.created_at).toLocaleString()+'?')){restore(copy.value)}return ''})}>Restore draft</button>
+ if(window.confirm('Replace edits with the team draft from '+istTimestamp(copy.created_at)+' IST'+'?')){restore(copy.value)}return ''})}>Restore draft</button>
  <button disabled={!info||saving} onClick={()=>{if(window.confirm('Discard local changes and return to the published sequence?'))restore(info.config.version_id?info.config.value:{subject:'',drafts:['','','',''],signature:'Regards,\n{Sender Name}\nOrbit Migration Advisory',gaps:[2,3,3]})}}>Undo changes</button>
  </div><small>Save drafts includes your test settings and sample fields. The team can open this copy in Live and Testing.</small></article>
  {panel==='Versions & results'&&<article><h3>Version history</h3>
@@ -110,7 +110,7 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  if(!window.confirm('Load this published version as a new single-version draft?'))return '';
  const old=await request('version',{id:v.id});
  restore({subject:old.subject,signature:old.signature,footerHtml:old.footer_html,drafts:old.steps.map(d=>d.body),rich:old.steps.map(d=>d.html),gaps:old.steps.slice(1).map(d=>d.gap_days),design:{...old.branding,subjects:old.steps.map(d=>d.subject)}});return 'Version loaded for editing'
- })}>v{v.id} · {v.subject} · {new Date(v.created_at).toLocaleDateString()}</button>):'No saved versions yet.'}</div>}
+ })}>v{v.id} · {v.subject} · {istTimestamp(v.created_at)} IST</button>):'No saved versions yet.'}</div>}
  </article>}
  {panel==='Testing mode'&&<article>
  <h3>Test delivery</h3>
@@ -137,7 +137,7 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  {current&&<>
  <section><label>Audience<select value={current.sector||''} disabled={!canDisable&&!current.off} onChange={e=>change({sector:e.target.value,cap:null})}><option value="">Shared campaign</option>{info?.sectors.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  {current.sector&&<label>Sector daily limit<input type="number" min="0" placeholder="Shared capacity" value={current.cap??''} onChange={e=>change({cap:e.target.value===''?null:Number(e.target.value)})}/></label>}</section>
- <p>Unedited fields follow A. Enabled sector versions take priority over shared versions. A contact in several matching sectors uses the oldest sector. Versions split new assignments by contact ID.</p>
+ <p>Unedited fields follow A. Enabled sector versions take priority over shared versions. A contact in several matching sectors uses the oldest sector. New contacts receive a random active version for their audience.</p>
  <div className="olab-days"><button onClick={()=>change({steps:{...current.steps,[step]:{}}})}>Use version A for this email</button>
  <button disabled={!canDisable&&!current.off} onClick={()=>{if(window.confirm('Remove this version from the draft?')){patch({variants:variants.filter(v=>v!==current)});choose('A')}}}>Remove version {key}</button></div>
  </>}</div>}

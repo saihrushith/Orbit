@@ -1,3 +1,4 @@
+import CustomEngine from "./CustomEngine";
 import TestRecipients from './TestRecipients';
 import {sandbox,switchMode} from './environment';
 import {working,split,defaults,holidayEntries,equal,keepVerified,testDesign} from './working';
@@ -26,7 +27,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  const [days,setDays]=useState([0,1,2,3,4]);
  const [drafts,setDrafts]=useState(defaults.drafts);
  const [previewStart,setFirst]=useState('');
- const [today]=useState(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Australia/Sydney'}));
+ const [today]=useState(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Kolkata'}));
  const first=previewStart||today;
  const [picker,setPicker]=useState(''),[text,type]=useState('');
  const [older,setOlder]=useState([]);
@@ -352,7 +353,7 @@ export default function Outreach({onSwitchPortal,onLogout}){
  <section>{Object.keys(aliases).map(k=><label key={k}>{{F1:'First name',F2:'Last name','Linkdln Link':'LinkedIn URL'}[k]||k}<select disabled={saving||busy} value={file.mapping[k]} onChange={e=>setFile({...file,summary:null,sample:null,allocation:null,mapping:{...file.mapping,[k]:Number(e.target.value)}})}><option value={-1}>Unmapped</option>{file.headers.map((h,i)=><option value={i} key={h}>{h}</option>)}</select></label>)}</section>
  {conflict&&<p role="alert">Select each source column only once.</p>}
  <button className="ol-primary" disabled={saving||busy||conflict||file.mapping['Email ID']<0} onClick={()=>run({mapping:file.mapping})}>Check rows</button></>}
- {file.summary&&<><h3>{file.summary.valid.toLocaleString()} unique contacts</h3>{!!(file.summary.invalid+file.summary.duplicates)&&<button onClick={()=>go(14)}>Review all skipped rows →</button>}<p>{file.summary.fallback} using Sydney fallback</p>
+ {file.summary&&<><h3>{file.summary.valid.toLocaleString()} unique contacts</h3>{!!(file.summary.invalid+file.summary.duplicates)&&<button onClick={()=>go(14)}>Review all skipped rows →</button>}<p>All sending times use India Standard Time (IST).</p>
  {['duplicate','invalid'].map(k=><p key={k}>{k==='duplicate'?file.summary.duplicates:file.summary.invalid} {k} rows · {file.summary[k+'Rows'].slice(0,10).join(', ')||'None'}</p>)}
  {info?.safety&&<details><summary>Optional shared consent evidence</summary>
  <p>Use only when every address in this file has the same documented permission. For mixed sources leave blank and record individual consent on Sheet. Missing consent blocks automated mail. Existing permissions and opt-outs are preserved.</p>
@@ -360,11 +361,12 @@ export default function Outreach({onSwitchPortal,onLogout}){
  {info&&!sector&&<p role="alert">Choose or create a sector above to enable import.</p>}
  {info&&<button className="ol-primary" disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>go(2)}>Preview draft →</button></>}</article>}
+ {info&&tab===15&&<CustomEngine {...{info,execute,saving,refresh,go}}/>}
  {info&&[1,5,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',5:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===2&&<DraftStudio initialVersion={initial?.version} testing={initial==='testing'} info={{...info,config:{...info.shared,manual_paused:info.config.manual_paused},sectors:info.sharedSectors}} {...{execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings:preview,setPreview}}/>}
  {tab===3&&info&&<article><button onClick={()=>go(2,'testing')}>Testing mode · send a real sequence to one address →</button><h3>Daily selection · saved database</h3><SelectionTest/></article>}
  {tab===3&&<article><h3>Test contact allocation</h3><p className="oc-edited">Simulation only · This test never sends mail. The campaign control above applies to live automation.</p><section><label>Simulated mailboxes<input type="number" disabled={busy} min="1" max="1000" value={simulatedBoxes} onChange={e=>{setSimulation(e.target.value===''?'':Number(e.target.value));setFile(f=>({...f,allocation:null}))}}/></label><button disabled={busy} onClick={()=>{setSimulation(null);setFile(f=>({...f,allocation:null}))}}>Reset to {boxes} mailboxes</button></section><p>Rotates through test mailboxes in file order. A company can use each sender once. This preview covers the current file only.</p>
  {!file.summary?.valid?<button onClick={()=>go(1)}>Check a contact list</button>:<button className="ol-primary" disabled={!valid||busy||!Number.isInteger(simulatedBoxes)||simulatedBoxes<1||simulatedBoxes>1000} onClick={()=>run({plan:Array.from({length:simulatedBoxes},(_,i)=>({id:i+1,room:Math.min(fresh,available)}))})}>Prepare test queue</button>}
- {file.allocation&&<><h3>{file.allocation.count.toLocaleString()} selected · {file.allocation.deferred} deferred by company · {file.summary.valid-file.allocation.count-file.allocation.deferred} outside capacity</h3><p>First 25 assignments</p><table className="oc-cards"><thead><tr>{['Email','Company','Zone','Mailbox'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{file.allocation.examples.map(r=><tr key={r[0]}>{r.map((v,i)=><td data-label={['Email','Company','Zone','Mailbox'][i]} key={i}>{v}</td>)}</tr>)}</tbody></table></>}</article>}
+ {file.allocation&&<><h3>{file.allocation.count.toLocaleString()} selected · {file.allocation.deferred} deferred by company · {file.summary.valid-file.allocation.count-file.allocation.deferred} outside capacity</h3><p>First 25 assignments</p><table className="oc-cards"><thead><tr>{['Email','Company','Time zone','Mailbox'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{file.allocation.examples.map(r=><tr key={r[0]}>{r.map((v,i)=><td data-label={['Email','Company','Time zone','Mailbox'][i]} key={i}>{v}</td>)}</tr>)}</tbody></table></>}</article>}
  </main></div>;
 }
