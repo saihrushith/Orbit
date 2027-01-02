@@ -3,7 +3,7 @@
 import { HttpError } from './errors.js';
 import { callData, getDb } from './orbitData.js';
 import { readToken } from './session.js';
-import { SALESFORCE_ONLY_ROLE, isCustom } from '../../src/lib/portalAccess.js';
+import { SALESFORCE_ONLY_ROLE, isCustom, isOutreachOwner } from '../../src/lib/portalAccess.js';
 import { readAccess } from './accounts.js';
 
 export { HttpError };
@@ -45,7 +45,7 @@ async function loadMember(id) {
   if (hit && Date.now() - hit.at < MEMBER_CACHE_MS) return hit.member;
   const data = await callData({ op: 'query', request: { op: 'select', table: 'team_members', columns: 'id,name,email,role,branch,status,is_active', filters: [{ col: 'id', op: 'eq', value: id }], limit: 1 } });
   const member = data?.rows?.[0] || null;
-  if (isCustom(member)) member.access = await readAccess(id);
+  if (isCustom(member) && !isOutreachOwner(member)) member.access = await readAccess(id);
   memberCache.set(id, { at: Date.now(), member });
   return member;
 }

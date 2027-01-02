@@ -6,7 +6,7 @@ import { callData } from './_lib/orbitData.js';
 import { verifySalesforceLogin } from './_lib/salesforceEnquiries.js';
 import { SESSION_SECONDS, issueToken } from './_lib/session.js';
 import { createAccount, listAccounts, readAccess, setAccess } from './_lib/accounts.js';
-import { isCustom } from '../src/lib/portalAccess.js';
+import { isCustom, isOutreachOwner, OUTREACH_OWNER_EMAIL } from '../src/lib/portalAccess.js';
 
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/;
 // A new account's role follows the branch it signs up for (admins promote people afterwards).
@@ -37,7 +37,7 @@ export default async function handler(req, res) {
       const member = await callData({ op: 'auth_verify', email, password })
         || (['salesforce', 'gateway'].includes(body.portal) ? await verifySalesforceLogin(email, password) : null);
       if (!member) return res.status(401).json({ success: false, code: 'invalid_credentials', error: 'Invalid email or password.' });
-      if (isCustom(member)) member.access = await readAccess(member.id);
+      if (isCustom(member) && !isOutreachOwner(member)) member.access = await readAccess(member.id);
       return res.status(200).json({ success: true, session: session(member) });
     }
 
@@ -47,6 +47,7 @@ export default async function handler(req, res) {
       const password = text(body.password, 200);
       if (!email || !EMAIL_RE.test(email) || !name || !password) throw new HttpError(400, 'Full Name, Email ID, and Password are all required.');
       if (password.length < 8) throw new HttpError(400, 'Password must be at least 8 characters.');
+      if (email === OUTREACH_OWNER_EMAIL) throw new HttpError(409, 'This email is reserved.');
       rateLimit(`signup:${clientIp(req)}`, 5, 60 * 60_000);
       const branch = ['migration', 'email_marketing', 'ats'].includes(body.branch) ? body.branch : 'recruitment';
       try {

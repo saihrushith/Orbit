@@ -1,7 +1,7 @@
 // Logins an admin creates with hand-picked dashboards (role 'custom'). Reached through api/auth.js.
 import { HttpError } from './errors.js';
 import { callData } from './orbitData.js';
-import { CUSTOM_ROLE, accessKey, cleanAccess } from '../../src/lib/portalAccess.js';
+import { CUSTOM_ROLE, OUTREACH_OWNER_EMAIL, OUTREACH_OWNER_ID, accessKey, cleanAccess } from '../../src/lib/portalAccess.js';
 
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/;
 const query = (request) => callData({ op: 'query', request });
@@ -33,6 +33,7 @@ export async function createAccount(body, admin) {
   const password = String(body.password || '');
   if (!name || name.length > 120 || email.length > 254 || !EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a name and a valid email address.');
   if (password.length < 8 || password.length > 200) throw new HttpError(400, 'Password must be at least 8 characters.');
+  if (email === OUTREACH_OWNER_EMAIL) throw new HttpError(409, 'This email is reserved.');
   const fullAdmin = body.fullAdmin === true;
   const access = fullAdmin ? null : chosenAccess(body);
   let member;
@@ -50,7 +51,7 @@ export async function createAccount(body, admin) {
 }
 
 export async function listAccounts() {
-  const data = await query({ op: 'select', table: 'team_members', columns: 'id,name,email,status', filters: [{ col: 'role', op: 'eq', value: CUSTOM_ROLE }], order: [{ col: 'created_at', ascending: true }], limit: 500 });
+  const data = await query({ op: 'select', table: 'team_members', columns: 'id,name,email,status', filters: [{ col: 'role', op: 'eq', value: CUSTOM_ROLE }, { col: 'id', op: 'neq', value: OUTREACH_OWNER_ID }], order: [{ col: 'created_at', ascending: true }], limit: 500 });
   const members = data?.rows || [];
   if (!members.length) return [];
   const saved = await query({ op: 'select', table: 'app_settings', columns: 'key,value', filters: [{ col: 'key', op: 'in', value: members.map(m => accessKey(m.id)) }], limit: 500 });
@@ -59,6 +60,7 @@ export async function listAccounts() {
 }
 
 export async function setAccess(body, admin) {
+  if (body.id === OUTREACH_OWNER_ID) throw new HttpError(404, 'That login was not found.');
   const access = chosenAccess(body);
   const data = await query({ op: 'select', table: 'team_members', columns: 'id,role', filters: [{ col: 'id', op: 'eq', value: String(body.id || '') }], limit: 1 });
   const member = data?.rows?.[0];

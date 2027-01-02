@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { blockedPortals, restrictedScope } from './portalAccess';
+import { blockedPortals, restrictedScope, canUseOrbitOutreach, cleanAccess, OUTREACH_OWNER_ID, OUTREACH_OWNER_EMAIL } from './portalAccess';
+import { canAccessPortal } from './teamAuth';
 
 describe('portal access of the three salespeople', () => {
   it('Vivek has no Migration ATS, Deeksha and Harry have no Marketing ATS', () => {
@@ -14,5 +15,33 @@ describe('portal access of the three salespeople', () => {
     expect(restrictedScope({ name: 'Sirisha Prasad', role: 'ats' })).toBeNull();
     expect(blockedPortals({ name: 'Vivek Singh', role: 'admin' })).toEqual([]);
     expect(restrictedScope({ name: 'Executive Director (Admin HQ)', role: 'admin' })).toBeNull();
+  });
+});
+
+describe('private Orbit Outreach workspace', () => {
+  const owner = { id: OUTREACH_OWNER_ID, email: OUTREACH_OWNER_EMAIL, role: 'custom', status: 'approved', is_active: true,
+    access: { portals: ['outreach', 'analytics', 'email', 'ats'] } };
+
+  it('lists Outreach as the reserved account’s only workspace even with legacy grants', () => {
+    expect(canAccessPortal(owner, 'outreach')).toBe(true);
+    for (const portal of ['admin', 'crm', 'ats', 'ats-marketing', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales']) {
+      expect(canAccessPortal(owner, portal)).toBe(false);
+    }
+    expect(cleanAccess({ portals: ['outreach', 'content'] }).portals).toEqual(['content']);
+  });
+
+  it('rejects admins, mailbox accounts and other custom accounts', () => {
+    const others = [
+      { ...owner, id: 'an-admin', role: 'admin' },
+      { ...owner, id: 'email-user', role: 'email_lead', name: 'Rahul' },
+      { ...owner, id: 'another-custom-login' },
+      { ...owner, email: 'another@orbit.com' },
+      { ...owner, status: 'pending' },
+      { ...owner, is_active: false },
+    ];
+    for (const other of others) {
+      expect(canAccessPortal(other, 'outreach')).toBe(false);
+      expect(canUseOrbitOutreach(other)).toBe(false);
+    }
   });
 });

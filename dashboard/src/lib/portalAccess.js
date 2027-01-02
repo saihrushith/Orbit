@@ -9,6 +9,9 @@ export const SALESFORCE_ONLY_ROLE = 'salesforce_only';
 // A login an admin created with hand-picked dashboards (Admin > Team > Logins). Its grants are saved in app_settings under
 // accessKey(id) and arrive on the member as `access`. None of the name-based rules below apply to it; no grants means no access.
 export const CUSTOM_ROLE = 'custom';
+export const OUTREACH_OWNER_ID = 'db987e70-5a2a-42db-a58b-9c6bf3c0443c';
+export const OUTREACH_OWNER_EMAIL = 'superadmin@orbit.com';
+export const isOutreachOwner = member => member?.id === OUTREACH_OWNER_ID;
 export const isCustom = (member) => member?.role === CUSTOM_ROLE;
 export const accessKey = (id) => `access:${id}`;
 // The Sales team portal is not here: it holds the daily tasks of Vivek, Deeksha and Harry themselves.
@@ -20,10 +23,9 @@ export const GRANTABLE_PORTALS = [
   ['email', 'Email • Marketing (Maria)'],
   ['email-sales', 'Email • sales@'],
   ['salesforce', 'Sales Force'],
-  ['content', 'Content studio'],
-  ['outreach', 'Orbit Outreach']
+  ['content', 'Content studio']
 ];
-export const hasPortal = (member, portal) => isCustom(member) && Boolean(member.access?.portals?.includes(portal));
+export const hasPortal = (member, portal) => isCustom(member) && !isOutreachOwner(member) && Boolean(member.access?.portals?.includes(portal));
 export const hasAtsPortal = (member) => hasPortal(member, 'ats') || hasPortal(member, 'ats-marketing');
 
 export const plain = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -135,7 +137,6 @@ export function restrictedScope(member) {
 }
 
 export function canUseOrbitOutreach(member) {
-  if (!member || member.recruiterDemo || blockedPortals(member).includes('outreach')) return false;
-  return member.role === 'admin' || hasPortal(member, 'outreach') ||
-    (member.role === 'email_lead' && /^(rahul|srikanth)\b/i.test(String(member.name || '').trim()));
+  return isOutreachOwner(member) && isCustom(member) && member.email === OUTREACH_OWNER_EMAIL &&
+    member.status === 'approved' && member.is_active !== false && !member.recruiterDemo;
 }

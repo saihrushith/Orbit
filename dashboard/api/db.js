@@ -6,7 +6,7 @@ import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_li
 import mailboxConnection from './_lib/mailboxConnection.js';
 import { callData } from './_lib/orbitData.js';
 
-import { canUseOrbitOutreach, OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed, grantedMailboxes, hasPortal, isCustom } from '../src/lib/portalAccess.js';
+import { canUseOrbitOutreach, isOutreachOwner, OUTREACH_OWNER_ID, OUTREACH_OWNER_EMAIL, OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed, grantedMailboxes, hasPortal, isCustom } from '../src/lib/portalAccess.js';
 import { SHEET_FEEDS } from '../src/lib/sheetLeads.js';
 
 import { automationKey, outreachSchedule } from '../src/lib/outreachAutomation.js';
@@ -51,7 +51,7 @@ function reportRead(request) {
 export function denied(member, request) {
   const write = request.op !== 'select';
   const admin = member.role === 'admin';
-  if (member.role === SALESFORCE_ONLY_ROLE) return readsOwnProfile(member, request) ? null : 'Not available';
+  if (isOutreachOwner(member) || member.role === SALESFORCE_ONLY_ROLE) return readsOwnProfile(member, request) ? null : 'Not available';
   if (isCustom(member)) {
     if (readsOwnProfile(member, request)) return null;
     if (request.table !== 'team_members' && grantedMailboxes(member).some(box => !mailboxDenied(box, request))) return null;
@@ -64,6 +64,11 @@ export function denied(member, request) {
     case 'team_members':
       if (request.op === 'insert' || request.op === 'upsert') return 'Accounts are created at sign-up';
       if (write && !admin) return 'Only an admin can change team members';
+      if (write && (request.filters || []).some(f => f.op === 'eq' &&
+        (f.col === 'id' && f.value === OUTREACH_OWNER_ID ||
+         f.col === 'email' && String(f.value).trim().toLowerCase() === OUTREACH_OWNER_EMAIL))) {
+        return 'This account is managed separately';
+      }
       if (request.op === 'delete' && (request.filters || []).some(f => f.col === 'id' && f.op === 'eq' && f.value === member.id)) return 'You cannot remove your own account';
       return null;
     case 'app_settings':
@@ -171,11 +176,18 @@ export default async function handler(req, res) {
       }
       return res.status(response.status).json(result);
     }
-    const request = req.body?.request;
+    let request = req.body?.request;
     if (!request || typeof request !== 'object') throw new HttpError(400, 'Invalid request');
     const reason = denied(member, request);
     if (reason) throw new HttpError(403, reason);
     if (member.role === SALESFORCE_ONLY_ROLE || (isCustom(member) && request.table === 'team_members')) return res.status(200).json({ success: true, data: { rows: [member] } });
+    if (request.table === 'team_members') {
+      const filters = request.filters ?? [];
+      if (!Array.isArray(filters) || (request.op !== 'select' && !filters.length)) {
+        throw new HttpError(400, 'Select the team accounts to change');
+      }
+      request = { ...request, filters: [...filters, { col: 'id', op: 'neq', value: OUTREACH_OWNER_ID }] };
+    }
     // Saving an empty placeholder over the real token would lock the WhatsApp line out.
     if (request.table === 'app_settings' && request.op !== 'select') {
       const rows = Array.isArray(request.values) ? request.values : request.values ? [request.values] : [];
