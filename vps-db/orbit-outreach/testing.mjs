@@ -2,7 +2,7 @@ import pg from 'pg';
 import {readFile} from 'node:fs/promises';
 import {action,check,email,transaction} from './api.mjs';
 import {upgrade,manualDefaults,usage,health} from './safeguards.mjs';
-import {previewSelection,plan,dispatch} from './dispatch.mjs';
+import {previewSelection,plan,dispatch,MIN_MAILBOX_GAP} from './dispatch.mjs';
 import {isDeliveryReport,attachment,receive,send,envelope} from './mail.mjs';
 
 export async function startTesting(url,live){
@@ -59,14 +59,22 @@ export async function startTesting(url,live){
  }
  async function processBox(liveDb,box,transport=send){
    await use(async db=>{
+     let sharedGap;
      const reserve=async(mail,at,delay)=>{
        const to=envelope(box,mail).envelope.to;
        if(!await approvedNow(db,to))return false;
-       return reserveSlot(liveDb,box,to,at,delay)
+       sharedGap=await reserveSlot(liveDb,box,to,at,delay);
+       return Boolean(sharedGap)
      };
      await dispatch(db,box.id,async(_,mail)=>{
-       if(!await approvedNow(db,envelope(box,mail).envelope.to))throw Error('Test approval withdrawn');
-       return transport(box,mail)
+       try{
+         if(!await approvedNow(db,envelope(box,mail).envelope.to))throw Error('Test approval withdrawn');
+         return await transport(box,mail)
+       }finally{
+         // The live worker shares this mailbox. Extend the reservation from
+         // SMTP completion so a test cannot shorten the mandatory gap.
+         await liveDb.query("update mailbox set next_send_at=greatest(next_send_at,now()+$2*interval '1 second') where id=$1",[box.id,sharedGap]);
+       }
      },undefined,reserve)
    })
  }
@@ -94,7 +102,9 @@ async function reserveSlot(db,box,to,at,delay){
    const one=async(q,args)=>(await db.query(q,args)).rows[0];
    const s={...manualDefaults,...(await one('select value from config for share')).value.settings};
    const domain=box.address.split('@')[1];
-   const ready=await one(`select from mailbox m where id=$1 and ${health} and (next_send_at is null or next_send_at<=$2) for update`,[box.id,at.toISO()]);
+   const ready=await one(`select from mailbox m where id=$1 and ${health} and (next_send_at is null or next_send_at<=$2)
+     and not exists(select from delivery where mailbox_id=m.id and state='claimed')
+     and not exists(select from manual where mailbox_id=m.id and state='claimed') for update`,[box.id,at.toISO()]);
    if(!ready)return false;
    await db.query('select pg_advisory_xact_lock(738,hashtext($1))',[domain]);
    const day=at.setZone('Asia/Kolkata').startOf('day').toISO();
@@ -105,7 +115,8 @@ async function reserveSlot(db,box,to,at,delay){
    const budget=await one(`select coalesce(sum(n),0) n from (${usage}) u join mailbox m on m.id=u.mailbox_id where split_part(m.address,'@',2)=$2`,[at.toISO(),domain]);
    if(+budget.n+to.length>s.domainLimit)return false;
    await db.query('insert into test_usage values($1,$2,$3)',[box.id,at.toISO(),to.length]);
-   await db.query('update mailbox set next_send_at=$2 where id=$1',[box.id,at.plus({seconds:Math.max(300,delay,s.min)}).toISO()]);
-   return true
+   const gap=Math.max(MIN_MAILBOX_GAP,delay,s.min);
+   await db.query('update mailbox set next_send_at=$2 where id=$1',[box.id,at.plus({seconds:gap}).toISO()]);
+   return gap
  })
 }
