@@ -42,6 +42,8 @@ test('schedules, reminds only the person who scheduled it, and keeps what they d
   assert.equal(a.body, 'Hello');
   assert.deepEqual(await queue.due(pool, { actor: '1' }), { due: [] });
   await pg.query(`UPDATE orbit_linkedin_message SET send_at = now() - interval '1 minute' WHERE id = $1`, [a.id]);
+  await pg.query("UPDATE orbit_linkedin_message SET review_day=(now() AT TIME ZONE 'Asia/Kolkata')::date WHERE id=$1",[a.id]);
+  await queue.reviewSettings(pool,{actor:'1',paused:false,opens:'09:30',closes:'18:30',dailyLimit:30});
   assert.deepEqual((await queue.due(pool, { actor: '1' })).due.map(m => m.id), [a.id]);
   assert.deepEqual(await queue.due(pool, { actor: '2' }), { due: [] });
 
@@ -124,4 +126,45 @@ test('answers only with the key, and no longer has a sign-in page', async () => 
     assert.equal((await fetch(`${base}/login`)).status, 404);
     assert.equal((await fetch(`${base}/health`)).status, 200);
   } finally { server.closeAllConnections(); server.close(); }
+});
+
+test('CSV-backed lead data, personalized drafts, daily release, confirmation and reply are connected', async () => {
+  const { pg,pool }=await fixture();
+  const actor='fixture-admin';
+  try{
+    const leads=[
+      {full_name:'Asha Rao',profile_url:'https://www.linkedin.com/in/asha-demo/',company:'Fixture Health',role:'Manager',custom_variable_1:'Nursing'},
+      {full_name:'Maya Jones',profile_url:'https://www.linkedin.com/in/maya-demo/',company:'Fixture Dental',role:'Manager',custom_variable_1:'Hiring'}
+    ];
+    assert.deepEqual(await queue.importLeads(pool,{actor,leads}),{added:2,skipped:0});
+    assert.deepEqual(await queue.importLeads(pool,{actor,leads}),{added:0,skipped:2});
+    const ids=(await queue.list(pool,{actor})).leads.map(l=>l.id);
+    const {id:planId}=await queue.savePlan(pool,{name:'Fixture',steps:[
+      {body:'Hi {{firstName}} at {{company}}'}, {days:2,body:'Following up about {{customVariable1}}'}
+    ]});
+    const when='2027-01-02T04:30:00Z';
+    await queue.schedule(pool,{actor,leadIds:ids,planId,sendAt:when},Date.parse(when));
+    const first=(await queue.list(pool,{actor})).messages.find(m=>m.body==='Hi Asha at Fixture Health');
+    assert.ok(first);
+    await assert.rejects(queue.sent(pool,{actor,id:first.id}),{status:409});
+    assert.equal((await queue.list(pool,{actor:'other-admin'})).leads.length,0);
+    assert.equal((await queue.list(pool,{actor:'other-admin'})).messages.length,0);
+    assert.equal((await pg.query('SELECT * FROM public.orbit_linkedin_release_due($1)',[when])).rows[0].released,0);
+    await queue.reviewSettings(pool,{actor,paused:false,opens:'09:30',closes:'18:30',dailyLimit:1});
+    assert.equal((await pg.query('SELECT * FROM public.orbit_linkedin_release_due($1)',['2027-01-02T03:05:00Z'])).rows[0].released,0);
+    assert.equal((await pg.query('SELECT * FROM public.orbit_linkedin_release_due($1)',[when])).rows[0].released,1);
+    assert.equal((await pg.query('SELECT * FROM public.orbit_linkedin_release_due($1)',[when])).rows[0].released,0);
+    const ready=(await queue.list(pool,{actor})).messages.find(m=>m.review_day==='2027-01-02');
+    await assert.rejects(queue.sent(pool,{actor:'another',id:ready.id}),{status:409});
+    await queue.sent(pool,{actor,id:ready.id});
+    const next=(await queue.list(pool,{actor})).messages.find(m=>m.step===1);
+    assert.ok(next?.body.startsWith('Following up about'));
+    await queue.replied(pool,{actor,id:ready.id,note:'Fixture reply'});
+    const result=await queue.list(pool,{actor});
+    assert.equal(result.messages.find(m=>m.id===next.id).state,'cancelled');
+    assert.equal(result.messages.find(m=>m.id===ready.id).reply_note,'Fixture reply');
+    assert.equal(result.leads.find(l=>l.profile_url===ready.profile_url).status,'Replied');
+    assert.ok(result.activity.some(a=>a.kind==='Ready for review'));
+    assert.ok(result.activity.some(a=>a.kind==='Reply recorded'));
+  }finally{await pg.close()}
 });

@@ -8,7 +8,7 @@ vi.mock('../../api/_lib/orbitData.js', () => ({ callData: vi.fn(), getDb: () => 
 vi.mock('../lib/teamAuth', async (original) => ({ ...await original(), getCachedMember: vi.fn() }));
 
 import { linkedin } from '../lib/atsClient';
-import { istInputs, messageStatus, readLinks } from '../lib/linkedin';
+import { istInputs, messageStatus, readLinks, readLeadCsv } from '../lib/linkedin';
 import { canAccessPortal, getCachedMember } from '../lib/teamAuth';
 import { handleLinkedin } from '../../api/_lib/linkedin.js';
 import { apiKey } from '../../../vps-db/linkedin/keys.mjs';
@@ -84,7 +84,8 @@ describe('LinkedIn messages', () => {
     await act(async () => button('I sent it').click());
     expect(box.textContent).toContain('Next follow-up: 21 Dec');
     await act(async () => button('They replied').click());
-    expect(linkedin).toHaveBeenCalledWith('replied', { id: 9 });
+    await act(async () => button('Record reply and stop follow-ups').click());
+    expect(linkedin).toHaveBeenCalledWith('replied', { id: 9, note: '' });
   });
 
   it('saves a first message with follow-ups', async () => {
@@ -111,11 +112,16 @@ describe('LinkedIn messages', () => {
     expect(messageStatus({ state: 'sent', replied_at: 'x' }).label).toBe('Replied');
   });
 
-  it('keeps the retired LinkedIn portal closed and uses Outreach grants instead', () => {
-    expect(canAccessPortal(who('admin'), 'linkedin')).toBe(false);
-    expect(canAccessPortal(who('admin'), 'outreach')).toBe(true);
+  it('reads quoted CSV fields and reports missing profile rows', () => {
+    const source='Full Name,LinkedIn Profile URL,Company,Role,Custom Variable 1\n"Asha Sharma",linkedin.com/in/asha,"Orbit, AU",Owner,Hello\nNo Profile,,Example,,';
+    expect(readLeadCsv(source)).toEqual({invalid:[3],leads:[{full_name:'Asha Sharma',profile_url:'linkedin.com/in/asha',company:'Orbit, AU',role:'Owner',custom_variable_1:'Hello'}]});
+  });
+
+  it('opens LinkedIn review for admins and keeps Orbit Outreach separate', () => {
+    expect(canAccessPortal(who('admin'), 'linkedin')).toBe(true);
+    expect(canAccessPortal(who('admin'), 'outreach')).toBe(false);
     expect(canAccessPortal(who('custom', ['linkedin']), 'outreach')).toBe(false);
-    expect(canAccessPortal(who('custom', ['outreach']), 'outreach')).toBe(true);
+    expect(canAccessPortal(who('custom', ['outreach']), 'outreach')).toBe(false);
     expect(canAccessPortal(who('sales'), 'linkedin')).toBe(false);
     expect(canAccessPortal({ ...who('admin'), recruiterDemo: true }, 'linkedin')).toBe(false);
     expect(canAccessPortal(who('custom', ['linkedin']), 'linkedin')).toBe(false);
@@ -124,15 +130,15 @@ describe('LinkedIn messages', () => {
 });
 
 describe('the alert on every page', () => {
-  it('does not poll or notify admins for the retired dashboard', async () => {
+  it('notifies admins of due LinkedIn review tasks', async () => {
     getCachedMember.mockReturnValue(who('admin'));
     linkedin.mockResolvedValue({ due: [{ id: 4, send_at: ago }] });
     const shown = vi.fn();
     vi.stubGlobal('Notification', Object.assign(function Notification(title) { shown(title); }, { permission: 'granted' }));
     await render(<LinkedInAlerts />);
-    expect(linkedin).not.toHaveBeenCalled();
-    expect(shown).not.toHaveBeenCalled();
-    expect(box.textContent).toBe('');
+    expect(linkedin).toHaveBeenCalledWith('due');
+    expect(shown).toHaveBeenCalled();
+    expect(box.textContent).toContain('1 LinkedIn message is ready to send');
   });
 
   it('asks nothing for people without the page', async () => {
@@ -158,7 +164,7 @@ describe('the connection to the server', () => {
     expect(url).toBe('https://server.example.test/orbit-linkedin/api/schedule');
     expect(options.headers['x-orbit-linkedin-key']).toBe(apiKey(secret));
     expect(JSON.parse(options.body)).toEqual({ links: ['x'], actor: '7', actorName: 'Sai' });
-    for (const op of ['login', '../login', 'settings']) await expect(handleLinkedin({ op }, { id: 7 })).rejects.toThrow('Unknown action');
+    for (const op of ['login', '../login', 'settings', 'send', 'outbound']) await expect(handleLinkedin({ op }, { id: 7 })).rejects.toThrow('Unknown action');
   });
 
   it('passes on the server\'s reason', async () => {

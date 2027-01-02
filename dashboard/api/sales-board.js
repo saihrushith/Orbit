@@ -92,7 +92,10 @@ export default async function handler(req, res) {
     rateLimit(`sales:${member.id}`, 120, 60_000);
     // The Content studio (social posts and blogs) shares this admin-only endpoint: the API folder is at the host's limit of 12 functions.
     if (req.body?.action === 'content') return res.status(200).json(await handleContent(req.body));
-    if (req.body?.action === 'linkedin') return res.status(200).json(await handleLinkedin(req.body, member));
+    if (req.body?.action === 'linkedin') {
+      if (member.role !== 'admin' || member.recruiterDemo) throw new HttpError(403, 'LinkedIn Outreach requires admin access');
+      return res.status(200).json(await handleLinkedin(req.body, member));
+    }
     if (salesforce) return res.status(200).json(await handleSalesforceEnquiries(req.body));
     const request = validateSalesRequest(req.body);
 

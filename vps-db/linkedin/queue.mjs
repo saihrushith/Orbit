@@ -17,7 +17,7 @@ export function profileUrl(raw) {
     const text = String(raw ?? '').trim();
     url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
   } catch { return null; }
-  if (!/^(?:[a-z]{2,3}\.)?linkedin\.com$/i.test(url.hostname) || url.username || url.port) return null;
+  if (!/^(?:[a-z]{2,3}\.)?linkedin\.com$/i.test(url.hostname) || url.username || url.password || url.port) return null;
   const slug = /^\/in\/([^/]+)/.exec(url.pathname)?.[1];
   if (!slug) return null;
   try {
@@ -42,27 +42,92 @@ function cleanTime(value, now) {
 }
 const itemId = value => (Number.isSafeInteger(value) && value > 0 ? value : bad('Invalid message'));
 
-export async function schedule(pool, input, now = Date.now()) {
-  const links = Array.isArray(input.links) ? input.links : [];
-  if (!links.length || links.length > MAX_LINKS) bad(`Give between 1 and ${MAX_LINKS} profile links`);
-  const urls = [...new Set(links.map(link => profileUrl(link) || bad(`Not a LinkedIn profile link: ${String(link).slice(0, 100)}`)))];
-  const sendAt = cleanTime(input.sendAt, now);
-  let first;
-  let followups = [];
-  if (input.planId == null) first = cleanBody(input.body);
-  else {
-    const plan = (await pool.query('SELECT steps FROM public.orbit_linkedin_plan WHERE id = $1', [itemId(input.planId)])).rows[0];
-    if (!plan) throw new QueueError(409, 'These saved messages were deleted. Choose others.');
-    first = plan.steps[0].body;
-    followups = plan.steps.slice(1);
+const actorId = value => {
+  if (typeof value !== 'string' || !value.trim() || value.length > 120) bad('An account is required');
+  return value;
+};
+
+const field = (value, limit=200) => {
+  const result = String(value ?? '').trim();
+  if (result.length > limit) bad('A lead field exceeds ' + limit + ' characters');
+  return result;
+};
+
+export async function importLeads(pool, input) {
+  const actor = actorId(input.actor);
+  if (!Array.isArray(input.leads) || !input.leads.length || input.leads.length > 100) bad('Import between 1 and 100 leads per batch');
+  const unique = new Map();
+  for (const [index, raw] of input.leads.entries()) {
+    const url = profileUrl(raw?.profile_url);
+    const name = field(raw?.full_name);
+    if (!url || !name) bad('Lead ' + (index + 1) + ' needs a full name and a valid LinkedIn profile URL');
+    unique.set(url, { profile_url:url, full_name:name, company:field(raw.company), role:field(raw.role), custom_variable_1:field(raw.custom_variable_1,500) });
   }
-  // Someone who already has a message waiting is left out, so nobody is in two rounds of follow-ups.
-  const { rows } = await pool.query(
-    `INSERT INTO public.orbit_linkedin_message (profile_url, body, send_at, actor, actor_name, steps)
-     SELECT url, $2, $3, $4, $5, $6::jsonb FROM unnest($1::text[]) WITH ORDINALITY AS t(url, n)
-     WHERE NOT EXISTS (SELECT 1 FROM public.orbit_linkedin_message m WHERE m.profile_url = url AND m.state = 'scheduled') ORDER BY n
-     ON CONFLICT DO NOTHING RETURNING id`, [urls, first, sendAt, String(input.actor), input.actorName || null, JSON.stringify(followups)]);
-  return { added: rows.length };
+  const { rows } = await pool.query(`INSERT INTO public.orbit_linkedin_lead(actor,profile_url,full_name,company,role,custom_variable_1)
+    SELECT $1,profile_url,full_name,company,role,custom_variable_1
+    FROM jsonb_to_recordset($2::jsonb) x(profile_url text,full_name text,company text,role text,custom_variable_1 text)
+    ON CONFLICT(actor,profile_url) DO NOTHING RETURNING id`, [actor,JSON.stringify([...unique.values()])]);
+  return { added:rows.length, skipped:input.leads.length-rows.length };
+}
+
+export async function reviewSettings(pool, input) {
+  const actor=actorId(input.actor);
+  const validTime=t=>typeof t==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  const { paused, opens, closes, dailyLimit }=input;
+  if (typeof paused!=='boolean'||!validTime(opens)||!validTime(closes)||opens>=closes
+      || !Number.isInteger(dailyLimit)||dailyLimit<1||dailyLimit>30) bad('Set a valid IST window and a daily limit from 1 to 30');
+  await pool.query(`INSERT INTO public.orbit_linkedin_review_settings(actor,paused,opens,closes,daily_limit)
+    VALUES($1,$2,$3,$4,$5) ON CONFLICT(actor) DO UPDATE
+    SET paused=excluded.paused,opens=excluded.opens,closes=excluded.closes,daily_limit=excluded.daily_limit`,[actor,paused,opens,closes,dailyLimit]);
+  return {};
+}
+
+function personalize(body, lead) {
+  const values={ firstName:lead?.full_name.split(/\s+/)[0], fullName:lead?.full_name, company:lead?.company,
+    role:lead?.role, customVariable1:lead?.custom_variable_1 };
+  return cleanBody(body.replace(/\{\{\s*(\w+)\s*\}\}/g,(_,key)=>{
+    if(!Object.hasOwn(values,key))bad('Unknown draft variable {{'+key+'}}');
+    if(!values[key])bad('Fill in '+key+' for '+(lead?.full_name||'the imported lead')+' before scheduling this draft');
+    return values[key]
+  }));
+}
+
+export async function schedule(pool, input, now = Date.now()) {
+  const actor=actorId(input.actor);
+  let urls=[];
+  let leads=[];
+  if (Array.isArray(input.leadIds) && input.leadIds.length) {
+    const ids=[...new Set(input.leadIds.map(itemId))];
+    if(ids.length>MAX_LINKS)bad('Select up to '+MAX_LINKS+' leads at a time');
+    leads=(await pool.query('SELECT * FROM public.orbit_linkedin_lead WHERE actor=$1 AND id=ANY($2::bigint[]) ORDER BY id',[actor,ids])).rows;
+    if(leads.length!==ids.length)bad('One or more leads are unavailable');
+    urls=leads.map(l=>l.profile_url);
+  } else {
+    const links = Array.isArray(input.links) ? input.links : [];
+    if (!links.length || links.length > MAX_LINKS) bad(`Give between 1 and ${MAX_LINKS} profile links`);
+    urls = [...new Set(links.map(link => profileUrl(link) || bad(`Not a LinkedIn profile link: ${String(link).slice(0, 100)}`)))];
+    leads=(await pool.query('SELECT * FROM public.orbit_linkedin_lead WHERE actor=$1 AND profile_url=ANY($2::text[])',[actor,urls])).rows;
+  }
+  const sendAt=cleanTime(input.sendAt,now);
+  let steps;
+  if(input.planId==null)steps=[{body:cleanBody(input.body)}];
+  else {
+    const plan=(await pool.query('SELECT steps FROM public.orbit_linkedin_plan WHERE id=$1',[itemId(input.planId)])).rows[0];
+    if(!plan)throw new QueueError(409,'These saved messages were deleted. Choose others.');
+    steps=plan.steps;
+  }
+  const byUrl=new Map(leads.map(lead=>[lead.profile_url,lead]));
+  const jobs=urls.map(profile_url=>{
+    const lead=byUrl.get(profile_url);
+    const [body,...rest]=steps.map(step=>personalize(step.body,lead));
+    return {profile_url,lead_id:lead?.id,body,steps:rest.map((body,i)=>({body,days:steps[i+1].days}))}
+  });
+  const {rows}=await pool.query(`INSERT INTO public.orbit_linkedin_message(profile_url,body,send_at,actor,actor_name,steps,lead_id)
+    SELECT j.profile_url,j.body,$2,$3,$4,j.steps,j.lead_id
+    FROM jsonb_to_recordset($1::jsonb) j(profile_url text,body text,steps jsonb,lead_id bigint)
+    WHERE NOT EXISTS(SELECT 1 FROM public.orbit_linkedin_message m WHERE m.profile_url=j.profile_url AND m.state='scheduled')
+    ON CONFLICT DO NOTHING RETURNING id`,[JSON.stringify(jobs),sendAt,actor,input.actorName||null]);
+  return {added:rows.length};
 }
 
 const changed = () => { throw new QueueError(409, 'This message has changed. Refresh the list.'); };
@@ -71,19 +136,44 @@ async function change(pool, sql, params) {
   if (!rowCount) changed();
   return {};
 }
-export const edit = (pool, input, now = Date.now()) => change(pool, `body = $2, send_at = $3 WHERE id = $1 AND state = 'scheduled'`,
-  [itemId(input.id), cleanBody(input.body), cleanTime(input.sendAt, now)]);
-export const cancel = (pool, input) => change(pool, `state = 'cancelled', finished_at = now() WHERE id = $1 AND state = 'scheduled'`, [itemId(input.id)]);
+export const edit = (pool, input, now = Date.now()) => change(pool, `body = $2, send_at = $3 WHERE id = $1 AND state = 'scheduled' AND ($4::text IS NULL OR actor=$4)`,
+  [itemId(input.id), cleanBody(input.body), cleanTime(input.sendAt, now), input.actor ?? null]);
+export const cancel = (pool, input) => change(pool, `state = 'cancelled', finished_at = now() WHERE id = $1 AND state = 'scheduled' AND ($2::text IS NULL OR actor=$2)`, [itemId(input.id),input.actor??null]);
+
+// Serialize sent/replied operations for the same conversation. A reply that
+// races a manual send can therefore cancel the newly queued follow-up.
+async function withThreadLock(pool,input,operation){
+  if(!pool.connect)return operation(pool,input);
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const {rows}=await client.query(`SELECT coalesce(thread,id) thread FROM public.orbit_linkedin_message
+      WHERE id=$1 AND ($2::text IS NULL OR actor=$2)`,[itemId(input.id),input.actor??null]);
+    if(!rows.length)changed();
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('orbit-linkedin:'||$1,0))",[String(rows[0].thread)]);
+    const result=await operation(client,input);
+    await client.query('COMMIT');
+    return result;
+  }catch(error){
+    await client.query('ROLLBACK');
+    throw error;
+  }finally{
+    client.release();
+  }
+}
+export const sent = (pool,input)=>withThreadLock(pool,input,recordSent);
+export const replied = (pool,input)=>withThreadLock(pool,input,recordReply);
 
 // Sent: the next follow-up is scheduled in the same step, at the same India time, its number of days from today.
 // Sundays and the holidays set in the sales tasks are skipped.
-export async function sent(pool, input) {
+async function recordSent(pool, input) {
   const { rows } = await pool.query(`WITH done AS (
-      UPDATE public.orbit_linkedin_message SET state = 'sent', finished_at = now() WHERE id = $1 AND state = 'scheduled' RETURNING *
+      UPDATE public.orbit_linkedin_message SET state = 'sent', finished_at = now() WHERE id = $1 AND state = 'scheduled' AND ($2::text IS NULL OR actor=$2)
+        AND ($2::text IS NULL OR review_day IS NOT NULL) RETURNING *
     ), next AS (
-      INSERT INTO public.orbit_linkedin_message (profile_url, body, send_at, actor, actor_name, step, steps, thread)
+      INSERT INTO public.orbit_linkedin_message (profile_url, body, send_at, actor, actor_name, step, steps, thread, lead_id)
       SELECT profile_url, steps->0->>'body', (day + (send_at AT TIME ZONE 'Asia/Kolkata')::time) AT TIME ZONE 'Asia/Kolkata',
-        actor, actor_name, step + 1, steps - 0, coalesce(thread, id)
+        actor, actor_name, step + 1, steps - 0, coalesce(thread, id), lead_id
       FROM done, LATERAL (
         SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date + n AS day FROM generate_series((steps->0->>'days')::int, (steps->0->>'days')::int + 60) n
         WHERE extract(isodow FROM (now() AT TIME ZONE 'Asia/Kolkata')::date + n) <> 7
@@ -91,22 +181,23 @@ export async function sent(pool, input) {
         ORDER BY n LIMIT 1
       ) d WHERE jsonb_array_length(steps) > 0
       RETURNING send_at
-    ) SELECT (SELECT send_at FROM next) AS next FROM done`, [itemId(input.id)]);
+    ) SELECT (SELECT send_at FROM next) AS next FROM done`, [itemId(input.id),input.actor??null]);
   if (!rows.length) changed();
   return { next: rows[0].next };
 }
 
 // They answered: kept on the last message they were sent, and the follow-ups stop.
-export async function replied(pool, input) {
+async function recordReply(pool, input) {
   const { rows } = await pool.query(`WITH talk AS (
-      SELECT coalesce(thread, id) AS first FROM public.orbit_linkedin_message WHERE id = $1
+      SELECT coalesce(thread, id) AS first FROM public.orbit_linkedin_message WHERE id = $1 AND ($2::text IS NULL OR actor=$2)
     ), last AS (
       SELECT max(m.id) AS id, first FROM public.orbit_linkedin_message m, talk
       WHERE coalesce(m.thread, m.id) = first AND m.state = 'sent' GROUP BY first HAVING count(m.replied_at) = 0
     ) UPDATE public.orbit_linkedin_message m
       SET replied_at = CASE WHEN m.id = last.id THEN now() END, finished_at = coalesce(m.finished_at, now()),
+        reply_note = CASE WHEN m.id=last.id THEN $3 ELSE m.reply_note END,
         state = CASE WHEN m.state = 'scheduled' THEN 'cancelled' ELSE m.state END
-      FROM last WHERE m.id = last.id OR (m.thread = last.first AND m.state = 'scheduled') RETURNING m.id`, [itemId(input.id)]);
+      FROM last WHERE m.id = last.id OR (m.thread = last.first AND m.state = 'scheduled') RETURNING m.id`, [itemId(input.id),input.actor??null,field(input.note,1000)||null]);
   if (!rows.length) changed();
   return {};
 }
@@ -132,17 +223,33 @@ export async function deletePlan(pool, input) {
   return {};
 }
 
-export async function list(pool) {
-  const { rows } = await pool.query(`SELECT id, profile_url, body, send_at, state, actor, actor_name, finished_at, replied_at,
-      step, step + jsonb_array_length(steps) AS followups, coalesce(thread, id) AS thread
-    FROM public.orbit_linkedin_message ORDER BY (state = 'scheduled') DESC, CASE WHEN state = 'scheduled' THEN send_at END ASC, finished_at DESC NULLS LAST LIMIT 300`);
-  const plans = (await pool.query('SELECT id, name, steps FROM public.orbit_linkedin_plan ORDER BY lower(name), id')).rows;
-  return { messages: rows.map(m => ({ ...m, id: Number(m.id), thread: Number(m.thread) })), plans: plans.map(p => ({ ...p, id: Number(p.id) })) };
+export async function list(pool, input={}) {
+  const actor=input.actor??null;
+  const {rows}=await pool.query(`SELECT m.id,m.profile_url,m.body,m.send_at,m.state,m.actor,m.actor_name,m.finished_at,m.replied_at,
+    m.reply_note,m.review_day::text,m.step,m.step+jsonb_array_length(m.steps) followups,coalesce(m.thread,m.id) thread,l.full_name
+    FROM public.orbit_linkedin_message m LEFT JOIN public.orbit_linkedin_lead l ON l.id=m.lead_id
+    WHERE ($1::text IS NULL OR m.actor=$1)
+    ORDER BY (m.state='scheduled') DESC, CASE WHEN m.state='scheduled' THEN m.send_at END, m.finished_at DESC NULLS LAST LIMIT 300`,[actor]);
+  const plans=(await pool.query('SELECT id,name,steps FROM public.orbit_linkedin_plan ORDER BY lower(name),id')).rows;
+  const leads=(await pool.query(`SELECT l.*,CASE
+      WHEN EXISTS(SELECT FROM public.orbit_linkedin_message m WHERE m.actor=l.actor AND m.profile_url=l.profile_url AND m.replied_at IS NOT NULL) THEN 'Replied'
+      WHEN EXISTS(SELECT FROM public.orbit_linkedin_message m WHERE m.actor=l.actor AND m.profile_url=l.profile_url AND m.state='scheduled') THEN 'Scheduled'
+      WHEN EXISTS(SELECT FROM public.orbit_linkedin_message m WHERE m.actor=l.actor AND m.profile_url=l.profile_url AND m.state='sent') THEN 'Sent'
+      ELSE 'Pending' END status
+    FROM public.orbit_linkedin_lead l WHERE actor=$1 ORDER BY updated_at DESC,id DESC LIMIT 500`,[actor])).rows;
+  const settings=(await pool.query(`SELECT paused,to_char(opens,'HH24:MI') opens,to_char(closes,'HH24:MI') closes,daily_limit
+    FROM public.orbit_linkedin_review_settings WHERE actor=$1`,[actor])).rows[0]||{paused:true,opens:'09:30',closes:'18:30',daily_limit:30};
+  const activity=(await pool.query(`SELECT a.id,a.kind,a.created_at,m.profile_url,l.full_name
+    FROM public.orbit_linkedin_activity a JOIN public.orbit_linkedin_message m ON m.id=a.message_id
+    LEFT JOIN public.orbit_linkedin_lead l ON l.id=m.lead_id WHERE a.actor=$1 ORDER BY a.id DESC LIMIT 100`,[actor])).rows;
+  return {messages:rows.map(m=>({...m,id:Number(m.id),thread:Number(m.thread)})),plans:plans.map(p=>({...p,id:Number(p.id)})),
+    leads:leads.map(l=>({...l,id:Number(l.id)})),settings,activity};
 }
 
-// What the person asking has to send now: the alert on every Orbit page.
-export async function due(pool, input) {
-  const { rows } = await pool.query(`SELECT id, send_at FROM public.orbit_linkedin_message
-    WHERE state = 'scheduled' AND send_at <= now() AND actor = $1 ORDER BY send_at LIMIT 100`, [String(input.actor)]);
-  return { due: rows.map(m => ({ ...m, id: Number(m.id) })) };
+export async function due(pool,input){
+  const {rows}=await pool.query(`SELECT m.id,m.send_at FROM public.orbit_linkedin_message m
+    JOIN public.orbit_linkedin_review_settings s USING(actor)
+    WHERE m.state='scheduled' AND m.send_at<=now() AND m.review_day=(now() AT TIME ZONE 'Asia/Kolkata')::date
+      AND NOT s.paused AND m.actor=$1 ORDER BY m.send_at LIMIT 100`,[actorId(input.actor)]);
+  return {due:rows.map(m=>({...m,id:Number(m.id)}))};
 }

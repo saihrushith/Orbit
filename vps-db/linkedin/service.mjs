@@ -6,7 +6,7 @@ import { apiKey } from './keys.mjs';
 import * as queue from './queue.mjs';
 
 const hash = value => createHash('sha256').update(String(value)).digest();
-const OPERATIONS = { list: queue.list, due: queue.due, schedule: queue.schedule, edit: queue.edit, cancel: queue.cancel, sent: queue.sent, replied: queue.replied, savePlan: queue.savePlan, deletePlan: queue.deletePlan };
+const OPERATIONS = { list: queue.list, due: queue.due, schedule: queue.schedule, edit: queue.edit, cancel: queue.cancel, sent: queue.sent, replied: queue.replied, savePlan: queue.savePlan, deletePlan: queue.deletePlan, importLeads: queue.importLeads, reviewSettings: queue.reviewSettings };
 
 async function readJson(req) {
   let size = 0;

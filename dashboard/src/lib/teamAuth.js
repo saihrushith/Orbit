@@ -32,8 +32,7 @@ const SALES_TEAM_FIRST_NAMES = ['vivek', 'deeksha', 'harry'];
 
 export function canAccessPortal(member, portal) {
   if (!member || member.status !== 'approved') return false;
-  // The retired dashboard must stay hidden even with a legacy custom grant.
-  if (portal === 'linkedin') return false;
+  if (portal === 'linkedin') return member.role === 'admin' && !member.recruiterDemo && member.is_active !== false;
   if (portal === 'outreach') return canUseOrbitOutreach(member);
   if (member.role === SALESFORCE_ONLY_ROLE) return portal === 'salesforce';
   if (isCustom(member)) return hasPortal(member, portal);

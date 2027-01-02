@@ -133,7 +133,7 @@ export function toClipboardTable(rows) {
 
 // Parses what Excel or Google Sheets put on the clipboard: tab-separated rows, where a cell holding a
 // tab, line break or quote is wrapped in quotes ("" inside means a literal quote).
-export function parseClipboardTable(text) {
+export function parseClipboardTable(text, delimiter = '\t') {
   const rows = [];
   let row = [];
   let cell = '';
@@ -149,7 +149,7 @@ export function parseClipboardTable(text) {
       continue;
     }
     if (ch === '"' && atCellStart) { quoted = true; atCellStart = false; continue; }
-    if (ch === '\t') { row.push(cell); cell = ''; atCellStart = true; continue; }
+    if (ch === delimiter) { row.push(cell); cell = ''; atCellStart = true; continue; }
     if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; atCellStart = true; continue; }
     cell += ch;
     atCellStart = false;

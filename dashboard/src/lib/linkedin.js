@@ -1,3 +1,4 @@
+import { parseClipboardTable } from './atsGrid.js';
 // What the LinkedIn page shows: statuses in plain words, and reading pasted profile links.
 // The server (vps-db/linkedin/queue.mjs) checks every link and time again.
 export const MAX_MESSAGE = 3000;
@@ -17,7 +18,8 @@ export function profileLabel(url) {
   try { return decodeURIComponent(slug); } catch { return slug; }
 }
 
-export const isDue = (m, now = Date.now()) => m.state === 'scheduled' && Date.parse(m.send_at) <= now;
+export const isDue = (m, now = Date.now()) => m.state === 'scheduled' && Date.parse(m.send_at) <= now
+  && (!Object.hasOwn(m,'review_day') || m.review_day === new Date(now+19_800_000).toISOString().slice(0,10));
 
 export function messageStatus(m, now) {
   if (m.state === 'sent') return m.replied_at ? { label: 'Replied', tone: 'green' } : { label: 'Sent', tone: 'green' };
@@ -41,4 +43,28 @@ export const istWhen = (iso) => WHEN.format(new Date(iso));
 export function istInputs(iso) {
   const [date, time] = new Date(Date.parse(iso) + 19_800_000).toISOString().split('T');
   return { date, time: time.slice(0, 5) };
+}
+
+export const leadColumns = [
+  ['full_name','Full Name'], ['profile_url','LinkedIn Profile URL'], ['company','Company'], ['role','Role'],
+  ['custom_variable_1','Custom Variable 1']
+];
+
+export function readLeadCsv(text){
+  const [head,...lines]=parseClipboardTable(String(text).replace(/^\uFEFF/,''), ',');
+  if(!head)throw Error('The CSV has no header row.');
+  const normal=value=>String(value).toLowerCase().replace(/[^a-z0-9]/g,'');
+  const names=head.map(normal);
+  const mapping=leadColumns.map(([field,label])=>[field,names.indexOf(normal(label))]);
+  if(mapping[0][1]<0||mapping[1][1]<0)throw Error('Include Full Name and LinkedIn Profile URL in the header row.');
+  const leads=[];
+  const invalid=[];
+  for(const [i,line] of lines.entries()){
+    if(!line.some(cell=>String(cell??'').trim()))continue;
+    const lead=Object.fromEntries(mapping.map(([field,index])=>[field,String(line[index]??'').trim()]));
+    if(!lead.full_name||readLinks(lead.profile_url).links.length!==1||readLinks(lead.profile_url).wrong.length)invalid.push(i+2);
+    else leads.push(lead);
+  }
+  if(!leads.length)throw Error('No valid leads found in the CSV.');
+  return {leads,invalid};
 }
