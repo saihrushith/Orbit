@@ -6,7 +6,7 @@ import { assertSameOrigin, rateLimit, requireTeamMember, sendError } from './_li
 import mailboxConnection from './_lib/mailboxConnection.js';
 import { callData } from './_lib/orbitData.js';
 
-import { canUseOrbitOutreach, isOutreachOwner, OUTREACH_OWNER_ID, OUTREACH_OWNER_EMAIL, OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed, grantedMailboxes, hasPortal, isCustom } from '../src/lib/portalAccess.js';
+import { canUseOrbitOutreach, OUTREACH_OWNER_ID, OUTREACH_OWNER_EMAIL, OUTREACH_MAILBOX, SALESFORCE_ONLY_ROLE, emailMailboxOf, emailTableAllowed, grantedMailboxes, hasPortal, isCustom } from '../src/lib/portalAccess.js';
 import { SHEET_FEEDS } from '../src/lib/sheetLeads.js';
 
 import { automationKey, outreachSchedule } from '../src/lib/outreachAutomation.js';
@@ -51,7 +51,7 @@ function reportRead(request) {
 export function denied(member, request) {
   const write = request.op !== 'select';
   const admin = member.role === 'admin';
-  if (isOutreachOwner(member) || member.role === SALESFORCE_ONLY_ROLE) return readsOwnProfile(member, request) ? null : 'Not available';
+  if (member.role === SALESFORCE_ONLY_ROLE) return readsOwnProfile(member, request) ? null : 'Not available';
   if (isCustom(member)) {
     if (readsOwnProfile(member, request)) return null;
     if (request.table !== 'team_members' && grantedMailboxes(member).some(box => !mailboxDenied(box, request))) return null;

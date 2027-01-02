@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { denied, redact } from './db.js';
+import { OUTREACH_OWNER_ID } from '../src/lib/portalAccess.js';
 import { issueToken, readToken } from './_lib/session.js';
 
 beforeAll(() => { process.env.ORBIT_AUTH_SECRET = 'x'.repeat(40); });
@@ -25,6 +26,15 @@ describe('who may change what', () => {
     expect(denied(admin, { table: 'team_members', op: 'insert' })).toMatch(/sign-up/);
     expect(denied(admin, { table: 'team_members', op: 'delete', filters: [{ col: 'id', op: 'eq', value: 'a1' }] })).toMatch(/own account/);
     expect(denied(admin, { table: 'team_members', op: 'delete', filters: [{ col: 'id', op: 'eq', value: 'b2' }] })).toBeNull();
+  });
+
+  it('gives the superadmin normal admin privileges while protecting their account record', () => {
+    const superadmin = { id: OUTREACH_OWNER_ID, role: 'admin' };
+    expect(denied(superadmin, { table: 'team_members', op: 'select' })).toBeNull();
+    expect(denied(superadmin, { table: 'app_settings', op: 'upsert' })).toBeNull();
+    expect(denied(admin, {
+      table: 'team_members', op: 'update', filters: [{ col: 'id', op: 'eq', value: OUTREACH_OWNER_ID }]
+    })).toMatch(/managed separately/);
   });
 
   it('keeps the WhatsApp token away from browsers', () => {

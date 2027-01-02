@@ -137,6 +137,6 @@ export function restrictedScope(member) {
 }
 
 export function canUseOrbitOutreach(member) {
-  return isOutreachOwner(member) && isCustom(member) && member.email === OUTREACH_OWNER_EMAIL &&
+  return isOutreachOwner(member) && member.role === 'admin' && member.email === OUTREACH_OWNER_EMAIL &&
     member.status === 'approved' && member.is_active !== false && !member.recruiterDemo;
 }
