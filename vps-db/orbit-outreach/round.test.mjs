@@ -56,8 +56,6 @@ try{
    assert.equal(mail.text,'Initial\n\nAgent\nReply REMOVE to opt out.');
    assert.match(mail.html,/Initial[\s\S]*Reply REMOVE to opt out\./);
    assert.doesNotMatch(mail.html,/Fixture|To stop receiving these emails/);
-   assert.match(mail.headers['List-Unsubscribe'],/^<https:\/\/[^>]+\?unsubscribe=[\da-f-]+>$/);
-   assert.equal(mail.headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click');
    sent.push({box:box.id,subject:mail.subject,to:mail.to});
    return {at:clock.plus({seconds:3})}
  };

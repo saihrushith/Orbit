@@ -67,7 +67,8 @@ try{
    await testing.prepare();
    await testing.processBox(live,box,async(_,m)=>{out.push(m)});
    assert.equal(out.length,2);assert.equal(out[1].to,contact);
-   assert.match(out[1].headers['List-Unsubscribe'],/workspace=test/);
+   assert.equal(out[1].headers?.['List-Unsubscribe'],undefined);
+   assert.equal(out[1].headers?.['List-Unsubscribe-Post'],undefined);
    assert.doesNotMatch(out[1].text+out[1].html,/workspace=test|Unsubscribe|Internal test only/);
    const gap=(await db.query('select extract(epoch from b.due_at-a.accepted_at) n from delivery a join delivery b using(contact_id) where a.step=0 and b.step=1')).rows;
    assert.equal(+gap[0].n,120);

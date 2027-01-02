@@ -260,7 +260,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null,mode=n
     mail={to:data.recipient,subject:data.subject,cc:data.cc,bcc:data.bcc,text:data.body,html:data.html||undefined,attachDataUrls:true,attachments:(data.files||[]).map(f=>({filename:f.name,content:Buffer.from(f.data,'base64')})),...(!data.test_run&&data.reply_to?{inReplyTo:data.reply_to,references:data.reply_to}:{})}
   }else{
     if(!campaign)return;
-    data=await one(`select d.*,p.token,c.email,b.branding,c.fields||jsonb_build_object('Sender Name',e.merge_snapshot->>'Sender Name') actual_fields
+    data=await one(`select d.*,c.email,b.branding,c.fields||jsonb_build_object('Sender Name',e.merge_snapshot->>'Sender Name') actual_fields
       from delivery d join contact c on c.id=d.contact_id join permission p on p.email=c.email join enrollment e using(contact_id)
       join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id
       left join custom_batch cb on cb.id=d.batch_id
@@ -279,11 +279,9 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null,mode=n
   const recipients=1+[mail.cc,mail.bcc].filter(Boolean).flatMap(v=>v.split(',')).length;
   if(+budget.used+recipients>s.domainLimit)return;
   if(table==='delivery'){
-    const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token+(reserve?'&workspace=test':'');
     await db.query('update delivery set sent_subject=$1 where message_id=$2',[mail.subject,data.message_id]);
     mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+mail.html+'</div>';
     mail.attachDataUrls=true;
-    mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};
   }
   if(table==='manual'&&data.test_run&&data.test_step){
     const older=(await db.query("select subject,body as text,html,accepted_at,message_id from manual where test_run=$1 and mailbox_id=$2 and recipient=$3 and state='accepted' and test_step<$4 order by test_step desc",[data.test_run,id,data.recipient,data.test_step])).rows;

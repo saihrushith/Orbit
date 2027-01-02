@@ -163,8 +163,6 @@ test('isolated schema',async()=>{
  await tick(now);await tick(now);
  assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);
  assert.doesNotMatch(sent[0][1].text+sent[0][1].html,/To stop receiving these emails/);
- assert.match(sent[0][1].headers['List-Unsubscribe'],/\?unsubscribe=/);
- assert.equal(sent[0][1].headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click');
  assert.ok(sent[0][1].html.includes('<b>Hi Sam</b><div style="margin:12px 0 0">Sender</div>'));
  assert.equal((await call({op:'variantResults'})).find(r=>r.letter==='B').assigned,2);
  await assert.rejects(call({op:'save',value,revision:1}),/Version B/);
@@ -216,7 +214,7 @@ test('isolated schema',async()=>{
  assert.equal(parsed.from.value[0].name,'Sender');
  assert.equal(parsed.from.value[0].address,'sender@example.org');
  assert.ok(parsed.text.startsWith('Revised follow-up\n\nSender'));
- assert.match(original.message.toString(),/List-Unsubscribe-Post: List-Unsubscribe=One-Click/i);
+ assert.doesNotMatch(original.message.toString(),/^List-Unsubscribe(?:-Post)?:/im);
  await call({op:'pause',paused:true});await tick(now.plus({days:2}));assert.equal(sent.length,3);
  await call({op:'pause',paused:false});await tick(now.plus({days:2}));assert.equal(sent.length,4);
  await call({op:'manual',requestId:randomUUID(),box:ids[0],uid:12,validity:'1',body:'Thanks',cc:'staff@example.org'});
