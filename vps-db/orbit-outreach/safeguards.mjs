@@ -74,7 +74,7 @@ export async function upgrade(db){
 export function gate(cfg,now=DateTime.now()){
  const v=cfg.value, s=v.settings, zone='Asia/Kolkata';
  if(!cfg.version_id)return 'Save the sequence';
- if(!s?.domainLimit||!s.startAt||!s.identity?.trim())return 'Complete launch settings';
+ if(!s?.domainLimit||!s.startAt)return 'Complete launch settings';
  if(v.pauseAt&&now>=DateTime.fromISO(v.pauseAt,{zone}))return 'Scheduled pause';
  if(now<DateTime.fromISO(s.startAt,{zone}))return 'Scheduled start';
  return ''

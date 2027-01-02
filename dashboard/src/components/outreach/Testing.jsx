@@ -40,7 +40,7 @@ export default function Testing({minutes,set,box,to,steps,info,saving,execute,ve
  }
  return <div id="sequence-test" className="test-run">
  <h3>Testing mode · Version {version}</h3>
- <p>Send the current drafts to the test address only. No contacts or campaign publication required. Tests use sample values and omit the live unsubscribe link and business line.</p>
+ <p>Send the current drafts to the test address only. No contacts or campaign publication required. Tests use sample values.</p>
  <p>Minutes start after provider acceptance. Zero means next available slot. Mailbox spacing, daily limits, holds and manual pause still apply. Campaign hours, holidays and launch date do not apply.</p>
  {messages.map((s,i)=><div className="trial-line" key={i}><div><strong>{i?'Follow-up '+i:'Initial email'}</strong><small>{s.valid?s.subject:'Complete this draft'}</small></div>
  {i?<label>Minutes<input type="number" min="0" max="1440" aria-label={'Minutes before follow-up '+i} value={s.minutes} onChange={e=>set({...minutes,[i]:e.target.value===''?'':Number(e.target.value)})}/></label>:<b>Next slot</b>}</div>)}

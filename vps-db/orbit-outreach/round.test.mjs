@@ -36,7 +36,7 @@ try{
  const call=p=>action(db,p);
  await call({op:'save',revision:0,value:{
    settings:{startAt:'2020-01-01T00:00',start:'07:00',end:'23:30',min:2,max:2,fresh:30,limit:100,domainLimit:1000,identity:'Fixture'},
-   days:[0,1,2,3,4,5,6],holidays:[],signature:'Agent',subject:'Email',
+   days:[0,1,2,3,4,5,6],holidays:[],signature:'Agent\nReply REMOVE to opt out.',subject:'Email',
    drafts:['Initial','First follow-up','Second follow-up','Third follow-up'],gaps:[0,0,0]
  }});
  await query(`insert into mailbox(address,display_name,enabled,verified_at,checked_at,secret_ref)
@@ -53,6 +53,11 @@ try{
 
  const sent=[];
  const send=async(box,mail)=>{
+   assert.equal(mail.text,'Initial\n\nAgent\nReply REMOVE to opt out.');
+   assert.match(mail.html,/Initial[\s\S]*Reply REMOVE to opt out\./);
+   assert.doesNotMatch(mail.html,/Fixture|To stop receiving these emails/);
+   assert.match(mail.headers['List-Unsubscribe'],/^<https:\/\/[^>]+\?unsubscribe=[\da-f-]+>$/);
+   assert.equal(mail.headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click');
    sent.push({box:box.id,subject:mail.subject,to:mail.to});
    return {at:clock.plus({seconds:3})}
  };

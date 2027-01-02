@@ -58,9 +58,6 @@ export function Schedule({settings,update,number,days,setDays,pauseAt,setPauseAt
  <section>{number('fresh','New contacts per mailbox')}{number('limit','Total sends per mailbox')}{number('min','Minimum gap (seconds)')}{number('max','Maximum gap (seconds)')}</section>
  {number('domainLimit','Recipients per domain · rolling 24 hours')}
  {!valid&&<p role="alert">Use whole numbers. New contacts must fit the daily limit, and the maximum gap must be at least the minimum. {!sandbox&&'Live requires at least 300 seconds.'}</p>}</article>
- <article><h3><ShieldCheck/>Sender details</h3>
- <label>Business name, contact and postal address<input id="oc-address" required placeholder="Included in every campaign email" maxLength={400} value={settings.identity||''} onChange={e=>update({identity:e.target.value})}/></label>
- <p>Live emails include your business details and instructions to reply REMOVE. Testing omits this line.</p></article>
  </div>
  <div><article className={'oc-forecast'+(volume>room?' over':'')}><div><Mailbox/>Daily estimate<button onClick={()=>go(4)}>{count??'—'} healthy <ArrowUpRight/></button></div>
  <strong>{known?fmt(estimatedFresh):'—'}</strong>estimated new contacts per day

@@ -1,4 +1,4 @@
-import {nextDue,thread,sequenceMessage,gate,usage,manualDefaults,escapeText} from './safeguards.mjs';
+import {nextDue,thread,sequenceMessage,gate,usage,manualDefaults} from './safeguards.mjs';
 import {DateTime} from 'luxon';
 import {randomInt} from 'node:crypto';
 import {transaction,mid,suppress} from './api.mjs';
@@ -281,9 +281,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null,mode=n
   if(table==='delivery'){
     const url='https://orbit-plum-sigma.vercel.app/api/db?unsubscribe='+data.token+(reserve?'&workspace=test':'');
     await db.query('update delivery set sent_subject=$1 where message_id=$2',[mail.subject,data.message_id]);
-    const footer=reserve?'':s.identity+' · To stop receiving these emails, reply REMOVE.';
-    if(footer)mail.text+='\n\n'+footer;
-    mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+mail.html+(footer?'<p style="font-size:12px">'+escapeText(footer)+'</p>':'')+'</div>';
+    mail.html='<div style="font:15px/1.6 Arial,sans-serif">'+mail.html+'</div>';
     mail.attachDataUrls=true;
     mail.headers={'List-Unsubscribe':'<'+url+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'};
   }

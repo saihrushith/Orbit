@@ -180,7 +180,7 @@ export default function DraftStudio({initialVersion,testing,info,execute,saving,
  <div className="studio-extras"><button className="ol-primary" disabled={!ready||saving||!box||!info?.live||info?.config.manual_paused||!/^\S+@\S+\.\S+$/.test(to.trim())} onClick={sendTest}>Send test</button>
  <button disabled={!ready||!info} onClick={()=>go(8,test)}>Prepare test email</button>
  <button disabled={!body} onClick={async()=>{try{await navigator.clipboard.writeText(plain);message('Preview copied')}catch{message('Select the preview text to copy it.')}}}>Copy preview</button></div>
- <p>{!ready?'Add a subject and body and check the merge fields.':!box?'Choose a mailbox to send a test.':info?.config.manual_paused?'Manual mail is paused.':'Tests use manual mail and the sample values.'} Live campaigns include business details and opt-out instructions.</p>
+ <p>{!ready?'Add a subject and body and check the merge fields.':!box?'Choose a mailbox to send a test.':info?.config.manual_paused?'Manual mail is paused.':'Tests use manual mail and the sample values.'} Edit sender details and opt-out wording in Signature &amp; branding.</p>
  </article></div>}
  </div>
 }

@@ -210,7 +210,6 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
  const paused=info?.config.paused;
  const editing=[0,2,12].includes(tab);
  const missingSetup=[
-   [!settings.identity?.trim(),'Business address',0],
    [!Number.isInteger(settings.domainLimit)||settings.domainLimit<1||settings.domainLimit>1000000,'Domain limit',0],
    [!valid,'Sending window and limits',0],
    [badTiming,'Scheduled pause',0],
@@ -238,7 +237,7 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
    if(index!==undefined)setStep(index);
    go(target);
    requestAnimationFrame(()=>{
-     const selector=({'Business address':'#oc-address','Domain limit':'#oc-domainLimit','Sending window and limits':'#oc-hours input','Scheduled pause':'#oc-pauseAt','Follow-up gaps':'#oc-gaps input','Holiday dates':'#oc-holidays input',Subject:'#oc-subject',Signature:'[data-footer-tab]' })[label]||'[aria-label="Campaign message"]';
+     const selector=({'Domain limit':'#oc-domainLimit','Sending window and limits':'#oc-hours input','Scheduled pause':'#oc-pauseAt','Follow-up gaps':'#oc-gaps input','Holiday dates':'#oc-holidays input',Subject:'#oc-subject',Signature:'[data-footer-tab]' })[label]||'[aria-label="Campaign message"]';
      const field=main.current?.querySelector(selector);
      if(label==='Signature'&&field)field.click();
      field?.focus({preventScroll:true});field?.scrollIntoView({block:'center'})

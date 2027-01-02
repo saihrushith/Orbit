@@ -112,7 +112,7 @@ test('isolated schema',async()=>{
  const letter=await call({name:'Intro',...direct,op:'saveLetter'});
  assert.equal((await call({op:'letter',id:letter.id})).value.html,'<strong>Hey</strong>');
  await call({op:'deleteLetter',id:letter.id});
- const value={rich:['<b>Hi {F1}</b><p><br></p>'],settings:{domainLimit:10,identity:"Orbit, Sydney",startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
+ const value={rich:['<b>Hi {F1}</b><p><br></p>'],settings:{domainLimit:10,startAt:"2020-01-01T00:00",fresh:2,limit:5,start:'00:00',end:'23:59',min:300,max:304},subject:'Hi {F1}',signature:'{Sender Name}',drafts:['Hello','Following up'],gaps:[1],days:[0,1,2,3,4,5,6],holidays:[]};
  await db.query('update config set paused=false'); // simulate a pristine installation after testing explicit hold
  const part={op:'keep',section:'calendar',revision:0,value:{gaps:[0,0,0],holidays:['2027-01-01']}};
  await call(part);await assert.rejects(call(part),/teammate/);
@@ -161,7 +161,10 @@ test('isolated schema',async()=>{
  for(const id of ids)await dispatch(db,id,async(box,mail)=>{sent.push([box.id,mail]);return {at:time}},time)
  };
  await tick(now);await tick(now);
- assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);assert.match(sent[0][1].html,/reply REMOVE/);
+ assert.equal(sent.length,2);assert.ok(sent.some(x=>x[1].to===lead.email));assert.equal(sent[0][1].subject,'Hi Sam');assert.match(sent[0][1].html,/<b>Hi Sam<\/b>/);
+ assert.doesNotMatch(sent[0][1].text+sent[0][1].html,/To stop receiving these emails/);
+ assert.match(sent[0][1].headers['List-Unsubscribe'],/\?unsubscribe=/);
+ assert.equal(sent[0][1].headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click');
  assert.ok(sent[0][1].html.includes('<b>Hi Sam</b><div style="margin:12px 0 0">Sender</div>'));
  assert.equal((await call({op:'variantResults'})).find(r=>r.letter==='B').assigned,2);
  await assert.rejects(call({op:'save',value,revision:1}),/Version B/);

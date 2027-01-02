@@ -202,7 +202,7 @@ export async function action(db,p,verify,approved=null){
    }
    const {settings:s,days,holidays,gaps,subject,drafts,signature,pauseAt}=p.value;
    const clock=x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
-   check(integer(s.domainLimit,1,1000000)&&line(s.identity)&&line(s.startAt)&&DateTime.fromISO(s.startAt,{zone:'Asia/Kolkata'}).isValid,'Set a launch time, business address and domain limit');
+   check(integer(s.domainLimit,1,1000000)&&line(s.startAt)&&DateTime.fromISO(s.startAt,{zone:'Asia/Kolkata'}).isValid,'Set a launch time and domain limit');
    check(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'})>DateTime.fromISO(s.startAt,{zone:'Asia/Kolkata'}),'Pause must follow launch');
    check(clock(s.start)&&clock(s.end)&&s.start<s.end&&integer(s.min,1,86400)&&integer(s.max,s.min,86400)&&integer(s.limit,1,100000)&&integer(s.fresh,0,s.limit),'Check sending hours, limits and gaps');
    check(days.length&&days.every(d=>integer(d,0,6))&&holidays.every(d=>DateTime.fromISO(d).isValid)&&(!pauseAt||DateTime.fromISO(pauseAt,{zone:'Asia/Kolkata'}).isValid),'Check calendar');
