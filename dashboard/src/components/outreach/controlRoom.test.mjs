@@ -1,5 +1,5 @@
 import {test,expect} from 'vitest';
-import {campaign,upcoming} from './campaignStatus.js';
+import {campaign,resumeBlocker,upcoming} from './campaignStatus.js';
 
 const data=()=>({config:{revision:3,version_id:1,value:{settings:{startAt:'2026-12-30T09:00'}}},live:true,review:{revision:3,domains:[{healthy:'1'}],queue:{pending:'2',manual:'2'},audience:{fresh:'0'}}});
 test('Manual work alone cannot make an idle campaign appear active',()=>{
@@ -27,6 +27,13 @@ test('Unverified status cannot appear active',()=>{
  expect(campaign(info)[0]).toBe('Status unavailable');
  info.review=null;
  expect(campaign(info)[0]).toBe('Status unavailable');
+});
+test('Testing resumes against its own verified revision, regardless of the shared drafts revision',()=>{
+ const info={...data(),shared:{revision:0}};
+ expect(resumeBlocker(info)).toBe('');
+ expect(resumeBlocker({...info,stale:true})).toBe('Refresh to check campaign status');
+ info.review.revision=0;
+ expect(resumeBlocker(info)).toBe('Refresh to check campaign status');
 });
 test('Upcoming mail retrieves the earliest three beyond the first page',async()=>{
  expect(await upcoming(0)).toEqual([]);

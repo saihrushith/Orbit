@@ -12,6 +12,19 @@ export function campaign(info){
  return ['Automation on',pending?pending.toLocaleString()+' campaign messages pending. Delivery follows IST sending hours and limits.':'New contacts are checked about every five minutes on sending days.','active']
 }
 
+export function resumeBlocker(info){
+ if(!info)return 'Connecting';
+ const {config,review}=info;
+ if(!info.live)return 'Delivery is off';
+ if(!config.version_id)return 'Publish the campaign first';
+ if(!review||info.stale||review.revision!==config.revision)return 'Refresh to check campaign status';
+ if(review.gate==='Scheduled pause')return 'Clear the scheduled pause and publish';
+ if(review.gate&&review.gate!=='Scheduled start')return review.gate;
+ if(+review.queue.uncertain)return 'Review uncertain sends';
+ if(!review.domains.some(d=>+d.healthy>0))return 'Check mailbox health';
+ return '';
+}
+
 // The API orders pending mail latest first. Read the tail and reject a
 // truncated snapshot when the queue changes between review and retrieval.
 export async function upcoming(count,request){

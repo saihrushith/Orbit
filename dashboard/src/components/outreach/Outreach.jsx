@@ -3,7 +3,7 @@ import TestRecipients from './TestRecipients';
 import {sandbox,switchMode} from './environment';
 import {working,split,defaults,holidayEntries,equal,keepVerified,testDesign} from './working';
 import Holidays from './Holidays';
-import {campaign} from './campaignStatus';
+import {campaign,resumeBlocker} from './campaignStatus';
 import Notifications from './Notifications';
 import DraftStudio from './DraftStudio';
 import ContactSheet from './ContactSheet';
@@ -150,8 +150,9 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
  const [simulation,setSimulation]=useState(null);
  const simulatedBoxes=simulation??boxes;
  const slots=capacity(start,end,max);
- const badTiming=!!(pauseAt&&settings.startAt&&pauseAt<=settings.startAt);
- const valid=!!start && !!end && slots>0 && days.length>0 && fresh<=limit && min>=(sandbox?1:300) && max>=min && boxes>=1 && boxes<=1000 && limit>0 && fresh>=0 && [boxes,fresh,min,max,limit].every(Number.isSafeInteger);
+ const nowInIST=new Date().toLocaleString('sv-SE',{timeZone:'Asia/Kolkata'}).slice(0,16).replace(' ','T');
+ const badTiming=!!(pauseAt&&pauseAt<=(settings.startAt||nowInIST));
+ const valid=!!start && !!end && slots>0 && days.length>0 && fresh<=limit && min>=(sandbox?1:300) && max>=min && max<=86400 && boxes>=1 && boxes<=1000 && limit>0 && limit<=100000 && fresh>=0 && [boxes,fresh,min,max,limit].every(Number.isSafeInteger);
 
  const available=Math.min(limit,slots);
 
@@ -212,12 +213,15 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
    [!settings.identity?.trim(),'Business address',0],
    [!Number.isInteger(settings.domainLimit)||settings.domainLimit<1||settings.domainLimit>1000000,'Domain limit',0],
    [!valid,'Sending window and limits',0],
+   [badTiming,'Scheduled pause',0],
    [!subject.trim(),'Subject',2],
    ...drafts.map((body,i)=>[!body.trim(),i?'Follow-up '+i:'Initial email',2,i]),
-   [!signature?.trim(),'Signature',2]
+   [!signature?.trim(),'Signature',2],
+   [gaps.length!==drafts.length-1||gaps.some(gap=>!Number.isInteger(gap)||gap<0||gap>90),'Follow-up gaps',12],
+   [entries.invalid.length>0,'Holiday dates',12]
  ].filter(([missing])=>missing);
  const [state,,tone]=info?campaign(info):['Connecting…'];
- const blocked=!info?'Connecting':!info.live?'Delivery is off':!info.config.version_id?'Publish the campaign first':!info.review||info.review.revision!==info.shared.revision?'Refresh to check campaign status':info.review.gate==='Scheduled pause'?'Clear the scheduled pause and save':info.review.gate&&info.review.gate!=='Scheduled start'?info.review.gate:+info.review.queue.uncertain?'Review uncertain sends':!info.review.domains.some(d=>+d.healthy>0)?'Check mailbox health':'';
+ const blocked=resumeBlocker(info);
  async function toggleCampaign(){
    if(changing||!info)return;
    if(paused&&!window.confirm('Resume the campaign and its follow-ups at the saved times?'))return;
@@ -234,7 +238,7 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
    if(index!==undefined)setStep(index);
    go(target);
    requestAnimationFrame(()=>{
-     const selector=({'Business address':'#oc-address','Domain limit':'#oc-domainLimit','Sending window and limits':'#oc-hours input',Subject:'#oc-subject',Signature:'[data-footer-tab]' })[label]||'[aria-label="Campaign message"]';
+     const selector=({'Business address':'#oc-address','Domain limit':'#oc-domainLimit','Sending window and limits':'#oc-hours input','Scheduled pause':'#oc-pauseAt','Follow-up gaps':'#oc-gaps input','Holiday dates':'#oc-holidays input',Subject:'#oc-subject',Signature:'[data-footer-tab]' })[label]||'[aria-label="Campaign message"]';
      const field=main.current?.querySelector(selector);
      if(label==='Signature'&&field)field.click();
      field?.focus({preventScroll:true});field?.scrollIntoView({block:'center'})
@@ -314,11 +318,11 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
  {info?.mailStudio&&[6,8,7].includes(tab)&&<div className="oc-manual"><Send/><b>Manual mail · {info.config.manual_paused?'Paused':info.live?'Enabled':'Delivery off'}</b><span>Separate from the campaign</span>
  <button disabled={saving} onClick={()=>execute(async()=>{await request('manualPause',{paused:!info.config.manual_paused});return info.config.manual_paused?'Manual mail resumed':'Manual mail paused. Campaign settings unchanged.'})}>{info.config.manual_paused?'Resume manual mail':'Pause manual mail'}</button></div>}
  {tab===0&&badTiming&&<p role="alert">Schedule the pause after the start time. <button onClick={()=>go(0)}>Edit timing</button></p>}
- {info&&tab===0&&(!info.config.version_id||missingSetup.length>0)&&<Setup missing={missingSetup} jump={jump} paused={paused}/>}
+ {info&&[0,11].includes(tab)&&(!info.config.version_id||missingSetup.length>0)&&<Setup missing={missingSetup} jump={jump} paused={paused}/>}
  {info&&revision!==info.shared.revision&&editing?<p role="alert">Settings changed in another session. <button onClick={()=>{if(window.confirm('Discard local changes and load the latest saved settings?'))reload(true).catch(e=>message(e.message))}}>Reload saved settings</button></p>:info&&(edited||copies.length>0)&&<div className="oc-edited">{edited?'Unsaved changes · '+changed.join(', '):'Saved for Live and Testing · Publish separately'}{!editing&&<button onClick={()=>go(0)}>Review changes →</button>}</div>}
  {sandbox&&editing&&older.some(c=>c.section!=='calendar')&&<button disabled={saving} onClick={restorePrevious}>Recover previous test edits</button>}
  {info&&editing&&<article className="release-strip"><div><strong>Campaign publication</strong><p>Drafts, schedule and holidays are shared. Gaps use minutes in Testing and working days in Live. Publishing applies all open changes here{paused?' while paused.':' and allows automatic sending to eligible contacts.'}</p></div>
- {missingSetup.length||badTiming||!dates.length?<button onClick={()=>missingSetup.length?jump(missingSetup[0]):go(badTiming?0:12)}>{missingSetup.length?'Complete '+missingSetup[0][1]:badTiming?'Check schedule':'Check gaps'}</button>:<button disabled={saving} onClick={save}>Publish campaign</button>}</article>}
+ {missingSetup.length?<button onClick={()=>jump(missingSetup[0])}>Review {missingSetup[0][1]}</button>:<button disabled={saving} onClick={save}>Publish campaign</button>}</article>}
  {info&&tab===1&&<div className="oc-edited">{paused?'Campaign paused. Imports will wait.':!info.config.version_id?'Complete setup before sending.':'Eligible contacts enter the saved campaign automatically.'}<button onClick={()=>go(0)}>Review schedule →</button></div>}
  {info&&tab===1&&<article><h3>Sector library · one shared sequence</h3><Sector {...{info,sector,setSector,execute}}/></article>}
  {!info&&editing&&<p role="status">Waiting for saved settings…</p>}
@@ -327,11 +331,11 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
  {!sandbox&&<section><label>Earliest first send<input type="date" disabled={saving} value={first} onChange={e=>setFirst(e.target.value)}/></label>
  </section>}
  {priorHolidays.length>0&&<div className="oc-edited">Earlier test dates · {priorHolidays.join(', ')} <button disabled={saving} onClick={()=>setHolidays([...new Set([...holidays,...priorHolidays])].sort())}>Include previous test dates</button></div>}
- <Holidays {...{holidays,setHolidays,picker,setPicker,text,type,entries,apply,saving}} save={keep} stored={baseline.calendar.holidays} published={info.config.value.holidays||[]}/>
+ <div id="oc-holidays"><Holidays {...{holidays,setHolidays,picker,setPicker,text,type,entries,apply,saving}} save={keep} stored={baseline.calendar.holidays} published={info.config.value.holidays||[]}/></div>
  <h3>Follow-up timing</h3>
  <p>Each gap starts when the mail server accepts the previous email. Publishing recalculates pending steps. Contacts keep their mailbox and version letter, even if you turn that version off for new contacts.</p><p>{sandbox?'0 minutes means the next available slot.':'0 means the same working day, subject to mailbox spacing and available hours.'}</p>
  <button onClick={()=>go(2,'testing')}>Testing mode · minutes →</button>
- <section>{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · {sandbox?"minutes":"working days"}<input type="number" min="0" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
+ <section id="oc-gaps">{gaps.map((gap,i)=><label key={i}>Follow-up {i+1} · {sandbox?"minutes":"working days"}<input type="number" min="0" max="90" value={gap} onChange={e=>setGaps(gaps.map((v,j)=>i===j?(e.target.value===''?'':Number(e.target.value)):v))}/></label>)}</section>
  {(design.variants||[]).length>0&&<><h3>Timing by version</h3><p>Select a gap to edit it in Drafts. Save drafts to keep version overrides.</p>
  {design.variants.map(v=><div key={v.key} className="olab-days"><strong>{v.key} · {info?.sharedSectors?.find(x=>String(x.id)===String(v.sector))?.name||'Shared audience'}{v.off?' · Existing contacts only':''}</strong>
  {gaps.map((g,i)=><button key={i} onClick={()=>{setStep(i+1);go(2,{version:v.key})}}>Follow-up {i+1} · {v.steps?.[i+1]?.gap??g} {sandbox?'min':'days'}{v.steps?.[i+1]?.gap==null?' (default)':''}</button>)}</div>)}</>}
@@ -370,7 +374,7 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
  {info&&<button className="ol-primary" disabled={saving||!sector||!file.summary.valid||!!(evidence.trim()&&evidence.trim().length<8)} onClick={persist}>Import checked contacts into selected sector</button>}
  <button onClick={()=>go(2)}>Preview draft →</button></>}</article>}
  {info&&tab===15&&<CustomEngine {...{info,execute,saving,refresh,go}}/>}
- {info&&tab===5&&<ContactSheet {...{member,info,execute,go,sector,setSector,views,refresh}}/>}
+ {info&&tab===5&&<ContactSheet key={initial?.controls?'campaign-controls':'sheet'} {...{member,info,initial,execute,go,sector,setSector,views,refresh}}/>}
  {info&&[1,6,7,9,13,15].includes(tab)&&<Records go={go} library={tab===1} views={views} viewId={tab} initial={initial} key={tab===1?'library'+sector:tab} sentOnly={tab===13} priority={tab===15} op={({1:'contacts',6:'queue',7:'inbox',9:'analytics',13:'queue',15:'contacts'})[tab]} {...{info,execute,sector,setSector,refresh}}/>}
  {info&&tab===2&&<DraftStudio initialVersion={initial?.version} testing={initial==='testing'} info={{...info,config:{...info.shared,manual_paused:info.config.manual_paused},sectors:info.sharedSectors}} {...{execute,saving,go,message,settings,update,step,setStep,drafts,setDrafts,rich,setRich,signature,setSignature,footerHtml,setFooter,subject,setSubject,gaps,setGaps,design,setDesign,row,previewSettings:preview,setPreview}}/>}
  {tab===3&&info&&<article><button onClick={()=>go(2,'testing')}>Testing mode · send a real sequence to one address →</button><h3>Daily selection · saved database</h3><SelectionTest/></article>}

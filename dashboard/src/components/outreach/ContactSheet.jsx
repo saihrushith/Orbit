@@ -51,8 +51,8 @@ const dataSource = {
   }
 };
 
-export default function ContactSheet({ member, info, ...recordsProps }) {
-  const [controls, setControls] = useState(false);
+export default function ContactSheet({ member, info, initial, ...recordsProps }) {
+  const [controls, setControls] = useState(initial?.controls === true);
   const sheets = [
     { table_name: all, label: 'All contacts' },
     ...info.sectors.map(sector => ({ table_name: String(sector.id), label: sector.name }))

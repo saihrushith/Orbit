@@ -38,7 +38,7 @@ export default function ControlRoom({info,report,go,request,release}){
  if(!enabled)add('No mailboxes enabled','Manage mailboxes',4);
  else if(healthy<enabled||issues)add(healthy+' of '+enabled+' enabled mailboxes healthy','Check accounts',4,issues?{status:'issue'}:null);
  if(+q.blocked)add(num(q.blocked)+' pending held for consent or mailbox health','Check queue',6,{state:'pending'});
- if(+a.missing)add(num(a.missing)+' contacts missing consent','Review sheet',5);
+ if(+a.missing)add(num(a.missing)+' contacts missing consent','Review consent',5,{controls:true});
  if(!+a.total)add('No contacts imported','Add contacts',1);
  for(const d of domains)if(settings.domainLimit&&+d.used>=settings.domainLimit)add(d.domain+' reached its 24h limit','Review limit',0);
  const s=report.stats;
