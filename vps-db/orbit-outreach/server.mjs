@@ -3,7 +3,7 @@ import http from 'node:http';
 import pg from 'pg';
 import {action} from './api.mjs';
 import {verify,read,send,attachment} from './mail.mjs';
-import {plan,dispatch,previewSelection} from './dispatch.mjs';
+import {plan,planRound,dispatch,previewSelection} from './dispatch.mjs';
 const env=process.env;
 if(!env.DATABASE_URL||!env.OUTREACH_TOKEN||env.OUTREACH_TOKEN.length<32||!/^[a-f0-9]{64}$/i.test(env.MAIL_KEY))throw Error('Missing service configuration');
 const pool=new pg.Pool({connectionString:env.DATABASE_URL,max:16,options:'-c search_path=orbit_outreach,pg_catalog -c timezone=Asia/Kolkata -c statement_timeout=60000'});
@@ -70,7 +70,7 @@ async function cycle(){
            await db.query("update mailbox set issue='Inbox unavailable' where id=$1",[box.id]);return
          }
          if(ok&&env.DELIVERY==='on'){
-           await dispatch(db,box.id,send);
+           await dispatch(db,box.id,send,undefined,null,{manualAndCustomOnly:true});
            if(testing)await testing.processBox(db,box)
          }
        })
@@ -79,4 +79,24 @@ async function cycle(){
   }))
  }finally{leader.release(true)}
 }
+// Run timed campaign slots independently of IMAP scans. Mailbox health and
+// suppression are rechecked in dispatch just before the SMTP attempt.
+async function runRounds(){
+ const active=new Set();
+ for(;;){
+   try{
+     const ready=await use(db=>planRound(db));
+     for(const round of ready){
+       if(active.size>=6)break;
+       if(active.has(round.mailbox_id))continue;
+       active.add(round.mailbox_id);
+       void use(db=>dispatch(db,round.mailbox_id,send,undefined,null,{round}))
+         .catch(()=>console.error('Campaign round slot failed',round.mailbox_id))
+         .finally(()=>active.delete(round.mailbox_id));
+     }
+   }catch{console.error('Campaign round planning unavailable')}
+   await sleep(1000)
+ }
+}
+if(env.SYNC==='on'&&env.DELIVERY==='on')void runRounds();
 if(env.SYNC==='on')for(;;){try{await cycle()}catch{console.error('Worker unavailable')}await sleep(5000)}

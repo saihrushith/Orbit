@@ -9,6 +9,16 @@ export async function upgrade(db){
  CREATE TABLE IF NOT EXISTS custom_batch(
    id uuid primary key, actor text not null, created_at timestamptz not null default now(),
    send_at timestamptz not null, extra boolean not null, items jsonb not null);
+ CREATE TABLE IF NOT EXISTS sending_round (
+   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, opened_at timestamptz NOT NULL,
+   expires_at timestamptz NOT NULL, ended_at timestamptz);
+ CREATE TABLE IF NOT EXISTS sending_round_slot (
+   round_id bigint NOT NULL REFERENCES sending_round ON DELETE CASCADE,
+   mailbox_id bigint NOT NULL, message_id text NOT NULL, ready_at timestamptz NOT NULL,
+   started_at timestamptz, finished_at timestamptz,
+   PRIMARY KEY(round_id,mailbox_id), UNIQUE(round_id,message_id));
+ CREATE INDEX IF NOT EXISTS auto_due_by_mailbox ON delivery(mailbox_id,step,due_at)
+   WHERE state='pending';
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS batch_id uuid REFERENCES custom_batch;
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS extra boolean NOT NULL DEFAULT false;
  ALTER TABLE delivery ADD COLUMN IF NOT EXISTS sent_fields jsonb;

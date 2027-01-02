@@ -37,9 +37,13 @@ export function Schedule({settings,update,number,days,setDays,pauseAt,setPauseAt
  const demand=fresh*drafts.length;
  const known=valid&&count!=null;
  const volume=known?count*demand:0;
- const ceiling=known?count*available:0;
+ const minutes=time=>String(time).split(':').reduce((hours,part)=>hours*60+Number(part),0);
+ const rounds=sandbox?Infinity:Math.floor((minutes(end)-minutes(start))*60/390);
+ const roundCapacity=known&&count>0?rounds*Math.min(90,count):0;
+ const ceiling=known?Math.min(count*available,roundCapacity):0;
  const budget=known&&domainLimit>0?domains.reduce((n,d)=>n+Math.min(d.healthy*available,domainLimit),0):null;
- const room=budget??ceiling;
+ const room=Math.min(budget??ceiling,ceiling);
+ const estimatedFresh=known&&count>0?Math.min(count*fresh,rounds*Math.min(count,Math.ceil(90/Math.max(4,drafts.length))),room):0;
  const choose=values=>{setDays(values);update({})};
  const dayNames=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
  return <div className="oc-schedule"><div>
@@ -50,20 +54,21 @@ export function Schedule({settings,update,number,days,setDays,pauseAt,setPauseAt
  {(!days.length||!start||!end||end<=start)&&<p role="alert">Choose at least one day and an end time after the start.</p>}
  </article>
  <article><h3><SlidersHorizontal/>Sending limits</h3><p>Daily limits reset at midnight IST. Manual sends and follow-ups use the same capacity.</p>
+ {!sandbox&&<p>Automatic rounds mix Fresh and due follow-ups across up to 90 mailboxes over about 90 seconds. Each mailbox gets one slot, unused stage slots stay empty, and the next round waits five minutes after the last send. Every mailbox waits at least 300 seconds between sends.</p>}
  <section>{number('fresh','New contacts per mailbox')}{number('limit','Total sends per mailbox')}{number('min','Minimum gap (seconds)')}{number('max','Maximum gap (seconds)')}</section>
  {number('domainLimit','Recipients per domain · rolling 24 hours')}
- {!valid&&<p role="alert">Use whole numbers. New contacts must fit the daily limit, and the maximum gap must be at least the minimum.</p>}</article>
+ {!valid&&<p role="alert">Use whole numbers. New contacts must fit the daily limit, and the maximum gap must be at least the minimum. {!sandbox&&'Live requires at least 300 seconds.'}</p>}</article>
  <article><h3><ShieldCheck/>Sender details</h3>
  <label>Business name, contact and postal address<input id="oc-address" required placeholder="Included in every campaign email" maxLength={400} value={settings.identity||''} onChange={e=>update({identity:e.target.value})}/></label>
  <p>Live emails include your business details and instructions to reply REMOVE. Testing omits this line.</p></article>
  </div>
  <div><article className={'oc-forecast'+(volume>room?' over':'')}><div><Mailbox/>Daily estimate<button onClick={()=>go(4)}>{count??'—'} healthy <ArrowUpRight/></button></div>
- <strong>{known?fmt(count*fresh):'—'}</strong>new contacts planned
+ <strong>{known?fmt(estimatedFresh):'—'}</strong>estimated new contacts per day
  <div className="oc-bar"><i style={{width:room?Math.min(100,100*volume/room)+'%':'0%'}}/></div>
  <div><span>All {drafts.length} steps at full volume</span><b>{known?fmt(volume):'—'}</b></div>
  <div><span>Slots per mailbox</span><b>{valid?fmt(available):'—'}</b></div>
  <div><span>{budget==null?'Window capacity':'Capacity with domain limits'}</span><b>{known?fmt(room):'—'}</b></div>
- <p>{!known?'Check hours, limits and mailbox health.':!count?'No healthy mailboxes available.':volume>room?'Planned volume exceeds capacity by '+fmt(volume-room)+'. Reduce new contacts or review your limits.':budget==null?'Set a domain limit to refine this estimate.':'Estimate before manual mail, prior domain usage and delays.'}</p>
+ <p>{!known?'Check hours, limits and mailbox health.':!count?'No healthy mailboxes available.':volume>room?'Planned volume exceeds capacity by '+fmt(volume-room)+'. Reduce new contacts or review your limits.':budget==null?'Set a domain limit to refine this estimate.':'Estimate before manual mail, prior domain usage and unavailable stage slots.'}</p>
  </article>
  <article className="oc-timing"><h3><Clock3/>Campaign timing</h3><p>India time (IST) · Leave both dates blank to run continuously after publication.</p>
  <label>Start automatically from<input type="datetime-local" value={settings.startAt||''} onChange={e=>update({startAt:e.target.value})}/></label>

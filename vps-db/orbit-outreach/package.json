@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test.mjs && node batch.test.mjs",
+    "test": "node --test test.mjs && node batch.test.mjs && node round.test.mjs",
     "start": "node server.mjs"
   },
   "dependencies": {

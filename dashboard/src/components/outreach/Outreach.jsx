@@ -151,7 +151,7 @@ export default function Outreach({member,onSwitchPortal,onLogout}){
  const simulatedBoxes=simulation??boxes;
  const slots=capacity(start,end,max);
  const badTiming=!!(pauseAt&&settings.startAt&&pauseAt<=settings.startAt);
- const valid=!!start && !!end && slots>0 && days.length>0 && fresh<=limit && min>0 && max>=min && boxes>=1 && boxes<=1000 && limit>0 && fresh>=0 && [boxes,fresh,min,max,limit].every(Number.isSafeInteger);
+ const valid=!!start && !!end && slots>0 && days.length>0 && fresh<=limit && min>=(sandbox?1:300) && max>=min && boxes>=1 && boxes<=1000 && limit>0 && fresh>=0 && [boxes,fresh,min,max,limit].every(Number.isSafeInteger);
 
  const available=Math.min(limit,slots);
 

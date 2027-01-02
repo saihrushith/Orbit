@@ -105,7 +105,7 @@ async function reserveSlot(db,box,to,at,delay){
    const budget=await one(`select coalesce(sum(n),0) n from (${usage}) u join mailbox m on m.id=u.mailbox_id where split_part(m.address,'@',2)=$2`,[at.toISO(),domain]);
    if(+budget.n+to.length>s.domainLimit)return false;
    await db.query('insert into test_usage values($1,$2,$3)',[box.id,at.toISO(),to.length]);
-   await db.query('update mailbox set next_send_at=$2 where id=$1',[box.id,at.plus({seconds:Math.max(delay,s.min)}).toISO()]);
+   await db.query('update mailbox set next_send_at=$2 where id=$1',[box.id,at.plus({seconds:Math.max(300,delay,s.min)}).toISO()]);
    return true
  })
 }

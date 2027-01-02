@@ -124,7 +124,105 @@ export async function plan(db,now=DateTime.now(),testing=false){
   },cfg.value.routes,cfg.value.design?.excluded)
  })
 }
-export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
+export const ROUND_SPREAD = 90;
+export const MIN_MAILBOX_GAP = 300;
+
+function shuffle(items){
+ for(let i=items.length-1;i>0;i--){
+   const j=randomInt(i+1);
+   [items[i],items[j]]=[items[j],items[i]];
+ }
+ return items
+}
+
+// Match stage slots to mailboxes, reassigning a flexible mailbox if a less flexible one needs its place.
+export function mixRound(candidates,capacity,stageCount=4){
+ const stages=shuffle(Array.from({length:stageCount},(_,i)=>i));
+ const slots=Array.from({length:capacity},(_,i)=>({step:stages[i%stageCount]}));
+ const byStep=new Map(stages.map(step=>[step,shuffle(candidates.filter(c=>c.step===step))]));
+ const assigned=new Map();
+ function fill(slot,visited){
+   for(const row of byStep.get(slot.step)){
+     if(visited.has(row.mailbox_id))continue;
+     visited.add(row.mailbox_id);
+     const previous=assigned.get(row.mailbox_id);
+     if(!previous||fill(previous,visited)){
+       slot.row=row;assigned.set(row.mailbox_id,slot);
+       return true
+     }
+   }
+   return false
+ }
+ for(const slot of slots)fill(slot,new Set());
+ return shuffle(slots.flatMap(slot=>slot.row?[slot.row]:[]))
+}
+
+export async function planRound(db,now=DateTime.now()){
+ const stamp=now.toISO();
+ return transaction(db,async()=>{
+   if(!(await db.query('select pg_try_advisory_xact_lock(722014) ok')).rows[0].ok)return [];
+   const cfg=(await db.query('select * from config for share')).rows[0];
+   const last=(await db.query('select * from sending_round order by id desc limit 1 for update')).rows[0];
+   if(last&&!last.ended_at){
+     // A worker crash can leave a claimed SMTP attempt uncertain. Close its slot only
+     // once recovery marks it terminal, and wait the full break from that observation.
+     await db.query(`update sending_round_slot s set finished_at=$2 where round_id=$1
+       and started_at is not null and finished_at is null
+       and not exists(select from delivery where message_id=s.message_id and state='claimed')`,[last.id,stamp]);
+     const open=(await db.query(`select
+       count(*) filter(where s.started_at is not null and s.finished_at is null) in_flight,
+       count(*) filter(where s.started_at is null and d.state='pending' and d.batch_id is null) waiting,
+       max(s.finished_at) finished from sending_round_slot s
+       left join delivery d using(message_id) where s.round_id=$1`,[last.id])).rows[0];
+     if(+open.waiting&&now.toMillis()<new Date(last.expires_at).getTime()){
+       if(!allowed(cfg,now)||!openWindow(now,cfg.value))return [];
+       return (await db.query(`select s.round_id,s.mailbox_id,s.message_id from sending_round_slot s
+         join delivery d using(message_id) where s.round_id=$1 and s.started_at is null
+         and d.state='pending' and d.batch_id is null and s.ready_at<=$2 order by s.ready_at`,[last.id,stamp])).rows
+     }
+     if(+open.in_flight)return [];
+     last.ended_at=open.finished||last.opened_at;
+     await db.query('update sending_round set ended_at=$2 where id=$1',[last.id,last.ended_at]);
+   }
+   if(last&&now.toMillis()<new Date(last.ended_at).getTime()+MIN_MAILBOX_GAP*1000)return [];
+   if(!allowed(cfg,now)||!openWindow(now,cfg.value))return [];
+   const v=cfg.value,s=v.settings,day=now.setZone(IST).startOf('day');
+   const candidates=(await db.query(`with sent as (
+       select mailbox_id,count(*) n,count(*) filter(where fresh) fresh from (
+         select mailbox_id,step=0 and not extra fresh from delivery
+           where accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2)
+         union all select mailbox_id,false from manual
+           where accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2)
+         union all select mailbox_id,false from test_usage where reserved_at>=$2
+       ) recent group by mailbox_id
+     )
+     select distinct on (d.mailbox_id,d.step) d.mailbox_id,d.step,d.message_id
+     from delivery d join mailbox m on m.id=d.mailbox_id join contact c on c.id=d.contact_id
+     join enrollment e using(contact_id) join permission p on p.email=c.email
+     left join sent on sent.mailbox_id=m.id left join daily a on a.mailbox_id=m.id and a.day=$3
+     where d.state='pending' and d.batch_id is null and d.due_at<=$1 and e.stopped_at is null
+       and c.deleted_at is null and not exists(select from suppression where email=c.email)
+       and m.enabled and m.verified_at<=$1 and m.issue is null
+       and m.checked_at>=$1::timestamptz-interval '2 minutes' and coalesce(m.next_send_at,$1)<=$1
+       and not exists(select from domain_hold where domain=split_part(m.address,'@',2))
+       and coalesce(sent.n,0)<$4 and (d.step>0 or coalesce(sent.fresh,0)<least($5,coalesce(a.allowance,0)))
+       and not exists(select from manual where mailbox_id=m.id and state='claimed')
+       and not exists(select from delivery in_flight where in_flight.mailbox_id=m.id and in_flight.state='claimed')
+     order by d.mailbox_id,d.step,d.due_at,d.message_id`,[stamp,day.toISO(),day.toISODate(),s.limit,s.fresh])).rows;
+   if(!candidates.length)return [];
+   const picked=mixRound(candidates,90,Math.max(4,v.drafts?.length||4));
+   const round=(await db.query('insert into sending_round(opened_at,expires_at) values($1,$2) returning id',[stamp,now.plus({seconds:ROUND_SPREAD}).toISO()])).rows[0];
+   const slots=picked.map((row,index)=>({...row,ready_at:now.plus({seconds:Math.floor(index*ROUND_SPREAD/picked.length)}).toISO()}));
+   await db.query(`insert into sending_round_slot(round_id,mailbox_id,message_id,ready_at)
+     select $1,mailbox_id,message_id,ready_at from jsonb_to_recordset($2::jsonb)
+     x(mailbox_id bigint,message_id text,ready_at timestamptz)`,[round.id,JSON.stringify(slots)]);
+   // Only keep recent rounds. Their deliveries and audit history have their own retention.
+   await db.query("delete from sending_round where ended_at<$1::timestamptz-interval '7 days'",[stamp]);
+   return slots.slice(0,1).map(row=>({...row,round_id:round.id}))
+ })
+}
+
+export async function dispatch(db,id,send,now=DateTime.now(),reserve=null,mode=null){
  const one=async(sql,args)=>(await db.query(sql,args)).rows[0];
  const start=now.setZone(IST).startOf('day').toISO();
  const job=await transaction(db,async()=>{
@@ -132,8 +230,18 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
   const campaign=allowed(cfg,now);
   if(!campaign&&cfg.manual_paused)return;
   const v=cfg.value,s={...manualDefaults,...v.settings};
+  const round=mode?.round;
+  if(round){
+    if(!campaign||!openWindow(now,v))return;
+    const slot=await one(`select s.message_id from sending_round r join sending_round_slot s on s.round_id=r.id
+      where r.id=$1 and r.ended_at is null and s.mailbox_id=$2 and s.message_id=$3 and s.started_at is null
+        and s.ready_at<=$4 and r.expires_at>$4 for share of r`,[round.round_id,id,round.message_id,now.toISO()]);
+    if(!slot)return;
+  }
   const box=await one("select * from mailbox where id=$1 and enabled and issue is null and checked_at>=$2::timestamptz-interval '2 minutes' and (next_send_at is null or next_send_at<=$2) for update skip locked",[id,now.toISO()]);
   if(!box)return;
+  if(await one(`select 1 from delivery where mailbox_id=$1 and state='claimed'
+     union all select 1 from manual where mailbox_id=$1 and state='claimed' limit 1`,[id]))return;
   const domain=box.address.split('@')[1];
   await db.query('select pg_advisory_xact_lock(738,hashtext($1))',[domain]);
   if(await one('select 1 from domain_hold where domain=$1',[domain]))return;
@@ -142,7 +250,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
     select case when extra then -1 else step end from delivery where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))
     union all select -1 from test_usage where mailbox_id=$1 and reserved_at>=$2 union all select -1 from manual where mailbox_id=$1 and (accepted_at>=$2 or (state in ('claimed','uncertain') and claimed_at>=$2))) x`,[id,start]);
   if(+stats.total>=s.limit)return;
-  const manual=cfg.manual_paused?null:await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 and (independent or $3) order by due_at,id limit 1 for update",[id,now.toISO(),campaign&&openWindow(now,v)]);
+  const manual=cfg.manual_paused||round?null:await one("select * from manual where mailbox_id=$1 and state='pending' and due_at<=$2 and (independent or $3) order by due_at,id limit 1 for update",[id,now.toISO(),campaign&&openWindow(now,v)]);
   let data,mail,table;
   if(manual){
 
@@ -157,10 +265,11 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
       join template t on t.version_id=d.version_id and t.step=d.step join sequence_version b on b.id=d.version_id
       left join custom_batch cb on cb.id=d.batch_id
       where d.mailbox_id=$1 and d.state='pending' and (
-       (d.batch_id is not null and cb.send_at<=$2)
-       or (d.batch_id is null and d.due_at<=$2 and $3::boolean and (d.step>0 or $4::boolean)))
-      and e.stopped_at is null and not exists(select 1 from suppression where email=c.email)
-      order by (d.batch_id is not null) desc,cb.send_at,(d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),openWindow(now,v),+stats.fresh<Math.min(s.fresh,selection?.allowance||0)]);
+       ($5::text is null and d.batch_id is not null and cb.send_at<=$2)
+       or (not $6::boolean and d.batch_id is null and d.due_at<=$2 and $3::boolean
+         and ($5::text is null or d.message_id=$5) and (d.step>0 or $4::boolean)))
+      and e.stopped_at is null and c.deleted_at is null and not exists(select 1 from suppression where email=c.email)
+      order by (d.batch_id is not null) desc,cb.send_at,(d.step>0) desc,d.due_at,random() limit 1 for update of d`,[id,now.toISO(),openWindow(now,v),+stats.fresh<Math.min(s.fresh,selection?.allowance||0),round?.message_id||null,mode?.manualAndCustomOnly===true]);
     if(!data)return;
     table='delivery';
     await db.query('update delivery set sent_fields=$1 where message_id=$2',[data.actual_fields,data.message_id]);
@@ -182,11 +291,13 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
     const older=(await db.query("select subject,body as text,html,accepted_at,message_id from manual where test_run=$1 and mailbox_id=$2 and recipient=$3 and state='accepted' and test_step<$4 order by test_step desc",[data.test_run,id,data.recipient,data.test_step])).rows;
     Object.assign(mail,thread([mail,...older],box.display_name+' <'+box.address+'>',data.recipient))
   }
-  const delay=randomInt(s.min,s.max+1);
+  const minimum=mode?Math.max(MIN_MAILBOX_GAP,s.min):s.min;
+  const delay=randomInt(minimum,Math.max(minimum,s.max)+1);
   mail.messageId=data.message_id;
   if(reserve&&!await reserve(mail,now,delay))return;
   await db.query("update "+table+" set state='claimed',claimed_at=$1 where message_id=$2",[now.toISO(),data.message_id]);
 
+  if(round)await db.query('update sending_round_slot set started_at=$1 where round_id=$2 and mailbox_id=$3',[now.toISO(),round.round_id,id]);
   await db.query('update mailbox set next_send_at=$1 where id=$2',[now.plus({seconds:delay}).toISO(),id]);
   return {box,data,mail,table,v,delay}
  });
@@ -195,7 +306,10 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
  let result;
  try{result=await send(box,mail)}catch(error){
   const permanent=error.responseCode>=500&&error.responseCode<600;
+  const ended=DateTime.now();
   await transaction(db,async()=>{
+    if(mode)await db.query('update mailbox set next_send_at=greatest(next_send_at,$1) where id=$2',[ended.plus({seconds:delay}).toISO(),id]);
+    if(mode?.round)await db.query('update sending_round_slot set finished_at=$1 where round_id=$2 and mailbox_id=$3',[ended.toISO(),mode.round.round_id,id]);
     await db.query('update '+table+' set state=$1,detail=$2 where message_id=$3',[permanent?'failed':'uncertain','Check SMTP before retrying',mail.messageId]);
     const invalid=permanent&&error.command==='RCPT TO'&&!mail.cc&&!mail.bcc&&/\b5\.1\.[13]\b/.test(error.response||'');
     if(invalid)await suppress(db,mail.to,'hard_bounce');
@@ -211,6 +325,7 @@ export async function dispatch(db,id,send,now=DateTime.now(),reserve=null){
    // A publication can commit while SMTP is in flight. Schedule the next step
    // under the same config lock used by publishing, using the latest letter.
    const latest=table==='delivery'?(await one('select value from config for share')).value:null;
+   if(mode?.round)await db.query('update sending_round_slot set finished_at=$1 where round_id=$2 and mailbox_id=$3',[at.toISO(),mode.round.round_id,id]);
    await db.query("update "+table+" set state='accepted',accepted_at=$1 where message_id=$2",[at.toISO(),mail.messageId]);
    await db.query('update mailbox set next_send_at=$1 where id=$2',[at.plus({seconds:delay}).toISO(),id]);
    // Only acceptance unlocks the next test. Failure, uncertainty and cancellation end the chain.

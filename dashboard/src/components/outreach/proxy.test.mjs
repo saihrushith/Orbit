@@ -1,5 +1,6 @@
 import {test,expect,vi} from 'vitest';
 import handler from '../../../api/db.js';
+import { OUTREACH_OWNER_ID, OUTREACH_OWNER_EMAIL } from '../../lib/portalAccess.js';
 const state=vi.hoisted(()=>({member:{}}));
 vi.mock('../../../api/_lib/server.js',()=>({
  assertSameOrigin:vi.fn(),rateLimit:vi.fn(),
@@ -20,12 +21,14 @@ test('Outreach checks workspace access before contacting the private service',as
   return handler({method:'POST',body:{outreach:{op:'status'}}},res)
  };
  try{
-  expect(await invoke({role:'admin'})).toBe(503);
+  const owner={id:OUTREACH_OWNER_ID,email:OUTREACH_OWNER_EMAIL,role:'admin',status:'approved',is_active:true};
+  expect(await invoke(owner)).toBe(503);
   vi.stubEnv('OUTREACH_STAGE','sandbox');
-  expect(await invoke({role:'admin',recruiterDemo:true})).toBe(403);
-  expect(await invoke({role:'email_lead',name:'Other'})).toBe(403);
+  expect(await invoke({...owner,recruiterDemo:true})).toBe(403);
+  for(const member of [{role:'admin'},{role:'email_lead',name:'Rahul'},{role:'email_lead',name:'Srikanth'}])
+    expect(await invoke({...member,status:'approved'})).toBe(403);
   expect(mock).not.toHaveBeenCalled();
-  for(const role of [{role:'admin'},{role:'email_lead',name:'Rahul'},{role:'email_lead',name:'Srikanth'}])expect(await invoke(role)).toBe(200);
+  expect(await invoke(owner)).toBe(200);
  }finally{vi.unstubAllGlobals();vi.unstubAllEnvs()}
 });
 test('public unsubscribe ignores preview GET and limits POST to the token action',async()=>{
