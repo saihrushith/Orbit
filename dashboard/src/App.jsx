@@ -32,8 +32,6 @@ const SalesTasksPortal = lazy(() => import('./components/SalesTasksPortal'));
 const AnalyticsPortal = lazy(() => import('./components/AnalyticsPortal'));
 const SalesforcePortal = lazy(() => import('./components/SalesforcePortal'));
 const ContentPortal = lazy(() => import('./components/ContentPortal'));
-const LinkedInAlerts = lazy(() => import('./components/LinkedInAlerts'));
-const LinkedInPortal = lazy(() => import('./components/LinkedInPortal'));
 const OutreachPortal = lazy(() => import('./components/outreach/Outreach'));
 const MailBoard = lazy(() => import('./components/MailBoard'));
 const AtsSheetWorkspace = lazy(() => import('./components/AtsSheetWorkspace'));
@@ -111,14 +109,14 @@ const addOrUpdateMessage = (prevMessages, newMsg) => {
 // Every card of the gateway (an email account sees only its own email dashboard).
 // The sales@ mailbox as the email screen shows it (name in the side bar and on emails written from the dashboard).
 const SALES_MAILBOX_ACCOUNT = { email: 'sales@orbitmigrationadvisory.com', displayName: 'Sales • Orbit Migration Advisory' };
-const GATEWAY_PORTALS = ['crm', 'ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'outreach', 'linkedin', 'salesforce', 'email', 'email-sales'];
+const GATEWAY_PORTALS = ['crm', 'ats', 'ats-marketing', 'admin', 'sales', 'mail', 'analytics', 'content', 'outreach', 'salesforce', 'email', 'email-sales'];
 
 export default function App() {
   if (window.__orbitRecruiter) return <OrbitApp recruiter={window.__orbitRecruiter} />;
   if (new URLSearchParams(window.location.search).get('portal') === 'recruiter-demo') {
     return <LoadingBoundary><RecruiterDemoPortal /></LoadingBoundary>;
   }
-  return <><OrbitApp /><LoadingBoundary><LinkedInAlerts /></LoadingBoundary></>;
+  return <OrbitApp />;
 }
 
 function OrbitApp({ recruiter }) {
@@ -127,7 +125,7 @@ function OrbitApp({ recruiter }) {
     try {
       const params = new URLSearchParams(window.location.search);
       const p = params.get('portal');
-      if (p === 'crm' || p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'outreach' || p === 'linkedin' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
+      if (p === 'crm' || p === 'admin' || p === 'sales' || p === 'mail' || p === 'email' || p === 'email-sales' || p === 'analytics' || p === 'content' || p === 'outreach' || p === 'salesforce' || p === 'ats' || p === 'ats-marketing' || p === '404') return p;
     } catch {}
     return 'gateway';
   });
@@ -785,10 +783,6 @@ function OrbitApp({ recruiter }) {
         <TermsOfServiceModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       </>
     );
-  }
-
-  if (portalMode === 'linkedin') {
-    return <LoadingBoundary><LinkedInPortal member={member} onSwitchPortal={() => switchPortalMode('gateway')} onLogout={handleLogout} /></LoadingBoundary>;
   }
 
   if (portalMode === 'outreach') {

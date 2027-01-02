@@ -24,6 +24,7 @@ describe('private Orbit Outreach workspace', () => {
 
   it('grants the superadmin all admin workspaces plus Outreach', () => {
     expect(canAccessPortal(owner, 'outreach')).toBe(true);
+    expect(canAccessPortal(owner, 'linkedin')).toBe(false);
     for (const portal of ['admin', 'crm', 'ats', 'ats-marketing', 'sales', 'mail', 'analytics', 'content', 'salesforce', 'email', 'email-sales']) {
       expect(canAccessPortal(owner, portal)).toBe(true);
       expect(canAccessPortal({ ...owner, id: 'an-admin' }, portal)).toBe(true);
